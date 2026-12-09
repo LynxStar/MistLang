@@ -48,6 +48,9 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     public List<Indexer> IndexersList { get; } = [];
 
+    // This slot is language-visible, but has no CLR accessor to emit, override, or implement.
+    public Indexer? ProjectedRangeIndexer { get; set; }
+
     // CLR declarations can reserve names even when their members cannot be projected into Mist.
     public HashSet<string> UnprojectedMemberNames { get; } = new(StringComparer.Ordinal);
 
@@ -81,7 +84,9 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     IReadOnlyList<IProperty> IMemberType.Properties => PropertiesList;
 
-    IReadOnlyList<IIndexer> IMemberType.Indexers => IndexersList;
+    IReadOnlyList<IIndexer> IMemberType.Indexers => ProjectedRangeIndexer is { } range
+        ? [.. IndexersList, range]
+        : IndexersList;
 
     IReadOnlyList<IOperator> IMemberType.Operators => OperatorsList;
 

@@ -64,7 +64,12 @@ internal sealed class TypeSubstitution
     public static TypeSubstitution ForPath(
         ConstructedType? receiver, IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
     {
-        var substitution = ForReceiver(receiver);
+        return ForReceiver(receiver).ThroughPath(path, interner);
+    }
+
+    public TypeSubstitution ThroughPath(IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
+    {
+        var substitution = this;
 
         foreach(var construction in path ?? [])
         {

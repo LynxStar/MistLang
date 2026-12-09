@@ -215,24 +215,23 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedIndex(FactState state, IndexExpression index)
         {
-            if(FactFlow.Refused(state, index.Receiver, lifted))
+            if(FactFlow.Refused(state, index.Receiver, lifted, factReading))
             {
                 return;
             }
 
             var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
 
+            if(Lengths.IsRangeSlice(index))
+            {
+                NeedRange(state, index);
+                return;
+            }
+
             if((receiverType is ConstructedType { Definition: var definition, TypeArguments.Count: 2 } && Lengths.IsIndexable(definition))
                 || (receiverType.FullyQualifiedName == "Standard.String" && RangeBound.IsIndex(index.Index.Type)))
             {
                 var length = FactFlow.Length(state, index.Receiver, lifted);
-
-                if(Lengths.IsRangeSlice(index))
-                {
-                    NeedRange(state, index, length);
-                    return;
-                }
-
                 var known = Reaching(state, index, length);
 
                 if(known is null)
@@ -248,12 +247,6 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     Need(known, index.Index, Lengths.Exact(length) is null ? symbolic : required, onIndex: index.Receiver, alsoSatisfies: required, proof);
                 }
 
-                return;
-            }
-
-            if(Lengths.IsRangeSlice(index))
-            {
-                NeedRange(state, index, FactFlow.Length(state, index.Receiver, lifted));
                 return;
             }
 
@@ -285,15 +278,17 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
         }
 
-        private void NeedRange(FactState state, IndexExpression index, Admitted? length)
+        private void NeedRange(FactState state, IndexExpression index)
         {
-            if(FactFlow.Refused(state, index.Receiver, lifted) || FactFlow.Range(state, index.Index, lifted) is not { } range || Lengths.SafetyOf(range, length) != RangeSafety.Violated)
+            var safety = RangeProof.Judge(state, index, lifted, factReading);
+            if(safety == RangeSafety.Proven)
             {
                 return;
             }
 
             context.Report(
-                ProgramAnalysisDiagnostics.IndexOutOfBounds, index.Index.Node, [index.Index, index.Receiver],
+                safety == RangeSafety.Violated ? ProgramAnalysisDiagnostics.IndexOutOfBounds : ProgramAnalysisDiagnostics.IndexUnproven,
+                index.Index.Node, [index.Index, index.Receiver],
                 new NameValue(RefinementFindings.Display(index.Index)), new NameValue(RefinementFindings.Display(index.Receiver)), new NameValue("0 <= start <= end <= Length"),
                 RefinementFindings.Case(null));
         }

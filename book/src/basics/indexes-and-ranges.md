@@ -143,9 +143,11 @@ An index-from-end expression is a first-class value of type `Index`, and a range
 Index-from-end access requires a countable, indexable receiver, and range slicing requires a sliceable receiver:
 
 - **Indexable** types expose a length (`Length` or `Count`) and an integer indexer: arrays, `Span<T>`, `ReadOnlySpan<T>`, `string`, and `List<T>`.
-- **Sliceable** types produce a contiguous sub-sequence from a range: arrays, `Span<T>`, `ReadOnlySpan<T>`, `string`, and any countable type exposing a `Range` indexer or a `Slice(int, int)` method.
+- **Sliceable** types accept a `Range` in brackets. Mist supplies slicing for arrays, spans, and strings. A Mist-defined type supplies a `this[Range range]` indexer. For imported .NET types, Mist also recognizes the C# pattern of an accessible `Length` or `Count` and a compatible `Slice(int start, int length)` method.
 
-A type of your own becomes sliceable the way it does in C#. A range is handed whole to an indexer that takes a `Range`; failing one, it reaches a `Slice(int, int)` instance method as the start and the length, decoded against the type's `Length` (or `Count`, when it has no `Length`). The slice's type is whatever that indexer or method returns, and a list pattern's slice goes through the same member. Both routes need the count, and the count, the indexer and `Slice` must all be accessible where the slice is written.
+An explicit range indexer receives the range whole. Its body can call `range.GetOffsetAndLength(length)` to validate and decode it. `Range.Start` and `Range.End` give the individual `Index` endpoints. A list pattern that captures a slice uses the same slicing member and needs the receiver's count for matching.
+
+For arrays, spans, and strings, Mist requires proof of `0 <= start <= end <= Length`. A guard can establish those bounds. For an opaque range, a successful `range.GetOffsetAndLength(receiver.Length)` call establishes the proof for that range and length. The call throws if the range is invalid.
 
 {{#tabs }}
 {{#tab name="Mist" }}

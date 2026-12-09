@@ -1,3 +1,6 @@
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
 namespace Mist.ProgramModel.Model.Members;
 
 /// <summary>
@@ -7,4 +10,9 @@ namespace Mist.ProgramModel.Model.Members;
 /// <see cref="Indexer"/> and <see cref="Method"/> is set, and a range written into a Range indexer is an
 /// ordinary indexer access instead, the count taking no part in it.
 /// </summary>
-internal sealed record CountedSlice(Property Count, Indexer? Indexer, Method? Method);
+internal sealed record CountedSlice(Property Count, Indexer? Indexer, Method? Method)
+{
+    public PropertyResult? CountLookup { get; init; }
+
+    public IReadOnlyList<ConstructedType>? MethodPath { get; init; }
+}

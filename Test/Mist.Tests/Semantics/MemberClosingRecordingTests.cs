@@ -132,8 +132,8 @@ public sealed class MemberClosingRecordingTests
     {
         f.Register(f.Built.Type("Range"));
         var count = AddProperty("Count", Integer);
-        var slice = DeclarationFragments.Method(owner, "Slice", receiver);
-        slice.ParametersList.AddRange([new Parameter("start", Integer), new Parameter("length", Integer)]);
+        var projected = BindingFragments.ProjectedSlice(owner, count, f.Built.Type("Range"), receiver, Integer);
+        var slice = projected.ProjectedSlice!.Method!;
         _ = f.Local("receiver", receiver);
         _ = f.Local("range", f.Built.Type("Range"));
         var suffix = BindingFragments.At<IndexSuffixPostfixSuffixNode>();

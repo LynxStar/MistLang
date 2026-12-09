@@ -88,6 +88,11 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             _ = programModel.RegisterType(shell);
         }
 
+        foreach(var type in shells.Values.OfType<MemberType>())
+        {
+            RangeIndexerProjector.Project(type, wellKnownTypes["System.Range"], wellKnownTypes["System.Int32"], programModel.TypeInterner);
+        }
+
         // Runs after every type is registered so receiver types resolve.
         ExtensionProjector.ProjectExtensions(clrTypes, resolver, programModel);
     }

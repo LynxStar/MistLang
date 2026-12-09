@@ -2,7 +2,6 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -11,20 +10,17 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// A range into a countable user type selects its Range indexer, or failing one its Slice(int, int), and a list
-// pattern's slice does the same. Asserted on the model: the emitted receiver[range] is lowered by Roslyn, so a
-// program that runs cannot say which member Mist recorded for the rules that judge the call.
+// A projected slice records the backing CLR members so every analysis rule sees the same operation.
 [Trait("Tier", "2")]
 public sealed class UserSliceBindingTests
 {
     private const string NotSliceable = "MIST0353";
 
     [Fact]
-    public void ARangeIndexerOfACountedReceiverIsTheSelectedAccess()
+    public void ARangeIndexerNeedsNoCountForBracketAccess()
     {
         var f = new Fixture();
         var spans = f.Type("Spans");
-        _ = DeclareCount(spans, "Length", f.Int32);
         _ = DeclareIndexer(spans, f.Int32, f.Int32);
         var ranged = DeclareIndexer(spans, f.Range, f.String);
 
@@ -57,13 +53,13 @@ public sealed class UserSliceBindingTests
     }
 
     [Fact]
-    public void SliceIsReachedWhenNoIndexerTakesTheRange()
+    public void TheProjectedIndexerSuppliesTheBackingSliceWhenTheIntegerIndexerDoesNotApply()
     {
         var f = new Fixture();
         var cuts = f.Type("Cuts");
         var count = DeclareCount(cuts, "Count", f.Int32);
         _ = DeclareIndexer(cuts, f.Int32, f.Int32);
-        var slice = DeclareSlice(cuts, f.String, f.Int32, f.Int32);
+        var indexer = BindingFragments.ProjectedSlice(cuts, count, f.Range, f.String, f.Int32);
 
         var sliced = Assert.IsType<IndexExpression>(f.Slice(cuts));
 
@@ -71,7 +67,7 @@ public sealed class UserSliceBindingTests
         Assert.Null(sliced.Indexer);
         Assert.Null(sliced.ParameterType);
         Assert.Same(f.String, sliced.Type);
-        Assert.Equal(new CountedSlice(count, null, slice), sliced.Slice);
+        Assert.Same(indexer.ProjectedSlice, sliced.Slice);
     }
 
     [Fact]
@@ -81,8 +77,8 @@ public sealed class UserSliceBindingTests
         var seq = f.Type("Seq");
         var element = new TypeParameter("T", 0, seq.Scope, seq);
         seq.TypeParametersList.Add(element);
-        _ = DeclareCount(seq, "Length", f.Int32);
-        _ = DeclareSlice(seq, f.Built.Interner.GetOrCreateConstructedType(seq, [element]), f.Int32, f.Int32);
+        var length = DeclareCount(seq, "Length", f.Int32);
+        _ = BindingFragments.ProjectedSlice(seq, length, f.Range, f.Built.Interner.GetOrCreateConstructedType(seq, [element]), f.Int32);
         var ofText = f.Built.Interner.GetOrCreateConstructedType(seq, [f.String]);
 
         var sliced = Assert.IsType<IndexExpression>(f.Slice(ofText));
@@ -98,7 +94,7 @@ public sealed class UserSliceBindingTests
         var both = f.Type("Both");
         var length = DeclareCount(both, "Length", f.Int32);
         _ = DeclareCount(both, "Count", f.Int32);
-        _ = DeclareSlice(both, f.Int32, f.Int32, f.Int32);
+        _ = BindingFragments.ProjectedSlice(both, length, f.Range, f.Int32, f.Int32);
         var ranged = DeclareIndexer(both, f.Range, f.String);
 
         var sliced = Assert.IsType<IndexExpression>(f.Slice(both));
@@ -109,16 +105,10 @@ public sealed class UserSliceBindingTests
     }
 
     [Theory]
-    [InlineData("range-indexer-without-a-count")]
+    [InlineData("mist-slice-with-count")]
     [InlineData("slice-without-a-count")]
     [InlineData("long-count")]
     [InlineData("count-without-a-getter")]
-    [InlineData("slice-of-longs")]
-    [InlineData("slice-of-one")]
-    [InlineData("slice-of-three")]
-    [InlineData("static-slice")]
-    [InlineData("generic-slice")]
-    [InlineData("ref-slice")]
     [InlineData("int-indexer-alone")]
     public void AReceiverOutsideBothProtocolsIsRefusedOnce_AndItsFailureIsSpoken(string shape)
     {
@@ -141,12 +131,12 @@ public sealed class UserSliceBindingTests
         var cuts = f.Type("Cuts");
         var count = DeclareCount(cuts, "Count", f.Int32);
         _ = DeclareIndexer(cuts, f.Int32, f.Int32);
-        var slice = DeclareSlice(cuts, f.String, f.Int32, f.Int32);
+        var indexer = BindingFragments.ProjectedSlice(cuts, count, f.Range, f.String, f.Int32);
 
         var bound = f.Match(cuts, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("middle")), Patterns.Element(Patterns.Var("last")));
 
         Assert.Empty(f.Errors());
-        Assert.Equal(new CountedSlice(count, null, slice), bound.Slice);
+        Assert.Same(indexer.ProjectedSlice, bound.Slice);
         Assert.NotNull(bound.Reads);
         Assert.Same(f.String, bound.Elements[1].ScrutineeType);
         Assert.Same(f.String, f.Fragments.Scope.Locals["middle"].Type);
@@ -185,12 +175,12 @@ public sealed class UserSliceBindingTests
     }
 
     [Fact]
-    public void AListPatternSliceOfAnUncountedReceiverIsRefused_ThoughItHasASlice()
+    public void AListPatternSliceOfAnUncountedReceiverIsRefused_ThoughItHasARangeIndexer()
     {
         var f = new Fixture();
         var rows = f.Type("Rows");
         _ = DeclareIndexer(rows, f.Int32, f.Int32);
-        _ = DeclareSlice(rows, f.String, f.Int32, f.Int32);
+        _ = DeclareIndexer(rows, f.Range, f.String);
 
         var bound = f.Match(rows, Patterns.Element(Patterns.Var("first")), Patterns.Slice(Patterns.Var("rest")));
 
@@ -218,7 +208,7 @@ public sealed class UserSliceBindingTests
 
         if(refusal == "two-slices")
         {
-            _ = DeclareSlice(rows, f.String, f.Int32, f.Int32);
+            _ = DeclareIndexer(rows, f.Range, f.String);
         }
 
         var bound = refusal == "two-slices"
@@ -234,7 +224,7 @@ public sealed class UserSliceBindingTests
 
     private static void Declare(Fixture f, ClassType receiver, string shape)
     {
-        var counted = shape is not ("range-indexer-without-a-count" or "slice-without-a-count" or "long-count" or "count-without-a-getter");
+        var counted = shape is not ("slice-without-a-count" or "long-count" or "count-without-a-getter");
 
         if(counted)
         {
@@ -243,8 +233,8 @@ public sealed class UserSliceBindingTests
 
         switch(shape)
         {
-            case "range-indexer-without-a-count":
-                _ = DeclareIndexer(receiver, f.Range, f.Int32);
+            case "mist-slice-with-count":
+                _ = DeclareSlice(receiver, f.Int32, f.Int32, f.Int32);
                 break;
             case "slice-without-a-count":
                 _ = DeclareSlice(receiver, f.Int32, f.Int32, f.Int32);
@@ -260,30 +250,6 @@ public sealed class UserSliceBindingTests
                     Setter = new PropertyAccessor { IsAuto = true },
                 });
                 _ = DeclareSlice(receiver, f.Int32, f.Int32, f.Int32);
-                break;
-            case "slice-of-longs":
-                _ = DeclareSlice(receiver, f.Int32, f.Built.Type("Int64"), f.Built.Type("Int64"));
-                break;
-            case "slice-of-one":
-                _ = DeclareSlice(receiver, f.Int32, f.Int32);
-                break;
-            case "slice-of-three":
-                _ = DeclareSlice(receiver, f.Int32, f.Int32, f.Int32, f.Int32);
-                break;
-            case "static-slice":
-                receiver.MethodsList.Add(new Method(
-                    "Slice", f.Int32, [new Parameter("start", f.Int32), new Parameter("length", f.Int32)], DeclarationFragments.Public with { IsStatic = true })
-                {
-                    DeclaringType = receiver,
-                    Scope = receiver.Scope,
-                });
-                break;
-            case "generic-slice":
-                _ = BindingFragments.Parameter(DeclareSlice(receiver, f.Int32, f.Int32, f.Int32), "T");
-                break;
-            case "ref-slice":
-                var slice = DeclareSlice(receiver, f.Int32, f.Int32, f.Int32);
-                slice.ParametersList[1] = new Parameter("length", f.Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
                 break;
             case "int-indexer-alone":
                 _ = DeclareIndexer(receiver, f.Int32, f.Int32);

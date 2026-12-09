@@ -24,6 +24,8 @@ internal class Method(
 
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 
+    public bool IsProjectedRangeSlice { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>

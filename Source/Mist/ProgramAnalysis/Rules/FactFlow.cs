@@ -99,7 +99,8 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 }
 
                 var term = reading.Read(ref state, expression);
-                return state with { Results = state.Results.SetItem(expression, term) };
+                state = state with { Results = state.Results.SetItem(expression, term) };
+                return RangeProof.AfterEvaluation(state, expression, reading);
 
             default:
                 return state;
@@ -287,7 +288,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             Length = Length(state, expression, lifted),
             Slice = Range(state, expression, lifted),
             IndexValue = RangeBound.IsIndex(target) ? RangeKnowledge.Index(state, expression, lifted) : null,
-            RefusedSlice = Refused(state, expression, lifted),
+            RefusedSlice = Refused(state, expression, lifted, reading),
         };
     }
 

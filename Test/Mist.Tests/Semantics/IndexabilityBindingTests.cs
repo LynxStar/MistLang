@@ -41,14 +41,14 @@ public sealed class IndexabilityBindingTests
         pair.TypeParametersList.Add(new TypeParameter("A", 0, pair.Scope, pair));
         pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair));
         var count = DeclareCount(pair, f.Int32);
-        var slice = BindingFragments.Member(pair, "Slice", f.String, f.Int32, f.Int32);
+        var indexer = BindingFragments.ProjectedSlice(pair, count, f.Built.Type("Range"), f.String, f.Int32);
         var constructed = f.Built.Interner.GetOrCreateConstructedType(pair, [f.String, f.Int32]);
 
         var sliced = Assert.IsType<IndexExpression>(f.Access(constructed, "window"));
 
         Assert.Empty(f.Errors());
         Assert.Same(f.String, sliced.Type);
-        Assert.Equal(new CountedSlice(count, null, slice), sliced.Slice);
+        Assert.Same(indexer.ProjectedSlice, sliced.Slice);
     }
 
     [Fact]
@@ -57,13 +57,13 @@ public sealed class IndexabilityBindingTests
         var f = new Fixture();
         var cuts = f.Type("Cuts");
         var count = DeclareCount(cuts, HandBuiltModel.Refined(f.Int32, "Natural"));
-        var slice = BindingFragments.Member(cuts, "Slice", f.String, f.Int32, f.Int32);
+        var indexer = BindingFragments.ProjectedSlice(cuts, count, f.Built.Type("Range"), f.String, f.Int32);
 
         var sliced = Assert.IsType<IndexExpression>(f.Access(cuts, "window"));
 
         Assert.Empty(f.Errors());
         Assert.Same(f.String, sliced.Type);
-        Assert.Equal(new CountedSlice(count, null, slice), sliced.Slice);
+        Assert.Same(indexer.ProjectedSlice, sliced.Slice);
     }
 
     [Fact]
@@ -72,13 +72,13 @@ public sealed class IndexabilityBindingTests
         var f = new Fixture();
         var cuts = f.Type("Cuts");
         var count = DeclareCount(cuts, f.Int32);
-        var slice = BindingFragments.Member(cuts, "Slice", f.String, f.Int32, f.Int32);
+        var indexer = BindingFragments.ProjectedSlice(cuts, count, f.Built.Type("Range"), f.String, f.Int32);
 
         var sliced = Assert.IsType<IndexExpression>(f.Access(HandBuiltModel.Refined(cuts, "NonEmpty"), "window"));
 
         Assert.Empty(f.Errors());
         Assert.Same(f.String, sliced.Type);
-        Assert.Equal(new CountedSlice(count, null, slice), sliced.Slice);
+        Assert.Same(indexer.ProjectedSlice, sliced.Slice);
     }
 
     [Fact]

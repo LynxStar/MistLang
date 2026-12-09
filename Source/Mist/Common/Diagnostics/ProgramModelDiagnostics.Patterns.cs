@@ -93,8 +93,8 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic ReceiverNotSliceable = new(
         DiagnosticNumber.Mint("MIST0353"),
         Title: "Receiver not sliceable",
-        Template: "'{type}' cannot be sliced by a range. A sub-sequence comes from an array, a span or a string, or from a type with an int Length or Count and either a Range indexer or a Slice(int, int) method.",
-        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Slice an array, span or string, or give the type an int Length or Count together with a Range indexer or a Slice(int, int) method.",
+        Template: "'{type}' cannot be sliced by a range. Use an array, a span, a string, a Range indexer, or a compatible CLR slicing member.",
+        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Define a Range indexer on a Mist type. A CLR type can supply a Range indexer or a compatible Length or Count and Slice method.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

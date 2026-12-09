@@ -79,27 +79,29 @@ internal static class Indexability
     /// A call's candidates walk the inheritance chain through the scope tree; an index has no name to
     /// look up, so the walk is here.
     /// </summary>
-    public static IReadOnlyList<Indexer> Indexers(IMistType receiverType)
+    public static IReadOnlyList<Indexer> Indexers(IMistType receiverType, bool includeProjectedRange = false)
     {
-        return Reachable(receiverType).ConvertAll(reached => reached.Indexer);
+        return Reachable(receiverType, includeProjectedRange).ConvertAll(reached => reached.Indexer);
     }
 
-    private static List<(Indexer Indexer, IReadOnlyList<ConstructedType> Path)> Reachable(IMistType receiverType)
+    private static List<(Indexer Indexer, IReadOnlyList<ConstructedType> Path)> Reachable(
+        IMistType receiverType, bool includeProjectedRange)
     {
         var found = new List<(Indexer, IReadOnlyList<ConstructedType>)>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var pending = new Queue<(IMistType Type, IReadOnlyList<ConstructedType> Path)>();
-        pending.Enqueue((receiverType, []));
+        var pending = new Queue<(IMistType Type, IReadOnlyList<ConstructedType> Path, bool IncludeProjection)>();
+        pending.Enqueue((includeProjectedRange ? Unwrapped(receiverType) : receiverType, [], includeProjectedRange));
 
         while(pending.Count > 0)
         {
-            var (type, path) = pending.Dequeue();
+            var (type, path, includeProjection) = pending.Dequeue();
 
             if(type is TypeParameter parameter && seen.Add(parameter))
             {
                 foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
                 {
-                    pending.Enqueue((constraint.ConstraintType, constraint.ConstraintType is ConstructedType bound ? [.. path, bound] : path));
+                    pending.Enqueue((constraint.ConstraintType,
+                        constraint.ConstraintType is ConstructedType bound ? [.. path, bound] : path, includeProjection));
                 }
 
                 continue;
@@ -115,9 +117,14 @@ internal static class Indexability
                 found.Add((indexer, path));
             }
 
+            if(includeProjection && member.ProjectedRangeIndexer is { } range)
+            {
+                found.Add((range, path));
+            }
+
             foreach(var inherited in Bases(member))
             {
-                pending.Enqueue((inherited, inherited is ConstructedType constructed ? [.. path, constructed] : path));
+                pending.Enqueue((inherited, inherited is ConstructedType constructed ? [.. path, constructed] : path, false));
             }
         }
 
@@ -145,22 +152,34 @@ internal static class Indexability
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context)
     {
-        var constructed = receiverType as ConstructedType;
+        var isRange = IsRange(index.Type);
+        var constructed = (isRange ? Unwrapped(receiverType) : receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
-        var paths = Paths(receiverType);
-        var choice = OverloadResolution.Select(indexers, [index], constructed, null, interner, null, paths);
+        var paths = Paths(receiverType, isRange);
+        var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
+        var choice = OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths);
+
+        if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
+        {
+            var projected = indexers.Where(candidate => candidate.ProjectedSlice is not null).ToList();
+            if(projected.Count > 0)
+            {
+                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths);
+            }
+        }
 
         return choice.Selected is null && IsIndex(index.Type)
-            ? OverloadResolution.Select(indexers, [Position(index.Node, context)], constructed, null, interner, null, paths)
+            ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths)
             : choice
             ;
     }
 
-    private static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(IMistType receiverType)
+    private static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(
+        IMistType receiverType, bool includeProjectedRange)
     {
         var paths = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
 
-        foreach(var (indexer, path) in Reachable(receiverType).Where(reached => reached.Path.Count > 0))
+        foreach(var (indexer, path) in Reachable(receiverType, includeProjectedRange).Where(reached => reached.Path.Count > 0))
         {
             paths[indexer] = path;
         }
@@ -202,44 +221,36 @@ internal static class Indexability
     {
         var range = new DefaultExpression(node, context.Resolver.LookupWellKnown(WellKnownTypes.Range));
 
-        if(Indexers(receiverType) is { Count: > 0 } indexers
-            && Select(indexers, receiverType, range, context) is { Selected: { Modifiers.IsIntrinsic: false } indexer } choice
-            && Takes(choice, range.Type, context))
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordMember(indexer.Scope, choice.Substitution, node, scope);
-            return (IndexerType(indexer, choice.Substitution, context), new CountedSlice(count, indexer, null));
-        }
+        var candidates = Indexers(receiverType, includeProjectedRange: true);
 
-        if(SelectSlice(receiverType, node, context) is { Selected: { } method } sliced)
-        {
-            context.ProgramModel.ConstructorConstraintClosures.RecordMember(method.Scope, sliced.Substitution, node, scope);
-            return (SliceResult(method, sliced.Substitution, context), new CountedSlice(count, null, method));
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// C#'s implicit range support calls a Slice only if it is an instance method of no type parameters
-    /// whose two parameters are int values, so the candidates are narrowed to that shape first.
-    /// </summary>
-    public static OverloadChoice<Method>? SelectSlice(IMistType receiverType, Storm.Runtime.SyntaxNode node, BuilderContext context)
-    {
-        if(Declaring(receiverType) is not { } declaring
-            || TypeMemberLookup.Find(declaring, LookupRequest.Member(SliceName, MemberVisibility.InstanceOnly, null)) is not MethodGroupResult group)
+        if(Select(candidates, receiverType, range, context) is not { Selected: { Modifiers.IsIntrinsic: false } indexer } choice
+            || !Takes(choice, range.Type, context))
         {
             return null;
         }
 
-        var shaped = group.Methods.Where(IsSliceShape).ToList();
-        var position = Position(node, context);
-
-        return shaped.Count == 0
-            ? null
-            : OverloadResolution.Select(shaped, [position, position], Unwrapped(receiverType) as ConstructedType, [], context.ProgramModel.TypeInterner, paths: group.Paths);
+        RecordIndexer(indexer, choice.Substitution, node, scope, context, recordCount: false);
+        return (IndexerType(indexer, choice.Substitution, context), indexer.ProjectedSlice ?? new CountedSlice(count, indexer, null));
     }
 
-    private const string SliceName = "Slice";
+    public static void RecordIndexer(
+        Indexer indexer, TypeSubstitution closing, Storm.Runtime.SyntaxNode node, Scope scope, BuilderContext context, bool recordCount)
+    {
+        var registry = context.ProgramModel.ConstructorConstraintClosures;
+        if(indexer.ProjectedSlice is not { Method: { } method } projected)
+        {
+            registry.RecordMember(indexer.Scope, closing, node, scope);
+            return;
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        if(recordCount && projected.CountLookup is { } count)
+        {
+            registry.RecordStorageMember(count, closing.ThroughPath(count.BaseConstructions, interner), node, scope);
+        }
+
+        registry.RecordMember(method.Scope, closing.ThroughPath(projected.MethodPath, interner), node, scope);
+    }
 
     public static bool Takes(OverloadChoice<Indexer>? choice, IMistType argumentType, BuilderContext context)
     {
@@ -254,27 +265,6 @@ internal static class Indexability
 
         return (IsInt(argumentType) && IsIndex(slot))
             || ConversionClassifier.Classify(argumentType, slot, interner) is not (ConversionKind.None or ConversionKind.Explicit);
-    }
-
-    private static bool IsSliceShape(Method method)
-    {
-        return method is { TypeParametersList.Count: 0, ParametersList: [var start, var length] }
-            && IsIntValue(start)
-            && IsIntValue(length);
-    }
-
-    private static bool IsIntValue(Parameter parameter)
-    {
-        return parameter is { IsFlattened: false, Modifier: { IsRef: false, Direction: ByRefDirection.None } } && IsInt(parameter.Type);
-    }
-
-    public static IMistType SliceResult(Method slice, TypeSubstitution substitution, BuilderContext context)
-    {
-        return ClrInboundLifting.Close(
-            slice.Modifiers,
-            substitution.Apply(slice.ReturnType, context.ProgramModel.TypeInterner),
-            context.Resolver.LookupWellKnown(WellKnownTypes.Void),
-            context.ProgramModel.TypeInterner);
     }
 
     private static IMistType Unwrapped(IMistType receiverType)

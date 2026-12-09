@@ -266,12 +266,12 @@ public sealed class RangeCaptureDecisionTests
     }
 
     [Theory]
-    [InlineData(3, true, 1, true, 1, null)]
+    [InlineData(3, true, 1, true, 1, "MIST0275")]
     [InlineData(-1, true, 0, true, null, "MIST0274")]
     [InlineData(0, true, 0, true, null, null)]
     [InlineData(1, false, 1, true, 0, "MIST0275")]
-    [InlineData(0, false, 3, false, 2, null)]
-    public void AnUnknownReceiver_UsesRuntimeEndpointChecksAndOnlySoundLengthInference(int start, bool backStart, int end, bool backEnd, int? last, string? id)
+    [InlineData(0, false, 3, false, 2, "MIST0275")]
+    public void AnUnknownReceiver_RequiresProofOfBothEndpoints(int start, bool backStart, int end, bool backEnd, int? last, string? id)
     {
         var r = new RangeFlowBody();
         var numbers = Local(r.Values.Sequence(), "unknown");

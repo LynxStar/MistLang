@@ -72,9 +72,8 @@ internal sealed partial class FactFlow
     {
         return index switch
         {
-            RangeExpression range => RangeKnowledge.Range(state, range, lifted),
             LocalReferenceExpression local when state.TryGetValue(local.Local, out var known) => known.Slice,
-            _ => null,
+            _ => RangeKnowledge.Range(state, index, lifted),
         };
     }
 
@@ -83,17 +82,17 @@ internal sealed partial class FactFlow
         return Lengths.Of(expression, held => Held(state, held), range => Range(state, range, lifted));
     }
 
-    public static bool Refused(FactState state, Expression expression, LiftedReturns? lifted = null)
+    public static bool Refused(FactState state, Expression expression, LiftedReturns lifted, FactReading reader)
     {
         return expression switch
         {
-            ImplicitConversionExpression conversion => Refused(state, conversion.Operand, lifted),
-            CloneExpression clone => Refused(state, clone.Source, lifted),
+            ImplicitConversionExpression conversion => Refused(state, conversion.Operand, lifted, reader),
+            CloneExpression clone => Refused(state, clone.Source, lifted, reader),
             LocalReferenceExpression local => state.TryGetValue(local.Local, out var known) && known.RefusedSlice,
             FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult }
                 => Holder(expression) is { } field && state.TryGetValue(field, out var held) && held.RefusedSlice,
-            IndexExpression slice when Lengths.IsRangeSlice(slice) => Refused(state, slice.Receiver, lifted)
-                || (Range(state, slice.Index, lifted) is { } range && Lengths.SafetyOf(range, Length(state, slice.Receiver, lifted)) == RangeSafety.Violated),
+            IndexExpression slice when Lengths.IsRangeSlice(slice) => Refused(state, slice.Receiver, lifted, reader)
+                || RangeProof.Judge(state, slice, lifted, reader) != RangeSafety.Proven,
             _ => false,
         };
     }

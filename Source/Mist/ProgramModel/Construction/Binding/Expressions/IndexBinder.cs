@@ -12,10 +12,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// <c>a[x]</c> yields an element or a sub-sequence depending on what <c>x</c> IS, so the receiver alone
 /// cannot type it. An element access into a receiver that declares indexers selects one by the index, as
 /// a call selects a method by its arguments, and is refused as a call is when none or several could take
-/// it. A range
-/// into a countable user type selects its Range indexer the same way and, failing one, reaches its
-/// Slice(int, int) as C#'s implicit range support does, which is what lets the emitted access stay
-/// <c>receiver[range]</c>.
+/// it. A range uses the same selection, with an indexer supplied by CLR projection when the
+/// receiver supports C#'s implicit range protocol.
 /// </summary>
 internal static class IndexBinder
 {
@@ -36,15 +34,14 @@ internal static class IndexBinder
             return new IndexExpression(node, receiver, index, sliced);
         }
 
-        var indexers = Indexability.Indexers(receiver.Type);
+        var indexers = Indexability.Indexers(receiver.Type, includeProjectedRange: isRange);
         var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context);
-        var indexerTakesRange = choice is { Ambiguous.Count: > 0 }
-            || (Indexability.Takes(choice, index.Type, context) && Indexability.Count(receiver.Type) is not null);
+        var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
 
         if(isRange && !indexerTakesRange)
         {
-            return BindSlice(node, receiver, index, ctx, context);
+            return RefuseSlice(node, receiver, index, context);
         }
 
         if(choice is null)
@@ -91,8 +88,14 @@ internal static class IndexBinder
             return new ErrorExpression(node, [receiver, index]);
         }
 
-        context.ProgramModel.ConstructorConstraintClosures.RecordMember(selected.Scope, choice.Substitution, node, ctx.Scope);
+        Indexability.RecordIndexer(selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
         var type = Indexability.ArrayElement(receiver.Type) ?? Indexability.IndexerType(selected, choice.Substitution, context);
+        if(selected.ProjectedSlice is { Method: { } method } projected)
+        {
+            context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, method);
+            return new IndexExpression(node, receiver, index, type) { Slice = projected };
+        }
+
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
         CountedIndexer? fromEnd = null;
@@ -127,22 +130,9 @@ internal static class IndexBinder
             ProjectedWithholding.Frames(receiverType, "Item"), DiagnosticSnapshot.Type(receiverType));
     }
 
-    private static Expression BindSlice(
-        IndexSuffixPostfixSuffixNode node, Expression receiver, Expression index, BindingContext ctx, BuilderContext context)
+    private static Expression RefuseSlice(
+        IndexSuffixPostfixSuffixNode node, Expression receiver, Expression index, BuilderContext context)
     {
-        if(Indexability.Count(receiver.Type) is { Property: var count } found
-            && Indexability.SelectSlice(receiver.Type, node, context) is { Selected: { } slice } choice)
-        {
-            Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
-            context.ProgramModel.ConstructorConstraintClosures.RecordMember(slice.Scope, choice.Substitution, node, ctx.Scope);
-            context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, slice);
-
-            return new IndexExpression(node, receiver, index, Indexability.SliceResult(slice, choice.Substitution, context))
-            {
-                Slice = new CountedSlice(count, null, slice),
-            };
-        }
-
         if(FailureDependency.NeedsAnalysis(receiver) || FailureDependency.NeedsAnalysis(index))
         {
             var pending = context.Diagnostics.Withhold(() => ReportNotSliceable(receiver.Type, node, context));

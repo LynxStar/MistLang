@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,6 +11,8 @@ namespace Mist.ProgramAnalysis.Refinements;
 // Captured offsets never read their symbols again; identity distinguishes non-exact bound descriptors at joins.
 internal sealed record RangeBound(Admitted Values, object? Symbol, bool FromEnd)
 {
+    public Term? Snapshot { get; init; }
+
     public static RangeBound? Of(Expression expression, Func<Expression, Admitted?>? captured = null, Func<Expression, RangeBound?>? indexes = null, Func<Expression, RangeBound?>? lengths = null)
     {
         if(expression is CloneExpression clone)

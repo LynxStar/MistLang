@@ -52,7 +52,7 @@ Element access itself does not need new syntax: the grammar's existing `IndexSuf
 
 5. **The array-only list-pattern check is broadened, not replaced.** The existing `MIST_TC_0054 (historical)` check that requires a list-pattern scrutinee to be an array is generalized to accept any indexable/sliceable receiver (arrays, `Span<T>`/`ReadOnlySpan<T>`, `string`, `List<T>`, and the countable-plus-sliceable shape). The descriptor is repurposed (same ID, broadened message).
 
-6. **Emission relies on native C# lowering.** Mist emits `^(operand)`, `start..end`, and `receiver[arg]` directly and lets the C# compiler perform its built-in Index/Range lowering for arrays, spans, and strings. An explicit `Slice(int, int)` fallback is designed for the narrow case where a Mist-sliceable receiver is not covered by C#'s implicit range support.
+6. **Emission relies on native C# lowering.** Mist emits `^(operand)`, `start..end`, and `receiver[arg]` directly and lets the C# compiler perform its built-in Index/Range lowering for arrays, spans, and strings. CLR projection recognizes C# implicit range support; Mist-defined types declare a Range indexer.
 
 7. **`Range` is reserved for the language slice type.** Pre-existing user-defined types named `Range` are renamed (Requirement 18) so surfacing `Standard.Range` (= `System.Range`) creates no ambiguity. Method declarations named `Range` and attribute uses `[Range(...)]` are left alone, because they occupy separate declaration/resolution spaces.
 
@@ -322,15 +322,15 @@ Consistent with the existing split (the builder assigns element-access result ty
 | `Standard.Range` | array `T[]` | same `T[]` | 8.2 |
 | `Standard.Range` | `Span<T>` / `ReadOnlySpan<T>` | same span type | 8.3 |
 | `Standard.Range` | `string` | `string` | 8.4 |
-| `Standard.Range` | countable + `Range` indexer / `Slice(int,int)` | that member's declared slice-result type | 8.5 |
+| `Standard.Range` | declared `Range` indexer or projected CLR slice | that member's declared slice-result type | 8.5 |
 | integer | (existing behavior) | receiver element type | — |
 
 New shared type predicates (placed alongside the existing type utilities used by `CheckIndexSuffix`):
 
 - `IsCountableType(IType)` — exposes an `int` `Length` or `int` `Count`.
 - `IsIndexableType(IType)` — countable and exposes an `int`-argument indexer: arrays, `Span<T>`, `ReadOnlySpan<T>`, `string`, `List<T>`, and countable types with an `int` indexer.
-- `IsSliceableType(IType)` — countable and produces a contiguous sub-sequence via a `Range`-accepting indexer or a `Slice(int, int)` method: arrays, `Span<T>`, `ReadOnlySpan<T>`, `string`, plus the general countable-plus-sliceable shape.
-- `TryGetElementType(IType, out IType)` / `TryGetSliceResultType(IType, out IType)` — array slice result is the same array type; span slice result is the same span type; string slice result is `string`; otherwise the declared return type of the `Range` indexer or `Slice(int, int)` method.
+- `IsSliceableType(IType)` — supports a built-in slice, a declared Range indexer, or the implicit range protocol projected from CLR metadata.
+- `TryGetElementType(IType, out IType)` / `TryGetSliceResultType(IType, out IType)` — array slice result is the same array type; span slice result is the same span type; string slice result is `string`; otherwise the declared return type of the `Range` indexer or projected CLR slice.
 
 #### 4c. Slice sub-pattern binding types
 
@@ -385,16 +385,9 @@ All new descriptors are registered through the same `TypeCheckDiagnostics` mecha
 
 Structurally unchanged: `{receiver}[{arg}]`. The argument emits as `^(k)` or `s..e` naturally, and the design relies on the C# compiler's built-in Index/Range lowering for arrays, spans, and strings (Req 11.3, 11.4). Array slicing therefore produces a new array (Req 10.5), span slicing produces a view (Req 10.6), and string slicing produces a new string (Req 10.7) — exactly as in hand-written C# 8.0.
 
-**`Slice(int, int)` fallback (Req 11.5).** C#'s *implicit range support* already lowers `receiver[range]` to `receiver.Slice(start, length)` for any type that exposes an `int` `Count`/`Length` and a `Slice(int, int)` method, so for the common case native emission suffices even when the type has no explicit `Range` indexer. The fallback is reserved for a receiver that Mist classifies as sliceable but that C# will **not** auto-lower (for example a slice member reachable only through an interface). In that case the emitter materializes the range explicitly:
+**Projected CLR slices (Req 11.5).** The ambient provider creates a read-only `this[Range]` for a compatible CLR `Length` or `Count` and `Slice(int, int)` pair. Ordinary indexer resolution prefers an applicable declared indexer and can then select the projected slot. The slot retains the CLR method and count property for analysis. The backend emits `receiver[range]` for Roslyn to lower, preserving evaluation order and conditional reads of the count.
 
-```csharp
-// Fallback shape (only when native C# range lowering does not apply):
-//   var __r = <range>;
-//   var (__off, __len) = __r.GetOffsetAndLength(<receiver>.Count);
-//   <receiver>.Slice(__off, __len)
-```
-
-The precise boundary between "native lowering applies" and "explicit fallback required" is recorded as an open design question (see the end of this document) to be resolved during implementation by inspecting the specific receiver type.
+**Built-in bounds.** Analysis decodes from-end endpoints relative to the receiver length and proves `0 <= start <= end <= Length`. A successful `Range.GetOffsetAndLength(length)` call validates an opaque range for that length. The proof belongs to the values that were validated, so replacing the range or using a different length requires its own proof.
 
 #### 6c. List and slice patterns (extend `EmitListPatternElement`)
 
@@ -600,7 +593,7 @@ Properties are grouped as parse/print (in-process), semantic/type (in-process), 
 
 ### Property 10: Range element-access result typing
 
-*For any* Sliceable_Type receiver and any `Standard.Range` argument, the Type_Checker SHALL accept the element access and set its Compile_Time_Type to: the same array type for an array receiver, the same span type for `Span<T>`/`ReadOnlySpan<T>`, `string` for a `string` receiver, and the declared slice-result type of the `Range` indexer or `Slice(int, int)` method otherwise.
+*For any* Sliceable_Type receiver and any `Standard.Range` argument, the Type_Checker SHALL accept the element access and set its Compile_Time_Type to: the same array type for an array receiver, the same span type for `Span<T>`/`ReadOnlySpan<T>`, `string` for a `string` receiver, and the declared slice-result type of the `Range` indexer or projected CLR slice otherwise.
 
 **Validates: Requirements 8.2, 8.3, 8.4, 8.5**
 

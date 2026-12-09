@@ -39,7 +39,7 @@ internal static class ConstraintSlotBridgeEmitter
                 var filler = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
                     && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
 
-                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source) || AsyncStructReceiver.NeedsCell(source))
+                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source))
                 {
                     continue;
                 }

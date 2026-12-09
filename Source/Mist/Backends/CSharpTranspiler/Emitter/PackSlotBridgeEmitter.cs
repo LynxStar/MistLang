@@ -52,12 +52,6 @@ internal static class PackSlotBridgeEmitter
                 if(bridged.Add(head))
                 {
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    if(AsyncStructReceiver.NeedsCell(source))
-                    {
-                        AsyncSlotDispatch.EmitBridge(head, writer);
-                        continue;
-                    }
-
                     var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
                     writer.WriteLine($"{head} => this.{IdentifierSpelling.Of(source.Name)}{typeParameters}({arguments}){completion};");
                 }

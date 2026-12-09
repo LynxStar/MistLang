@@ -265,7 +265,7 @@ public sealed class AsyncMemberMeetingTests
     [InlineData(true, false, false)]
     [InlineData(true, true, true)]
     [InlineData(true, false, true)]
-    public void OnlyDispatchThroughTheAbstractSlotOnTheWritingStructNeedsItsReceiverBridge(bool dispatch, bool structure, bool boxed)
+    public void OnlyConcreteCallsPassTheWritingStructByCell(bool dispatch, bool structure, bool boxed)
     {
         var (contract, slot, implementation) = WritingSlot();
         var node = HandBuiltModel.Node(37);
@@ -283,28 +283,32 @@ public sealed class AsyncMemberMeetingTests
         var body = boxed
             ? HandBuiltModel.Block(Declare(unused, Fresh(meter)), Declare(erased, initial), Run(test), Run(call))
             : HandBuiltModel.Block(Declare(local, initial), Run(call));
-        f.Sink.MethodsList.Add(f.Function("Use", body));
+        var use = f.Function("Use", body);
+        f.Sink.MethodsList.Add(use);
+
+        AssertSlotUse(use, dispatch ? "receiver.Bump();" : "Meter.Bump(receiver)");
+    }
+
+    [Fact]
+    public void AbstractBridgeUsesTheInstanceEntryAndDirectCallsCanSupplyTheirOwnCell()
+    {
+        var (_, _, implementation) = WritingSlot();
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        MethodEmitter.Emit(implementation, false, writer, diagnostics, meter);
+        var emitted = true;
+        AsyncSlotBridgeEmitter.Emit(meter, writer, diagnostics, ref emitted);
 
-        Assert.Equal(dispatch && structure, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
-
-        if(dispatch && structure)
-        {
-            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
-            Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
-            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        }
-        else
-        {
-            Assert.Empty(diagnostics.ToImmutableArray());
-        }
+        var code = Result();
+        Assert.Contains("Bump(new global::System.Runtime.CompilerServices.StrongBox<Meter>(this))", code);
+        Assert.Contains("StrongBox<Meter> @this)", code);
+        Assert.Contains("void IBump.Bump() => this.Bump().GetAwaiter().GetResult();", code);
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    public void ErasedLocalUsesTheWritesReachingThePattern(bool writeMeter, bool conditional, bool refused)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AbstractCallsThroughReassignedLocalsKeepInstanceDispatch(bool writeMeter, bool conditional)
     {
         var (contract, slot, _) = WritingSlot();
         var other = HandBuiltModel.Class("Other");
@@ -315,13 +319,13 @@ public sealed class AsyncMemberMeetingTests
         var body = HandBuiltModel.Block(Declare(local, Fresh(meter)), update, PatternDispatch(Ref(local), contract, slot));
         f.Sink.MethodsList.Add(f.Function("Run", body));
 
-        AssertSlotUse(refused);
+        AssertSlotUse(f.Sink.MethodsList[^1], "view.Bump();");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ErasedArgumentsReachOnlyTheirOwnParameter(bool passMeter)
+    public void AbstractCallsThroughErasedParametersKeepInstanceDispatch(bool passMeter)
     {
         var (contract, slot, _) = WritingSlot();
         var other = HandBuiltModel.Class("Other");
@@ -333,13 +337,37 @@ public sealed class AsyncMemberMeetingTests
         var body = HandBuiltModel.Block(Run(f.Call(hold, Fresh(meter))), Run(f.Call(use, Fresh(passMeter ? meter : other))));
         f.Sink.MethodsList.AddRange([hold, use, f.Function("Run", body)]);
 
-        AssertSlotUse(passMeter);
+        AssertSlotUse(use, "view.Bump();");
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void OverwrittenParameterKeepsItsIncomingValueOnlyOnTheUnassignedPath(bool conditional)
+    public void AbstractCallsThroughErasedReturnsKeepInstanceDispatch(bool examineMeter)
+    {
+        var (contract, slot, _) = WritingSlot();
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(contract);
+        var erased = UnknownType.Instance;
+        var item = new Parameter("item", erased);
+        var echo = new Method("Echo", erased, [item], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(Return(Ref(item))),
+        };
+        var first = f.Local("first", erased);
+        var second = f.Local("second", erased);
+        var body = HandBuiltModel.Block(Declare(first, f.Call(echo, Fresh(meter))), Declare(second, f.Call(echo, Fresh(other))),
+            PatternDispatch(Ref(examineMeter ? first : second), contract, slot));
+        f.Sink.MethodsList.AddRange([echo, f.Function("Run", body)]);
+
+        AssertSlotUse(f.Sink.MethodsList[^1], "view.Bump();");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AbstractCallsThroughOverwrittenParametersKeepInstanceDispatch(bool conditional)
     {
         var (contract, slot, _) = WritingSlot();
         var other = HandBuiltModel.Class("Other");
@@ -351,11 +379,11 @@ public sealed class AsyncMemberMeetingTests
         var use = f.Function("Use", HandBuiltModel.Block(update, PatternDispatch(Ref(item), contract, slot)), parameter);
         f.Sink.MethodsList.AddRange([use, f.Function("Run", HandBuiltModel.Block(Run(f.Call(use, Fresh(meter)))))]);
 
-        AssertSlotUse(conditional);
+        AssertSlotUse(use, "view.Bump();");
     }
 
     [Fact]
-    public void InheritedWritingAnswerIsRefusedAtTheChildConversion()
+    public void InheritedWritingAnswerKeepsTheOrdinaryConversion()
     {
         var (contract, _, _) = WritingSlot();
         var child = HandBuiltModel.Struct("Child");
@@ -365,7 +393,7 @@ public sealed class AsyncMemberMeetingTests
         var body = HandBuiltModel.Block(Declare(f.Local("view", contract), source));
         f.Sink.MethodsList.Add(f.Function("Run", body));
 
-        AssertSlotUse(true);
+        AssertSlotUse(f.Sink.MethodsList[^1], "view = source;");
     }
 
     [Fact]
@@ -470,20 +498,11 @@ public sealed class AsyncMemberMeetingTests
         return new IfStatement(test, HandBuiltModel.Block(Run(call)), null);
     }
 
-    private void AssertSlotUse(bool refused)
+    private void AssertSlotUse(Method use, string expected)
     {
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
-        Assert.Equal(refused, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
-        if(refused)
-        {
-            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
-            Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
-            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        }
-        else
-        {
-            Assert.Empty(diagnostics.ToImmutableArray());
-        }
+        BodyEmitter.EmitMethodBody(use, use.Body!, writer, diagnostics, owner: f.Sink);
+        Assert.Contains(expected, Result());
     }
 
     private Indexer MixedIndexer()

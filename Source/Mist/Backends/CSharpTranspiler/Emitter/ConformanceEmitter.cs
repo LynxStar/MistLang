@@ -52,20 +52,13 @@ internal static class ConformanceEmitter
             return;
         }
 
-        var signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-        if(AsyncStructReceiver.NeedsCell(mapping.Source))
-        {
-            AsyncSlotDispatch.EmitBridge(signature, writer);
-            return;
-        }
-
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
         var arguments = MethodEmitter.ForwardingArguments(slot, mapping.Source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";
         var completion = AsyncPromotion.IsPromoted(mapping.Source) ? ".GetAwaiter().GetResult()" : "";
 
         writer.WriteLine(
-            signature
+            MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}")
             + $" => {aliased}this.{IdentifierSpelling.Of(mapping.Source.Name)}{typeParams}({arguments}){completion};");
     }
 

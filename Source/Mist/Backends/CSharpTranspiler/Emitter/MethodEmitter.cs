@@ -36,6 +36,12 @@ internal static class MethodEmitter
         }
 
         var receiver = AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
+        if(receiver is not null && self is StructType structure && AsyncPromotion.Interner is { } interner
+            && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
+        {
+            EmitSlotReceiver(method, receiver, writer, diagnostics);
+        }
+
         var modifiers = MemberModifierEmitter.Emit(receiver is not null ? method.Modifiers with { IsStatic = true } : method.Modifiers, receiver is null && emitReadonly, fills)
             + (!fills && HidesObjectToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
@@ -66,6 +72,18 @@ internal static class MethodEmitter
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+    }
+
+    private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        // The slot preserves the receiver copy that a C# async struct method captures on entry.
+        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
+        ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
+        var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
+        var arguments = ForwardingArguments(method);
+        var tail = arguments.Length == 0 ? "" : ", " + arguments;
+        writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
+        writer.WriteBlankLine();
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)
@@ -106,6 +124,11 @@ internal static class MethodEmitter
     /// what a method's signature contains.
     /// </summary>
     internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null, IMistType? receiver = null)
+    {
+        return EmitSignature(method, diagnostics, out _, qualifiedName, receiver);
+    }
+
+    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -151,6 +174,7 @@ internal static class MethodEmitter
             parts.Add(parameters);
         }
 
+        callName = name + typeParams;
         return $"{returnType} {qualifiedName ?? name}{typeParams}({string.Join(", ", parts)})";
     }
 

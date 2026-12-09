@@ -138,8 +138,7 @@ internal sealed class CSharpEmitterV2
 
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
-        if(AsyncSlotDispatch.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics)
-            || AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
+        if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
         {
             return null;
         }

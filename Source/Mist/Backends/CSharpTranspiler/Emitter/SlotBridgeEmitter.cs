@@ -58,14 +58,10 @@ internal static class SlotBridgeEmitter
                 var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                var signature = $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))} {interfaceName}.{IdentifierSpelling.Of(method.Name)}({Parameters(method, substitution)})";
-                if(AsyncStructReceiver.NeedsCell(source))
-                {
-                    AsyncSlotDispatch.EmitBridge(signature, writer);
-                    continue;
-                }
-
-                writer.WriteLine($"{signature} => this.{IdentifierSpelling.Of(method.Name)}({Arguments(method)}){completion};");
+                writer.WriteLine(
+                    $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))}"
+                    + $" {interfaceName}.{IdentifierSpelling.Of(method.Name)}({Parameters(method, substitution)})"
+                    + $" => this.{IdentifierSpelling.Of(method.Name)}({Arguments(method)}){completion};");
             }
         }
     }

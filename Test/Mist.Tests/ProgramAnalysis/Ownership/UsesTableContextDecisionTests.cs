@@ -1,7 +1,10 @@
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -39,5 +42,22 @@ public sealed class UsesTableContextDecisionTests
         var scope = NestedFragments.With(UsesFragments.Ref(u.Local("h", n.Conn)), u.Local("c", n.Conn, Holder.Borrowed), engines);
 
         Assert.Equal(["y:Freeze", "x:Borrow", "c:Freeze"], UsesFragments.Uses(n.At(call, scope)));
+    }
+
+    [Fact]
+    public void AReadOfAnExtensionViewIsMatchedAgainstItsDeclarationsClausesAndClosedByTheViewsContextTypes()
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null);
+        var element = new TypeParameter("T", 0, block.Scope, null);
+        block.TypeParametersList.Add(element);
+        block.ResolvedReceiverType = element;
+        var declaration = n.Static("Fetch", u.F.Int32, NestedFragments.Reading(element, Holder.Frozen));
+        declaration.ContextBindingsList.Add(new ContextBinding(element, "seed"));
+        var view = ExtensionSpecialization.Close(declaration, block, [n.Conn], new HandBuiltModel().Interner);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), view), [], u.F.Int32, view, []);
+        var scope = NestedFragments.With(UsesFragments.Ref(u.Local("h", n.Conn)), u.Local("c", n.Conn, Holder.Borrowed), NestedFragments.Run(call));
+
+        Assert.Same(n.Conn, Assert.Single(call.ContextTypes));
+        Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(call, scope)));
     }
 }

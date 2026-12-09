@@ -119,6 +119,16 @@ public sealed class RefinementNeedsTests
     }
 
     [Theory]
+    [InlineData(1L, null)]
+    [InlineData(5L, "Value '2' violates the refinement constraint '>= 0 and <= 1' on parameter 'start'.")]
+    public void AListPatternSliceTheCountCannotMatchReadsNoStart(long count, string? message)
+    {
+        var findings = MatchSlice(count, h.Between(h.Int, 0L, 1L, null));
+
+        Assert.Equal(message, findings.SingleOrDefault()?.Message);
+    }
+
+    [Theory]
     [InlineData(true, 5L, "Value '5' violates the refinement constraint '>= 6' on parameter 'n' (fails when holder.Count == 5).")]
     [InlineData(true, 6L, null)]
     [InlineData(false, 4L, "Value '4' violates the refinement constraint '>= 5' on parameter 'n' (fails when holder.Count == 5).")]
@@ -155,6 +165,18 @@ public sealed class RefinementNeedsTests
         var read = Enumerable.Range(0, elements)
             .Select(i => new ListPatternElement(new CatchAllPattern(HandBuiltModel.Node(10 + i), h.Int, new LocalVariable($"e{i}", h.Int)), IsSlice: false, h.Int));
         var list = new ListPattern(HandBuiltModel.Node(3), [.. read], strip) { Reads = new CountedIndexer(indexer, position, Count(strip, count)) };
+        return h.Built.Analyze(new RefinementAnalyzer(), new IsPatternExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Local(strip, "strip"), list, h.Bool));
+    }
+
+    private IReadOnlyList<Diagnostic> MatchSlice(long count, IMistType start)
+    {
+        var strip = HandBuiltModel.Class("Strip");
+        var slice = new Method("Slice", strip, [new Parameter("start", start), new Parameter("length", h.Int)], new MemberModifiers()) { DeclaringType = strip };
+        strip.MethodsList.Add(slice);
+        var elements = Enumerable.Range(0, 3)
+            .Select(i => (Type: i == 2 ? strip : h.Int, IsSlice: i == 2, At: i))
+            .Select(e => new ListPatternElement(new CatchAllPattern(HandBuiltModel.Node(10 + e.At), e.Type, new LocalVariable($"e{e.At}", e.Type)), e.IsSlice, h.Int));
+        var list = new ListPattern(HandBuiltModel.Node(3), [.. elements], strip) { Slice = new CountedSlice(Count(strip, count), null, slice) };
         return h.Built.Analyze(new RefinementAnalyzer(), new IsPatternExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Local(strip, "strip"), list, h.Bool));
     }
 

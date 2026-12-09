@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -38,6 +39,11 @@ internal static class DefaultMemberDuplication
 
         foreach(var (abstractType, path) in Conformances(type))
         {
+            if(QualifiedAnswers.Splits(type, abstractType))
+            {
+                continue;
+            }
+
             foreach(var method in abstractType.MethodsList)
             {
                 if(method.Body is null)

@@ -109,7 +109,7 @@ public sealed class QualifiedSlotFillingTests
 
         Assert.True(QualifiedAnswers.Claims(shape.Concrete, shape.OfInt, "Pick"));
         Assert.Empty(shape.Fragment.Run(new ConformanceAnalyzer()));
-        Assert.Equal("MIST0463", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
+        Assert.Equal("MIST0635", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
     }
 
     [Fact]

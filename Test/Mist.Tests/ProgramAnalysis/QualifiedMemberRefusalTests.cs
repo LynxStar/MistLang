@@ -27,7 +27,7 @@ public sealed class QualifiedMemberRefusalTests
 
         var refused = Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer()));
 
-        Assert.Equal("MIST0462", refused.Number.Value);
+        Assert.Equal("MIST0634", refused.Number.Value);
         Assert.Contains("'C' does not conform to 'IG<bool>'", refused.Message, StringComparison.Ordinal);
         Assert.Equal(45, refused.Position().Start.Column);
     }
@@ -42,7 +42,7 @@ public sealed class QualifiedMemberRefusalTests
         derived.BaseType = shape.Concrete;
         _ = QualifiedFixture.Qualified(derived, shape.OfInt, "Pick", shape.Integer);
 
-        Assert.Equal("MIST0462", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
+        Assert.Equal("MIST0634", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class QualifiedMemberRefusalTests
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
         _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Pick", shape.Text);
 
-        Assert.Equal("MIST0462", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
+        Assert.Equal("MIST0634", Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer())).Number.Value);
     }
 
     [Theory]
@@ -94,7 +94,7 @@ public sealed class QualifiedMemberRefusalTests
 
         var refused = Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer()));
 
-        Assert.Equal("MIST0463", refused.Number.Value);
+        Assert.Equal("MIST0635", refused.Number.Value);
         Assert.Contains($"no {kind} of that name", refused.Message, StringComparison.Ordinal);
     }
 
@@ -108,7 +108,7 @@ public sealed class QualifiedMemberRefusalTests
 
         var refused = Assert.Single(shape.Fragment.Run(new QualifiedMemberAnalyzer()));
 
-        Assert.Equal("MIST0465", refused.Number.Value);
+        Assert.Equal("MIST0637", refused.Number.Value);
         Assert.Contains("by another member qualified by the same closing", refused.Message, StringComparison.Ordinal);
         Assert.Equal(61, refused.Position().Start.Column);
     }
@@ -132,7 +132,7 @@ public sealed class QualifiedMemberRefusalTests
         if(sameSlot)
         {
             var refused = Assert.Single(refusals);
-            Assert.Equal("MIST0465", refused.Number.Value);
+            Assert.Equal("MIST0637", refused.Number.Value);
             Assert.Contains("by the 'with' mapping of 'PickOne'", refused.Message, StringComparison.Ordinal);
         }
         else

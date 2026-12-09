@@ -1,5 +1,9 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,13 +13,63 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A qualified member is emitted twice over: its body as a public member under a generated `__` name,
 /// and the C# explicit implementation of its closing as a forwarder to it. A call on the type that only
 /// that member answers (explicit-closing-implementations Requirement 7.3) names the public member rather
-/// than casting to the closing, which would box a struct and lose what the member writes to it.
+/// than casting to the closing, which would box a struct and lose what the member writes to it. While a default
+/// is restated on a type (<see cref="Restating"/>), a call on <c>this</c> in its body of a slot of an abstract the
+/// type splits (<see cref="QualifiedAnswers.Splits"/>) would be ambiguous on the type, so it goes to the closing
+/// that default reaches instead: to the qualified member's or the `with` mapping's member by name, or else through
+/// a cast to that closing (<see cref="Through"/>), so C# dispatches it there.
 /// </summary>
 internal static class QualifiedCall
 {
+    [ThreadStatic]
+    private static (ConcreteType Type, IMistType Through)? restating;
+
+    public static IDisposable Restating(ConcreteType type, Method method, IReadOnlyList<ConstructedType> path)
+    {
+        var previous = restating;
+        var through = path.Count > 0 && ReferenceEquals(path[^1].Definition, method.DeclaringType) ? (IMistType)path[^1] : method.DeclaringType!;
+        restating = (type, TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(through, interner: null));
+        return new Scope(() => restating = previous);
+    }
+
+    public static IMistType Receiver(MemberAccessExpression access)
+    {
+        return access.Receiver is ThisExpression && restating is { } scope ? scope.Type : access.Receiver.Type;
+    }
+
     public static string? Name(IMistType? receiver, object? selected)
     {
+        if(Within(receiver, selected) is { } within)
+        {
+            return within switch
+            {
+                { Qualified: true } => HiddenName(within.Member),
+                { Member: Method { DeclaringType: not AbstractType } mapped } => mapped.Name,
+                { Member: Property { DeclaringType: not AbstractType } mapped } => mapped.Name,
+                _ => null,
+            };
+        }
+
         return receiver is not null && QualifiedAnswers.Call(receiver, selected) is [{ Qualified: true } only] ? HiddenName(only.Member) : null;
+    }
+
+    public static IMistType? Through(IMistType? receiver, Method? selected)
+    {
+        return Within(receiver, selected) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within ? within.Closing : null;
+    }
+
+    private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected)
+    {
+        var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
+
+        if(restating is not { } scope || start is null || !ReferenceEquals(start is ConstructedType constructed ? constructed.Definition : start, scope.Type)
+            || QualifiedAnswers.SlotOwner(selected) is not { } abstractType || !QualifiedAnswers.Splits(scope.Type, abstractType))
+        {
+            return null;
+        }
+
+        var closing = ConformanceAnalyzer.ReachedTypes([scope.Through], interner: null, scope.Type).FirstOrDefault(each => ReferenceEquals(each.Abstract, abstractType)).Type;
+        return closing is null ? null : QualifiedAnswers.At(scope.Type, closing, selected!);
     }
 
     public static string HiddenName(object member)
@@ -28,5 +82,13 @@ internal static class QualifiedCall
         };
 
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
+    }
+
+    private sealed class Scope(Action restore) : IDisposable
+    {
+        public void Dispose()
+        {
+            restore();
+        }
     }
 }

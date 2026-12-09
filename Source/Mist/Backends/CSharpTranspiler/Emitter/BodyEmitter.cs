@@ -1228,7 +1228,8 @@ internal static partial class BodyEmitter
                 // spelled by its carrier rather than by its domain.
                 if(invocation.Receiver is MemberAccessExpression hiddenCallee
                     && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
-                        ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
+                        ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+                        ?? QualifiedCall.Through(QualifiedCall.Receiver(hiddenCallee), invocation.Method)) is { } baseType)
                 {
                     EmitMemberAccess(hiddenCallee,
                         ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
@@ -1236,7 +1237,7 @@ internal static partial class BodyEmitter
                         invocation.Method?.Modifiers.IsStatic == true);
                 }
                 else if(invocation.Receiver is MemberAccessExpression qualified
-                    && QualifiedCall.Name(qualified.Receiver.Type, invocation.Method) is { } hidden)
+                    && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method) is { } hidden)
                 {
                     EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
                 }
@@ -1261,7 +1262,7 @@ internal static partial class BodyEmitter
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
-                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(memberAccess.Receiver.Type, accessed) : null);
+                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess), accessed) : null);
                 break;
 
             // Named on the carrier rather than written as dot-notation, which is what the extension
@@ -1540,7 +1541,8 @@ internal static partial class BodyEmitter
             case MethodReferenceExpression methodRef:
                 if(EnclosingType is { } enclosing
                     && (HiddenBaseCall.ReceiverType(enclosing, methodRef.Method)
-                        ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)) is { } baseOwner)
+                        ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)
+                        ?? QualifiedCall.Through(enclosing, methodRef.Method)) is { } baseOwner)
                 {
                     writer.Append(methodRef.Method.Modifiers.IsStatic
                         ? TypeNameEmitter.Emit(baseOwner) + "."
@@ -1585,7 +1587,7 @@ internal static partial class BodyEmitter
                     writer.Append(".");
                 }
                 else if(EnclosingType is { } functionOwner
-                    && NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method) is { } nativeOwner)
+                    && (NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method) ?? QualifiedCall.Through(functionOwner, functionRef.Method)) is { } nativeOwner)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(nativeOwner)}){ReceiverSpelling.This}).");
                 }

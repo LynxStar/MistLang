@@ -19,7 +19,7 @@ Stage 5, then emission. The sample, the book section and the gates come after. M
   - [x] 2.1 Add `ImplementedClosing` to `Method` and `Property`; resolve the qualifier in
     `QualifiedMembers.Closing`, from `MethodBuilder` and `PropertyBuilder`.
     - _Requirements: 1.3, 2.3_
-  - [x] 2.2 Refuse access, `static`, `sealed` and `intrinsic` with `MIST0464` in `QualifiedMembers.Admit`.
+  - [x] 2.2 Refuse access, `static`, `sealed` and `intrinsic` with `MIST0636` in `QualifiedMembers.Admit`.
     - _Requirements: 4.1 to 4.4, 9.3_
   - [x] 2.3 Leave qualified members out of `TypeMemberLookup` and out of the duplicate-signature check.
     - _Requirements: 5.2, 5.3_
@@ -35,10 +35,10 @@ Stage 5, then emission. The sample, the book section and the gates come after. M
     - _Requirements: 9.7_
 
 - [x] 4. Refusals
-  - [x] 4.1 `QualifiedMemberAnalyzer` reports `MIST0462`, `MIST0463` and `MIST0465`.
+  - [x] 4.1 `QualifiedMemberAnalyzer` reports `MIST0634`, `MIST0635` and `MIST0637`.
     - _Requirements: 2.1, 2.2, 2.4, 3.4, 3.5, 6.4, 6.5, 6.6, 9.1, 9.2, 9.4_
   - [x] 4.2 `QualifiedAnswers.Call` counts the Answers of a call on the type; the analyzer reports
-    `MIST0466` where more than one answers.
+    `MIST0638` where more than one answers.
     - _Requirements: 7.2, 7.3, 7.5 to 7.8, 9.5_
 
 - [x] 5. Emission
@@ -49,12 +49,19 @@ Stage 5, then emission. The sample, the book section and the gates come after. M
     - _Requirements: 7.4, 8.2_
   - [x] 5.3 Do not restate a default whose slot a Qualified_Member fills.
     - _Requirements: 8.3_
+  - [x] 5.4 Restate no default of an abstract the type splits (`QualifiedAnswers.Splits`), and count
+    `with` mappings and those defaults among the Answers of a call on the type.
+    - _Requirements: 7.3, 7.9, 7.10, 8.4_
+  - [x] 5.5 In a restated default, answer a call on `this` of a split abstract's slot at the closing the
+    default reaches (`QualifiedCall.Restating`).
+    - _Requirements: 8.5_
 
 - [x] 6. Tests (Tier 1 and 2)
   - [x] 6.1 Parse and printer round-trip.
-  - [x] 6.2 `MIST0464`.
+  - [x] 6.2 `MIST0636`.
   - [x] 6.3 The slot-filling decision.
-  - [x] 6.4 `MIST0462`, `MIST0463`, `MIST0465`, `MIST0466`.
+  - [x] 6.4 `MIST0634`, `MIST0635`, `MIST0637`, `MIST0638`.
+  - [x] 6.5 The backend's decisions for a split abstract (`QualifiedDefaultRestatementTests`).
 
 - [x] 7. Programs e1 to e7 through the built `mist` binary.
 

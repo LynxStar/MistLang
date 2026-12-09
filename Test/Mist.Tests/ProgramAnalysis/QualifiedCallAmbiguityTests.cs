@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 
@@ -31,7 +32,7 @@ public sealed class QualifiedCallAmbiguityTests
         var refused = QualifiedMemberAnalyzer.Ambiguity(shape.Slot, shape.Concrete, HandBuiltModel.Node(50));
 
         Assert.NotNull(refused);
-        Assert.Equal("MIST0466", refused.Descriptor.Number.Value);
+        Assert.Equal("MIST0638", refused.Descriptor.Number.Value);
         Assert.Equal(new NameValue("Pick"), refused.Arguments[0]);
         Assert.Equal(["IG<int>", "IG<string>"], ((SequenceValue)refused.Arguments[2]).Items.Select(item => ((TypeValue)item).Spelling));
     }
@@ -45,6 +46,52 @@ public sealed class QualifiedCallAmbiguityTests
 
         Assert.Equal(2, QualifiedAnswers.Call(shape.Concrete, shape.Slot)?.Count);
         Assert.NotNull(QualifiedMemberAnalyzer.Ambiguity(shape.Slot, shape.Concrete, HandBuiltModel.Node(50)));
+    }
+
+    [Fact]
+    public void ACallThatAQualifiedMemberAndAWithMappingAnswer_IsAmbiguous()
+    {
+        var shape = new QualifiedFixture();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var qualified = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+        var mapped = DeclarationFragments.Method(shape.Concrete, "PickText", shape.Text);
+        shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(
+            shape.Concrete, shape.OfText, "Ambiguity", [new MethodMapping(mapped, shape.Slot, shape.OfText)], [], HandBuiltModel.Node(70)));
+
+        var answers = QualifiedAnswers.Call(shape.Concrete, shape.Slot);
+
+        Assert.NotNull(answers);
+        Assert.Equal([qualified, mapped], answers.Select(answer => answer.Member));
+        Assert.Equal("MIST0638", QualifiedMemberAnalyzer.Ambiguity(shape.Slot, shape.Concrete, HandBuiltModel.Node(50))?.Descriptor.Number.Value);
+    }
+
+    [Fact]
+    public void ADefaultOfAnAbstractWhoseOtherSlotIsQualified_IsAmbiguousAtTwoClosings()
+    {
+        var shape = new QualifiedFixture();
+        var twice = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+
+        var answers = QualifiedAnswers.Call(shape.Concrete, twice);
+
+        Assert.NotNull(answers);
+        Assert.All(answers, answer => Assert.Same(twice, answer.Member));
+        Assert.Equal(2, answers.Count);
+        Assert.Equal("MIST0638", QualifiedMemberAnalyzer.Ambiguity(twice, shape.Concrete, HandBuiltModel.Node(50))?.Descriptor.Number.Value);
+    }
+
+    [Fact]
+    public void ADefaultOfAnAbstractWhoseOtherSlotIsQualified_RunsAtOneClosing()
+    {
+        var shape = new QualifiedFixture();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var twice = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+
+        var answer = Assert.Single(QualifiedAnswers.Call(shape.Concrete, twice)!);
+
+        Assert.False(answer.Qualified);
+        Assert.Null(QualifiedMemberAnalyzer.Ambiguity(twice, shape.Concrete, HandBuiltModel.Node(50)));
     }
 
     [Fact]
@@ -91,6 +138,6 @@ public sealed class QualifiedCallAmbiguityTests
 
         _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfText, "Count", shape.Text);
 
-        Assert.Equal("MIST0466", QualifiedMemberAnalyzer.Ambiguity(slot, shape.Concrete, HandBuiltModel.Node(50))?.Descriptor.Number.Value);
+        Assert.Equal("MIST0638", QualifiedMemberAnalyzer.Ambiguity(slot, shape.Concrete, HandBuiltModel.Node(50))?.Descriptor.Number.Value);
     }
 }

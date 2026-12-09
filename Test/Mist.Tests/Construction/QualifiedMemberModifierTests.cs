@@ -32,7 +32,7 @@ public sealed class QualifiedMemberModifierTests
         var admitted = QualifiedMembers.Admit([modifier], written, "Size", HandBuiltModel.Node(12), diagnostics);
 
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0464", diagnostic.Number.Value);
+        Assert.Equal("MIST0636", diagnostic.Number.Value);
         Assert.Equal<SlotValue>([new EnumValue(spelled), new NameValue("Size")], diagnostic.Arguments);
         Assert.Equal(Accessibility.Private, admitted.Accessibility);
         Assert.False(admitted.IsStatic || admitted.IsSealed || admitted.IsIntrinsic);

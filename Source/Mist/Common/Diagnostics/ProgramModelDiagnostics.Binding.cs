@@ -322,7 +322,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("source", SlotKind.Name), new Slot("conformer", SlotKind.Type), new Slot("target", SlotKind.Name), new Slot("abstractType", SlotKind.Type)]);
 
     public static readonly MistDiagnostic QualifiedMemberModifier = new(
-        DiagnosticNumber.Mint("MIST0464"),
+        DiagnosticNumber.Mint("MIST0636"),
         Title: "Modifier on a qualified member",
         Template: "'{modifier}' is not valid on '{member}', which implements one closing of an abstract.",
         Description: "A member whose name is qualified by a closing, such as 'int IA<1>.Size()', is reached only through that closing, so it takes no access modifier; it implements an instance slot, so it is not static; nothing reaches it by name, so 'sealed' closes nothing; and it has a Mist body, so it is not intrinsic. Remove the modifier.",

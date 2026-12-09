@@ -62,6 +62,19 @@ internal sealed class QualifiedFixture
 
     public ClassType Concrete { get; }
 
+    public static Method Default(AbstractType owner, string name, IMistType returns)
+    {
+        var method = new Method(name, returns, [], DeclarationFragments.Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(25),
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(returns)),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     public static Method Qualified(MemberType owner, IMistType closing, string name, IMistType returns, int offset = 30)
     {
         var method = new Method(name, returns, [], new MemberModifiers { Accessibility = Accessibility.Private })

@@ -312,10 +312,12 @@ A slot's default fills only the closings that nothing else fills. A call on the 
 {{#endtab }}
 {{#endtabs }}
 
-In `Half`, `ISized<1>` is answered by the qualified member and `ISized<2>` by the default, which reads its own `N`. `single.Size()` prints `41` because `ISized<4>` is `Single`'s only closing, so its qualified member is the only answer. `half.Size()` would be refused: two closings answer it, one through the qualified member and one through the default, and the call does not say which it means.
+In `Half`, `ISized<1>` is answered by the qualified member and `ISized<2>` by the default, which reads its own `N`. `single.Size()` prints `41` because `ISized<4>` is `Single`'s only closing, so its qualified member is the only answer. `half.Size()` would be refused: two closings answer it, one through the qualified member and one through the default, and the call does not say which it means. A `with` mapping answers its closing the same way, so a qualified member at one closing and a `with` mapping at another make the call ambiguous too.
+
+Through each closing, a default that calls another slot calls that closing's answer. With a default `Twice()` that returns `Name() + Name()`, and `Name` qualified only at `INamed<int>`, `Twice()` through `INamed<int>` uses the qualified `Name`, and through `INamed<string>` it uses the default `Name`.
 
 ```
-error MIST0466: 'Size' on 'Half' is ambiguous: 'ISized<1>', 'ISized<2>' each answer it, and the call names none of them. Call it through a value held as one closing.
+error MIST0638: 'Size' on 'Half' is ambiguous: 'ISized<1>', 'ISized<2>' each answer it, and the call names none of them. Call it through a value held as one closing.
 ```
 
 ### Qualified Members Beside Plain Members
@@ -337,7 +339,7 @@ A plain member and a qualified member of the same signature can sit side by side
 
 ### Refusals
 
-- A qualifier naming a closing the type does not list is refused with `MIST0462`.
-- A qualified member that matches no slot the named abstract declares itself is refused with `MIST0463`. A wrong signature, a missing slot name, or a property accessor the slot lacks all count. A slot inherited from a parent abstract is implemented by naming the parent.
-- An access modifier, `static`, `sealed` or `intrinsic` on a qualified member is refused with `MIST0464`.
-- Two qualified members for one closing's slot, or a qualified member and a `with` mapping of the same slot, are refused with `MIST0465`.
+- A qualifier naming a closing the type does not list is refused with `MIST0634`.
+- A qualified member that matches no slot the named abstract declares itself is refused with `MIST0635`. A wrong signature, a missing slot name, or a property accessor the slot lacks all count. A slot inherited from a parent abstract is implemented by naming the parent.
+- An access modifier, `static`, `sealed` or `intrinsic` on a qualified member is refused with `MIST0636`.
+- Two qualified members for one closing's slot, or a qualified member and a `with` mapping of the same slot, are refused with `MIST0637`.

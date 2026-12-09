@@ -81,14 +81,14 @@ does not implement, so that a misspelt closing is not silently ignored.
    a `with` block of the type counts. A closing the type reaches only through its base class does not:
    C# requires the implementing class to list the interface itself.
 2. IF the qualifier names a closing that is not a Conformed_Closing, or a type that is not an abstract,
-   THE Compiler SHALL refuse the member with `MIST0462`. A Qualified_Member declared in an abstract
+   THE Compiler SHALL refuse the member with `MIST0634`. A Qualified_Member declared in an abstract
    type or an extension block is refused the same way, since only a class or struct implements a
    closing.
 3. IF the qualifier names nothing that resolves, THE Compiler SHALL report the ordinary unresolved-type
    diagnostic and nothing more.
 4. THE abstract the qualifier names SHALL itself declare the slot. A slot an abstract inherits is
    implemented by naming the abstract that declares it, as in C#: with `abstract IChild : IParent`,
-   `int IParent.Size()` implements `IParent`'s `Size`, and `int IChild.Size()` is refused with `MIST0463`.
+   `int IParent.Size()` implements `IParent`'s `Size`, and `int IChild.Size()` is refused with `MIST0635`.
 
 ### Requirement 3: Methods and properties
 
@@ -106,10 +106,10 @@ so that its signature is checked where I wrote it.
 3. A qualified property SHALL implement each accessor its slot declares. A missing accessor is refused
    as for a Plain_Member, with `MIST0188`.
 4. A qualified property SHALL NOT declare an accessor its slot does not declare, as C# refuses one
-   (CS0550). It is refused with `MIST0463`.
+   (CS0550). It is refused with `MIST0635`.
 5. IF the named closing declares no slot the member implements by criteria 1 and 2, because no member
    has that name or kind, the signature differs, or the slot is static, THE Compiler SHALL refuse the
-   member with `MIST0463`.
+   member with `MIST0635`.
 6. The slot's promises bind a Qualified_Member as they bind any member that fills a slot:
    `readonly` (`MIST0187`), `pure` and `local` (`MIST0144`), an owed owned return (`MIST0186`), and a
    type parameter constraint the slot does not promise (`MIST0185`).
@@ -123,9 +123,9 @@ so that its signature is checked where I wrote it.
 1. A Qualified_Member is written without an access modifier. It is reachable only as Requirement 7
    says, so it has no accessibility of its own to declare.
 2. IF a Qualified_Member writes `public`, `private`, `protected` or `internal`, THE Compiler SHALL refuse
-   it with `MIST0464`, as C# refuses a modifier on an explicit implementation (CS0106).
+   it with `MIST0636`, as C# refuses a modifier on an explicit implementation (CS0106).
 3. IF a Qualified_Member writes `static`, `sealed` or `intrinsic`, THE Compiler SHALL refuse it with
-   `MIST0464`. A qualified member implements an instance slot (Requirement 3.5), so it cannot be static.
+   `MIST0636`. A qualified member implements an instance slot (Requirement 3.5), so it cannot be static.
    It is not reached by name, so `sealed` closes nothing. It has a Mist body, so it is not intrinsic.
 4. Every other modifier a method or property may carry, such as `async`, `pure`, `readonly` or `local`,
    keeps its ordinary meaning on a Qualified_Member.
@@ -164,9 +164,9 @@ each closing can behave differently.
    mapping nor a Plain_Member fills it there (abstract-type-unification 14.9). A Qualified_Member at one
    closing therefore leaves the default filling the other closings where nothing else does.
 4. IF a Qualified_Member and a `with` mapping both fill one closing's slot, THE Compiler SHALL refuse
-   the program with `MIST0465`, reported at the Qualified_Member.
+   the program with `MIST0637`, reported at the Qualified_Member.
 5. IF two Qualified_Members fill the same closing's slot, THE Compiler SHALL refuse the second with
-   `MIST0465`, as C# refuses a second explicit implementation of one member (CS8646).
+   `MIST0637`, as C# refuses a second explicit implementation of one member (CS8646).
 6. A `with` mapping of a different slot of the same closing is unaffected: each fills its own slot.
 
 ### Requirement 7: Calls
@@ -181,30 +181,44 @@ call through.
 2. A call by name on the type itself, whether the receiver is typed as the type, as a class deriving
    from it, or is `this`, explicit or implicit, SHALL run the Plain_Member where one answers the name.
    This is ordinary lookup (Requirement 5.2), and C# behaves the same way.
-3. Otherwise, where the call reaches a slot of an abstract that the type, or a base class of it, fills
-   with a Qualified_Member at some closing, THE Compiler SHALL count the Answers to that slot over the
-   closings of that abstract the type reaches through its base list: each such closing's
-   Qualified_Member, or else the slot's default. IF exactly one Answer exists, the call SHALL run it.
-   IF more than one exists, THE Compiler SHALL refuse the call as ambiguous with `MIST0466`, because it
-   names no closing. (Ruled by the owner, 2026-12-09: "A call on the type is allowed only when exactly
-   one thing answers the name.")
+3. Otherwise, where the call reaches a slot of an abstract and the type, or a base class of it, fills
+   any slot of that abstract with a Qualified_Member at some closing, THE Compiler SHALL count the
+   Answers to the called slot over every Conformed_Closing of that abstract the type reaches, through
+   its base list or its `with` blocks, and those of its base classes. Each closing's Answer is its
+   Qualified_Member, or else the member its `with` mapping names, or else the slot's default. IF
+   exactly one Answer exists, the call SHALL run it. IF more than one exists, THE Compiler SHALL refuse
+   the call as ambiguous with `MIST0638`, because it names no closing. A `with` mapping and a default
+   count as Answers as a Qualified_Member does. (Ruled by the owner, 2026-12-09: "A call on the type is
+   allowed only when exactly one thing answers the name." The coordinator's reading of that ruling,
+   2026-12-09: when two or more closings answer the name, "qualified members, defaults, or a mix", the
+   call on the type is refused.)
 4. With `class C : IA<1> { int IA<1>.Size() { return 17; } }`, `new C().Size()` prints `17`, whether or
    not `IA` has a default `Size()`. The default fills no slot here (criterion 6.3), so the
    Qualified_Member is the only Answer. (Ruled by the owner, 2026-12-09: "Yes, if unambiguous".)
 5. With `class C : IA<1>, IA<2> { int IA<1>.Size() { return 17; } }`, where `IA<N:int>` has the default
    `int Size() { return N * 10; }`, a call through `IA<1>` prints `17` and through `IA<2>` prints `20`,
-   and `new C().Size()` is refused with `MIST0466`. Two closings answer `Size()`: `IA<1>` through the
+   and `new C().Size()` is refused with `MIST0638`. Two closings answer `Size()`: `IA<1>` through the
    Qualified_Member and `IA<2>` through the default. (Ruled by the owner, 2026-12-09: "Refused. ...
    `new C().Size()` on the class itself is refused as ambiguous, because two closings answer `Size()`:
    IA<1> through the qualified member and IA<2> through the default.")
-6. `MIST0466` is the diagnostic abstract-type-unification 15.7 calls for when a type reaches one
-   default through more than one closing. This feature reports it only where a Qualified_Member is
-   among the Answers. The 15.7 case with defaults alone is left to the task that implements 15.7
-   (MIST-2350), which reuses the same diagnostic.
+6. `MIST0638` is the diagnostic abstract-type-unification 15.7 calls for when a type reaches one
+   default through more than one closing. This feature reports it only where criterion 3 applies,
+   that is where the type qualifies some slot of the abstract. The 15.7 case for an abstract the type
+   qualifies nothing of is left to the task that implements 15.7 (MIST-2350), which reuses the same
+   diagnostic.
 7. A method group taken from the type (`var f = c.Size;`) follows criteria 2 and 3 as a call does.
 8. A property read or written by name on the type (`c.Count`, `c.Count = 3`) follows criteria 2 and 3
    as a call does, with a Qualified_Member property as the Answer at its closing. A property slot has
-   no default, so its Answers are the Qualified_Members alone.
+   no default, so its Answers are the Qualified_Members and the `with` mappings.
+9. With `class C : IA<1> { int IA<1>.Size() { return 17; } public int Two() { return 5000; } }` and
+   `with C : IA<2> { Two as Size; }`, a call through `IA<1>` prints `17` and through `IA<2>` prints
+   `5000`, and `new C().Size()` is refused with `MIST0638`: `IA<1>` answers through the
+   Qualified_Member and `IA<2>` through the `with` mapping.
+10. With `abstract IG<T> { string Name() { return "default"; } string Twice() { return Name() + Name(); } }`
+    and `class C : IG<int>, IG<string> { string IG<int>.Name() { return "int"; } }`, a call of
+    `Twice()` through `IG<int>` prints `intint` and through `IG<string>` prints `defaultdefault`: a
+    default's call of another slot of its abstract runs that closing's Answer. `new C().Twice()` is
+    refused with `MIST0638`, because each closing's default answers it.
 
 ### Requirement 8: Emission
 
@@ -228,7 +242,19 @@ implementations, so that C# dispatch per closing is what runs.
    closing's own default. Each closing the default fills reaches it through the C# default interface
    method. This keeps abstract-type-unification 16.8's requirement that every closing's default stays
    reachable through that closing.
-4. `with` blocks emit as before (abstract-type-unification Requirement 21). A program that uses only
+4. WHERE the type reaches an abstract at more than one Conformed_Closing and fills a slot of it with a
+   Qualified_Member at one of them, THE Emitter SHALL NOT restate any of that abstract's defaults. One
+   restated public member would be the C# implicit implementation of every closing, and its body could
+   call only one closing's Answer to another slot, where each closing must call its own (criterion 7.10).
+   Each closing reaches each default through the C# default interface method, whose calls of the
+   abstract's slots dispatch through that closing. Criterion 7.3 refuses every call of such a default on
+   the type, so no call needs the restated member.
+5. WHERE the Emitter restates a default of another abstract that reaches one closing of an abstract
+   criterion 4 applies to (`abstract IChild : IG<int>`, with `class C : IChild, IG<string>`), a call on
+   `this` in the restated body of a slot of that abstract SHALL run the Answer at the closing the default
+   reaches: the Qualified_Member under its hidden name, the member a `with` mapping names, or otherwise
+   the slot through a cast of `this` to that closing, so that C# dispatches it there.
+6. `with` blocks emit as before (abstract-type-unification Requirement 21). A program that uses only
    `with` blocks emits and runs unchanged.
 
 ### Requirement 9: Diagnostics
@@ -237,21 +263,25 @@ implementations, so that C# dispatch per closing is what runs.
 
 #### Acceptance Criteria
 
-1. `MIST0462` (Qualified member's closing not conformed): the qualifier names a closing the declaring
+1. `MIST0634` (Qualified member's closing not conformed): the qualifier names a closing the declaring
    type does not conform to, or the declaring type is not a class or struct (Requirement 2.1, 2.2).
-2. `MIST0463` (Qualified member implements no slot): the named abstract declares no slot that the member
+2. `MIST0635` (Qualified member implements no slot): the named abstract declares no slot that the member
    implements (Requirements 2.4, 3.4, 3.5).
-3. `MIST0464` (Modifier on a qualified member): an access, `static`, `sealed` or `intrinsic` modifier
+3. `MIST0636` (Modifier on a qualified member): an access, `static`, `sealed` or `intrinsic` modifier
    on a Qualified_Member (Requirement 4.2, 4.3).
-4. `MIST0465` (Slot filled twice at one closing): two Qualified_Members, or a Qualified_Member and a
+4. `MIST0637` (Slot filled twice at one closing): two Qualified_Members, or a Qualified_Member and a
    `with` mapping, fill one closing's slot (Requirements 6.4, 6.5).
-5. `MIST0466` (Call ambiguous across closings): a call on the type that more than one closing answers
+5. `MIST0638` (Call ambiguous across closings): a call on the type that more than one closing answers
    (Requirement 7.3).
-6. Each number is the lowest unused on `main` and on `runtime-dependent-values`, tombstones included,
-   at the time of writing (2026-12-09: main `529908767`, runtime-dependent-values `18d4a662e`).
-7. Each refusal is one diagnostic. A member refused by `MIST0463`, or whose qualifier does not
+6. Each number is allocated by diagnostics Requirement 1.4, "the lowest unused value above every Number
+   ever issued, including Tombstones", counted over `main` and `runtime-dependent-values` so the two lines
+   never collide when they merge. On 2026-12-09 main had issued up to `MIST0628` and had no tombstones,
+   `runtime-dependent-values` had issued up to `MIST0630`, and MIST-2279, in flight on that branch, holds
+   `MIST0631` to `MIST0633` (coordinator correction, 2026-12-09). This feature therefore takes `MIST0634`
+   to `MIST0638`.
+7. Each refusal is one diagnostic. A member refused by `MIST0635`, or whose qualifier does not
    resolve (Requirement 2.3), fills no slot, and the slot of that name at the closing it names is not
-   also reported unfilled. A member refused by `MIST0462` names no Conformed_Closing, so it claims no
+   also reported unfilled. A member refused by `MIST0634` names no Conformed_Closing, so it claims no
    slot: a Conformed_Closing that nothing else fills is still reported unfilled, because it is.
 
 ### Requirement 10: Sample and book

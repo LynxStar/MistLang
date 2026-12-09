@@ -3,6 +3,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -12,8 +13,12 @@ namespace Mist.ProgramAnalysis;
 /// What members qualified by a closing answer (explicit-closing-implementations). Stage 5 asks it which member
 /// fills a slot at one closing and whether a call on the type is ambiguous, and the emitter asks it which
 /// closing a call on the type goes through, so the three never disagree. A qualified member is found nearest
-/// on the receiver's base chain first, as C# finds an explicit implementation. <see cref="Call"/> is null
-/// where no qualified member answers any closing, which leaves the call to the rules that held before.
+/// on the receiver's base chain first, as C# finds an explicit implementation. <see cref="Call"/> counts every
+/// closing's answer, a `with` mapping's included, and is null where the receiver qualifies no slot of the
+/// abstract, which leaves the call to the rules that held before. <see cref="Splits"/> holds where the type reaches
+/// the abstract at more than one closing and qualifies a slot of it: no one restated default could then answer
+/// every closing, so each closing reaches its default through that closing alone, and a call on the type of it
+/// is ambiguous.
 /// <see cref="Claims"/> covers a qualified member refused for itself, so its slot is not also reported unfilled.
 /// </summary>
 internal static class QualifiedAnswers
@@ -75,57 +80,130 @@ internal static class QualifiedAnswers
     public static IReadOnlyList<ClosingAnswer>? Call(IMistType receiver, object? selected)
     {
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
-        var (abstractType, isStatic) = selected switch
-        {
-            Method method => ((method.SourceDeclaration ?? method).DeclaringType as AbstractType, method.Modifiers.IsStatic),
-            Property property => (property.DeclaringType as AbstractType, property.Modifiers.IsStatic),
-            _ => (null, true),
-        };
 
-        if(abstractType is null || isStatic || (start is ConstructedType constructed ? constructed.Definition : start) is not ConcreteType)
+        if(SlotOwner(selected) is not { } abstractType || (start is ConstructedType constructed ? constructed.Definition : start) is not ConcreteType || !Engages(start, abstractType))
         {
             return null;
         }
 
         var answers = new List<ClosingAnswer>();
-        var closings = new List<IMistType>();
 
-        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(start))
+        foreach(var (closing, substitution, conformance) in Closings(start, abstractType))
         {
-            var roots = owner.BaseAbstractTypes.Select(root => chain.Apply(root, interner: null));
-
-            foreach(var (closing, definition, substitution) in ConformanceAnalyzer.ReachedTypes(roots, interner: null, owner, chain))
+            if(Answer(start, closing, selected!, substitution, conformance) is { } answer)
             {
-                if(!ReferenceEquals(definition, abstractType) || closings.Exists(other => ContextKeys.Same(other, closing)))
-                {
-                    continue;
-                }
+                answers.Add(answer);
+            }
+        }
 
-                closings.Add(closing);
+        return answers;
+    }
 
-                if(Answer(start, closing, selected!, substitution) is { } answer)
+    public static ClosingAnswer? At(IMistType receiver, IMistType closing, object selected)
+    {
+        if(SlotOwner(selected) is not { } abstractType)
+        {
+            return null;
+        }
+
+        foreach(var (each, substitution, conformance) in Closings(receiver, abstractType))
+        {
+            if(ContextKeys.Same(each, closing))
+            {
+                return Answer(receiver, each, selected, substitution, conformance);
+            }
+        }
+
+        return null;
+    }
+
+    public static AbstractType? SlotOwner(object? selected)
+    {
+        return selected switch
+        {
+            Method { Modifiers.IsStatic: false } method => (method.SourceDeclaration ?? method).DeclaringType as AbstractType,
+            Property { Modifiers.IsStatic: false } property => property.DeclaringType as AbstractType,
+            _ => null,
+        };
+    }
+
+    public static bool Splits(ConcreteType type, AbstractType abstractType)
+    {
+        return Engages(type, abstractType) && Closings(type, abstractType).Count > 1;
+    }
+
+    private static bool Engages(IMistType receiver, AbstractType abstractType)
+    {
+        return ConformanceAnalyzer.ReceiverChain(receiver).Any(link =>
+            link.Type.MethodsList.Exists(method => Of(method.ImplementedClosing, abstractType))
+            || link.Type.PropertiesList.Exists(property => Of(property.ImplementedClosing, abstractType)));
+    }
+
+    private static bool Of(IMistType? closing, AbstractType abstractType)
+    {
+        return closing is not null and not ErrorType && ReferenceEquals((closing as ConstructedType)?.Definition ?? closing, abstractType);
+    }
+
+    private static List<(IMistType Closing, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Closings(IMistType receiver, AbstractType abstractType)
+    {
+        var closings = new List<(IMistType, TypeSubstitution, ConformanceDeclaration?)>();
+
+        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        {
+            var groups = owner.ConformancesList.Select(conformance => (Roots: (IEnumerable<IMistType>)[conformance.AbstractType], Conformance: (ConformanceDeclaration?)conformance))
+                .Prepend((owner.BaseAbstractTypes, null));
+
+            foreach(var (roots, conformance) in groups)
+            {
+                foreach(var (closing, definition, substitution) in ConformanceAnalyzer.ReachedTypes(roots.Select(root => chain.Apply(root, interner: null)), interner: null, owner, chain))
                 {
-                    answers.Add(answer);
+                    if(ReferenceEquals(definition, abstractType) && !closings.Exists(other => ContextKeys.Same(other.Item1, closing)))
+                    {
+                        closings.Add((closing, substitution, conformance));
+                    }
                 }
             }
         }
 
-        return answers.Exists(answer => answer.Qualified) ? answers : null;
+        return closings;
     }
 
-    private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution)
+    private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConformanceDeclaration? conformance)
     {
         if(selected is Property property)
         {
-            return Property(receiver, closing, property, substitution, interner: null) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true) : null;
+            return Property(receiver, closing, property, substitution, interner: null) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
+                : Mapped(conformance, closing, property.Name, property) is { } mappedProperty ? new ClosingAnswer(closing, mappedProperty, Qualified: false) : null;
         }
 
         var slot = (Method)selected;
         slot = slot.SourceDeclaration ?? slot;
 
-        return Method(receiver, closing, slot, substitution, interner: null) is { } qualified
-            ? new ClosingAnswer(closing, qualified, Qualified: true)
+        return Method(receiver, closing, slot, substitution, interner: null) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
+            : Mapped(conformance, closing, slot.Name, slot) is { } mapped ? new ClosingAnswer(closing, mapped, Qualified: false)
             : slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null;
+    }
+
+    private static object? Mapped(ConformanceDeclaration? conformance, IMistType closing, string name, object slot)
+    {
+        foreach(var mapping in conformance?.Mappings ?? [])
+        {
+            if(mapping.TargetName != name || !ContextKeys.Same(mapping.Declarer, closing))
+            {
+                continue;
+            }
+
+            switch(mapping, slot)
+            {
+                case (MethodMapping method, Method target)
+                    when ReferenceEquals(method.Target.SourceDeclaration ?? method.Target, target) || method.Target.ParametersList.Count == target.ParametersList.Count:
+                    return method.Source;
+                case (PropertyMapping property, Property _):
+                    return property.Source;
+            }
+        }
+
+        return null;
     }
 
     private static bool Names(IMistType? named, TypeSubstitution chain, IMistType closing, TypeInterner? interner)

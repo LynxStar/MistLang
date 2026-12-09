@@ -371,6 +371,7 @@ internal static class TypeEmitter
             foreach(var inherited in restated)
             {
                 using var through = Substituting(inherited.Path);
+                using var closing = QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 SeparateMember(writer, ref anyEmitted);
                 EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
             }

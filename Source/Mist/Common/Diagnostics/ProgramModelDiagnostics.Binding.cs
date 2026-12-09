@@ -2,6 +2,16 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic InvalidReceiverCapture = new(
+        DiagnosticNumber.Mint("MIST0635"),
+        Title: "Invalid receiver capture",
+        Template: "Write 'with borrow({parameter})' once for a borrowed value parameter of a synchronous instance method.",
+        Description: "A receiver capture names the parameter whose exclusive loan can remain in the receiver after the call.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
     public static readonly MistDiagnostic BorrowedElementPosition = new(
         DiagnosticNumber.Mint("MIST0633"),
         Title: "Unsupported borrowed type argument",

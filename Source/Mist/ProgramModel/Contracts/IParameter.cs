@@ -10,4 +10,6 @@ public interface IParameter
     IMistType Type { get; }
 
     ParameterModifier Modifier { get; }
+
+    bool IsRetainedByReceiver { get; }
 }

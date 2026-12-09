@@ -81,6 +81,16 @@ internal static class BodyCheck
             Initializes = body.Initializes,
         };
 
+        var entry = OwnershipState.Empty;
+        if(body.This == Holder.Dropping && body.Member is Method { DeclaringType: { } owner } drop)
+        {
+            foreach(var field in OwnedTypes.RetainedBackingFields(owner, clones))
+            {
+                var storage = BodyView.ThisPlace.Field(field);
+                entry = entry.After(new Use(new Place(field), Holder.Borrowed, UseAction.Borrow, drop, new RetainedBy(storage)));
+            }
+        }
+
         while(true)
         {
             var view = shape with { Context = tiers.Context };
@@ -94,7 +104,7 @@ internal static class BodyCheck
 
             var walked = body.Nesting == Nesting.None ? raw : raw.ToDictionary(pair => pair.Key, pair => AsTheOwner(pair.Value, body, tiers));
             var dropReads = new List<Use>();
-            var (refused, rows) = Walk(flows, chain, body.Body, walked, view, dropReads.Add);
+            var (refused, rows) = Walk(flows, chain, body.Body, walked, view, entry, dropReads.Add);
 
             if(tiers.Charge(refused.Select(found => found.Refusal), view))
             {
@@ -119,7 +129,7 @@ internal static class BodyCheck
     }
 
     private static (ImmutableArray<Found<Refusal>> Uses, ImmutableArray<Found<RowRefusal>> Rows) Walk(
-        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view, Action<Use> dropRead)
+        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view, OwnershipState entry, Action<Use> dropRead)
     {
         var walk = new OwnershipWalk(step => calls[step], view.Order);
         var uses = new List<Found<Refusal>>();
@@ -127,7 +137,7 @@ internal static class BodyCheck
         var rows = calls.SelectMany(pair => pair.Value.SelectMany(call => call.Refused)
             .Where(IsCapture)
             .Select(refusal => new Found<RowRefusal>(pair.Key, refusal))).ToList();
-        var state = OwnershipState.Empty;
+        var state = entry;
 
         void judge(OwnershipState entering, FlowStep step)
         {

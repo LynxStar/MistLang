@@ -48,7 +48,7 @@ internal sealed class DelegateResolver
         where TNode : SyntaxNode, IFullDelegateNode
     {
         var baseDelegate = ResolveDelegate(node, scope, host, memberName);
-        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host);
+        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host, baseDelegate, node is MethodDeclarationNode);
 
         return new ResolvedFullDelegate(baseDelegate, contextBindings, thisTier);
     }
@@ -56,7 +56,9 @@ internal sealed class DelegateResolver
     private (List<ContextBinding> contextBindings, ThisTier? thisTier) ResolveWithClauses(
         ImmutableArray<WithClauseNode> withClauses,
         Scope scope,
-        IMethodHost host)
+        IMethodHost host,
+        ResolvedDelegate callable,
+        bool method)
     {
         var contextBindings = new List<ContextBinding>();
         ThisTier? thisTier = null;
@@ -70,6 +72,20 @@ internal sealed class DelegateResolver
         {
             switch(clause)
             {
+                case ReceiverCaptureClauseWithClauseNode capture:
+                    var parameter = callable.Parameters.Find(p => p.Name == capture.Parameter.Lexeme);
+                    if(capture.CaptureKind.Lexeme == "borrow" && method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync
+                        && host is MemberType && parameter is { IsRetainedByReceiver: false, IsFlattened: false, Modifier: { Ownership: OwnershipKind.Borrowed, IsRef: false } })
+                    {
+                        parameter.IsRetainedByReceiver = true;
+                    }
+                    else
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidReceiverCapture, capture, null, new NameValue(capture.Parameter.Lexeme));
+                    }
+
+                    break;
+
                 case ThisTierWithClauseWithClauseNode tierClause:
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
                     if(thisTier is null)

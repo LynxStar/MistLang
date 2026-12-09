@@ -1240,6 +1240,9 @@ public sealed class MistPrettyPrinter
         {
             switch(clause)
             {
+                case ReceiverCaptureClauseWithClauseNode capture:
+                    _ = sb.Append($" with {capture.CaptureKind.Lexeme}({capture.Parameter.Lexeme})");
+                    break;
                 case ThisTierWithClauseWithClauseNode tierClause:
                     _ = sb.Append(" with ");
                     _ = sb.Append(EmitOwnershipSpecifier(tierClause.Tier));

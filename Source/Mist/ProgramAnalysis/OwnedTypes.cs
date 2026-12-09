@@ -138,6 +138,21 @@ internal static class OwnedTypes
         return declaration.MethodsList.Find(IsDrop);
     }
 
+    internal static IEnumerable<Field> RetainedBackingFields(IMistType type, CloneDerivation clones)
+    {
+        var declarations = Declarations(type);
+        if(DefinitionOf(type) is ConcreteType concrete)
+        {
+            declarations = declarations.Concat(clones.SubclassesOf(concrete));
+        }
+
+        var possible = declarations.ToList();
+        return possible.Exists(declaration => declaration.MethodsList.Exists(method => method.ParametersList.Exists(parameter => parameter.IsRetainedByReceiver)))
+            ? possible.SelectMany(declaration => declaration.FieldsList).Where(field => field.Modifiers.IsReadonly
+                && OwnedDeclarations.Holds(field) && BorrowedElements.In(field.Type))
+            : [];
+    }
+
     internal static bool IsDrop(Method method)
     {
         return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false };

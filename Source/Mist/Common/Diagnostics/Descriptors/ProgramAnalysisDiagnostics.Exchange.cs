@@ -89,8 +89,8 @@ public static partial class ProgramAnalysisDiagnostics
 
     public static readonly MistDiagnostic RetainedArrayLease = new(
         DiagnosticNumber.Mint("MIST0632"),
-        Title: "Array lease cannot be retained here",
-        Template: "Cannot retain or transfer this array lease: {reason}.",
+        Title: "Lease cannot be retained here",
+        Template: "Cannot retain or transfer this lease: {reason}.",
         Description: "A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,

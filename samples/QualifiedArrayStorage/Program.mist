@@ -28,6 +28,7 @@ public class Program
     {
         ExchangeOwnedPages();
         RetainBorrowedPage();
+        RetainPageInList();
     }
 
     private static void ExchangeOwnedPages()
@@ -59,6 +60,18 @@ public class Program
         }
 
         Console.WriteLine($"owner resumed {page.Id}");
+        page.Drop();
+    }
+
+    private static void RetainPageInList()
+    {
+        owned var page = new Page(9);
+        {
+            owned var list = new UserList<Page>();
+            Console.WriteLine($"list added page {list.Add(page)}");
+        }
+
+        Console.WriteLine($"list owner resumed {page.Id}");
         page.Drop();
     }
 }

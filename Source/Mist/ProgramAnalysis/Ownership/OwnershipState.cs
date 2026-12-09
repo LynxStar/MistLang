@@ -52,32 +52,36 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
 
     public OwnershipState Ending(ImmutableArray<object> ends)
     {
-        return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until is RetainedBy retained ? retained.Holder : grant.Until)).ToImmutableHashSet(), DefinitelyMoved, EmptyElements);
+        return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until is RetainedBy retained ? retained.Holder.Root : grant.Until)).ToImmutableHashSet(), DefinitelyMoved, EmptyElements);
     }
 
     public bool TryTransferRetained(Use use, RetainedDestination? destination, out OwnershipState state)
     {
         state = this;
-        if(Grants.IsEmpty || use.Place.IsField || use.Action is not (UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.SlotBorrow))
+        if(Grants.IsEmpty || use.Action is not (UseAction.Move or UseAction.Replace or UseAction.Exchange or UseAction.SlotBorrow))
         {
             return true;
         }
 
-        var held = Grants.Where(grant => grant.Until is RetainedBy owner && Equals(owner.Holder, use.Place.Root)).ToArray();
+        var held = Grants.Where(grant => grant.Until is RetainedBy owner && Holds(use.Place, owner.Holder)).ToArray();
         if(held.Length == 0)
         {
             return true;
         }
 
         var remaining = Grants.Except(held);
-        if(use.Action != UseAction.Replace)
+        if(use.Action != UseAction.Replace && !use.EndsRetention)
         {
             if(use.Action != UseAction.Move || destination is null || !held.All(grant => destination.Outlives(grant.Lender.Root)))
             {
                 return false;
             }
 
-            remaining = remaining.Union(held.Select(grant => grant with { Until = new RetainedBy(destination.Holder) }));
+            remaining = remaining.Union(held.Select(grant =>
+            {
+                var heldPlace = ((RetainedBy)grant.Until).Holder;
+                return grant with { Until = new RetainedBy(new Place(destination.Holder, heldPlace.Path[use.Place.Path.Length..])) };
+            }));
         }
 
         state = new OwnershipState(Moved, remaining, DefinitelyMoved, EmptyElements);
@@ -129,6 +133,6 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
     }
 }
 
-internal sealed record RetainedBy(object Holder);
+internal sealed record RetainedBy(Place Holder);
 
 internal sealed record RetainedDestination(object Holder, Func<object, bool> Outlives);

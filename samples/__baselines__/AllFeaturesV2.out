@@ -2763,3 +2763,7 @@ drop 0
 array holds page
 owner resumed 7
 drop 7
+list added page True
+list dropped with page
+list owner resumed 9
+drop 9

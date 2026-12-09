@@ -186,7 +186,8 @@ internal static class SlotSignatures
 
         for(var i = 0; i < slot.Count; i++)
         {
-            if(slot[i].Modifier.Direction != filler[i].Modifier.Direction
+            if((filler[i].IsRetainedByReceiver && !slot[i].IsRetainedByReceiver)
+                || slot[i].Modifier.Direction != filler[i].Modifier.Direction
                 || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner)))
             {
                 return false;

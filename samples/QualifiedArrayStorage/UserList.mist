@@ -1,0 +1,39 @@
+using Standard;
+
+namespace QualifiedArrayStorage;
+
+public linear class UserList<T> where T : class, linear
+{
+    private readonly Array<borrowed T | void, 2> backing;
+    private int count;
+
+    public UserList()
+    {
+        this.backing = new Array<borrowed T | void, 2>(i => void);
+    }
+
+    public bool Add(borrowed T value) with borrowed with borrow(value)
+    {
+        var index = this.count;
+        if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
+        {
+            this.backing[index] = value;
+            this.count = index + 1;
+            return true;
+        }
+
+        return false;
+    }
+
+    public void Drop()
+    {
+        if (this.backing[0] is void)
+        {
+            Console.WriteLine("list dropped empty");
+        }
+        else
+        {
+            Console.WriteLine("list dropped with page");
+        }
+    }
+}

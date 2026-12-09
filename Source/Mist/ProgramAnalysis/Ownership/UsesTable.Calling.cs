@@ -67,7 +67,13 @@ internal static partial class UsesTable
         {
             var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
-            take(Pass(argument, stands, member, view));
+            var passed = Pass(argument, stands, member, view);
+            if(argument.Parameter.IsRetainedByReceiver && passed.Refused is null)
+            {
+                passed = RetainedArgument(receiver, argument, passed.Uses, signature.Level, view);
+            }
+
+            take(passed);
         }
 
         uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
@@ -190,7 +196,13 @@ internal static partial class UsesTable
 
         if(level != ThisTier.None)
         {
-            return (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
+            var uses = For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member);
+            if(level == ThisTier.Owned && member is Method drop && Consumes(drop, receiver.Type) && OptionalUnion.IsVoid(drop.ReturnType))
+            {
+                uses = [.. uses.Select(use => use with { EndsRetention = true })];
+            }
+
+            return (uses, null);
         }
 
         var target = member switch

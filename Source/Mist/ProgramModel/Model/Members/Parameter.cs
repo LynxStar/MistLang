@@ -16,6 +16,8 @@ internal sealed class Parameter(
 
     public ParameterModifier Modifier { get; } = modifier;
 
+    public bool IsRetainedByReceiver { get; internal set; }
+
     internal bool IsFailed { get; set; }
 
     public ParameterNode? DeclarationNode { get; init; }

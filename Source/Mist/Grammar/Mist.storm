@@ -553,7 +553,8 @@ rule WithVarBlockStatement = WITH LEFT_PARENTHESIS VAR name:IDENTIFIER EQUAL ini
 // ─── Parser Rules — With Clause (Method Signature Context Bindings + This-Tier) ─
 
 rule WithClause
-    = WITH tier:OwnershipSpecifier  as ThisTierWithClause
+    = WITH captureKind:IDENTIFIER LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ReceiverCaptureClause
+    | WITH tier:OwnershipSpecifier  as ThisTierWithClause
     | WITH type:TypeReference name:IDENTIFIER as ContextWithClause
     ;
 

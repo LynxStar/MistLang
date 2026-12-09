@@ -397,8 +397,9 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0624 | Disciplined value captured | Capturing an owned receiver or a value held by a context lease would let the capture keep access beyond the value's lifetime or lease. Pass it to a parameter with a matching tier or avoid the capture. | Error | Fixed | value: Name, tier: Optional&lt;Enum&gt;, closure: Enum, reason: Name | MIST0269 |
 | MIST0625 | Restricted assignment result used | An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression. | Error | Fixed | type: Type | None |
 | MIST0631 | Owned array element requires accountable access | An exchange preserves both values. Reading, lending, enumerating or overwriting an owned element independently can duplicate its owner or lose its cleanup obligation. | Error | Fixed | array: Type | None |
-| MIST0632 | Array lease cannot be retained here | A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty. | Error | Fixed | reason: Text | None |
+| MIST0632 | Lease cannot be retained here | A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty. | Error | Fixed | reason: Text | None |
 | MIST0634 | Runtime test cannot establish element qualification | Array element ownership is erased at runtime. A type test can only use a qualification already known for the input. | Error | Fixed | source: Type, target: Type | None |
+| MIST0635 | Invalid receiver capture | A receiver capture names the parameter whose exclusive loan can remain in the receiver after the call. | Error | Fixed | parameter: Name | None |
 
 ## EFF
 

@@ -244,6 +244,7 @@ internal sealed class ConformanceBuilder
         var closed = new Parameter(parameter.Name, type, parameter.Modifier)
         {
             IsFlattened = parameter.IsFlattened,
+            IsRetainedByReceiver = parameter.IsRetainedByReceiver,
             IsFailed = parameter.IsFailed,
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,

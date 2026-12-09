@@ -131,6 +131,10 @@ An owned local array can also retain a lease. An element typed `borrowed Page`
 leaves the caller responsible for the page. For `borrowed Page | void`,
 a successful `pages[i] is void` check permits storing a page in that slot.
 The owner can use or drop the page again after the array's scope ends.
+A method such as `Add(borrowed T value) with borrowed with borrow(value)`
+can retain the same lease in its receiver's readonly backing array. The first
+clause authorizes mutation of the list. The second keeps the lender unavailable
+to the caller until the list drops, including when the call declines the insertion.
 Ordinary generic containers such as `List<T>` accept ordinary or copyable elements.
 
 {{#tabs }}

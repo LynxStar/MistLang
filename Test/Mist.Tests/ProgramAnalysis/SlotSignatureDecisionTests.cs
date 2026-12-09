@@ -31,6 +31,19 @@ public sealed class SlotSignatureDecisionTests
         derived.BaseAbstractTypes.Add(show);
     }
 
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    public void AnImplementationCanRetainOnlyWhatTheSlotDeclares(bool declared, bool implemented, bool answers)
+    {
+        var borrowed = LendFragments.Tier("borrowed");
+        var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { IsRetainedByReceiver = declared }], default);
+        var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { IsRetainedByReceiver = implemented }], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
     private IMistType Int => built.Type("Int32");
 
     private IMistType Text => built.Type("String");

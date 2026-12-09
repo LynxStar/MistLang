@@ -311,6 +311,14 @@ the owner.
    lender must outlive the holder. Dropping the array releases these grants. Each original
    owner retains its cleanup obligation. A transfer must preserve every retained grant
    and its lifetime bound.
+7. A synchronous instance method may declare `with borrow(value)` on a by-value
+   `borrowed` parameter. The caller must prove that its lender outlives the receiver
+   and must account for an exclusive grant until that receiver ends, on every normal
+   return path. Receiver access follows its own `with` clause. Inside the method,
+   the parameter may be stored in a proven-empty slot of the receiver's readonly,
+   owned array field. Once stored, that parameter is unavailable. Omitting the capture
+   clause forbids this store. A consuming drop may dispose of the backing storage but
+   cannot export it with its outstanding leases.
 
 #### Example
 

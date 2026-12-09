@@ -18,13 +18,14 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None)
+            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows))
             {
                 using(writer.Block())
                 {
                     if(release == LifetimeRelease.None)
                     {
-                        EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows);
+                        EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows,
+                            lease == StructLease.AsDeclared && declaration.Local.IsRef ? [loop] : null);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else
@@ -54,6 +55,12 @@ internal static partial class BodyEmitter
         var local = declaration.Local;
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
+        if(lease == StructLease.AsDeclared && local.IsRef && awaitFollows)
+        {
+            EmitResumedRef(declaration, following, diagnostics);
+            return;
+        }
+
         var locationPlan = default(LentLocation);
         if(lease is StructLease.Location or StructLease.ReadonlyLocation)
         {
@@ -195,8 +202,9 @@ internal static partial class BodyEmitter
 
     private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)
     {
-        if(blockingAwaits || StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false)
-            is not (StructLease.Location or StructLease.ReadonlyLocation))
+        var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
+        var ordinaryRef = lease == StructLease.AsDeclared && declaration.Local.IsRef;
+        if(blockingAwaits || (!ordinaryRef && lease is not (StructLease.Location or StructLease.ReadonlyLocation)))
         {
             return false;
         }
@@ -211,6 +219,11 @@ internal static partial class BodyEmitter
         if(repeated)
         {
             return nodes.Exists(ContainsAwait) && nodes.Exists(node => Reads(node, declaration.Local));
+        }
+
+        if(ordinaryRef)
+        {
+            return RefReadsResumed(nodes.Cast<Statement>().ToList(), declaration.Local);
         }
 
         var awaited = false;

@@ -58,7 +58,7 @@ internal static class ExpressionBinder
                 // against the non-void portion rather than the optional itself.
                 var valueTarget = isCoalescing
                     ? OptionalLifting.NonVoidPortion(target.Type, context.ProgramModel.TypeInterner)
-                    : target.Type;
+                    : BorrowedElements.CaptureTarget(target) ?? target.Type;
 
                 Expression value;
                 using(ctx.PushTargetType(valueTarget))

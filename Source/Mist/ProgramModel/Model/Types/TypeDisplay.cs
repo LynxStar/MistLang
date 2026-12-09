@@ -54,6 +54,7 @@ internal static class TypeDisplay
 
         return type switch
         {
+            IQualifiedType qualified => $"{(qualified.IsReadonlyRef ? "readonly ref" : qualified.Ownership.ToString().ToLowerInvariant())} {mist(qualified.ReferentType)}",
             // Before the general constructed case: an array is spelled with a rank suffix, not as
             // the Standard.Array<,> it is represented by, and its second argument is a length
             // rather than a type -- so the general case would render `int[]` as `Array<int, int>`.

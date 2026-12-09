@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -104,6 +105,11 @@ internal static partial class UsesTable
             ? Takes.After([value], alias)
             : Bound(local, value, HandsOwned(value, initializer, view), initializer, node, view);
         ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
+
+        if(Destination(node, view) is { } destination)
+        {
+            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call with { Destination = destination } : call)];
+        }
 
         return [.. bound, .. held, .. Finished(initializer, view)];
     }
@@ -240,6 +246,11 @@ internal static partial class UsesTable
     {
         if(step.Kind == FlowStepKind.Run)
         {
+            if(BorrowedElements.In(node.Collection.Type))
+            {
+                return [RetainedRefusal(node.Collection, "enumerating would export an element lease")];
+            }
+
             if(OwnedTypes.OwnedArrayElement(node.Collection.Type, view.Clones) is not null)
             {
                 return [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)];

@@ -2432,6 +2432,7 @@ public sealed class MistPrettyPrinter
             FalseLiteralTypeArgumentTypeArgumentNode => "false",
             CharLiteralTypeArgumentTypeArgumentNode charLit => charLit.Literal.Lexeme,
             BracketedPackTypeArgumentTypeArgumentNode bracketed => EmitBracketedPackTypeArgument(bracketed),
+            BorrowedTypeArgumentTypeArgumentNode borrowed => $"borrowed {string.Join(" | ", borrowed.SingleTypeRefs.Prepend(borrowed.Referent).Select(EmitSingleTypeRef))}",
             TypeReferenceTypeArgumentTypeArgumentNode typeRef => EmitTypeReference(typeRef.Type),
             _ => "",
         };

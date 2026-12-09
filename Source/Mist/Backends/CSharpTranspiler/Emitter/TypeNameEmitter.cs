@@ -110,6 +110,7 @@ internal static class TypeNameEmitter
 
         return type switch
         {
+            IQualifiedType qualified => Emit(qualified.ReferentType),
             ConstructedType constructed => EmitConstructed(constructed),
             LiftedType lifted => Emit(lifted.Type),
             UnknownValueType unknownValue => Emit(unknownValue.Domain),
@@ -269,6 +270,7 @@ internal static class TypeNameEmitter
     {
         return type switch
         {
+            IQualifiedType qualified => IsValueKind(qualified.ReferentType),
             StructType => true,
             EnumType => true,
             TupleType => true,
@@ -285,6 +287,7 @@ internal static class TypeNameEmitter
     {
         return type switch
         {
+            IQualifiedType qualified => IsReferenceKind(qualified.ReferentType),
             ClassType or AbstractType or FunctionType or UnknownType => true,
             RefinedType refined => IsReferenceKind(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => IsReferenceKind(aliased),

@@ -107,6 +107,7 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
     {
         return type switch
         {
+            IQualifiedType qualified => [qualified.ReferentType],
             IFunctionType function => function.ParameterTypes.Append(function.ReturnType),
             UnionType union => union.Constituents,
             ConstructedType constructed => constructed.TypeArguments,

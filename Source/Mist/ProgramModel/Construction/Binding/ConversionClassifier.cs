@@ -48,7 +48,8 @@ internal static class ConversionClassifier
 
         var kind = ImplicitKind(from, to, interner);
 
-        return kind == ConversionKind.None && (CallsAnOperator(from, to, interner) || ExplicitByDeclaration(from, to))
+        return kind == ConversionKind.None && !TypeIdentity.HasQualification(from) && !TypeIdentity.HasQualification(to)
+            && (CallsAnOperator(from, to, interner) || ExplicitByDeclaration(from, to))
             ? ConversionKind.Explicit
             : kind
             ;
@@ -82,6 +83,11 @@ internal static class ConversionClassifier
         if(Same(from, to))
         {
             return ConversionKind.Identity;
+        }
+
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return Within(from, to, []) ? ConversionKind.Implicit : ConversionKind.None;
         }
 
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
@@ -125,6 +131,11 @@ internal static class ConversionClassifier
 
     private static bool Within(IMistType from, IMistType to, HashSet<string> visited)
     {
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to);
+        }
+
         if(ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || CrossesDelegateShape(from, to))
         {
             return true;

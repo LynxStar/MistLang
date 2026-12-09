@@ -17,8 +17,16 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal static class AliasTransparency
 {
-    public static IMistType Expand(IMistType type, TypeInterner interner)
+    public static IMistType Expand(IMistType type, TypeInterner? interner)
     {
+        if(type is QualifiedType qualified)
+        {
+            var referent = Expand(qualified.ReferentType, interner);
+            return ReferenceEquals(referent, qualified.ReferentType) ? qualified
+                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership, qualified.IsReadonlyRef)
+                    ?? QualifiedType.Create(referent, qualified.Ownership, qualified.IsReadonlyRef);
+        }
+
         if(type is not ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } alias } constructed)
         {
             return type;
@@ -29,7 +37,7 @@ internal static class AliasTransparency
 
         var bound = PackBinding.AbsorbingSlot(parameters) is { } absorbing
             && parameters[absorbing].Domain is { } domain
-                ? PackBinding.Bind(parameters, arguments, absorbing, interner, domain) ?? arguments
+                ? PackBinding.Bind(parameters, arguments, absorbing, interner ?? new TypeInterner(), domain) ?? arguments
                 : arguments;
 
         return TypeSubstitution.ForParameters(parameters, bound).Apply(aliased, interner);

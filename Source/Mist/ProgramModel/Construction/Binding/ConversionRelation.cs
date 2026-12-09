@@ -32,6 +32,11 @@ internal static class ConversionRelation
 
     public static bool IsImplicit(IMistType from, IMistType to)
     {
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return IsWithin(Unrefined(from), Unrefined(to));
+        }
+
         return ResultTypes.Of(to)?.Select(from, interner: null) is not null
             || IsWithin(Unrefined(from), Unrefined(to)) || CastOperatorSelection.Implicit(from, to, interner: null).Count > 0;
     }
@@ -81,6 +86,14 @@ internal static class ConversionRelation
     {
         from = Structural(from);
         to = Structural(to);
+
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return TypeIdentity.Same(from, to)
+                || WidensIntoUnion(from, to, copying)
+                || WidensElementwise(from, to, copying)
+                || DropsPurity(from, to);
+        }
 
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
         {
@@ -217,6 +230,11 @@ internal static class ConversionRelation
     {
         left = Structural(left);
         right = Structural(right);
+
+        if(TypeIdentity.HasQualification(left) || TypeIdentity.HasQualification(right))
+        {
+            return TypeIdentity.Same(left, right);
+        }
 
         if(IsIndeterminate(left) || IsIndeterminate(right))
         {

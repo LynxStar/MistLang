@@ -127,6 +127,10 @@ type parameter constrained `owned`, `linear` or `affine`. An ordinary
 type cannot hold a changeable owned value. An array of changeable owned
 elements is itself owned. Swap two occupied slots with `:=:` or use `=:`
 to install a replacement and take responsibility for the displaced value.
+An owned local array can also retain a lease. An element typed `borrowed Page`
+leaves the caller responsible for the page. For `borrowed Page | void`,
+a successful `pages[i] is void` check permits storing a page in that slot.
+The owner can use or drop the page again after the array's scope ends.
 Ordinary generic containers such as `List<T>` accept ordinary or copyable elements.
 
 {{#tabs }}

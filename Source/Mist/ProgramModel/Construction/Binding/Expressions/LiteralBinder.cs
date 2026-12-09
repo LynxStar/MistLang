@@ -191,11 +191,19 @@ internal static class LiteralBinder
             {
                 var interner = context.ProgramModel.TypeInterner;
 
-                elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(list.First, ctx, context), targetElementType, interner, (ctx.Scope, context)));
+                void bind(ExpressionNode syntax)
+                {
+                    var entry = ExpressionBinder.BindExpression(syntax, ctx, context);
+                    var target = targetElementType is not null && entry is not VoidLiteralExpression
+                        ? BorrowedElements.Referent(targetElementType) ?? targetElementType : targetElementType;
+                    elements.Add(ImplicitConversions.At(entry, target, interner, (ctx.Scope, context)));
+                }
+
+                bind(list.First);
 
                 foreach(var expression in list.Expressions)
                 {
-                    elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(expression, ctx, context), targetElementType, interner, (ctx.Scope, context)));
+                    bind(expression);
                 }
             }
         }

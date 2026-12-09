@@ -6,6 +6,8 @@ internal enum RowReason
 
     ArrayElementAccess,
 
+    RetainedArrayLease,
+
     AssignmentValueUsed,
 
     Captured,

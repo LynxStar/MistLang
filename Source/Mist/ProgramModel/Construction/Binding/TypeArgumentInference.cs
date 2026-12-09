@@ -240,6 +240,7 @@ internal static class TypeArgumentInference
         return type switch
         {
             TypeParameter found => ReferenceEquals(found, parameter),
+            IQualifiedType qualified => Mentions(qualified.ReferentType, parameter),
             ConstructedType constructed => constructed.TypeArguments.Any(argument => Mentions(argument, parameter))
                 || (constructed.Enclosing is { } enclosing && Mentions(enclosing, parameter)),
             FunctionType function => Mentions(function.ReturnType, parameter)
@@ -429,6 +430,16 @@ internal static class TypeArgumentInference
         if(declared is TypeParameter parameter)
         {
             Record(parameter, actual, parameters, bounds);
+            return;
+        }
+
+        if(declared is IQualifiedType qualified)
+        {
+            if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership && qualified.IsReadonlyRef == supplied.IsReadonlyRef)
+            {
+                Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds);
+            }
+
             return;
         }
 

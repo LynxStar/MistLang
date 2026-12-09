@@ -26,12 +26,14 @@ internal static partial class UsesTable
 
     public static ImmutableArray<Call> Of(FlowStep step, BodyView view)
     {
-        return Marked(step.Kind switch
+        var calls = Marked(step.Kind switch
         {
-            FlowStepKind.Assume => [],
+            FlowStepKind.Assume => view.HasRetainedStores ? EmptyOnBranch(step, view) : [],
             FlowStepKind.End or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
         }, view);
+
+        return view.HasRetainedStores && InvalidatesEmpty(step) ? [.. calls, ForgetEmpty] : calls;
     }
 
     private static ImmutableArray<Call> Marked(ImmutableArray<Call> calls, BodyView view)

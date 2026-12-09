@@ -2,6 +2,16 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic BorrowedElementPosition = new(
+        DiagnosticNumber.Mint("MIST0633"),
+        Title: "Unsupported borrowed type argument",
+        Template: "Write 'borrowed T' or 'borrowed T | void' in the element position of Array.",
+        Description: "Borrowed element storage requires a holder that tracks the lease.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: []);
+
     public static readonly MistDiagnostic ThisOutsideType = new(
         DiagnosticNumber.Mint("MIST0371"),
         Title: "This outside a type",

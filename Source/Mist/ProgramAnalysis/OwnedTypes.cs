@@ -41,7 +41,7 @@ internal static class OwnedTypes
             UnionType union => union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
             TypeParameter parameter => ConstrainedOwned(parameter),
-            var array when Indexability.ArrayElement(array) is { } element => IsOwnedValue(element, clones),
+            var array when Indexability.ArrayElement(array) is { } element => BorrowedElements.Referent(element) is not null || IsOwnedValue(element, clones),
             var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };
     }

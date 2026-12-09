@@ -26,9 +26,39 @@ public class Program
 
     public static void RunDemo()
     {
+        ExchangeOwnedPages();
+        RetainBorrowedPage();
+    }
+
+    private static void ExchangeOwnedPages()
+    {
         owned var pages = new Array<Page, 2>(i => new Page(i));
         pages[0] :=: pages[1];
         owned var displaced = pages[0] =: new Page(2);
         Console.WriteLine(displaced.Id);
+    }
+
+    private static void RetainBorrowedPage()
+    {
+        owned var page = new Page(7);
+        {
+            owned var pages = new Array<borrowed Page | void, 1>(i => void);
+            if (pages[0] is void)
+            {
+                pages[0] = page;
+            }
+
+            if (pages[0] is void)
+            {
+                Console.WriteLine("array is empty");
+            }
+            else
+            {
+                Console.WriteLine("array holds page");
+            }
+        }
+
+        Console.WriteLine($"owner resumed {page.Id}");
+        page.Drop();
     }
 }

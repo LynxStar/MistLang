@@ -77,6 +77,26 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("source", SlotKind.Name), new Slot("receiver", SlotKind.Name)],
         Related: [DiagnosticNumber.Mint("MIST0583")]);
 
+    public static readonly MistDiagnostic UntestableElementQualification = new(
+        DiagnosticNumber.Mint("MIST0634"),
+        Title: "Runtime test cannot establish element qualification",
+        Template: "Testing '{source}' against '{target}' requires proof of the element lease at compile time.",
+        Description: "Array element ownership is erased at runtime. A type test can only use a qualification already known for the input.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic RetainedArrayLease = new(
+        DiagnosticNumber.Mint("MIST0632"),
+        Title: "Array lease cannot be retained here",
+        Template: "Cannot retain or transfer this array lease: {reason}.",
+        Description: "A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+
     public static readonly MistDiagnostic OwnedArrayElementAccess = new(
         DiagnosticNumber.Mint("MIST0631"),
         Title: "Owned array element requires accountable access",

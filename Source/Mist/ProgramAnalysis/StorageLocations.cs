@@ -46,7 +46,7 @@ internal static class StorageLocations
     /// </summary>
     public static IMistType AssignedType(AssignmentExpression assignment, TypeInterner interner)
     {
-        return assignment.IsCoalescing ? OptionalLifting.NonVoidPortion(assignment.Target.Type, interner) : assignment.Target.Type;
+        return BorrowedElements.CaptureTarget(assignment.Target) ?? (assignment.IsCoalescing ? OptionalLifting.NonVoidPortion(assignment.Target.Type, interner) : assignment.Target.Type);
     }
 
     /// <summary>

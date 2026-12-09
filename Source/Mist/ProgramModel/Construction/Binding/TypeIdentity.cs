@@ -1,0 +1,110 @@
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Construction.Binding;
+
+internal static class TypeIdentity
+{
+    public static bool HasQualification(IMistType type)
+    {
+        if(type is IQualifiedType)
+        {
+            return true;
+        }
+
+        if(type is not (TypeAlias or RefinedType or ConstructedType or ITupleType or UnionType or FunctionType
+            or SpreadType or LiftedType { Value: TypePackValue }))
+        {
+            return false;
+        }
+
+        return HasQualification(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool HasQualification(IMistType type, HashSet<IMistType> visited)
+    {
+        if(!visited.Add(type))
+        {
+            return false;
+        }
+
+        return type switch
+        {
+            IQualifiedType => true,
+            TypeAlias { AliasedType: { } target } => HasQualification(target, visited),
+            RefinedType refined => HasQualification(refined.BaseType, visited),
+            ConstructedType constructed => (constructed.Definition is TypeAlias && HasQualification(constructed.Definition, visited))
+                || constructed.TypeArguments.Any(argument => HasQualification(argument, visited))
+                || (constructed.Enclosing is { } enclosing && HasQualification(enclosing, visited)),
+            ITupleType tuple => tuple.ElementTypes.Any(element => HasQualification(element, visited)),
+            UnionType union => union.Constituents.Any(constituent => HasQualification(constituent, visited)),
+            FunctionType function => HasQualification(function.ReturnType, visited)
+                || function.ParameterTypes.Any(parameter => HasQualification(parameter, visited)),
+            SpreadType spread => HasQualification(spread.Operand, visited),
+            LiftedType { Value: TypePackValue pack } => pack.Elements.Any(element => HasQualification(element, visited)),
+            _ => false,
+        };
+    }
+
+    public static bool RequiresErasedQualification(IMistType source, IMistType target)
+    {
+        return (HasQualification(source) || HasQualification(target)) && !OptionalUnion.IsVoid(target)
+            && !ConversionRelation.IsWithinAsItself(source, target)
+            && !(source is UnionType union && union.Constituents.Any(part => Same(part, target)));
+    }
+
+    public static bool Same(IMistType left, IMistType right)
+    {
+        if(ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        return (left, right) switch
+        {
+            (TypeAlias { AliasedType: { } target }, _) => Same(target, right),
+            (_, TypeAlias { AliasedType: { } target }) => Same(left, target),
+            (ConstructedType { Definition: TypeAlias { AliasedType: not null } } alias, _) => Same(AliasTransparency.Expand(alias, interner: null), right),
+            (_, ConstructedType { Definition: TypeAlias { AliasedType: not null } } alias) => Same(left, AliasTransparency.Expand(alias, interner: null)),
+            (IQualifiedType first, IQualifiedType second) => first.Ownership == second.Ownership
+                && first.IsReadonlyRef == second.IsReadonlyRef && Same(first.ReferentType, second.ReferentType),
+            (IQualifiedType, _) or (_, IQualifiedType) => false,
+            (INamedTupleType named, _) => Same(named.Underlying, right),
+            (_, INamedTupleType named) => Same(left, named.Underlying),
+            (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index,
+            (TypeParameter, _) or (_, TypeParameter) => false,
+            (UnknownType, UnknownType) => true,
+            (ConstructedType first, ConstructedType second) => Same(first.Definition, second.Definition)
+                && SameAll(first.TypeArguments, second.TypeArguments) && SameEnclosing(first.Enclosing, second.Enclosing),
+            (ITupleType first, ITupleType second) => SameAll(first.ElementTypes, second.ElementTypes),
+            (UnionType first, UnionType second) => first.Constituents.Count == second.Constituents.Count
+                && first.Constituents.All(constituent => second.Constituents.Any(other => Same(constituent, other))),
+            (FunctionType first, FunctionType second) => first.IsPure == second.IsPure
+                && Same(first.ReturnType, second.ReturnType) && SameAll(first.ParameterTypes, second.ParameterTypes),
+            (SpreadType first, SpreadType second) => Same(first.Operand, second.Operand),
+            (LiftedType first, LiftedType second) => Same(first.Type, second.Type) && SameValue(first.Value, second.Value),
+            (RefinedType first, RefinedType second) => ReferenceEquals(first.Declaration, second.Declaration) && Same(first.BaseType, second.BaseType),
+            (ConstructedType or ITupleType or UnionType or FunctionType or SpreadType or LiftedType or RefinedType, _) => false,
+            (_, ConstructedType or ITupleType or UnionType or FunctionType or SpreadType or LiftedType or RefinedType) => false,
+            _ => ConversionRelation.IsIdentity(left, right),
+        };
+    }
+
+    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right)
+    {
+        return left is null || right is null ? left is null && right is null : Same(left, right);
+    }
+
+    private static bool SameValue(object left, object right)
+    {
+        return left is TypePackValue first && right is TypePackValue second
+            ? SameAll(first.Elements, second.Elements)
+            : Equals(left, right);
+    }
+
+    private static bool SameAll(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
+    {
+        return left.Count == right.Count && left.Zip(right).All(pair => Same(pair.First, pair.Second));
+    }
+}

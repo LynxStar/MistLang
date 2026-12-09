@@ -79,6 +79,7 @@ rule TypeArgument
     | FALSE                           as FalseLiteralTypeArgument
     | literal:CHAR_LITERAL            as CharLiteralTypeArgument
     | LEFT_BRACKET packElements:BracketedPackList? RIGHT_BRACKET as BracketedPackTypeArgument
+    | BORROWED referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as BorrowedTypeArgument
     | type:TypeReference              as TypeReferenceTypeArgument
     ;
 

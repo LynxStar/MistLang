@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -38,6 +39,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
 
+    public bool HasRetainedStores { get; init; }
+
     public object? Body { get; init; }
 
     public Func<object, int> Order { get; init; } = _ => 0;
@@ -55,9 +58,12 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
 
+        var retainedStores = false;
+
         foreach(var node in roots.SelectMany(Within))
         {
             _ = order.TryAdd(node, order.Count);
+            retainedStores |= node is AssignmentExpression { Target: IndexExpression index } && BorrowedElements.In(index.Receiver.Type);
 
             foreach(var local in Declared(node))
             {
@@ -67,6 +73,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
         return new BodyView(tierOf, self, TakersOf(roots), signatures, clones)
         {
+            HasRetainedStores = retainedStores,
             Order = node => order.GetValueOrDefault(node is TupleElement element ? element.Tuple : node, int.MaxValue),
             DeclarationOf = local => declarations.GetValueOrDefault(local),
         };

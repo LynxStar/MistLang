@@ -666,11 +666,11 @@ internal sealed partial class ScopeResolver
         return $"{baseName}<{commas}>";
     }
 
-    public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode typeArgList, Scope scope)
+    public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode typeArgList, Scope scope, bool arrayElements = false)
     {
         var args = new List<IMistType>();
 
-        ResolveTypeArgument(typeArgList.TypeArgument, scope, args);
+        ResolveTypeArgument(typeArgList.TypeArgument, scope, args, arrayElements);
 
         foreach(var arg in typeArgList.TypeArguments)
         {
@@ -680,10 +680,14 @@ internal sealed partial class ScopeResolver
         return args;
     }
 
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args)
+    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool arrayElement = false)
     {
         switch(arg)
         {
+            case BorrowedTypeArgumentTypeArgumentNode borrowed:
+                args.Add(ResolveBorrowedElement(borrowed, scope, arrayElement));
+                break;
+
             case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:
                 args.Add(Resolve(typeRefArg.Type, scope));
                 break;

@@ -84,7 +84,7 @@ internal static class ValueTargets
             case ArrayLiteralExpression literal:
                 foreach(var element in literal.Elements)
                 {
-                    yield return ValueTarget.Of(element, literal.ElementType);
+                    yield return ValueTarget.Of(element, element is VoidLiteralExpression ? literal.ElementType : BorrowedElements.Referent(literal.ElementType) ?? literal.ElementType);
                 }
 
                 break;

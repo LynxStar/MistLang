@@ -49,9 +49,10 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
     {
         var refused = new List<Refusal>();
         var made = calls(step);
-        _ = Step(state, made, refused, dropRead);
+        var rows = made.SelectMany(call => call.Refused).ToList();
+        _ = Step(state, made, refused, dropRead, rows);
 
-        return new StepRefusals([.. refused], [.. made.SelectMany(call => call.Refused)]);
+        return new StepRefusals([.. refused], [.. rows]);
     }
 
     public OwnershipState Join(OwnershipState left, OwnershipState right)
@@ -74,7 +75,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         return previous.Join(joined);
     }
 
-    private OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused, Action<Use>? dropRead)
+    private OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused, Action<Use>? dropRead, List<RowRefusal>? rows)
     {
         var after = entering;
         var allowed = new List<Use>();
@@ -95,6 +96,12 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null)
             {
+                if(!after.TryTransferRetained(use, call.Destination, out after))
+                {
+                    rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, use.At, "the destination must keep every retained lease within its lender's lifetime"));
+                    continue;
+                }
+
                 allowed.Add(use);
             }
             else
@@ -108,7 +115,13 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
             }
         }
 
-        return after.Starting(call.Starts);
+        var facts = call.InvalidatesStorage ? entering.EmptyElements.Clear() : entering.EmptyElements;
+        if(call.ProvenEmpty is { } proven)
+        {
+            facts = facts.Add(proven);
+        }
+
+        return after.Starting(call.Starts).WithEmpty(facts);
     }
 
     private static Refusal? Beside(OwnershipState entering, List<Use> earlier, Use use)
@@ -124,8 +137,18 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         return null;
     }
 
-    private OwnershipState Step(OwnershipState state, ImmutableArray<Call> made, List<Refusal>? refused, Action<Use>? dropRead)
+    private OwnershipState Step(OwnershipState state, ImmutableArray<Call> made, List<Refusal>? refused, Action<Use>? dropRead, List<RowRefusal>? rows = null)
     {
-        return made.Aggregate(state, (current, call) => Run(current.Ending(call.Releases), call, refused, dropRead));
+        foreach(var call in made)
+        {
+            if(call.RequiresEmpty is { } required && !state.EmptyElements.Contains(required.Slot))
+            {
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, required.At, "the destination slot must be proven void before this store"));
+            }
+
+            state = Run(state.Ending(call.Releases), call, refused, dropRead, rows);
+        }
+
+        return state;
     }
 }

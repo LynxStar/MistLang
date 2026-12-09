@@ -305,6 +305,12 @@ the owner.
    overwrite of an occupied owned element, a move by reading the index, and an escaping element
    loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once.
    An array of ordinary or copyable elements remains ordinary.
+6. An owned array with elements of type `borrowed T` retains an exclusive lease on each
+   supplied lender. A typed array literal can capture named lenders directly. For
+   `borrowed T | void`, a write requires a current proof of absence at that index. A
+   lender must outlive the holder. Dropping the array releases these grants. Each original
+   owner retains its cleanup obligation. A transfer must preserve every retained grant
+   and its lifetime bound.
 
 #### Example
 

@@ -233,7 +233,7 @@ internal static partial class OperatorBinder
             return (AsConversionKind.UnionExtraction, constituent);
         }
 
-        if(source is UnknownType || ConversionRelation.IsWithinAsItself(target, source))
+        if(!TypeIdentity.RequiresErasedQualification(source, target) && (source is UnknownType || ConversionRelation.IsWithinAsItself(target, source)))
         {
             return (AsConversionKind.Narrowing, null);
         }

@@ -228,6 +228,7 @@ internal static class OwnershipReports
             RowReason.AssignmentValueUsed => row is { At: Expression assignment, ValueType: { } type }
                 ? Report(D.AssignmentValueUsed, assignment, view, DiagnosticSnapshot.Type(type))
                 : throw Missing(nameof(D.AssignmentValueUsed), "the assignment whose result is used and its type"),
+            RowReason.RetainedArrayLease => Report(D.RetainedArrayLease, row.At, view, new TextValue((string)row.Subject!)),
             RowReason.ArrayElementAccess => row.Subject is IMistType array
                 ? Report(D.OwnedArrayElementAccess, row.At, view, DiagnosticSnapshot.Type(array))
                 : throw Missing(nameof(D.OwnedArrayElementAccess), "the type of the owning array"),

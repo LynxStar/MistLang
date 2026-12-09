@@ -143,7 +143,7 @@ internal static partial class UsesTable
 
     private static Stands Indexed(IndexExpression node, BodyView view)
     {
-        return OwningElement(node, view)
+        return OwningElement(node, view) || BorrowedElements.In(node.Receiver.Type)
             ? Field(node, Operand(node.Receiver, view), [Place.ArrayElements], node.Type, view)
             : Yielded(node, view);
     }
@@ -155,6 +155,16 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
+        if(BorrowedElements.In(node.Receiver.Type))
+        {
+            var taker = view.Taker(node);
+            return (taker is IsPatternExpression { Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } }
+                    || (taker is AssignmentExpression assignment && ReferenceEquals(assignment.Target, node)))
+                && !Lengths.IsRangeSlice(node)
+                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
+                : [RetainedRefusal(node, "this access would expose or replace an element lease")];
+        }
+
         if(OwningElement(node, view))
         {
             var permitted = view.Taker(node) switch
@@ -183,6 +193,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
     {
+        if(BorrowedElements.In(node.Type) && node.Arguments is not [LambdaExpression { Result: VoidLiteralExpression { Reading: VoidReading.Absence } }])
+        {
+            return [RetainedRefusal(node, "a borrowed array initializer may only supply empty slots")];
+        }
+
         var made = (object?)node.Constructor ?? Definition(node.Type);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 

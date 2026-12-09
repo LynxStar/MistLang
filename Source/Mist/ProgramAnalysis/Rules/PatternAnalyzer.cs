@@ -22,7 +22,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var tests = new Dictionary<TypeParameter, TypeTest>(ReferenceEqualityComparer.Instance);
+        var tests = new ErasedTests();
 
         foreach(var node in context.Nodes)
         {
@@ -54,7 +54,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         JudgeClosings(context, tests);
     }
 
-    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, Dictionary<TypeParameter, TypeTest> tests)
+    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests)
     {
         foreach(var (pattern, flowing) in Flatten(root, input, context.Model.TypeInterner))
         {
@@ -116,23 +116,29 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Note(Dictionary<TypeParameter, TypeTest> tests, IMistType from, IMistType to)
+    private static void Note(ErasedTests tests, IMistType from, IMistType to)
     {
         foreach(var parameter in CastAnalyzer.HiddenParameters(from, to))
         {
-            _ = tests.TryAdd(parameter, new TypeTest(parameter, from, to));
+            _ = tests.Purity.TryAdd(parameter, new TypeTest(parameter, from, to));
+        }
+
+        if(OptionalUnion.IsVoid(to) || ConversionRelation.IsWithinAsItself(from, to))
+        {
+            return;
+        }
+
+        foreach(var parameter in CastAnalyzer.TypeParameters(from).Concat(CastAnalyzer.TypeParameters(to)))
+        {
+            _ = tests.Ownership.TryAdd(parameter, new TypeTest(parameter, from, to));
         }
     }
 
-    private static void JudgeClosings(AnalysisContext context, Dictionary<TypeParameter, TypeTest> tests)
+    private static void FollowClosings(Dictionary<TypeParameter, TypeTest> tests, IReadOnlyList<TypeArgumentClosing> forwarding)
     {
-        var registry = context.Model.ConstructorConstraintClosures;
-        var forwarding = registry.Closings.Concat(registry.OpenClosings).ToList();
-
         for(var grew = tests.Count > 0; grew;)
         {
             grew = false;
-
             foreach(var closing in forwarding)
             {
                 if(tests.TryGetValue(closing.Parameter, out var test))
@@ -141,12 +147,27 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                 }
             }
         }
+    }
+
+    private static void JudgeClosings(AnalysisContext context, ErasedTests tests)
+    {
+        var registry = context.Model.ConstructorConstraintClosures;
+        var forwarding = registry.Closings.Concat(registry.OpenClosings).ToList();
+        FollowClosings(tests.Purity, forwarding);
+        FollowClosings(tests.Ownership, forwarding);
 
         var reported = new HashSet<(object, TypeParameter)>();
 
         foreach(var closing in registry.Closings)
         {
-            if(!tests.TryGetValue(closing.Parameter, out var test)
+            if(tests.Ownership.TryGetValue(closing.Parameter, out var checkedType) && TypeIdentity.HasQualification(closing.Argument)
+                && reported.Add((closing.Node, closing.Parameter)))
+            {
+                context.Report(ProgramAnalysisDiagnostics.UntestableElementQualification, closing.Node, [],
+                    DiagnosticSnapshot.Type(checkedType.From), DiagnosticSnapshot.Type(checkedType.To));
+            }
+
+            if(!tests.Purity.TryGetValue(closing.Parameter, out var test)
                 || CastAnalyzer.PureFunctionIn(closing.Argument) is not { } promised
                 || !reported.Add((closing.Node, closing.Parameter)))
             {
@@ -192,6 +213,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner)
     {
         var tested = test.Constituent ?? test.NarrowedType;
+
+        if(TypeIdentity.RequiresErasedQualification(input, test.NarrowedType))
+        {
+            return ProgramAnalysisDiagnostics.UntestableElementQualification;
+        }
 
         if(CastAnalyzer.HidesPurity(input, test.NarrowedType))
         {
@@ -371,6 +397,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             ITupleType tuple => tuple.ElementTypes,
             _ => null,
         };
+    }
+
+    private sealed class ErasedTests
+    {
+        public Dictionary<TypeParameter, TypeTest> Purity { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public Dictionary<TypeParameter, TypeTest> Ownership { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
     private readonly record struct TypeTest(TypeParameter Parameter, IMistType From, IMistType To);

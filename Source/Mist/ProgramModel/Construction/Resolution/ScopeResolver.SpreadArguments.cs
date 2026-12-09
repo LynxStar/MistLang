@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -11,7 +12,7 @@ internal sealed partial class ScopeResolver
 {
     public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode syntax, Scope scope, IMistType definition)
     {
-        var arguments = ResolveTypeArguments(syntax, scope).ToList();
+        var arguments = ResolveTypeArguments(syntax, scope, arrayElements: definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName).ToList();
         if(definition is not IHasTypeParameters generic)
         {
             return arguments;
@@ -37,5 +38,19 @@ internal sealed partial class ScopeResolver
         }
 
         return arguments;
+    }
+
+    private IMistType ResolveBorrowedElement(BorrowedTypeArgumentTypeArgumentNode argument, Scope scope, bool arrayElement)
+    {
+        if(!arrayElement || argument.SingleTypeRefs is not ([] or [VoidSingleTypeRefSingleTypeRefNode]))
+        {
+            ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, argument, null);
+            return ErrorType.Instance;
+        }
+
+        var qualified = Interner.GetOrCreateQualifiedType(Resolve(argument.Referent, scope), OwnershipKind.Borrowed);
+        return argument.SingleTypeRefs is [var absence]
+            ? Interner.GetOrCreateUnionType([qualified, Resolve(absence, scope)])
+            : qualified;
     }
 }

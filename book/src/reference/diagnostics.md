@@ -174,6 +174,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0519 | Take from itself | A take moves a value from one location into another and leaves the default behind, so a take whose two sides name the same location moves nothing. Name two different locations. | Error | Fixed | operand: Name | None |
 | MIST0520 | Take declaration type differs | A take into a new local moves the source's value into it unchanged, so the local is declared with exactly the source's type. Write that type, or 'var' to infer it. | Error | Fixed | name: Name, declared: Type, source: Type | None |
 | MIST0577 | Slot borrow location type differs | The callee of a 'borrowed ref' parameter may leave any value of the parameter's type in the caller's location, so the location must be declared with exactly that type: a wider location would let the caller read a value it never checked, and a narrower one would receive a value it cannot hold. Declare the location with the parameter's type, or lend a local of that type and assign the result back. | Error | Fixed | location: Name, locationType: Type, parameter: Name, parameterType: Type | None |
+| MIST0633 | Unsupported borrowed type argument | Borrowed element storage requires a holder that tracks the lease. | Error | Fixed | None | None |
 
 ## DEC
 
@@ -396,6 +397,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0624 | Disciplined value captured | Capturing an owned receiver or a value held by a context lease would let the capture keep access beyond the value's lifetime or lease. Pass it to a parameter with a matching tier or avoid the capture. | Error | Fixed | value: Name, tier: Optional&lt;Enum&gt;, closure: Enum, reason: Name | MIST0269 |
 | MIST0625 | Restricted assignment result used | An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression. | Error | Fixed | type: Type | None |
 | MIST0631 | Owned array element requires accountable access | An exchange preserves both values. Reading, lending, enumerating or overwriting an owned element independently can duplicate its owner or lose its cleanup obligation. | Error | Fixed | array: Type | None |
+| MIST0632 | Array lease cannot be retained here | A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty. | Error | Fixed | reason: Text | None |
+| MIST0634 | Runtime test cannot establish element qualification | Array element ownership is erased at runtime. A type test can only use a qualification already known for the input. | Error | Fixed | source: Type, target: Type | None |
 
 ## EFF
 

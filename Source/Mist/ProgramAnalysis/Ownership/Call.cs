@@ -12,6 +12,14 @@ internal sealed record Call
 {
     public ImmutableArray<object> Releases { get; init; } = [];
 
+    public EmptyElement? ProvenEmpty { get; init; }
+
+    public (EmptyElement Slot, object At)? RequiresEmpty { get; init; }
+
+    public RetainedDestination? Destination { get; init; }
+
+    public bool InvalidatesStorage { get; init; }
+
     public ImmutableArray<Use> Uses { get; init; } = [];
 
     public ImmutableArray<Place> Starts { get; init; } = [];

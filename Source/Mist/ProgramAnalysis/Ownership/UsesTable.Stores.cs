@@ -41,7 +41,7 @@ internal static partial class UsesTable
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
             Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
-            Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => Gathering(node.Elements, _ => view.IsOwnedValue(node.Type) ? null : (RowReason.Shared, node.Type), UseAction.Move, YieldedBy(node, view), view, "in an array")),
+            Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => ArrayEntries(node, view)),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
@@ -184,6 +184,13 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
+        if(target is IndexExpression borrowed && BorrowedElements.In(borrowed.Receiver.Type))
+        {
+            return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)
+                ? CaptureElement(borrowed, from, view)
+                : [RetainedRefusal(target, "a retained store must be a simple assignment statement")];
+        }
+
         if(target is IndexExpression index && OwningElement(index, view))
         {
             return [RefusedAt(RowReason.ArrayElementAccess, index, index.Receiver.Type)];
@@ -312,6 +319,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Swapping(SwapExpression node, BodyView view)
     {
+        if((RetainedSlot(node.Left) || RetainedSlot(node.Right)) && !SameArray(node.Left, node.Right))
+        {
+            return [RetainedRefusal(node, "the slots must belong to the same array to keep their retained leases")];
+        }
+
         var uses = new List<Use>();
         var refused = new List<RowRefusal>();
 
@@ -332,6 +344,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
     {
+        if(RetainedSlot(node.Slot))
+        {
+            return [RetainedRefusal(node, "the displaced element lease cannot leave its array")];
+        }
+
         var value = Operand(node.Value, view);
         var old = YieldedBy(node, view);
 

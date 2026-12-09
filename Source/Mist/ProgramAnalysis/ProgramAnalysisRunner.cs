@@ -35,6 +35,7 @@ internal static class ProgramAnalysisRunner
         new DefaultabilityAnalyzer(),
         new UnknownClosureAnalyzer(),
         new StaticThroughRefinementAnalyzer(),
+        new AbstractDefaultCallAnalyzer(),
         new ConformanceAnalyzer(),
         new NativeSlotAnalyzer(),
         new PatternAnalyzer(),

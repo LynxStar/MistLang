@@ -45,7 +45,7 @@ internal static class RespelledGroups
         var function = unitFunction ?? TypeNameEmitter.Emit(reference.Type);
         var arguments = Enumerable.Range(0, ((IFunctionType)reference.Type).ParameterTypes.Count).Select(i => $"__arg{i}").ToList();
         var receiverType = reference.Receiver?.Type;
-        if(receiver is null && !method.Modifiers.IsStatic && method.DeclaringType is StructType owner)
+        if(receiver is null && !method.Modifiers.IsStatic && (method.DeclaringType as StructType ?? (method.DeclaringType is AbstractType ? BodyEmitter.EnclosingType as StructType : null)) is { } owner)
         {
             receiver = ReceiverSpelling.This;
             receiverType = OpenOwner(owner);

@@ -73,20 +73,20 @@ internal static class AbstractDispatch
             .FirstOrDefault(found => found is not null);
     }
 
-    public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics)
+    public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
     {
-        if(Closing(method, receiver, enclosing) is not { } closing)
+        if(Closing(method, receiver, enclosing) is not { } closing || Answer(method, Held(receiver, enclosing)) is not null)
         {
             return [];
         }
 
-        var read = receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag());
+        var read = bound ?? (receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag()));
         return [.. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
     }
 
     public static bool ReadsReceiver(Method method, Expression receiver)
     {
-        return Closing(method, receiver, enclosing: null) is { } closing
+        return Closing(method, receiver, enclosing: null) is { } closing && Answer(method, receiver.Type) is null
             && AbstractClosingEmitter.Slots(closing.Definition).Any(slot => AbstractClosingEmitter.OneValue(closing, slot, diagnostics: null) is null);
     }
 
@@ -143,6 +143,33 @@ internal static class AbstractDispatch
     public static string? RestatedCallName(Method? method, IMistType? receiver)
     {
         return Restating(method, receiver) is { } owner ? RestatedName((method?.SourceDeclaration ?? method)!, owner) : null;
+    }
+
+    public static IMistType? Held(Expression? receiver, IMistType? enclosing)
+    {
+        return receiver is null or ThisExpression ? enclosing ?? receiver?.Type : receiver.Type;
+    }
+
+    public static Method? Answer(Method? method, IMistType? held)
+    {
+        var member = method?.SourceDeclaration ?? method;
+
+        if(member is null || !Dispatched(member) || member.DeclaringType is not AbstractType definition
+            || Bounds(held).FirstOrDefault(bound => Definition(bound) is ConcreteType) is not { } receiving
+            || Definition(receiving) is not ConcreteType concrete || Restating(member, receiving) is not null
+            || ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() != 1
+            || SlotReads.Closing(receiving, definition) is not { } closing)
+        {
+            return null;
+        }
+
+        var answer = ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), ConformanceAnalyzer.Fillers(concrete).ToList(), mappings: null, interner: null, concrete)?.Member;
+        return Defaults(member, answer) ? null : answer;
+    }
+
+    public static string? AnswerName(Method? method, IMistType? held)
+    {
+        return Answer(method, held) is { } answer ? DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name) : null;
     }
 
     public static IEnumerable<IMistType> Bounds(IMistType? type)

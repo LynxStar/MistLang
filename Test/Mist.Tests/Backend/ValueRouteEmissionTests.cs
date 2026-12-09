@@ -500,6 +500,74 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AMethodGroupOfADefaultThatDiffersByValueBindsItsReceiverOnceAndPassesTheSlotValuesOfItsClosing()
+    {
+        var (sized, n, based) = SizedOverBase();
+        var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
+        inheriting.BaseType = based;
+        var plain = SizedAtTwo(HandBuiltModel.Class("Plain"), sized);
+        var size = sized.MethodsList.Single();
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        Assert.Equal(
+            "((System.Func<Plain, System.Func<int>>)(__receiver => () => __receiver.Size(2)))(s)",
+            Emit(Bound(HandBuiltRefinements.Local(plain, "s"), size)));
+        Assert.Equal(
+            "((System.Func<Inheriting, System.Func<int>>)(__receiver => () => __receiver.Size__Default__Restated(2)))(s)",
+            Emit(Bound(HandBuiltRefinements.Local(inheriting, "s"), size)));
+    }
+
+    [Fact]
+    public void ACallOrGroupInsideAClassThatAnswersTheDefaultItselfReachesItsAnswerWithNoSlotValues()
+    {
+        var (sized, n, _) = SizedOverBase();
+        var owning = SizedAtTwo(HandBuiltModel.Class("Owning"), sized);
+        owning.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owning,
+            Scope = owning.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        });
+        var size = sized.MethodsList.Single();
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        Assert.Contains("return Size();", Inside(owning, new ReturnStatement(Call(size, [], [], []), slots.Int)));
+        Assert.Contains(
+            "return Size;",
+            Inside(owning, new ReturnStatement(new FunctionReferenceExpression(HandBuiltModel.Node(), null, size, new FunctionType([], slots.Int)), slots.Int)));
+    }
+
+    [Fact]
+    public void ADefaultIsNotRestatedIntoATypeWhoseBaseAlreadyFillsItsSlot()
+    {
+        var (sized, n, _) = SizedOverBase();
+        var filler = HandBuiltModel.Class("Filler");
+        filler.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        filler.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = filler,
+            Scope = filler.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        });
+        var filled = SizedAtTwo(HandBuiltModel.Class("Filled"), sized);
+        filled.BaseType = filler;
+        var plain = SizedAtTwo(HandBuiltModel.Class("Plain"), sized);
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        var lines = TypeBody(filled);
+        Assert.DoesNotContain(lines, line => line.Contains("public int Size", StringComparison.Ordinal));
+        Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+        Assert.Contains("return this.Size();", lines);
+        Assert.Contains("public int Size(int __N)", TypeBody(plain));
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);
@@ -1501,6 +1569,22 @@ public sealed class ValueRouteEmissionTests
     {
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType, typeArguments);
         return new InvocationExpression(HandBuiltModel.Node(), access, arguments, method.ReturnType, method, parameterTypes);
+    }
+
+    private List<string> Inside(MemberType owner, params Statement[] statements)
+    {
+        var method = new Method("Use", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(statements),
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+        Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
+        return [.. writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim())];
     }
 
     private static List<string> Body(params Statement[] statements)

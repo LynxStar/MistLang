@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -45,7 +47,7 @@ internal static class DefaultMemberDuplication
         {
             foreach(var method in abstractType.MethodsList)
             {
-                if(method.Body is null || (AbstractDispatch.Dispatched(method) && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() > 1))
+                if(method.Body is null || (AbstractDispatch.Dispatched(method) && (ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() > 1 || Filled(type, abstractType, method))))
                 {
                     continue;
                 }
@@ -70,6 +72,15 @@ internal static class DefaultMemberDuplication
             : type.MethodsList;
 
         return For(type, declared).Exists(entry => ReferenceEquals(entry.Method, member));
+    }
+
+    private static bool Filled(ConcreteType type, AbstractType abstractType, Method method)
+    {
+        var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+
+        return ConversionClassifier.ClosingsOf(type, abstractType).Any(closing => ConformanceAnswers.Method(
+            method, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, type)?.Member is { } answer
+            && !ReferenceEquals(answer.SourceDeclaration ?? answer, method));
     }
 
     private static bool Claims(IReadOnlyList<Method> methods, string name, int parameterCount)

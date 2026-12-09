@@ -338,13 +338,14 @@ internal static partial class BodyEmitter
 
         return RoutedCallSlots(typeArguments, parameters).Any()
             || WitnessedCallSlots(typeArguments, parameters).Any()
+            || (AbstractDispatch.HiddenSlots(method).Count > 0 && AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType)) is null)
             || (method is { Modifiers.IsStatic: true, DeclaringType: MemberType owner } && SlotRoutes.Carried(owner).Count > 0);
     }
 
     internal static List<string> GroupSlotArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver)
     {
         var (typeArguments, parameters, method) = CallTypeArguments(reference.Method, reference.TypeArguments);
-        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null);
+        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver);
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -372,9 +373,9 @@ internal static partial class BodyEmitter
         return hidden;
     }
 
-    private static List<string> OwnerSlotArguments(Method method, Expression? receiver, DiagnosticBag? diagnostics)
+    private static List<string> OwnerSlotArguments(Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null)
     {
-        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics);
+        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound);
 
         if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType owner } || SlotRoutes.Carried(owner).Count == 0)
         {

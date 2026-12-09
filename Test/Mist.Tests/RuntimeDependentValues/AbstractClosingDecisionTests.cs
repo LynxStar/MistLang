@@ -4,9 +4,11 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -152,5 +154,38 @@ public sealed class AbstractClosingDecisionTests
         Assert.Equal(UnprovenKind.Widens, widened?.Kind);
         Assert.Equal("void Use<N:Range>(ISized<N> s)", widened?.Suggestion);
         Assert.Null(SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(15)), "s"), slots.Closed(sized, slots.Literal(15)), reading));
+    }
+
+    [Fact]
+    public void ADefaultCalledOnAClassThatLeavesItToSeveralClosingsNamesThemAndOneTheClassAnswersOrAClosingNamesDoesNot()
+    {
+        var size = Default(sized);
+        var answering = Implementing("Answering", 1, 2);
+        answering.MethodsList.Add(Size(answering));
+        var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        holding.ConstraintsList.Add(new TypeConstraint(both));
+
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, both)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, Implementing("One", 3)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, answering));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(sized, slots.Literal(1))));
+    }
+
+    private Method Default(MemberType owner)
+    {
+        var method = Size(owner);
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private Method Size(MemberType owner)
+    {
+        return new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 1L), slots.Int)),
+        };
     }
 }

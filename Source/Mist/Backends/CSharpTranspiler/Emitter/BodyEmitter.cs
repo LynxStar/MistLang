@@ -2834,6 +2834,11 @@ internal static partial class BodyEmitter
             return restated;
         }
 
+        if(AbstractDispatch.AnswerName(method, receiverExpression is null or ThisExpression ? EnclosingType : receiverType) is { } answered)
+        {
+            return answered;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()

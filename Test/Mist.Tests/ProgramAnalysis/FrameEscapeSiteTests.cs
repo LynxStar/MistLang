@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -223,6 +225,103 @@ public sealed class FrameEscapeSiteTests
         var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(other, f.Stackalloc()), Run(new SwapExpression(HandBuiltModel.Node(), Ref(st), Ref(other), f.Model.Type("Void"))));
 
         Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), body));
+    }
+
+    // A local function's or async block's body is a frame of its own and is judged where it is declared,
+    // so stack memory it returns is refused there (stack-only-types Requirement 8.2) as a lambda's is.
+    [Theory]
+    [InlineData("local-function")]
+    [InlineData("async-block")]
+    public void StackMemoryANestedBodyReturnsIsRefusedInsideIt(string nested)
+    {
+        var st = Local("st", f.Span);
+        var inner = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Return(Ref(st, 37)));
+        Statement declared = nested == "local-function"
+            ? new LocalFunctionStatement(new Method("Make", f.Span, [], default) { Body = inner }, [])
+            : Run(new AsyncBlockExpression(HandBuiltModel.Node(), inner, new ClassType("Task<>", "Standard", new Scope(null), null, null), isValueTask: false));
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), HandBuiltModel.Block(declared)), "MIST0265", "This 'Span");
+    }
+
+    // A ref-struct argument passed by writable reference is storage the callee can write the other
+    // arguments into, as C#'s method-arguments-must-match rule treats it (Requirement 8.4).
+    [Fact]
+    public void StackMemoryLentBesideASpanPassedByReferenceIsRefusedAtTheArgument()
+    {
+        var st = Local("st", f.Span);
+        var heap = Local("heap", f.Span);
+        var fill = new Method("Fill", f.Model.Type("Void"), [Parameter("into", f.Span, byRef: true).Parameter!, new Parameter("from", f.Span)], new MemberModifiers { IsStatic = true });
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(heap, Ref(Parameter("p", f.Span))), Run(Call(fill, null, 0, Ref(heap), Ref(st, 37))));
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0267", "passed to 'Fill' alongside local 'heap', which 'Fill' could store it in:");
+    }
+
+    // A readonly reference cannot be written through, so the callee has nowhere to store the span.
+    [Fact]
+    public void StackMemoryLentBesideASpanPassedByReadonlyReferenceIsAdmitted()
+    {
+        var st = Local("st", f.Span);
+        var heap = Local("heap", f.Span);
+        var into = new Parameter("into", f.Span, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var fill = new Method("Fill", f.Model.Type("Void"), [into, new Parameter("from", f.Span)], new MemberModifiers { IsStatic = true });
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(heap, Ref(Parameter("p", f.Span))), Run(Call(fill, null, 0, Ref(heap), Ref(st))));
+
+        Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), body));
+    }
+
+    // A struct type that declares no constructor is built by its initializer alone; the fields it is given
+    // still carry their frame into the value (Requirement 8.5).
+    [Fact]
+    public void AHolderInitializedFromStackMemoryWithoutAConstructorIsRefusedWhereItOutlivesTheFrame()
+    {
+        var st = Local("st", f.Span);
+        var h = Local("h", f.Holder);
+        var built = new NewExpression(
+            HandBuiltModel.Node(37), f.Holder, [], null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Data", Ref(st), f.Span, member: new FieldResult(f.Data, f.Holder, []))], null);
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(h, f.NewHolder(Ref(Parameter("p", f.Span)))), Run(Assign(Ref(h), built)));
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0266", "This 'Holder' refers to stackalloc memory, so it cannot be stored in local 'h':");
+    }
+
+    // A getter's expression body is what the getter returns (Requirement 8.2).
+    [Theory]
+    [InlineData("property")]
+    [InlineData("indexer")]
+    public void AGetterBodyOverItsOwnStackMemoryIsRefused(string accessor)
+    {
+        var body = f.Stackalloc(37);
+        var getter = new PropertyAccessor { ExpressionBody = body };
+        object member = accessor == "property"
+            ? new Property("Scratch", f.Span, default) { Getter = getter, DeclaringType = f.Holder }
+            : new Indexer(f.Span, [new Parameter("i", f.Integer)], default) { Getter = getter, DeclaringType = f.Holder };
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body, owner: f.Holder, member: member), "MIST0265", "refers to stackalloc memory, so it cannot be returned");
+    }
+
+    [Theory]
+    [InlineData("field-of-this", "field 'X'", "the receiver 'this' of struct 'Point'")]
+    [InlineData("this", "'this'", "the receiver 'this' of struct 'Point'")]
+    [InlineData("element-of-a-held-span", "an element", "stackalloc memory")]
+    [InlineData("result-of-a-call", "the result of 'Pick'", "local 'x'")]
+    [InlineData("converted-local", "'x'", "local 'x'")]
+    public void AReferenceReturnedToFrameStorageIsNamedByWhatIsReturned(string shape, string value, string origin)
+    {
+        var x = Local("x", f.Integer);
+        var st = Local("st", f.Span);
+        var h = Local("h", f.Holder);
+        var pick = f.RefReturning("Pick", Parameter("a", f.Integer, byRef: true).Parameter!);
+        Expression returned = shape switch
+        {
+            "field-of-this" => new FieldReferenceExpression(HandBuiltModel.Node(37), f.Point.FieldsList[0]),
+            "this" => new ThisExpression(HandBuiltModel.Node(37), f.Point),
+            "element-of-a-held-span" => f.Element(Member(Ref(h), f.Data), 37),
+            "result-of-a-call" => Call(pick, null, 37, Ref(x)),
+            _ => new ImplicitConversionExpression(HandBuiltModel.Node(37), Ref(x), f.Integer, []),
+        };
+        var body = HandBuiltModel.Block(
+            Declare(x, HandBuiltModel.Literal(f.Integer, 1L)), Declare(st, f.Stackalloc()), Declare(h, f.NewHolder(Ref(st))), Return(returned, isRef: true));
+
+        AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0268", $"Cannot return {value} by reference: it refers to {origin}, which does not outlive the call.");
     }
 
     private Block LoopReturningItsVariable(bool stackBacked)

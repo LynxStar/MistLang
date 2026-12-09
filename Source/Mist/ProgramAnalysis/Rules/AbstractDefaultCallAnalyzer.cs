@@ -13,7 +13,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// the abstract at several closings and answers the member at none of them itself (abstract-type-unification
 /// Requirement 15.7). The default fills the member once per closing, and the value names no closing, so the call
 /// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
-/// call is that closing's.
+/// call is that closing's. The same holds where another abstract the class reaches defaults a member of the same
+/// signature that the class does not answer either, and one of the two abstracts has a dependent slot (14.10): the
+/// two defaults are two answers.
 /// </summary>
 internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 {
@@ -48,24 +50,88 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IReadOnlyList<ConstructedType> Ambiguous(Method method, IMistType? held)
+    public static IReadOnlyList<IMistType> Ambiguous(Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
 
-        if(member is not { Body: not null, DeclaringType: AbstractType definition } || !definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
-            || Concrete(held) is not { } concrete)
+        if(member is not { Body: not null, DeclaringType: AbstractType definition } || Concrete(held) is not { } concrete)
         {
             return [];
         }
 
-        var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+        var closings = Abstracts(concrete).Where(closing => ReferenceEquals(Definition(closing), definition)).ToList();
+        var defaulted = closings.FindAll(closing => Defaults(member, closing, fillers, concrete));
 
-        return closings.Count > 1 && closings.Exists(closing => ConformanceAnswers.Method(
-                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
-            || ReferenceEquals(answer.SourceDeclaration ?? answer, member))
-            ? closings
+        if(defaulted.Count == 0)
+        {
+            return [];
+        }
+
+        if(Dependent(definition) && closings.Count > 1)
+        {
+            return closings;
+        }
+
+        var rivals = Abstracts(concrete).Where(closing => Definition(closing) is AbstractType other && !ReferenceEquals(other, definition))
+            .Where(closing => ((AbstractType)Definition(closing)).MethodsList.Exists(rival => rival is { Body: not null, Modifiers.IsStatic: false } && rival.Name == member.Name
+                && Coincide(member, defaulted[0], rival, closing) && Defaults(rival, closing, fillers, concrete)))
+            .ToList();
+
+        return rivals.Count > 0 && (Dependent(definition) || rivals.Exists(rival => Dependent(Definition(rival))))
+            ? [.. defaulted, .. rivals]
             : [];
+    }
+
+    private static bool Defaults(Method member, IMistType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
+    {
+        return ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing as ConstructedType), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
+            || ReferenceEquals(answer.SourceDeclaration ?? answer, member);
+    }
+
+    private static bool Coincide(Method member, IMistType closing, Method rival, IMistType rivalClosing)
+    {
+        var (own, other) = (TypeSubstitution.ForReceiver(closing as ConstructedType), TypeSubstitution.ForReceiver(rivalClosing as ConstructedType));
+
+        return member.ParametersList.Count == rival.ParametersList.Count
+            && member.ParametersList.Zip(rival.ParametersList).All(pair => own.Apply(pair.First.Type, interner: null).FullyQualifiedName == other.Apply(pair.Second.Type, interner: null).FullyQualifiedName);
+    }
+
+    private static bool Dependent(IMistType definition)
+    {
+        return definition is AbstractType { TypeParametersList: var parameters } && parameters.Exists(parameter => parameter.IsDependent);
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
+    }
+
+    private static List<IMistType> Abstracts(ConcreteType type)
+    {
+        var found = new List<IMistType>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<IMistType>([type]);
+
+        while(pending.TryDequeue(out var from))
+        {
+            foreach(var wider in ConversionRelation.Bases(from))
+            {
+                if(!visited.Add(wider.FullyQualifiedName))
+                {
+                    continue;
+                }
+
+                if(Definition(wider) is AbstractType)
+                {
+                    found.Add(wider);
+                }
+
+                pending.Enqueue(wider);
+            }
+        }
+
+        return found;
     }
 
     private static ConcreteType? Concrete(IMistType? type)

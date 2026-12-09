@@ -2824,19 +2824,19 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)
     {
+        if(AbstractDispatch.AnswerName(method, receiverExpression is null or ThisExpression ? EnclosingType : receiverType) is { } answered)
+        {
+            return answered;
+        }
+
         if(AbstractDispatch.RouteName(method, receiverExpression) is { } route)
         {
             return route;
         }
 
-        if(AbstractDispatch.RestatedCallName(method, receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)
+        if(AbstractDispatch.RestatedCallName(method, receiverExpression is ThisExpression ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)
         {
             return restated;
-        }
-
-        if(AbstractDispatch.AnswerName(method, receiverExpression is null or ThisExpression ? EnclosingType : receiverType) is { } answered)
-        {
-            return answered;
         }
 
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);

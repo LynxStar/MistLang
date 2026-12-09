@@ -29,6 +29,8 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ValueRouteEmissionTests
 {
+    private const string Mark = "\u01C0";
+
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType ring;
     private readonly TypeParameter capacity;
@@ -166,10 +168,10 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("int Take(int __N, Probe.Ring ring);", TypeBody(sized));
         Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
-        Assert.Contains("return this.Take__Ring_1(ring);", lines);
-        Assert.Contains("return this.Take__Ring_2(ring);", lines);
-        Assert.Contains("public int Take__Ring_1(Probe.Ring ring)", lines);
-        Assert.Contains("public int Take__Ring_2(Probe.Ring ring)", lines);
+        Assert.Contains($"return this.Take{Mark}Ring_1(ring);", lines);
+        Assert.Contains($"return this.Take{Mark}Ring_2(ring);", lines);
+        Assert.Contains($"public int Take{Mark}Ring_1(Probe.Ring ring)", lines);
+        Assert.Contains($"public int Take{Mark}Ring_2(Probe.Ring ring)", lines);
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal("t.Take(t.__N(__vN => __vN >= 2 && __vN <= 9), r)", Emit(call));
     }
@@ -204,13 +206,13 @@ public sealed class ValueRouteEmissionTests
         ValueRouteEmitter.Report(taker, diagnostics);
 
         Assert.Contains("int Take(int __N, Probe.Ring ring)", abstraction);
-        Assert.Contains("return Take__Default(__N, ring);", abstraction);
-        Assert.Contains("sealed int Take__Default(int __N, Probe.Ring ring)", abstraction);
+        Assert.Contains($"return Take{Mark}Default(__N, ring);", abstraction);
+        Assert.Contains($"sealed int Take{Mark}Default(int __N, Probe.Ring ring)", abstraction);
         Assert.Contains("return 0;", abstraction);
         Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains("return this.Take(ring);", lines);
-        Assert.Contains("return ((Probe.ISized)this).Take__Default(__N, ring);", lines);
+        Assert.Contains($"return ((Probe.ISized)this).Take{Mark}Default(__N, ring);", lines);
         Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
@@ -244,12 +246,12 @@ public sealed class ValueRouteEmissionTests
         ValueRouteEmitter.Report(taker, diagnostics);
 
         Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
-        Assert.Contains("return this.Take__Dispatch__Probe_ISized(__N, ring);", lines);
-        Assert.Contains("private int Take__Dispatch__Probe_ISized(int __N, Probe.Ring ring)", lines);
+        Assert.Contains($"return this.Take{Mark}Dispatch{Mark}Probe_ISized(__N, ring);", lines);
+        Assert.Contains($"private int Take{Mark}Dispatch{Mark}Probe_ISized(int __N, Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains("return this.Take(ring);", lines);
-        Assert.Contains("return this.Take__Default__Probe_ISized(__N, ring);", lines);
-        Assert.Contains("private int Take__Default__Probe_ISized(int __N, Probe.Ring ring)", lines);
+        Assert.Contains($"return this.Take{Mark}Default{Mark}Probe_ISized(__N, ring);", lines);
+        Assert.Contains($"private int Take{Mark}Default{Mark}Probe_ISized(int __N, Probe.Ring ring)", lines);
         Assert.Contains("return 0;", lines);
         Assert.DoesNotContain(lines, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
@@ -322,11 +324,11 @@ public sealed class ValueRouteEmissionTests
 
         foreach(var spelled in new[] { "Probe_IHold_Left", "Probe_IHold_Right" })
         {
-            Assert.Single(lines, $"private int Take__Dispatch__{spelled}(int __N, Probe.Ring ring)");
-            Assert.Single(lines, $"private int Peek__Dispatch__{spelled}(int __N, Probe.Ring ring)");
-            Assert.Single(lines, $"private int Take__Default__{spelled}(int __N, Probe.Ring ring)");
-            Assert.Single(lines, $"return this.Take__Default__{spelled}(__N, ring);");
-            Assert.Single(lines, $"return Peek__Dispatch__{spelled}(__N, ring);");
+            Assert.Single(lines, $"private int Take{Mark}Dispatch{Mark}{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"private int Peek{Mark}Dispatch{Mark}{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"private int Take{Mark}Default{Mark}{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"return this.Take{Mark}Default{Mark}{spelled}(__N, ring);");
+            Assert.Single(lines, $"return Peek{Mark}Dispatch{Mark}{spelled}(__N, ring);");
         }
 
         Assert.DoesNotContain(lines, line => line.StartsWith("private int Take(", StringComparison.Ordinal) || line.StartsWith("private int Peek(", StringComparison.Ordinal));
@@ -366,16 +368,16 @@ public sealed class ValueRouteEmissionTests
         var byStruct = TypeBody(held);
 
         Assert.Contains("int Probe.ISized.Size(int __N)", byClass);
-        Assert.Contains("return ((Probe.ISized)this).Size__Default(__N);", byClass);
+        Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", byClass);
         Assert.Contains("int Probe.ISized.Size(int __N)", byStruct);
-        Assert.Contains("return this.Size__Dispatch__Probe_ISized(__N);", byStruct);
-        Assert.Contains("return this.Size__Default__Probe_ISized(__N);", byStruct);
-        Assert.Contains("private int Size__Default__Probe_ISized(int __N)", byStruct);
+        Assert.Contains($"return this.Size{Mark}Dispatch{Mark}Probe_ISized(__N);", byStruct);
+        Assert.Contains($"return this.Size{Mark}Default{Mark}Probe_ISized(__N);", byStruct);
+        Assert.Contains($"private int Size{Mark}Default{Mark}Probe_ISized(int __N)", byStruct);
         Assert.DoesNotContain(byStruct, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void AnOverloadInheritedFromAGenericBaseIsSpelledAtTheBasesTypeArgumentsSoTheDefaultIsStillImplementedExplicitly()
+    public void AnOverloadInheritedFromAGenericBaseAnswersNothingSoEachClosingIsDispatchedToTheDefault()
     {
         var (sized, n) = Sized();
         sized.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
@@ -414,18 +416,17 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n]);
         using var store = SlotPredicates.Enter(new SlotRefinements());
 
-        foreach(var type in new ConcreteType[] { atInt, throughMid })
+        foreach(var type in new ConcreteType[] { atInt, throughMid, atString })
         {
             var lines = TypeBody(type);
             Assert.Contains("int Probe.ISized.Size(int __N)", lines);
-            Assert.Contains("return ((Probe.ISized)this).Size__Default(__N);", lines);
+            Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", lines);
+            Assert.DoesNotContain(lines, line => line.Contains("this.Size(", StringComparison.Ordinal));
         }
-
-        Assert.DoesNotContain(TypeBody(atString), line => line.Contains("Probe.ISized.Size(", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void ARestatedDefaultWithTheCSharpParametersOfADeclaredOrInheritedOverloadTakesItsOwnName()
+    public void ARestatedDefaultTakesANameNoMistMemberCanTakeAndTheSlotIsImplementedExplicitlyThroughIt()
     {
         var (sized, n, based) = SizedOverBase();
         var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
@@ -442,15 +443,14 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n]);
         using var store = SlotPredicates.Enter(new SlotRefinements());
 
-        foreach(var type in new ConcreteType[] { inheriting, owning, held })
+        foreach(var type in new ConcreteType[] { inheriting, owning, held, plain })
         {
             var lines = TypeBody(type);
-            Assert.Contains("public int Size__Default__Restated(int __N)", lines);
+            Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
             Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.Contains($"return this.Size{Mark}Restated{Mark}Probe_ISized(__N);", lines);
             Assert.DoesNotContain("public int Size(int __N)", lines);
         }
-
-        Assert.Contains("public int Size(int __N)", TypeBody(plain));
     }
 
     [Fact]
@@ -470,9 +470,9 @@ public sealed class ValueRouteEmissionTests
 
         var s = HandBuiltRefinements.Local(inheriting, "s");
         var d = HandBuiltRefinements.Local(derived, "d");
-        Assert.Equal("s.Size__Default__Restated(2)", Emit(Through(s, size, [], [], [])));
+        Assert.Equal($"s.Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(Through(s, size, [], [], [])));
         Assert.Equal("((Base)s).Size(3)", Emit(Through(s, based.MethodsList.Single(), [], [HandBuiltModel.Literal(slots.Int, 3L)], [slots.Int])));
-        Assert.Equal("((Plain)d).Size(2)", Emit(Through(d, size, [], [], [])));
+        Assert.Equal($"((Plain)d).Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(Through(d, size, [], [], [])));
     }
 
     [Fact]
@@ -493,10 +493,10 @@ public sealed class ValueRouteEmissionTests
 
         var s = HandBuiltRefinements.Local(model.Interner.GetOrCreateUnionType([inheriting, model.Type("Void")]), "s");
         var conditional = new MemberAccessExpression(HandBuiltModel.Node(), s, size.Name, size.ReturnType, [], isConditional: true);
-        Assert.Equal("s?.Size__Default__Restated(2)", Emit(new InvocationExpression(HandBuiltModel.Node(), conditional, [], size.ReturnType, size, [])));
-        Assert.Equal("t.Size__Default__Restated(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(inheriting), "t"), size, [], [], [])));
-        Assert.Equal("t.Size(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(plain), "t"), size, [], [], [])));
-        Assert.Equal("((Plain)t).Size(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(derived), "t"), size, [], [], [])));
+        Assert.Equal($"s?.Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(new InvocationExpression(HandBuiltModel.Node(), conditional, [], size.ReturnType, size, [])));
+        Assert.Equal($"t.Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(inheriting), "t"), size, [], [], [])));
+        Assert.Equal($"t.Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(plain), "t"), size, [], [], [])));
+        Assert.Equal($"((Plain)t).Size{Mark}Restated{Mark}Probe_ISized(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(derived), "t"), size, [], [], [])));
     }
 
     [Fact]
@@ -512,10 +512,10 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
 
         Assert.Equal(
-            "((System.Func<Plain, System.Func<int>>)(__receiver => () => __receiver.Size(2)))(s)",
+            $"((System.Func<Plain, System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
             Emit(Bound(HandBuiltRefinements.Local(plain, "s"), size)));
         Assert.Equal(
-            "((System.Func<Inheriting, System.Func<int>>)(__receiver => () => __receiver.Size__Default__Restated(2)))(s)",
+            $"((System.Func<Inheriting, System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
             Emit(Bound(HandBuiltRefinements.Local(inheriting, "s"), size)));
     }
 
@@ -564,11 +564,11 @@ public sealed class ValueRouteEmissionTests
         Assert.DoesNotContain(lines, line => line.Contains("public int Size", StringComparison.Ordinal));
         Assert.Contains("int Probe.ISized.Size(int __N)", lines);
         Assert.Contains("return this.Size();", lines);
-        Assert.Contains("public int Size(int __N)", TypeBody(plain));
+        Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", TypeBody(plain));
     }
 
     [Fact]
-    public void AnotherAbstractsDefaultOfTheSameNameDoesNotFillTheSlotSoTheDefaultIsRestatedBesideItUnderItsOwnNameWhereTheyCoincide()
+    public void AnotherAbstractsDefaultOfTheSameNameDoesNotFillTheSlotSoTheDefaultIsRestatedBesideItUnderItsOwnName()
     {
         var (sized, n, _) = SizedOverBase();
         var counted = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ICounted<>", "Probe", new Scope(null), null, null), "M", slots.Int);
@@ -603,29 +603,121 @@ public sealed class ValueRouteEmissionTests
 
         var lines = TypeBody(beside);
         Assert.Contains("public int Size()", lines);
-        Assert.Contains("public int Size(int __N)", lines);
-        Assert.DoesNotContain(lines, line => line.Contains("Probe.ISized.Size(", StringComparison.Ordinal));
 
-        foreach(var type in new ConcreteType[] { coinciding, inheriting })
+        foreach(var type in new ConcreteType[] { beside, coinciding, inheriting })
         {
             lines = TypeBody(type);
-            Assert.Contains("public int Size__Default__Restated(int __N)", lines);
+            Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
             Assert.Contains("int Probe.ISized.Size(int __N)", lines);
             Assert.DoesNotContain("public int Size(int __N)", lines);
         }
 
         Assert.Contains("public int Size(int k)", TypeBody(coinciding));
 
-        lines = TypeBody(both);
-        Assert.Contains("public int Size(int __N)", lines);
-        Assert.Contains("public int Size__Default__Restated(int __M)", lines);
-        Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+        foreach(var type in new ConcreteType[] { both, bothOwning })
+        {
+            lines = TypeBody(type);
+            Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
+            Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ICounted(int __M)", lines);
+            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+        }
+    }
 
-        lines = TypeBody(bothOwning);
-        Assert.Contains("public int Size__Default__Restated(int __N)", lines);
-        Assert.Contains("public int Size__Default__Restated__ICounted(int __M)", lines);
-        Assert.Contains("int Probe.ISized.Size(int __N)", lines);
-        Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+    [Fact]
+    public void AMemberThatAnswersEveryClosingStillTakesTheSlotAndIsReachedThroughAnExplicitImplementation()
+    {
+        var (sized, n) = Sized();
+        sized.MethodsList.Add(new Method("Describe", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = sized, Scope = sized.Scope });
+        var both = HandBuiltModel.Class("Both");
+        both.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        both.MethodsList.Add(new Method("Describe", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = both,
+            Scope = both.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        });
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(both);
+
+        Assert.Contains("int Describe(int __N);", TypeBody(sized));
+        Assert.Contains("int Probe.ISized.Describe(int __N)", lines);
+        Assert.Contains("return this.Describe();", lines);
+        Assert.Contains("public int Describe()", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("if(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACallOnATypeWhoseClosingsAllHaveOneInheritedAnswerReachesItWithNoSlotValues()
+    {
+        var (sized, n) = Sized();
+        var size = new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = sized, Scope = sized.Scope };
+        sized.MethodsList.Add(size);
+        var based = HandBuiltModel.Class("Base");
+        based.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        based.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = based,
+            Scope = based.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        });
+        var both = HandBuiltModel.Class("Both");
+        both.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        both.BaseType = based;
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        both.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        Assert.Equal("b.Size()", Emit(Through(HandBuiltRefinements.Local(both, "b"), size, [], [], [])));
+        Assert.Equal("t.Size()", Emit(Through(HandBuiltRefinements.Local(Bounded(both), "t"), size, [], [], [])));
+        Assert.Contains("return this.Size();", TypeBody(both));
+    }
+
+    [Fact]
+    public void AWithBlockAnswersOnlyTheClosingItNamesAndTheDefaultAnswersTheOthers()
+    {
+        var (sized, n, _) = SizedOverBase();
+        var size = sized.MethodsList.Single();
+        var twice = new Method("Twice", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 0L), slots.Int)),
+        };
+        sized.MethodsList.Add(twice);
+        var measured = HandBuiltModel.Class("Measured");
+        measured.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var measure = new Method("Measure", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = measured,
+            Scope = measured.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 5L), slots.Int)),
+        };
+        measured.MethodsList.Add(measure);
+
+        foreach(var (value, target) in new[] { (1L, size), (2L, twice) })
+        {
+            var closing = slots.Closed(sized, slots.Literal(value));
+            measured.ConformancesList.Add(new ConformanceDeclaration(measured, closing, "Probe", [new MethodMapping(measure, target, closing)], [], HandBuiltModel.Node()));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(measured);
+
+        Assert.Single(lines, "int Probe.ISized.Size(int __N)");
+        Assert.Single(lines, "int Probe.ISized.Twice(int __N)");
+        Assert.Equal(2, lines.Count(line => line == "if(__N == 1)"));
+        Assert.Equal(2, lines.Count(line => line == "return this.Measure();"));
+        Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", lines);
+        Assert.Contains($"return ((Probe.ISized)this).Twice{Mark}Default(__N);", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("=> this.Measure()", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -663,9 +755,9 @@ public sealed class ValueRouteEmissionTests
         foreach(var lines in new[] { TypeBody(teller), TypeBody(held) })
         {
             Assert.Single(lines, "int Probe.ITold<Const_4>.Tell(Probe.Ring ring)");
-            Assert.Contains("return this.Tell__Dispatch__Probe_ITold_Const_4(ring);", lines);
-            Assert.Contains("return this.Tell__Default__Probe_ITold_Const_4(ring);", lines);
-            Assert.Contains("private int Tell__Default__Probe_ITold_Const_4(Probe.Ring ring)", lines);
+            Assert.Contains($"return this.Tell{Mark}Dispatch{Mark}Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains($"return this.Tell{Mark}Default{Mark}Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains($"private int Tell{Mark}Default{Mark}Probe_ITold_Const_4(Probe.Ring ring)", lines);
             Assert.Contains("return 4;", lines);
             Assert.DoesNotContain(lines, line => line.Contains("ITold<Const_3>.Tell", StringComparison.Ordinal) || line.Contains("TM", StringComparison.Ordinal));
         }

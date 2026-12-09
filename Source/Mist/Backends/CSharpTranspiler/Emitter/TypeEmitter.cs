@@ -497,7 +497,7 @@ internal static class TypeEmitter
 
     internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
     {
-        var name = owner is ConcreteType concrete ? AbstractDispatch.RestatedName(method, concrete) : null;
+        var name = owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null;
         writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
         using(writer.Block())
         {

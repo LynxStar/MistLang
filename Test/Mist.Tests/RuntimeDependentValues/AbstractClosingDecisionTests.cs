@@ -70,7 +70,7 @@ public sealed class AbstractClosingDecisionTests
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null);
     }
 
-    private static string[] Closings(IEnumerable<ConstructedType> closings)
+    private static string[] Closings(IEnumerable<IMistType> closings)
     {
         return [.. closings.Select(TypeDisplay.Mist)];
     }
@@ -170,6 +170,30 @@ public sealed class AbstractClosingDecisionTests
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, Implementing("One", 3)));
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, answering));
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(sized, slots.Literal(1))));
+    }
+
+    [Fact]
+    public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureNamesBothUnlessNeitherHasADependentSlot()
+    {
+        var size = Default(sized);
+        var told = new AbstractType("ITold", "Probe", new Scope(null), null, null);
+        var tell = Default(told);
+        var plain = new AbstractType("IPlain", "Probe", new Scope(null), null, null);
+        var plainSize = Default(plain);
+        var rivalled = Implementing("Rivalled", 2);
+        rivalled.BaseAbstractTypes.Insert(0, told);
+        var answering = Implementing("Answering", 2);
+        answering.BaseAbstractTypes.Insert(0, told);
+        answering.MethodsList.Add(Size(answering));
+        var typeRouted = HandBuiltModel.Class("TypeRouted");
+        typeRouted.BaseAbstractTypes.Add(told);
+        typeRouted.BaseAbstractTypes.Add(plain);
+
+        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, rivalled)));
+        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(tell, rivalled)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, Implementing("Alone", 2)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(tell, answering));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(plainSize, typeRouted));
     }
 
     private Method Default(MemberType owner)

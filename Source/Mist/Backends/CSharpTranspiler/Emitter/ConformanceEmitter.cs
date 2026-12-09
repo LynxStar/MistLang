@@ -25,6 +25,11 @@ internal static class ConformanceEmitter
 
             foreach(var mapping in conformance.Mappings)
             {
+                if(mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
+                {
+                    continue;
+                }
+
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
                 var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);

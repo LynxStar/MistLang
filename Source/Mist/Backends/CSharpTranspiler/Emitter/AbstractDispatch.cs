@@ -12,24 +12,26 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A member of a value-routed abstract that may differ by value (runtime-dependent-values design, <em>Identity by
-/// value: unions and abstracts</em>): a method whose parameters name the abstract's dependent slot, or one with a
-/// default body, which reads the slot of the closing it is called through. There is one C# interface member for
-/// every closing, so it takes the abstract's slot values as hidden leading parameters, as a value-routed method
-/// does, and a caller passes the values of the closing it calls through. Each implementing type answers it with a
-/// dispatcher that calls its implementation for those values; implementations that coincide in C# take distinct
-/// names derived from their own Mist signatures, so a call that names one directly spells that name. A closing
-/// the abstract's default answers is dispatched to the default's non-virtual copy, with the same slot values; a
-/// struct holds its own private copy instead, spelled with the type arguments its closings share, because a call
-/// through the interface runs on a boxed copy of the struct and loses whatever the default changes. A method the type
-/// declares that has the C# name and parameters of an interface member at a closing it does not answer would be taken
-/// by C# as that member's implementation, so the member is implemented explicitly; for an abstract whose dependent slot
-/// stays in the C# type, that is the one case it is dispatched here, through the type's own copy of the default.
-/// The same coincidence would let a type's public restated copy of the default hide, or collide with, a method the
-/// type declares or inherits, so that copy takes its own name too, and a call on a concrete receiver spells it.
+/// A member of a value-routed abstract (runtime-dependent-values design, <em>Identity by value: an abstract at more
+/// than one value, member by member</em>), which may differ by value: it may name the abstract's dependent slot, read
+/// it in a default body, or be answered by different members at different closings. There is one C# interface member
+/// for every closing, so it takes the abstract's slot values as hidden leading parameters, as a value-routed method
+/// does, and a caller passes the values of the closing it calls through. Each implementing type answers every such
+/// member with an explicit implementation that calls, for those values, the member that answers that closing, under
+/// that member's own name, so C# never takes a member for an interface member by matching its name and signature. A
+/// closing the abstract's default answers is dispatched to the type's restated copy of the default where it has one,
+/// and otherwise to the default's non-virtual copy, with the same slot values; a struct with several closings holds
+/// its own private copy instead, spelled with the type arguments its closings share, because a call through the
+/// interface runs on a boxed copy of the struct and loses whatever the default changes. Every name the backend adds
+/// here, and every name it gives a member the program wrote whose C# parameters coincide with another's, holds a
+/// character Mist's identifiers cannot, so it can collide with no member the program declares or inherits. For an
+/// abstract whose dependent slot stays in the C# type, a member is dispatched here only where a method the type
+/// declares has its C# name and parameters at a closing it does not answer.
 /// </summary>
 internal static class AbstractDispatch
 {
+    private const string Mark = "\u01C0";
+
     [ThreadStatic]
     private static Routes? routing;
 
@@ -37,14 +39,8 @@ internal static class AbstractDispatch
     {
         var declared = method?.SourceDeclaration ?? method;
 
-        if(declared is not { Modifiers.IsStatic: false, TypeParametersList.Count: 0, DeclaringType: AbstractType definition })
-        {
-            return false;
-        }
-
-        var slots = AbstractClosingEmitter.Slots(definition);
-        return slots.Count > 0
-            && (declared.Body is not null || declared.ParametersList.Exists(parameter => slots.Any(slot => TypeParameterOccurrences.Mentions(parameter.Type, slot))));
+        return declared is { Modifiers.IsStatic: false, TypeParametersList.Count: 0, DeclaringType: AbstractType definition }
+            && AbstractClosingEmitter.Slots(definition).Count > 0;
     }
 
     public static IReadOnlyList<TypeParameter> HiddenSlots(Method method)
@@ -61,7 +57,7 @@ internal static class AbstractDispatch
 
         var held = receiver?.Type ?? enclosing;
 
-        if(held is null || ReferenceEquals(held, definition))
+        if(held is null || ReferenceEquals(held, definition) || RouteName(method, receiver) is not null)
         {
             return new ConstructedType(definition, definition.TypeParametersList);
         }
@@ -100,25 +96,14 @@ internal static class AbstractDispatch
         var spelled = ValueRouteEmitter.Spelled(method);
         var coinciding = owner.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name && ValueRouteEmitter.Spelled(other) == spelled);
 
-        return coinciding ? $"{IdentifierSpelling.Of(method.Name)}__{string.Join("__", method.ParametersList.Select(parameter => Mangled(TypeDisplay.Mist(parameter.Type))))}" : null;
+        return coinciding ? Unspellable([method.Name, .. method.ParametersList.Select(parameter => Mangled(TypeDisplay.Mist(parameter.Type)))]) : null;
     }
 
-    public static string? RestatedName(Method member, ConcreteType owner)
+    public static string? RestatedName(Method member)
     {
-        if(!Dispatched(member) || (member.SourceDeclaration ?? member).DeclaringType is not AbstractType definition)
-        {
-            return null;
-        }
-
-        var declared = Answering.Occupied(owner, member);
-
-        if(declared.Count == 0 || !ConversionClassifier.ClosingsOf(owner, definition).Any(closing => Answering.Collides(member, closing, answer: null, declared)))
-        {
-            return null;
-        }
-
-        var renamed = DefaultMemberDuplication.Rivals(owner, member, own: true).Any(rival => Dispatched(rival.Method) && RestatedName(rival.Method, owner) is not null);
-        return renamed ? $"{DefaultName(member)}__Restated__{Mangled(definition.Name)}" : $"{DefaultName(member)}__Restated";
+        return Dispatched(member) && (member.SourceDeclaration ?? member).DeclaringType is AbstractType definition
+            ? Unspellable([member.Name, "Restated", Mangled(definition.FullyQualifiedName)])
+            : null;
     }
 
     public static ConcreteType? Restating(Method? method, IMistType? receiver)
@@ -146,7 +131,7 @@ internal static class AbstractDispatch
 
     public static string? RestatedCallName(Method? method, IMistType? receiver)
     {
-        return Restating(method, receiver) is { } owner ? RestatedName((method?.SourceDeclaration ?? method)!, owner) : null;
+        return Restating(method, receiver) is not null ? RestatedName((method?.SourceDeclaration ?? method)!) : null;
     }
 
     public static IMistType? Held(Expression? receiver, IMistType? enclosing)
@@ -160,15 +145,17 @@ internal static class AbstractDispatch
 
         if(member is null || !Dispatched(member) || member.DeclaringType is not AbstractType definition
             || Bounds(held).FirstOrDefault(bound => Definition(bound) is ConcreteType) is not { } receiving
-            || Definition(receiving) is not ConcreteType concrete || Restating(member, receiving) is not null
-            || ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() != 1
-            || SlotReads.Closing(receiving, definition) is not { } closing)
+            || Definition(receiving) is not ConcreteType concrete || Restating(member, receiving) is not null)
         {
             return null;
         }
 
-        var answer = ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), ConformanceAnalyzer.Fillers(concrete).ToList(), mappings: null, interner: null, concrete)?.Member;
-        return Defaults(member, answer) ? null : answer;
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+        var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+        var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only] : closings;
+        var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member);
+
+        return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0])) ? null : found[0];
     }
 
     public static string? AnswerName(Method? method, IMistType? held)
@@ -215,22 +202,44 @@ internal static class AbstractDispatch
             var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
             var members = definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
                 .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member)), concrete))
-                .Where(each => valueRouted || each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
+                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete)?.Member)), concrete, valueRouted))
+                .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
             var hosted = valueRouted
-                ? concrete is StructType && members.Exists(each => each.Member.Body is not null && each.SomeDefault && (!each.AllDefault || each.Shadowed))
+                ? concrete is StructType && members.Exists(each => each.Member.Body is not null && each.SomeDefault && !DefaultMemberDuplication.Restates(concrete, each.Member))
                 : members.Exists(each => each.Shadowed);
-            var emitted = members.FindAll(each => each.Shadowed || (valueRouted && !each.AllDefault) || (hosted && each.Member.Body is not null));
+            var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
             var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member)) : null;
 
             foreach(var each in emitted)
             {
-                Emit(each, spelled, routes, explicitly: each.Shadowed || (valueRouted && !each.AllDefault), writer, diagnostics);
+                Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics);
                 written = true;
             }
         }
 
         return written;
+    }
+
+    public static bool Dispatches(ConcreteType type, MethodMapping mapping)
+    {
+        return Dispatched(mapping.Target) && AbstractClosingEmitter.Answered(type).Any(each => ReferenceEquals(each.Definition, Definition(mapping.Declarer)));
+    }
+
+    private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing)
+    {
+        foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type))
+        {
+            foreach(var conformance in owner.ConformancesList)
+            {
+                if(ConformanceAnalyzer.ReachedTypes([substitution.Apply(conformance.AbstractType, interner: null)], interner: null, owner, substitution)
+                    .Any(each => each.Type.FullyQualifiedName == closing.FullyQualifiedName))
+                {
+                    return conformance;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -254,7 +263,7 @@ internal static class AbstractDispatch
             : null;
     }
 
-    private static void Emit(Answering answering, string spelled, Routes? routes, bool explicitly, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void Emit(Answering answering, string spelled, ConcreteType owner, Routes? routes, bool explicitly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (member, answers) = (answering.Member, answering.Answers);
         var hosted = routes is not null;
@@ -270,6 +279,9 @@ internal static class AbstractDispatch
         var returning = Returning(signature);
         var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
+        var copy = hosted ? $"this.{CopyName(member, spelled)}"
+            : RestatedName(member) is { } restated && DefaultMemberDuplication.Restates(owner, member) ? $"this.{restated}"
+            : $"(({spelled})this).{DefaultName(member)}";
 
         if(hosted)
         {
@@ -297,9 +309,10 @@ internal static class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)});"
+                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}({MethodEmitter.ForwardingArguments(member, answer)})"
+                        + $"{(AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "")};"
                     : member.Body is not null
-                        ? $"{returning}{(hosted ? $"this.{CopyName(member, spelled)}" : $"(({spelled})this).{DefaultName(member)}")}({DefaultArguments(member)});"
+                        ? $"{returning}{copy}({DefaultArguments(member)});"
                         : Fallback(member, returning, diagnostics);
 
                 if(i == groups.Count - 1)
@@ -326,7 +339,7 @@ internal static class AbstractDispatch
         if(hosted && member.Body is not null && answering.SomeDefault)
         {
             writer.WriteBlankLine();
-            EmitCopy(member, routes!, answers[0].Closing, writer, diagnostics);
+            EmitCopy(member, owner, routes!, answers[0].Closing, writer, diagnostics);
         }
     }
 
@@ -335,7 +348,7 @@ internal static class AbstractDispatch
         return answer is null || ReferenceEquals(answer.SourceDeclaration ?? answer, member);
     }
 
-    private static void EmitCopy(Method member, Routes routes, ConstructedType closing, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitCopy(Method member, ConcreteType owner, Routes routes, ConstructedType closing, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var parameters = closing.Definition is AbstractType definition ? definition.TypeParametersList : [];
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
@@ -350,24 +363,29 @@ internal static class AbstractDispatch
             using(writer.Block())
             using(Routing(routes))
             {
-                TypeEmitter.EmitDefaultBody(member, writer, diagnostics);
+                TypeEmitter.EmitDefaultBody(member, writer, diagnostics, owner);
             }
         }
     }
 
     public static string DefaultName(Method member)
     {
-        return $"{IdentifierSpelling.Of(member.Name)}__Default";
+        return Unspellable([member.Name, "Default"]);
     }
 
     private static string CopyName(Method member, string spelled)
     {
-        return $"{DefaultName(member)}__{Mangled(spelled)}";
+        return Unspellable([member.Name, "Default", Mangled(spelled)]);
     }
 
     private static string RouteName(Method member, string spelled)
     {
-        return $"{IdentifierSpelling.Of(member.Name)}__Dispatch__{Mangled(spelled)}";
+        return Unspellable([member.Name, "Dispatch", Mangled(spelled)]);
+    }
+
+    private static string Unspellable(IEnumerable<string> parts)
+    {
+        return string.Join(Mark, parts);
     }
 
     private static IDisposable Routing(Routes routes)
@@ -413,66 +431,27 @@ internal static class AbstractDispatch
 
         public bool SomeDefault => Answers.Exists(each => Defaults(Member, each.Answer));
 
-        public static Answering Of(Method member, List<(ConstructedType Closing, Method? Answer)> answers, ConcreteType owner)
+        public static Answering Of(Method member, List<(ConstructedType Closing, Method? Answer)> answers, ConcreteType owner, bool valueRouted)
         {
-            var declared = Dispatched(member) ? Occupied(owner, member) : Declared(owner, member.Name);
+            var declared = valueRouted ? [] : Declared(owner, member.Name);
 
             return new Answering(member, answers, declared.Count > 0 && answers.Exists(each => Collides(member, each.Closing, each.Answer, declared)));
         }
 
-        public static bool Collides(Method member, ConstructedType closing, Method? answer, List<(Method Method, string Spelled)> declared)
+        private static bool Collides(Method member, ConstructedType closing, Method? answer, List<(Method Method, string Spelled)> declared)
         {
             string spelled;
 
             using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing)))
             {
-                spelled = InterfaceSpelling(member);
+                spelled = ValueRouteEmitter.Spelled(member);
             }
 
             return declared.Exists(other => !ReferenceEquals(other.Method.SourceDeclaration ?? other.Method, answer?.SourceDeclaration ?? answer)
                 && other.Spelled == spelled);
         }
 
-        public static List<(Method Method, string Spelled)> Occupied(ConcreteType owner, Method member)
-        {
-            var occupied = Declared(owner, member.Name);
-            var bases = new Stack<IDisposable>();
-
-            try
-            {
-                for(IMistType? type = owner; (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType each; type = each.BaseType)
-                {
-                    if(type is ConstructedType reached)
-                    {
-                        bases.Push(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(reached)));
-                    }
-
-                    foreach(var rival in DefaultMemberDuplication.Rivals(each, member, own: ReferenceEquals(each, owner)))
-                    {
-                        if(Dispatched(rival.Method) && RestatedName(rival.Method, each) is not null)
-                        {
-                            continue;
-                        }
-
-                        using(TypeEmitter.Substituting(rival.Path))
-                        {
-                            occupied.Add((rival.Method, Dispatched(rival.Method) ? InterfaceSpelling(rival.Method) : ValueRouteEmitter.Spelled(rival.Method)));
-                        }
-                    }
-                }
-            }
-            finally
-            {
-                while(bases.Count > 0)
-                {
-                    bases.Pop().Dispose();
-                }
-            }
-
-            return occupied;
-        }
-
-        public static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)
+        private static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)
         {
             var declared = new List<(Method, string)>();
             var bases = new Stack<IDisposable>();
@@ -499,16 +478,6 @@ internal static class AbstractDispatch
             }
 
             return declared;
-        }
-
-        private static string InterfaceSpelling(Method member)
-        {
-            var spelled = ValueRouteEmitter.Spelled(member);
-            var hidden = HiddenSlots(member).Select(SlotRoutes.Keyword).ToList();
-            var colon = spelled.IndexOf(':', StringComparison.Ordinal);
-            var rest = spelled[(colon + 1)..];
-
-            return hidden.Count == 0 ? spelled : $"{spelled[..colon]}:{string.Join(",", rest.Length == 0 ? hidden : [.. hidden, rest])}";
         }
     }
 

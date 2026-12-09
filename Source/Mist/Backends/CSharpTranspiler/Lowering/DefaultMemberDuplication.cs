@@ -27,11 +27,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// for anyone who does not answer for themselves. <c>declared</c> is passed in rather than read off
 /// the type for the same reason a duplicate member would otherwise reach C#: a struct emits a
 /// FLATTENED set, so only what is actually being emitted can decide what is already answered.
-/// A default that differs by value is the exception: its hidden slot parameters give it C# parameters
-/// its Mist signature does not have, so where those coincide with a member the conformer declares or
-/// inherits it takes its own name (see <see cref="AbstractDispatch.RestatedName"/>) and hides nothing.
-/// For the same reason another abstract's default of the same name never suppresses it: it is restated beside that
-/// default, which does not fill its slot, and takes its own name where the two coincide in C#.
+/// A default of a value-routed abstract is the exception: it is restated under a name no Mist member can take
+/// (see <see cref="AbstractDispatch.RestatedName"/>), so it hides nothing and nothing hides it, and it is
+/// suppressed only where a member of the conformer answers its slot. Another abstract's default of the same
+/// name never suppresses it, since that default does not fill its slot.
 /// </para>
 /// <para>
 /// The walk is seeded from the type's OWN base list and proceeds breadth-first, so where two
@@ -56,9 +55,9 @@ internal static class DefaultMemberDuplication
 
                 var written = ValuePack.Expand(method.ParametersList, TypeSubstitution.ForPath(receiver: null, path, interner: null), interner: null);
 
-                if(!Claims(declared, method.Name, written.Count)
-                    && (AbstractDispatch.Dispatched(method)
-                        || !Claims(restated.FindAll(entry => !AbstractDispatch.Dispatched(entry.Method)).ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count)))
+                if(AbstractDispatch.Dispatched(method)
+                    || (!Claims(declared, method.Name, written.Count)
+                        && !Claims(restated.FindAll(entry => !AbstractDispatch.Dispatched(entry.Method)).ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count)))
                 {
                     restated.Add(new RestatedDefault(method, path));
                 }
@@ -71,15 +70,6 @@ internal static class DefaultMemberDuplication
     public static bool Restates(ConcreteType type, Method member)
     {
         return For(type, Emitted(type)).Exists(entry => ReferenceEquals(entry.Method, member));
-    }
-
-    public static IEnumerable<RestatedDefault> Rivals(ConcreteType type, Method member, bool own)
-    {
-        var restated = For(type, Emitted(type));
-        var at = own ? restated.FindIndex(entry => ReferenceEquals(entry.Method, member)) : -1;
-
-        return restated.Where((entry, index) => !ReferenceEquals(entry.Method, member) && entry.Method.Name == member.Name
-            && (at < 0 || index < at || !AbstractDispatch.Dispatched(entry.Method)));
     }
 
     private static IReadOnlyList<Method> Emitted(ConcreteType type)

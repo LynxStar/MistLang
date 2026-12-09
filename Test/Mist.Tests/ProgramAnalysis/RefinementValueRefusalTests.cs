@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -34,6 +36,22 @@ public sealed class RefinementValueRefusalTests
         };
 
         Assert.Equal(expected, LiteralPredicates.Satisfied(target, value.Type, null, value));
+    }
+
+    [Theory]
+    [InlineData("real", false)]
+    [InlineData("real", true)]
+    [InlineData("string", false)]
+    [InlineData("string", true)]
+    public void LiteralPredicateTrustAcceptsAValueAlreadyOfThatRefinement(string domain, bool aliased)
+    {
+        var h = new HandBuiltRefinements();
+        var target = domain == "real" ? h.Refine(h.Double, ComparisonKind.GreaterThan, 0.0, "PositiveReal")
+            : h.Regex("[a-z]+", "Word");
+        IMistType held = aliased ? new TypeAlias("Held", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = target } : target;
+        var value = HandBuiltRefinements.Local(held);
+
+        Assert.True(LiteralPredicates.Satisfied(target, value.Type, null, value));
     }
 
     [Theory]

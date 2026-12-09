@@ -4,5 +4,5 @@ namespace Mist.Common.Diagnostics;
 
 public static class DiagnosticTombstones
 {
-    public static readonly ImmutableArray<Tombstone> All = [];
+    public static readonly ImmutableArray<Tombstone> All = [new(DiagnosticNumber.Mint("MIST0458"), "Disciplined array element", "qualified Array storage")];
 }

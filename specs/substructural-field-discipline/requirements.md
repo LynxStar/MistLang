@@ -41,7 +41,7 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 5. WHEN an **owned** container (explicit `owned` keyword, no substructural modifier) declares a field, THE DropAnalyzer SHALL apply the same permissible-field rules as an unrestricted container (criteria 4), because `owned` alone provides no substructural drop guarantee.
 6. THE DropAnalyzer SHALL replace the current binary "is the container owned?" check with the discipline-compatibility matrix described by criteria 1–5.
 7. IF a container declares multiple fields with incompatible disciplines, THEN THE DropAnalyzer SHALL report one compile-time error for each incompatible field independently.
-8. An array is an unrestricted container. WHEN an array literal or an array creation has a linear or affine element type, including a type parameter constrained `linear` or `affine`, THE Compiler SHALL report `MIST0458` at that expression. A ref struct element is refused by its own array-element rule instead.
+8. An intrinsic array holding linear or affine values owns its elements and carries their discipline. Apply the ordinary containment check to a field of that array type. The array's owner accounts for each element still in its storage when the array ends. The ref struct element restriction also applies. See [ownership-v3 Requirement 4.5](../ownership-v3/requirements.md#requirement-4-fields-of-an-owned-type).
 
 ### Requirement 2: Updated Diagnostic Messages
 

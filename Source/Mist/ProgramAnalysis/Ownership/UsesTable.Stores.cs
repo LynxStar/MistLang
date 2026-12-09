@@ -41,7 +41,7 @@ internal static partial class UsesTable
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
             Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
-            Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
+            Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => Gathering(node.Elements, _ => view.IsOwnedValue(node.Type) ? null : (RowReason.Shared, node.Type), UseAction.Move, YieldedBy(node, view), view, "in an array")),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.For<InterpolatedStringExpression>(
@@ -184,6 +184,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
+        if(target is IndexExpression index && OwningElement(index, view))
+        {
+            return [RefusedAt(RowReason.ArrayElementAccess, index, index.Receiver.Type)];
+        }
+
         if(LenderOf(target, view) is { } lender)
         {
             return [RefusedAt(EscapingTask(target, lender, "assign"))];

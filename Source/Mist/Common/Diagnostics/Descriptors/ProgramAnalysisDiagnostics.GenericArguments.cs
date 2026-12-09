@@ -27,8 +27,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedValueElement = new(
         DiagnosticNumber.Mint("MIST0538"),
         Title: "Owned value in an ordinary container",
-        Template: "{position} cannot be of the owned type '{type}': an array, a stack buffer or a function type is an ordinary type, which treats what it holds or passes as shared references.",
-        Description: "An array, a stack buffer and a function type have no ownership of their own, so an owned value held in one, or passed through one, could be reached by more than one holder. Hold each owned value in an owned type of its own, or call a member that takes it with a tier.",
+        Template: "{position} cannot be of the owned type '{type}': this position treats its value as a shared reference.",
+        Description: "A stack buffer and a function type have no ownership of their own, so an owned value held in one, or passed through one, could be reached by more than one holder. Hold each owned value in an owned type of its own, or call a member that takes it with a tier.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

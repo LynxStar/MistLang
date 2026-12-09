@@ -4,6 +4,8 @@ internal enum RowReason
 {
     Shared,
 
+    ArrayElementAccess,
+
     AssignmentValueUsed,
 
     Captured,

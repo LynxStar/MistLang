@@ -124,8 +124,10 @@ method lasts until its task is awaited.
 An owned type automatically owns its fields. Write a field's type without
 an `owned` modifier. Use another owned type, a type that cannot change, or a
 type parameter constrained `owned`, `linear` or `affine`. An ordinary
-type cannot hold a changeable owned value. Arrays and ordinary generic
-containers such as `List<T>` cannot hold those values either.
+type cannot hold a changeable owned value. An array of changeable owned
+elements is itself owned. Swap two occupied slots with `:=:` or use `=:`
+to install a replacement and take responsibility for the displaced value.
+Ordinary generic containers such as `List<T>` accept ordinary or copyable elements.
 
 {{#tabs }}
 {{#tab name="Mist" }}

@@ -74,6 +74,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return payloads.Any(IsTracked);
         }
 
+        if(Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element)
+        {
+            return IsTracked(element) || TaskResult.IsValueTask(element);
+        }
+
+        if(OwnedTypes.Unwrapped(type) is TypeParameter parameter)
+        {
+            return OwnedTypes.CanBeLinear(parameter);
+        }
+
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
             && !TaskResult.IsTask(type)
             && PurityJudge.Drops(type, awaitable: false).Any();
@@ -92,6 +102,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         if(Members(type) is { Count: > 0 } payloads)
         {
             return !payloads.Any(IsTracked) && payloads.Any(IsScoped);
+        }
+
+        if(Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element)
+        {
+            return IsScoped(element);
         }
 
         return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine }
@@ -429,6 +444,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 yield return (replaced, false, replace.Value);
                 break;
 
+            case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
+                for(var i = 0; i < literal.Elements.Count; i++)
+                {
+                    if(Source(literal.Elements[i], state) is { } stored)
+                    {
+                        yield return (stored, false, Settled(literal.Elements, i, parameters: null));
+                    }
+                }
+
+                break;
+
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
                 foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state))
                 {
@@ -488,6 +514,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             ReturnStatement { Value: { } returned } => [(returned, null)],
             ReplaceExpression { IsTake: false } replace => [(replace.Value, null)],
             AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [(assignment.Value, null)],
+            ArrayLiteralExpression literal => literal.Elements.Select(value => (value, (InvocationExpression?)null)),
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => (element, (InvocationExpression?)null)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [(dropped, null)],
             InvocationExpression invocation => invocation.Arguments.Where((_, i) => Hands(invocation.Arguments, invocation.Parameters, i))

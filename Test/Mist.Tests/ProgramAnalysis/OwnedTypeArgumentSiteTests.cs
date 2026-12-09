@@ -91,31 +91,11 @@ public sealed class OwnedTypeArgumentSiteTests
         Assert.Equal(38, finding.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData("literal")]
-    [InlineData("creation")]
-    [InlineData("stackalloc")]
-    public void AContainerAnExpressionBuildsOfAnOwnedValueIsRefusedAtTheExpression(string built)
+    [Fact]
+    public void AStackAllocationOfAnOwnedValueIsRefusedAtTheExpression()
     {
         var size = HandBuiltModel.Literal(f.Built.Type("Int32"), 2L);
-        f.Root = Statement(built switch
-        {
-            "literal" => new ArrayLiteralExpression(HandBuiltModel.Node(37), engine, [], engine),
-            "creation" => new ArrayCreationExpression(HandBuiltModel.Node(37), engine, size, engine),
-            _ => new StackallocExpression(HandBuiltModel.Node(37), engine, size, engine),
-        });
-
-        var finding = Assert.Single(Run());
-        Assert.Equal("MIST0538", finding.Number.Value);
-        Assert.Equal(38, finding.Position().Start.Column);
-    }
-
-    [Fact]
-    public void AWrittenArrayIsJudgedWhereWrittenAndALiteralItTargetsIsNotJudgedAgain()
-    {
-        var array = f.Built.Type("Array<,>");
-        f.Built.Model.CompositeApplications.Record(CompositeKind.Array, [engine], HandBuiltModel.Node(37));
-        f.Root = Statement(new ArrayLiteralExpression(HandBuiltModel.Node(50), engine, [], new ConstructedType(array, [engine])) { IsTargetTyped = true });
+        f.Root = Statement(new StackallocExpression(HandBuiltModel.Node(37), engine, size, engine));
 
         var finding = Assert.Single(Run());
         Assert.Equal("MIST0538", finding.Number.Value);
@@ -319,7 +299,7 @@ public sealed class OwnedTypeArgumentSiteTests
     }
 
     [Fact]
-    public void AnArrayAliasIsJudgedOnceAtItsClosing()
+    public void AnArrayAliasAcceptsAnOwnedElementAtItsClosing()
     {
         var array = f.Built.Type("Array<,>");
         var alias = f.Alias("Buffer", engine);
@@ -330,7 +310,7 @@ public sealed class OwnedTypeArgumentSiteTests
         f.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], at);
         f.Built.Model.CompositeApplications.RecordClosing(alias.AliasedType, [parameter], [engine], at, boundIn: null);
 
-        Assert.Equal("MIST0538", Assert.Single(Run()).Number.Value);
+        Assert.Empty(Run());
     }
 
     private void AssertOnly(string? expected)

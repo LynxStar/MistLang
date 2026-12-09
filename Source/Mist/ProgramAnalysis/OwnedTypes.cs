@@ -41,8 +41,14 @@ internal static class OwnedTypes
             UnionType union => union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
             TypeParameter parameter => ConstrainedOwned(parameter),
+            var array when Indexability.ArrayElement(array) is { } element => IsOwnedValue(element, clones),
             var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };
+    }
+
+    public static IMistType? OwnedArrayElement(IMistType type, CloneDerivation clones)
+    {
+        return Indexability.ArrayElement(Unwrapped(type)) is { } element && IsOwnedValue(element, clones) ? element : null;
     }
 
     public static bool IsCopyable(IMistType type, CloneDerivation clones)
@@ -145,6 +151,14 @@ internal static class OwnedTypes
         });
     }
 
+    internal static bool CanBeLinear(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+        {
+            Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine,
+        });
+    }
+
     public static IMistType? ClassBound(TypeParameter parameter)
     {
         return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
@@ -182,12 +196,29 @@ internal static class OwnedTypes
         };
     }
 
+    public static bool CanCarryLinear(IMistType type)
+    {
+        return Unwrapped(type) switch
+        {
+            TypeParameter parameter => CanBeLinear(parameter),
+            UnionType union => union.Constituents.Any(CanCarryLinear),
+            var array when Indexability.ArrayElement(array) is { } element => CanCarryLinear(element),
+            _ => DisciplineOf(type) == SubstructuralDiscipline.Linear,
+        };
+    }
+
     public static SubstructuralDiscipline DisciplineOf(IMistType type)
     {
         return Unwrapped(type) switch
         {
             UnionType union => UnionMembers.Strictest(union.Constituents.Select(DisciplineOf)),
             ITupleType tuple => UnionMembers.Strictest(tuple.ElementTypes.Select(DisciplineOf)),
+            var array when Indexability.ArrayElement(array) is { } element => DisciplineOf(element) switch
+            {
+                SubstructuralDiscipline.Linear => SubstructuralDiscipline.Linear,
+                SubstructuralDiscipline.Affine => SubstructuralDiscipline.Affine,
+                _ => SubstructuralDiscipline.None,
+            },
             TypeParameter parameter => UnionMembers.Strictest(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
             {
                 TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,

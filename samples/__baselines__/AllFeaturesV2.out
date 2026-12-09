@@ -2756,3 +2756,7 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+1
+drop 1
+drop 2
+drop 0

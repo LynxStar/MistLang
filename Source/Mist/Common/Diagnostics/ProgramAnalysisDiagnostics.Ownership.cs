@@ -162,16 +162,6 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("discipline", SlotKind.Enum), new Slot("type", SlotKind.Type), new Slot("field", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("required", SlotKind.Enum)]);
 
-    public static readonly MistDiagnostic ArrayElementDiscipline = new(
-        DiagnosticNumber.Mint("MIST0458"),
-        Title: "Disciplined array element",
-        Template: "An array cannot hold {discipline} elements of type '{type}': an array has no substructural discipline and cannot guarantee its elements' drops.",
-        Description: "An array is an unrestricted container with no drop of its own, so it can neither guarantee a linear element its single drop nor keep an affine element to one holder. Manage the disciplined values individually, or hold them in a container whose discipline enforces their rules.",
-        Category: DiagnosticCategory.Own,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("discipline", SlotKind.Enum), new Slot("type", SlotKind.Type)]);
-
     public static readonly MistDiagnostic RefOnClass = new(
         DiagnosticNumber.Mint("MIST0242"),
         Title: "Ref modifier on class",

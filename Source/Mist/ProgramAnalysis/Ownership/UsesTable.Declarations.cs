@@ -240,6 +240,11 @@ internal static partial class UsesTable
     {
         if(step.Kind == FlowStepKind.Run)
         {
+            if(OwnedTypes.OwnedArrayElement(node.Collection.Type, view.Clones) is not null)
+            {
+                return [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)];
+            }
+
             return node.GetEnumerator is { } made
                 ? CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType))
                 : [];

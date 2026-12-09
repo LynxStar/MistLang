@@ -9,7 +9,7 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.Inert<ArrayCreationExpression>(Stands.Copy),
+            Row.For<ArrayCreationExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
             Row.Inert<StackallocExpression>(Stands.Copy),
             Row.Inert<RangeExpression>(Stands.Copy),
             Row.Inert<LiteralExpression>(Stands.Copy),

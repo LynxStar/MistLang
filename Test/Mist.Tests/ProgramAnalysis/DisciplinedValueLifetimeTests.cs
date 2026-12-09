@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -25,6 +27,20 @@ public sealed class DisciplinedValueLifetimeTests
 
             return cases;
         }
+    }
+
+    [Fact]
+    public void AnArrayLiteralTakesOverTheReleaseOfItsEntries()
+    {
+        var f = new LifetimeFragments();
+        var source = f.Local("source");
+        var array = new ConstructedType(f.Model.Type("Array<,>"), [f.Token, new LiftedType(f.Int32, 1L)]);
+        var destination = f.Local("destination", array);
+        var literal = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, [Ref(source)], array);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, Fresh(f.Token)), Declare(destination, literal)));
+
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(source));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(destination));
     }
 
     [Theory]

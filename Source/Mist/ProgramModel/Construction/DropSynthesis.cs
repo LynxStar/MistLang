@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -88,6 +90,11 @@ internal static class DropSynthesis
 
     private static bool Releases(IMistType type)
     {
+        if(OwnedTypes.OwnedArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        {
+            return Droppable(element);
+        }
+
         if(ResultTransfers.Payloads(type).Any(Droppable))
         {
             return true;

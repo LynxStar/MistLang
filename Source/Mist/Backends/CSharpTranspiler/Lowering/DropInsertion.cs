@@ -40,6 +40,11 @@ internal static partial class DropInsertion
             return ExitAction(one);
         }
 
+        if(ArrayPayload(type) is { } element && Droppable(element))
+        {
+            return "Drop";
+        }
+
         if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
@@ -56,6 +61,11 @@ internal static partial class DropInsertion
         }
 
         return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
+    }
+
+    private static IMistType? ArrayPayload(IMistType type)
+    {
+        return OwnedTypes.OwnedArrayElement(type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
     }
 
     public static bool ReleasesInstalled(IMistType type)
@@ -84,7 +94,13 @@ internal static partial class DropInsertion
 
     public static string EndChain(string value, IMistType type, bool blocking)
     {
-        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
+        var closed = TypeNameEmitter.Closed(type);
+        if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
+        {
+            return "";
+        }
+
+        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type)};";
     }
 
     /// <summary>
@@ -109,6 +125,7 @@ internal static partial class DropInsertion
             return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one));
         }
 
+        type = TypeNameEmitter.Closed(type);
         if(IsDroppableParameter(type) || IsOwnedParameter(type))
         {
             return LifetimeLowering.Release(receiver);
@@ -117,6 +134,14 @@ internal static partial class DropInsertion
         if(Optional(type) is { } inner)
         {
             return DropChain(receiver, inner, depth, absentable: true);
+        }
+
+        if(ArrayPayload(type) is { } element && Droppable(element))
+        {
+            var item = BodyEmitter.TemporaryName();
+            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{DropChain(item, element)};";
+            var source = absentable ? $"({receiver} ?? System.Array.Empty<{TypeNameEmitter.Emit(element)}>())" : receiver;
+            return $"System.Array.ForEach({source}, {item} => {{ {release} }})";
         }
 
         if(ExitAction(type) is not { } action)
@@ -280,7 +305,7 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes, bool awaitFollows = false)
     {
-        if(!Releases(declaration.Local.Type))
+        if(!Releases(TypeNameEmitter.Closed(declaration.Local.Type)))
         {
             return LifetimeRelease.None;
         }

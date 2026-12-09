@@ -311,6 +311,11 @@ internal sealed class UnionSpecialization
             }
         }
 
+        foreach(var parameter in typeOwners.Keys.Concat(methodOwners.Keys).Where(OwnedTypes.CanBeLinear))
+        {
+            require(parameter);
+        }
+
         var before = -1;
 
         while(requiredTypes.Count + requiredMethods.Count != before)

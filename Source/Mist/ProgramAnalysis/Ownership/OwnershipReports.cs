@@ -228,6 +228,9 @@ internal static class OwnershipReports
             RowReason.AssignmentValueUsed => row is { At: Expression assignment, ValueType: { } type }
                 ? Report(D.AssignmentValueUsed, assignment, view, DiagnosticSnapshot.Type(type))
                 : throw Missing(nameof(D.AssignmentValueUsed), "the assignment whose result is used and its type"),
+            RowReason.ArrayElementAccess => row.Subject is IMistType array
+                ? Report(D.OwnedArrayElementAccess, row.At, view, DiagnosticSnapshot.Type(array))
+                : throw Missing(nameof(D.OwnedArrayElementAccess), "the type of the owning array"),
             RowReason.Captured => Captured(step, row, view),
             RowReason.OwnedStructCopyUnavailable => row is { At: CloneExpression copy, Subject: CloneRefusal refusal }
                 ? Report(D.NotClonable, copy, view, DiagnosticSnapshot.Type(copy.Type), new NameValue(CopyRefusal(copy, refusal)))
@@ -395,6 +398,7 @@ internal static class OwnershipReports
             {
                 int position when previous is not null && SpreadMember.IsSpread(previous.Type) => $"{path}{position + 1}",
                 int position => $"{path}.{TupleType.PositionalName(position + 1)}",
+                var elements when ReferenceEquals(elements, Place.ArrayElements) => $"{path}[]",
                 Field field => $"{path}.{field.Name}",
                 Property property => $"{path}.{property.Name}",
                 _ => throw new NotSupportedException($"ICE: a Place's path holds a {key.GetType().Name}, which no field spelling names."),
@@ -404,7 +408,7 @@ internal static class OwnershipReports
 
         return path.Length == 0 ? spelled
             : place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) ? spelled + path
-            : $"'{path[1..]}' of {spelled}";
+            : $"'{path.TrimStart('.')}' of {spelled}";
     }
 
     private static string ContextValue(IMistType context)

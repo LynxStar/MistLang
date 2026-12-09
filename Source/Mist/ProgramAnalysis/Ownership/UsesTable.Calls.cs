@@ -1,11 +1,13 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,7 +43,7 @@ internal static partial class UsesTable
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
-            Row.For<IndexExpression>(Yielded, (node, _, view) => Indexing(node, view)),
+            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
             Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
@@ -139,8 +141,35 @@ internal static partial class UsesTable
         return CallOf(method, signature, receiver, arguments, node, view, Result(node));
     }
 
+    private static Stands Indexed(IndexExpression node, BodyView view)
+    {
+        return OwningElement(node, view)
+            ? Field(node, Operand(node.Receiver, view), [Place.ArrayElements], node.Type, view)
+            : Yielded(node, view);
+    }
+
+    private static bool OwningElement(IndexExpression node, BodyView view)
+    {
+        return node.Indexer is null && OwnedTypes.OwnedArrayElement(node.Receiver.Type, view.Clones) is not null;
+    }
+
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
+        if(OwningElement(node, view))
+        {
+            var permitted = view.Taker(node) switch
+            {
+                SwapExpression => true,
+                ReplaceExpression replace => ReferenceEquals(replace.Slot, node),
+                IsPatternExpression { Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } } => true,
+                _ => false,
+            };
+
+            return permitted && !Lengths.IsRangeSlice(node)
+                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
+                : [RefusedAt(RowReason.ArrayElementAccess, node, node.Receiver.Type)];
+        }
+
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
         List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
 

@@ -77,6 +77,16 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("source", SlotKind.Name), new Slot("receiver", SlotKind.Name)],
         Related: [DiagnosticNumber.Mint("MIST0583")]);
 
+    public static readonly MistDiagnostic OwnedArrayElementAccess = new(
+        DiagnosticNumber.Mint("MIST0631"),
+        Title: "Owned array element requires accountable access",
+        Template: "The array '{array}' owns its elements. Use ':=:' to rearrange them or '=:' to take responsibility for the displaced value.",
+        Description: "An exchange preserves both values. Reading, lending, enumerating or overwriting an owned element independently can duplicate its owner or lose its cleanup obligation.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("array", SlotKind.Type)]);
+
     public static readonly MistDiagnostic MoveOutOfOwningSlot = new(
         DiagnosticNumber.Mint("MIST0584"),
         Title: "Move out of an owning slot",

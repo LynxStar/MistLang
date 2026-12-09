@@ -301,7 +301,7 @@ internal static partial class PurityJudge
     {
         return UnionMembers.Of(type) is { } members
             ? members.Any(DropsAtScopeExit)
-            : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+            : OwnedTypes.CanCarryLinear(type) || OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
     }
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable)
@@ -318,6 +318,25 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable, HashSet<ConcreteType> visited)
     {
+        if(OwnedTypes.OwnedArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        {
+            foreach(var member in UnionMembers.Of(element) ?? [element])
+            {
+                foreach(var drop in Drops(member, awaitable: true, visited))
+                {
+                    yield return drop;
+                }
+            }
+
+            yield break;
+        }
+
+        if(type is TypeParameter parameter && OwnedTypes.CanBeLinear(parameter))
+        {
+            yield return (UnknownDrop, false);
+            yield break;
+        }
+
         if(DefinitionOf(type) is not ConcreteType concrete || !visited.Add(concrete))
         {
             yield break;

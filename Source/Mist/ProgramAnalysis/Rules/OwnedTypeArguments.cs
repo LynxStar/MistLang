@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -57,16 +56,9 @@ internal static class OwnedTypeArguments
             return Element(spread.Operand, position, clones);
         }
 
-        if(position == ElementPosition.ArrayElement && RefStructs.Is(element))
+        if(position == ElementPosition.ArrayElement)
         {
             return null;
-        }
-
-        var held = OwnedTypes.DisciplineOf(element);
-
-        if(position == ElementPosition.ArrayElement && held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
-        {
-            return new TypeArgumentRefusal(ProgramAnalysisDiagnostics.ArrayElementDiscipline, [new EnumValue(DisciplineAnalyzer.Display(held)), DiagnosticSnapshot.Type(element)]);
         }
 
         return OwnedTypes.IsOwnedValue(element, clones)
@@ -134,12 +126,6 @@ internal static class OwnedTypeArguments
     {
         if(type is ConstructedType constructed)
         {
-            if(IsArray(constructed.Definition) && constructed.TypeArguments is [var element, ..]
-                && Element(element, ElementPosition.ArrayElement, clones) is not null)
-            {
-                return true;
-            }
-
             if(constructed.Definition is IHasTypeParameters generic && !IsArray(constructed.Definition))
             {
                 if(OpenForm(generic) is { } open)
@@ -188,6 +174,11 @@ internal static class OwnedTypeArguments
         if(parameter is { DeclaringMethod: null, DeclaringType: AbstractType }
             && ((site is ClosingSite.ImplementsList or ClosingSite.Conformance && subject is { } implementer && OwnedTypes.IsOwnedType(implementer, clones))
                 || (site == ClosingSite.ConstraintBound && ReferenceEquals(argument, subject))))
+        {
+            return Demand.None;
+        }
+
+        if(parameter is { DeclaringMethod: null, Ordinal: 0, DeclaringType: { } declaring } && IsArray(declaring))
         {
             return Demand.None;
         }
@@ -272,12 +263,6 @@ internal static class OwnedTypeArguments
 
         if(open is ConstructedType constructed)
         {
-            if(IsArray(constructed.Definition) && constructed.TypeArguments is [var element, ..] && Mentions(element, closing)
-                && Element(closing.Apply(element, interner: null), ElementPosition.ArrayElement, clones) is { } arrayRefusal)
-            {
-                yield return arrayRefusal;
-            }
-
             if(constructed.Definition is IHasTypeParameters generic && !IsArray(constructed.Definition))
             {
                 if(OpenForm(generic) is not null)

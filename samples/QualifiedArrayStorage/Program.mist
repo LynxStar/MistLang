@@ -1,0 +1,34 @@
+using Standard;
+
+namespace QualifiedArrayStorage;
+
+public linear class Page
+{
+    public int Id;
+
+    public Page(int id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"drop {this.Id}");
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        owned var pages = new Array<Page, 2>(i => new Page(i));
+        pages[0] :=: pages[1];
+        owned var displaced = pages[0] =: new Page(2);
+        Console.WriteLine(displaced.Id);
+    }
+}

@@ -49,7 +49,7 @@ public sealed class DiscardedLifetimePlanTests
     [InlineData("ref-call", false)]
     [InlineData("linear-parameter", true)]
     [InlineData("relevant-parameter", true)]
-    [InlineData("affine-parameter", false)]
+    [InlineData("affine-parameter", true)]
     [InlineData("relevant-or-void", true)]
     [InlineData("loop-step", true)]
     [InlineData("converted", true)]

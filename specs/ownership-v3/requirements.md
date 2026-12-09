@@ -76,9 +76,10 @@ member with no context clause stays transparent.
     [drop-semantics](../drop-semantics/requirements.md) Requirement 1);
   - a subclass of an Owned_Type;
   - a union or tuple with an Owned_Value member (Requirement 4.4);
+  - an array with an Owned_Value element (Requirement 4.5);
   - a newtype, alias or refinement of an Owned_Type.
 - **Ordinary_Type**: Any type that is not an Owned_Type. Interfaces and other abstract types, `Func`
-  types, arrays, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
+  types, arrays of ordinary or copyable elements, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
 - **Unchangeable**: As ownership-v2 defines it. `int` and the other primitives are Owned_Types
   (`readonly owned struct`) that are also Unchangeable.
 - **Copyable_Value**: A value of an Unchangeable type that is not `linear` or `affine` and has no
@@ -296,8 +297,14 @@ the owner.
    - `(int, List<int>)` stays ordinary, because `int` is a Copyable_Value type.
 
    A union carries its members' disciplines as well as their ownership (Requirement 19).
-5. An array is an Ordinary_Type. So an Owned_Type cannot hold an array field, and an array cannot
-   hold Owned_Values. Both restrictions are Gap G3.
+5. An intrinsic array whose element is an Owned_Value SHALL itself be owned. Each occupied
+   location owns its element. The array carries the element's linear or affine discipline and
+   follows the field-containment rules when stored. An initializer must produce an independently
+   owned value for every invocation. An array literal moves each owned input into storage.
+   Exchange (Requirement 8) preserves ownership across rearrangement and replacement. A plain
+   overwrite of an occupied owned element, a move by reading the index, and an escaping element
+   loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once.
+   An array of ordinary or copyable elements remains ordinary.
 
 #### Example
 

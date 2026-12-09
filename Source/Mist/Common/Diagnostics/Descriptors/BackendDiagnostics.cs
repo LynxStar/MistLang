@@ -320,6 +320,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("position", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
+        DiagnosticNumber.Mint("MIST0628"),
+        Title: "Struct accessor local receiver unavailable",
+        Template: "Cannot carry the struct receiver into a local function here: {reason}. The limit is this backend's, not the language's.",
+        Description: "A struct accessor local function needs the receiver's own storage location, but C# cannot retain a reference to that location in a delegate or across a suspension. Call a synchronous local function directly from the accessor instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",

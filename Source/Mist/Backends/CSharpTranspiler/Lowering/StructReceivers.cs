@@ -42,6 +42,11 @@ internal static class StructReceivers
             return null;
         }
 
+        if(BodyEmitter.AccessorReceiverPassing is { } accessorPassing)
+        {
+            return accessorPassing;
+        }
+
         var signature = Signature(function);
         var readonlyReceiver = signature.Level == ThisTier.None ? signature.Readonly : signature.Level < ThisTier.Borrowed;
         return enclosing is StructType { IsReadonly: true } || readonlyReceiver ? "in" : "ref";

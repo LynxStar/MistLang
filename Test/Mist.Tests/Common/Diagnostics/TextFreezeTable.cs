@@ -72,6 +72,7 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.LentLocationInAsync"] = "Cannot lend 'arg0' by location here: arg1. The C# backend cannot hold a storage location across an await.",
         ["BackendDiagnostics.AsyncMemberPosition"] = "The C# backend cannot carry this asynchronous operation through arg0.",
         ["BackendDiagnostics.AsyncLenderUnavailable"] = "The C# backend cannot lend this location to 'arg0' because arg1.",
+        ["BackendDiagnostics.AccessorLocalReceiverUnavailable"] = "Cannot carry the struct receiver into a local function here: arg0. The limit is this backend's, not the language's.",
         ["BackendDiagnostics.EmissionFallback"] = "Internal compiler error: no emission for arg0 'arg1'. This is a compiler bug; please report it with the program that caused it.",
         ["CallableSignatureDiagnostics.DuplicateOperatorSignature"] = "Type 'arg0' already declares operator 'arg1' with parameter types (arg2); the return type does not distinguish overloads.",
         ["CallableSignatureDiagnostics.DuplicateCastSignature"] = "Type 'arg0' already declares an arg1 cast operator from 'arg2' to 'arg3'.",

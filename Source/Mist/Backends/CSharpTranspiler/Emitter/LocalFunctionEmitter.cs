@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -31,7 +32,9 @@ internal static class LocalFunctionEmitter
         }
 
         var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell, function);
-        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(owner!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
+        var receiverType = owner is StructType structure && BodyEmitter.AccessorReceiverPassing is not null
+            ? RespelledGroups.OpenOwner(structure) : owner;
+        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(receiverType!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
 
         writer.WriteLine(
             $"{modifiers}{MethodEmitter.EmitReturnType(function)} {LocalNames.Of(function)}"
@@ -39,7 +42,7 @@ internal static class LocalFunctionEmitter
 
         using(writer.Block())
         {
-            using var carried = passing is null ? null : ReceiverSpelling.Enter(owner!, qualifiesEveryMember: true);
+            using var carried = passing is null ? null : ReceiverSpelling.Enter(receiverType!, qualifiesEveryMember: true, hasCell: BodyEmitter.AccessorReceiverPassing is null ? null : false);
             BodyEmitter.EmitLocalFunctionBody(statement, spell, writer, diagnostics);
         }
     }

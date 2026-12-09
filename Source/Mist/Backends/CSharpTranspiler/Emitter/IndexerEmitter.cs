@@ -44,7 +44,8 @@ internal static class IndexerEmitter
         var remaining = asyncGetter ? indexer.Setter : asyncSetter ? indexer.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly || (asyncSetter && readonlyGetter), fillsNativeSlot);
+        var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
         var type = TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
 
@@ -54,12 +55,12 @@ internal static class IndexerEmitter
         {
             if(indexer.Getter is { } getter && !asyncGetter)
             {
-                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter);
+                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter, memberReadonly: memberReadonly);
             }
 
             if(indexer.Setter is { } setter && !asyncSetter)
             {
-                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, sole: asyncGetter);
+                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, sole: asyncGetter, memberReadonly: memberReadonly);
             }
         }
     }

@@ -13,6 +13,8 @@ internal static class LocalReceiverReach
     [ThreadStatic]
     private static HashSet<Method>? reached;
 
+    public static bool HasReceivers => reached is { Count: > 0 };
+
     public static bool Contains(Method method)
     {
         return reached?.Contains(method.SourceDeclaration ?? method) == true;

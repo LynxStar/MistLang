@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -20,7 +21,7 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, bool sole = false)
+        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false)
     {
         var header = Header(accessor, isSetter, isReadonly, sole);
 
@@ -29,7 +30,13 @@ internal static class AccessorEmitter
             writer.WriteLine(header);
             using(writer.Block())
             {
-                BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
+                var structure = owner switch
+                {
+                    Property { Modifiers.IsStatic: false, DeclaringType: StructType type } => self ?? type,
+                    Indexer { Modifiers.IsStatic: false, DeclaringType: StructType type } => type,
+                    _ => null,
+                };
+                BodyEmitter.EmitAccessorBlock(body, structure, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
             return;

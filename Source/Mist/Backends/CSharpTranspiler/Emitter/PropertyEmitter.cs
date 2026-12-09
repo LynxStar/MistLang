@@ -29,7 +29,8 @@ internal static class PropertyEmitter
         var remaining = asyncGetter ? property.Setter : asyncSetter ? property.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly || (asyncSetter && readonlyGetter), fillsNativeSlot);
+        var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
         var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
         var storage = BackingStorage.DeclaredField(property);
@@ -58,7 +59,7 @@ internal static class PropertyEmitter
             writer.WriteLine(declaration);
             writer.WriteLine("{");
             writer.Indent();
-            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics);
+            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics, self, memberReadonly);
             writer.Dedent();
 
             // Written by hand rather than through CSharpWriter.Block, whose closing brace ends its
@@ -114,7 +115,7 @@ internal static class PropertyEmitter
     }
 
     private static void EmitAccessors(
-        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics)
+        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics, StructType? self, bool memberReadonly)
     {
         if(property.Getter is { } getter && !AsyncPromotion.IsPromoted(getter))
         {
@@ -124,7 +125,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(getter, property, isSetter: false, readonlyGetter, writer, diagnostics, property.Type, sole: AsyncPromotion.IsPromoted(property.Setter));
+                AccessorEmitter.Emit(getter, property, isSetter: false, readonlyGetter, writer, diagnostics, property.Type, sole: AsyncPromotion.IsPromoted(property.Setter), self: self, memberReadonly: memberReadonly);
             }
         }
 
@@ -136,7 +137,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, sole: AsyncPromotion.IsPromoted(property.Getter));
+                AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, sole: AsyncPromotion.IsPromoted(property.Getter), self: self, memberReadonly: memberReadonly);
             }
         }
     }

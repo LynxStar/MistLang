@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -266,16 +267,7 @@ public sealed class AsyncMemberMeetingTests
     [InlineData(true, false, true)]
     public void OnlyDispatchThroughTheAbstractSlotOnTheWritingStructNeedsItsReceiverBridge(bool dispatch, bool structure, bool boxed)
     {
-        var contract = new AbstractType("IBump", "", meter.Scope, null, null);
-        var slot = new Method("Bump", f.Void, [], default) { DeclaringType = contract };
-        contract.MethodsList.Add(slot);
-        meter.BaseAbstractTypes.Add(contract);
-        var implementation = new Method("Bump", f.Void, [], default)
-        {
-            DeclaringType = meter,
-            Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))),
-        };
-        meter.MethodsList.Add(implementation);
+        var (contract, slot, implementation) = WritingSlot();
         var node = HandBuiltModel.Node(37);
         var target = dispatch ? slot : implementation;
         var local = f.Local("receiver", target.DeclaringType);
@@ -306,6 +298,74 @@ public sealed class AsyncMemberMeetingTests
         {
             Assert.Empty(diagnostics.ToImmutableArray());
         }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void ErasedLocalUsesTheWritesReachingThePattern(bool writeMeter, bool conditional, bool refused)
+    {
+        var (contract, slot, _) = WritingSlot();
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(contract);
+        var local = f.Local("value", UnknownType.Instance);
+        var write = Run(Assign(local, Fresh(writeMeter ? meter : other)));
+        Statement update = conditional ? f.If(HandBuiltModel.Block(write)) : write;
+        var body = HandBuiltModel.Block(Declare(local, Fresh(meter)), update, PatternDispatch(Ref(local), contract, slot));
+        f.Sink.MethodsList.Add(f.Function("Run", body));
+
+        AssertSlotUse(refused);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ErasedArgumentsReachOnlyTheirOwnParameter(bool passMeter)
+    {
+        var (contract, slot, _) = WritingSlot();
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(contract);
+        var ignored = new Parameter("item", UnknownType.Instance);
+        var examined = new Parameter("item", UnknownType.Instance);
+        var hold = f.Function("Hold", HandBuiltModel.Block(), ignored);
+        var use = f.Function("Use", HandBuiltModel.Block(PatternDispatch(Ref(examined), contract, slot)), examined);
+        var body = HandBuiltModel.Block(Run(f.Call(hold, Fresh(meter))), Run(f.Call(use, Fresh(passMeter ? meter : other))));
+        f.Sink.MethodsList.AddRange([hold, use, f.Function("Run", body)]);
+
+        AssertSlotUse(passMeter);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverwrittenParameterKeepsItsIncomingValueOnlyOnTheUnassignedPath(bool conditional)
+    {
+        var (contract, slot, _) = WritingSlot();
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(contract);
+        var parameter = new Parameter("item", UnknownType.Instance);
+        var item = Ref(parameter).Local;
+        var replace = Run(Assign(item, Fresh(other)));
+        Statement update = conditional ? f.If(HandBuiltModel.Block(replace)) : replace;
+        var use = f.Function("Use", HandBuiltModel.Block(update, PatternDispatch(Ref(item), contract, slot)), parameter);
+        f.Sink.MethodsList.AddRange([use, f.Function("Run", HandBuiltModel.Block(Run(f.Call(use, Fresh(meter)))))]);
+
+        AssertSlotUse(conditional);
+    }
+
+    [Fact]
+    public void InheritedWritingAnswerIsRefusedAtTheChildConversion()
+    {
+        var (contract, _, _) = WritingSlot();
+        var child = HandBuiltModel.Struct("Child");
+        child.BaseType = meter;
+        f.Model.Model.SelfAssembly!.CompilationUnits.Single().Types.Add(child);
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(37), f.Local("source", child));
+        var body = HandBuiltModel.Block(Declare(f.Local("view", contract), source));
+        f.Sink.MethodsList.Add(f.Function("Run", body));
+
+        AssertSlotUse(true);
     }
 
     [Fact]
@@ -383,6 +443,47 @@ public sealed class AsyncMemberMeetingTests
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, diagnostic.Number);
         Assert.Equal(17, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    private (AbstractType Contract, Method Slot, Method Implementation) WritingSlot()
+    {
+        var contract = new AbstractType("IBump", "", meter.Scope, null, null);
+        var slot = new Method("Bump", f.Void, [], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        meter.BaseAbstractTypes.Add(contract);
+        var implementation = new Method("Bump", f.Void, [], default)
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block(Run(Store(count, f.Call(f.Risky)))),
+        };
+        meter.MethodsList.Add(implementation);
+        return (contract, slot, implementation);
+    }
+
+    private IfStatement PatternDispatch(Expression source, AbstractType contract, Method slot)
+    {
+        var binding = f.Local("view", contract);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(37), contract, binding);
+        var test = new IsPatternExpression(source.Node, source, pattern, f.Model.Type("Boolean"));
+        var receiver = new MemberAccessExpression(source.Node, Ref(binding), slot.Name, f.Void);
+        var call = new InvocationExpression(source.Node, receiver, [], f.Void, slot, []);
+        return new IfStatement(test, HandBuiltModel.Block(Run(call)), null);
+    }
+
+    private void AssertSlotUse(bool refused)
+    {
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        Assert.Equal(refused, AsyncSlotDispatch.Refused(f.Model.Model, diagnostics));
+        if(refused)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
+            Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        }
+        else
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+        }
     }
 
     private Indexer MixedIndexer()

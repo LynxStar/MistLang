@@ -17,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed class AsyncSlotDispatch
 {
-    private readonly Dictionary<IMistType, List<Use>> uses = [];
+    private readonly Dictionary<AsyncSlotValue, List<Use>> uses = [];
 
     public static void EmitBridge(string signature, CSharpWriter writer)
     {
@@ -28,10 +28,9 @@ internal sealed class AsyncSlotDispatch
     public static bool Refused(Model model, DiagnosticBag diagnostics)
     {
         var unavailable = SourceTypes.Of(model).OfType<StructType>()
-            .Where(type => type.BaseAbstractTypes.Count > 0 || type.ConformancesList.Count > 0)
-            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner)
-                .Where(answer => AsyncStructReceiver.NeedsCell(answer.Answer.Member))
-                .Select(answer => (Type: type, answer.Slot, Contract: answer.Answer.Target.Apply(RespelledGroups.OpenOwner(answer.Abstract), model.TypeInterner)))).ToList();
+            .SelectMany(type => AsyncSlotContracts.Answers(type, model.TypeInterner)
+                .Where(answer => AsyncStructReceiver.NeedsCell(answer.Member))
+                .Select(answer => (Type: type, answer.Slot, answer.Contract))).ToList();
         if(unavailable.Count == 0)
         {
             return false;
@@ -55,12 +54,12 @@ internal sealed class AsyncSlotDispatch
     {
         foreach(var closing in model.ConstructorConstraintClosures.Closings.Concat(model.ConstructorConstraintClosures.OpenClosings))
         {
-            Record(closing.Argument, closing.Parameter, closing.Node);
+            Record(new(closing.Argument), new(closing.Parameter), closing.Node);
             if(closing.Parameter.DeclaringMethod is { Body: null } || closing.Subject is DeclaredType { Assembly.HasMistSource: false })
             {
                 foreach(var bound in closing.Parameter.ConstraintsList.OfType<TypeConstraint>())
                 {
-                    Record(closing.Argument, closing.Closing.Apply(bound.ConstraintType, model.TypeInterner), closing.Node);
+                    Record(new(closing.Argument), new(closing.Closing.Apply(bound.ConstraintType, model.TypeInterner)), closing.Node);
                 }
             }
         }
@@ -69,80 +68,95 @@ internal sealed class AsyncSlotDispatch
         {
             foreach(var target in ValueTargets.Declared(type, model.TypeInterner))
             {
-                Record(target.From, target.To, target.At);
+                Record(new(target.From), new(target.To), target.At);
             }
         }
 
         foreach(var target in SourceTypes.ExtensionsOf(model).SelectMany(ValueTargets.Getters))
         {
-            Record(target.From, target.To, target.At);
+            Record(new(target.From), new(target.To), target.At);
         }
 
+        var parameters = AsyncSlotParameters.Of(model);
         foreach(var source in SourceBodies.Of(model))
         {
-            var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
-            var values = new AsyncSlotValues(nodes);
-            foreach(var node in nodes)
+            CollectBody(source, parameters, model);
+        }
+    }
+
+    private void CollectBody(SourceRoot source, HashSet<Parameter> parameters, Model model)
+    {
+        var nodes = BodyWalker.DescendantsAndSelf(source.Root).ToList();
+        var values = new AsyncSlotValues(source.Root, nodes, parameters);
+        foreach(var node in nodes)
+        {
+            if(!values.TracksWrite(node))
             {
-                if(node is not LocalDeclarationStatement declaration || !values.Tracks(declaration.Local))
+                foreach(var target in ValueTargets.Of(node, model.TypeInterner))
                 {
-                    foreach(var target in ValueTargets.Of(node, model.TypeInterner))
+                    var destination = AsyncSlotParameters.Target(node, target, parameters);
+                    var origins = target.Value is { } value ? values.Sources(value) : [new AsyncSlotValue(target.From)];
+                    RecordAll(origins, destination, target.At);
+                }
+            }
+
+            switch(node)
+            {
+                case AsExpression cast when !AsyncSlotValues.Erased(cast.TargetType):
+                    RecordAll(values.Sources(cast.Operand), new(cast.TargetType), cast.Node);
+                    break;
+                case CastExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
+                    RecordAll(values.Sources(cast.Operand), new(cast.TargetType), cast.Node);
+                    break;
+                case ImplicitConversionExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
+                    RecordAll(values.Sources(cast.Operand), new(cast.TargetType), cast.Node);
+                    break;
+                case LocalReferenceExpression { IsNarrowed: true } local:
+                    RecordAll(values.Sources(local, beforeNarrowing: true), new(local.Type), local.Node);
+                    break;
+                case IsPatternExpression test:
+                    foreach(var origin in values.Sources(test.Scrutinee))
                     {
-                        Record(target.Value is { } value ? values.Source(value) : target.From, target.To, target.At);
+                        PatternBindings(origin, test.Pattern);
                     }
-                }
 
-                switch(node)
-                {
-                    case AsExpression cast when !AsyncSlotValues.Erased(cast.TargetType):
-                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
-                        break;
-                    case CastExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
-                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
-                        break;
-                    case ImplicitConversionExpression { Operator: null } cast when !AsyncSlotValues.Erased(cast.TargetType):
-                        Record(values.Source(cast.Operand), cast.TargetType, cast.Node);
-                        break;
-                    case LocalReferenceExpression { IsNarrowed: true } local:
-                        Record(values.Tracks(local.Local) ? values.Source(local) : local.Local.Type, local.Type, local.Node);
-                        break;
-                    case IsPatternExpression test:
-                        PatternBindings(values.Source(test.Scrutinee), test.Pattern);
-                        break;
-                    case SwitchExpression selection:
-                        foreach(var arm in selection.Arms)
+                    break;
+                case SwitchExpression selection:
+                    foreach(var arm in selection.Arms)
+                    {
+                        foreach(var origin in values.Sources(selection.Scrutinee))
                         {
-                            PatternBindings(values.Source(selection.Scrutinee), arm.Pattern);
+                            PatternBindings(origin, arm.Pattern);
                         }
+                    }
 
-                        break;
-                    case InvocationExpression { Method: { } method } call:
-                        Dispatch(Operands.ReceiverOf(call)?.Type ?? source.Owner, method, call.Node);
-                        break;
-                    case FunctionReferenceExpression reference:
-                        Dispatch(reference.Receiver?.Type ?? source.Owner, reference.Method, reference.Node);
-                        break;
-                    case ForEachStatement loop:
-                        Dispatch(loop.Collection.Type, loop.GetEnumerator, loop.Collection.Node);
-                        Dispatch(loop.GetEnumerator?.ReturnType, loop.MoveNext, loop.Collection.Node);
-                        break;
-                    case NewExpression creation:
-                        foreach(var entry in creation.Initializer)
-                        {
-                            Dispatch(creation.Type, entry.Add, entry.Node);
-                        }
+                    break;
+                case InvocationExpression { Method: { } method } call:
+                    Dispatch(Operands.ReceiverOf(call)?.Type ?? source.Owner, method, call.Node);
+                    break;
+                case FunctionReferenceExpression reference:
+                    Dispatch(reference.Receiver?.Type ?? source.Owner, reference.Method, reference.Node);
+                    break;
+                case ForEachStatement loop:
+                    Dispatch(loop.Collection.Type, loop.GetEnumerator, loop.Collection.Node);
+                    Dispatch(loop.GetEnumerator?.ReturnType, loop.MoveNext, loop.Collection.Node);
+                    break;
+                case NewExpression creation:
+                    foreach(var entry in creation.Initializer)
+                    {
+                        Dispatch(creation.Type, entry.Add, entry.Node);
+                    }
 
-                        break;
-                }
+                    break;
             }
         }
     }
 
-    private void PatternBindings(IMistType source, Pattern pattern)
+    private void PatternBindings(AsyncSlotValue source, Pattern pattern)
     {
         if(pattern.Binding is { } binding)
         {
-            Record(source, binding.Type, pattern.Node);
+            Record(source, new(binding.Type), pattern.Node);
         }
 
         switch(pattern)
@@ -150,14 +164,14 @@ internal sealed class AsyncSlotDispatch
             case PropertyPattern properties:
                 foreach(var member in properties.Subpatterns)
                 {
-                    PatternBindings(member.MemberType, member.Pattern);
+                    PatternBindings(new(member.MemberType), member.Pattern);
                 }
 
                 break;
             case TuplePattern tuple when tuple.NarrowedType is ITupleType shape:
                 foreach(var (element, type) in tuple.Elements.Zip(shape.ElementTypes))
                 {
-                    PatternBindings(type, element);
+                    PatternBindings(new(type), element);
                 }
 
                 break;
@@ -166,7 +180,7 @@ internal sealed class AsyncSlotDispatch
                 {
                     if(element is { Subpattern: { } part, ScrutineeType: { } type })
                     {
-                        PatternBindings(type, part);
+                        PatternBindings(new(type), part);
                     }
                 }
 
@@ -181,28 +195,36 @@ internal sealed class AsyncSlotDispatch
         }
     }
 
-    private void Record(IMistType from, IMistType to, SyntaxNode? at, Method? called = null)
+    private void RecordAll(IEnumerable<AsyncSlotValue> origins, AsyncSlotValue target, SyntaxNode? at)
     {
-        if(from is ITupleType sourceTuple && to is ITupleType targetTuple)
+        foreach(var origin in origins)
+        {
+            Record(origin, target, at);
+        }
+    }
+
+    private void Record(AsyncSlotValue origin, AsyncSlotValue to, SyntaxNode? at, Method? called = null)
+    {
+        if(origin.Type is ITupleType sourceTuple && to.Type is ITupleType targetTuple)
         {
             foreach(var (source, target) in sourceTuple.ElementTypes.Zip(targetTuple.ElementTypes))
             {
-                Record(source, target, at);
+                Record(new(source), new(target), at);
             }
 
             return;
         }
 
-        from = Definition(from);
-        to = OptionalUnion.InnerType(to) ?? to;
-        if(at is null || (called is null && (ReferenceEquals(from, to) || !MayHoldStruct(Definition(to)))))
+        origin = origin with { Type = Definition(origin.Type) };
+        to = to with { Type = OptionalUnion.InnerType(to.Type) ?? to.Type };
+        if(at is null || (called is null && (origin == to || !MayHoldStruct(Definition(to.Type)))))
         {
             return;
         }
 
-        if(!uses.TryGetValue(from, out var sites))
+        if(!uses.TryGetValue(origin, out var sites))
         {
-            uses[from] = sites = [];
+            uses[origin] = sites = [];
         }
 
         sites.Add(new Use(to, at, called));
@@ -212,29 +234,30 @@ internal sealed class AsyncSlotDispatch
     {
         if(receiver is not null && method is { DeclaringType: AbstractType })
         {
-            Record(receiver, receiver, at, AsyncPromotion.Declaration(method));
+            Record(new(receiver), new(receiver), at, AsyncPromotion.Declaration(method));
         }
     }
 
     private SyntaxNode? FirstUse(StructType type, Method slot, IMistType contract)
     {
-        var pending = new Queue<IMistType>();
-        var visited = new HashSet<IMistType> { type };
-        pending.Enqueue(type);
+        var pending = new Queue<AsyncSlotValue>();
+        var visited = new HashSet<AsyncSlotValue> { new(type) };
+        pending.Enqueue(new(type));
         while(pending.TryDequeue(out var current))
         {
             foreach(var use in uses.GetValueOrDefault(current) ?? [])
             {
-                if(Definition(use.Target) is AbstractType
-                    ? MatchesContract(use.Target, slot, contract) && (use.Called is null || ReferenceEquals(use.Called, slot))
+                if(Definition(use.Target.Type) is AbstractType
+                    ? MatchesContract(use.Target.Type, slot, contract) && (use.Called is null || ReferenceEquals(use.Called, slot))
                     : ReferenceEquals(use.Called, slot))
                 {
                     return use.At;
                 }
 
-                if(use.Called is null && visited.Add(Definition(use.Target)))
+                var next = use.Target with { Type = Definition(use.Target.Type) };
+                if(use.Called is null && visited.Add(next))
                 {
-                    pending.Enqueue(Definition(use.Target));
+                    pending.Enqueue(next);
                 }
             }
         }
@@ -258,5 +281,5 @@ internal sealed class AsyncSlotDispatch
         return type is TypeParameter or AbstractType or UnionType || AsyncSlotValues.Erased(type);
     }
 
-    private sealed record Use(IMistType Target, SyntaxNode At, Method? Called);
+    private sealed record Use(AsyncSlotValue Target, SyntaxNode At, Method? Called);
 }

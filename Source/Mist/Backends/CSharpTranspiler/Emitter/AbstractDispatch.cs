@@ -110,11 +110,15 @@ internal static class AbstractDispatch
             return null;
         }
 
-        var declared = Answering.Declared(owner, member.Name);
+        var declared = Answering.Occupied(owner, member);
 
-        return declared.Count > 0 && ConversionClassifier.ClosingsOf(owner, definition).Any(closing => Answering.Collides(member, closing, answer: null, declared))
-            ? $"{DefaultName(member)}__Restated"
-            : null;
+        if(declared.Count == 0 || !ConversionClassifier.ClosingsOf(owner, definition).Any(closing => Answering.Collides(member, closing, answer: null, declared)))
+        {
+            return null;
+        }
+
+        var renamed = DefaultMemberDuplication.Rivals(owner, member, own: true).Any(rival => Dispatched(rival.Method) && RestatedName(rival.Method, owner) is not null);
+        return renamed ? $"{DefaultName(member)}__Restated__{Mangled(definition.Name)}" : $"{DefaultName(member)}__Restated";
     }
 
     public static ConcreteType? Restating(Method? method, IMistType? receiver)
@@ -411,7 +415,7 @@ internal static class AbstractDispatch
 
         public static Answering Of(Method member, List<(ConstructedType Closing, Method? Answer)> answers, ConcreteType owner)
         {
-            var declared = Declared(owner, member.Name);
+            var declared = Dispatched(member) ? Occupied(owner, member) : Declared(owner, member.Name);
 
             return new Answering(member, answers, declared.Count > 0 && answers.Exists(each => Collides(member, each.Closing, each.Answer, declared)));
         }
@@ -427,6 +431,45 @@ internal static class AbstractDispatch
 
             return declared.Exists(other => !ReferenceEquals(other.Method.SourceDeclaration ?? other.Method, answer?.SourceDeclaration ?? answer)
                 && other.Spelled == spelled);
+        }
+
+        public static List<(Method Method, string Spelled)> Occupied(ConcreteType owner, Method member)
+        {
+            var occupied = Declared(owner, member.Name);
+            var bases = new Stack<IDisposable>();
+
+            try
+            {
+                for(IMistType? type = owner; (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType each; type = each.BaseType)
+                {
+                    if(type is ConstructedType reached)
+                    {
+                        bases.Push(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(reached)));
+                    }
+
+                    foreach(var rival in DefaultMemberDuplication.Rivals(each, member, own: ReferenceEquals(each, owner)))
+                    {
+                        if(Dispatched(rival.Method) && RestatedName(rival.Method, each) is not null)
+                        {
+                            continue;
+                        }
+
+                        using(TypeEmitter.Substituting(rival.Path))
+                        {
+                            occupied.Add((rival.Method, Dispatched(rival.Method) ? InterfaceSpelling(rival.Method) : ValueRouteEmitter.Spelled(rival.Method)));
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                while(bases.Count > 0)
+                {
+                    bases.Pop().Dispose();
+                }
+            }
+
+            return occupied;
         }
 
         public static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)

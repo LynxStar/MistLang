@@ -568,6 +568,67 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AnotherAbstractsDefaultOfTheSameNameDoesNotFillTheSlotSoTheDefaultIsRestatedBesideItUnderItsOwnNameWhereTheyCoincide()
+    {
+        var (sized, n, _) = SizedOverBase();
+        var counted = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ICounted<>", "Probe", new Scope(null), null, null), "M", slots.Int);
+        counted.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(counted);
+        var m = counted.TypeParametersList[0];
+        counted.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = counted,
+            Scope = counted.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 3L), slots.Int)),
+        });
+        var bare = Defaulting("IBare", []);
+        var taking = Defaulting("ITaking", [new Parameter("k", slots.Int)]);
+        var beside = SizedAtTwo(HandBuiltModel.Class("Beside"), sized);
+        beside.BaseAbstractTypes.Insert(0, bare);
+        var coinciding = SizedAtTwo(HandBuiltModel.Class("Coinciding"), sized);
+        coinciding.BaseAbstractTypes.Insert(0, taking);
+        var takingBase = HandBuiltModel.Class("TakingBase");
+        takingBase.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        takingBase.BaseAbstractTypes.Add(taking);
+        var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
+        inheriting.BaseType = takingBase;
+        var both = SizedAtTwo(HandBuiltModel.Class("Both"), sized);
+        both.BaseAbstractTypes.Add(slots.Closed(counted, slots.Literal(3)));
+        var bothOwning = SizedAtTwo(HandBuiltModel.Class("BothOwning"), sized);
+        bothOwning.BaseAbstractTypes.Add(slots.Closed(counted, slots.Literal(3)));
+        bothOwning.MethodsList.Add(SizeOf(bothOwning, 7L));
+
+        using var routes = SlotRoutes.Enter([n, m]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        var lines = TypeBody(beside);
+        Assert.Contains("public int Size()", lines);
+        Assert.Contains("public int Size(int __N)", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("Probe.ISized.Size(", StringComparison.Ordinal));
+
+        foreach(var type in new ConcreteType[] { coinciding, inheriting })
+        {
+            lines = TypeBody(type);
+            Assert.Contains("public int Size__Default__Restated(int __N)", lines);
+            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.DoesNotContain("public int Size(int __N)", lines);
+        }
+
+        Assert.Contains("public int Size(int k)", TypeBody(coinciding));
+
+        lines = TypeBody(both);
+        Assert.Contains("public int Size(int __N)", lines);
+        Assert.Contains("public int Size__Default__Restated(int __M)", lines);
+        Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+
+        lines = TypeBody(bothOwning);
+        Assert.Contains("public int Size__Default__Restated(int __N)", lines);
+        Assert.Contains("public int Size__Default__Restated__ICounted(int __M)", lines);
+        Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+        Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);
@@ -1514,6 +1575,18 @@ public sealed class ValueRouteEmissionTests
         based.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
         based.MethodsList.Add(SizeOf(based, 7L));
         return (sized, n, based);
+    }
+
+    private AbstractType Defaulting(string name, List<Parameter> parameters)
+    {
+        var defaulting = new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        defaulting.MethodsList.Add(new Method("Size", slots.Int, parameters, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = defaulting,
+            Scope = defaulting.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 7L), slots.Int)),
+        });
+        return defaulting;
     }
 
     private T SizedAtTwo<T>(T type, AbstractType sized)

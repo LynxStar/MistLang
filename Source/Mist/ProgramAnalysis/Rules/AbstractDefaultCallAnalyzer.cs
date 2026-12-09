@@ -10,8 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A default of an abstract with a dependent slot, called or taken as a function on a value whose class implements
-/// the abstract at several closings and answers the member at none of them itself (runtime-dependent-values
-/// Requirement 11.2). The default fills the member once per closing, and the value names no closing, so the call
+/// the abstract at several closings and answers the member at none of them itself (abstract-type-unification
+/// Requirement 15.7). The default fills the member once per closing, and the value names no closing, so the call
 /// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
 /// call is that closing's.
 /// </summary>

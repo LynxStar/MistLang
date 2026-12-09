@@ -30,6 +30,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A default that differs by value is the exception: its hidden slot parameters give it C# parameters
 /// its Mist signature does not have, so where those coincide with a member the conformer declares or
 /// inherits it takes its own name (see <see cref="AbstractDispatch.RestatedName"/>) and hides nothing.
+/// For the same reason another abstract's default of the same name never suppresses it: it is restated beside that
+/// default, which does not fill its slot, and takes its own name where the two coincide in C#.
 /// </para>
 /// <para>
 /// The walk is seeded from the type's OWN base list and proceeds breadth-first, so where two
@@ -55,7 +57,8 @@ internal static class DefaultMemberDuplication
                 var written = ValuePack.Expand(method.ParametersList, TypeSubstitution.ForPath(receiver: null, path, interner: null), interner: null);
 
                 if(!Claims(declared, method.Name, written.Count)
-                    && !Claims(restated.ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count))
+                    && (AbstractDispatch.Dispatched(method)
+                        || !Claims(restated.FindAll(entry => !AbstractDispatch.Dispatched(entry.Method)).ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count)))
                 {
                     restated.Add(new RestatedDefault(method, path));
                 }
@@ -67,11 +70,23 @@ internal static class DefaultMemberDuplication
 
     public static bool Restates(ConcreteType type, Method member)
     {
-        IReadOnlyList<Method> declared = type is StructType structure
+        return For(type, Emitted(type)).Exists(entry => ReferenceEquals(entry.Method, member));
+    }
+
+    public static IEnumerable<RestatedDefault> Rivals(ConcreteType type, Method member, bool own)
+    {
+        var restated = For(type, Emitted(type));
+        var at = own ? restated.FindIndex(entry => ReferenceEquals(entry.Method, member)) : -1;
+
+        return restated.Where((entry, index) => !ReferenceEquals(entry.Method, member) && entry.Method.Name == member.Name
+            && (at < 0 || index < at || !AbstractDispatch.Dispatched(entry.Method)));
+    }
+
+    private static IReadOnlyList<Method> Emitted(ConcreteType type)
+    {
+        return type is StructType structure
             ? new StructFlattener(new DiagnosticBag()).Flatten(structure).Methods
             : type.MethodsList;
-
-        return For(type, declared).Exists(entry => ReferenceEquals(entry.Method, member));
     }
 
     private static bool Filled(ConcreteType type, AbstractType abstractType, Method method)

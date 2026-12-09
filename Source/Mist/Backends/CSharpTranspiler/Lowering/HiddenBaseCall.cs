@@ -11,14 +11,16 @@ internal static class HiddenBaseCall
 {
     public static IMistType? ReceiverType(IMistType receiver, Method? selected)
     {
-        if(selected is not { DeclaringType: ClassType owner }
-            || selected.Modifiers.IsIntrinsic || selected.Modifiers.IsClrProjected)
+        var inner = OptionalUnion.InnerType(receiver) ?? receiver;
+
+        if(selected is null || selected.Modifiers.IsIntrinsic || selected.Modifiers.IsClrProjected
+            || (selected.DeclaringType as ClassType ?? AbstractDispatch.Restating(selected, inner) as ClassType) is not { } owner)
         {
             return null;
         }
 
         var hidden = false;
-        for(var current = OptionalUnion.InnerType(receiver) ?? receiver; current is not null; current = BaseOf(current))
+        for(var current = inner; current is not null; current = BaseOf(current))
         {
             if(ReferenceEquals(Definition(current), owner))
             {
@@ -29,7 +31,9 @@ internal static class HiddenBaseCall
             {
                 hidden |= candidate.MethodsList.Exists(method => method.Name == selected.Name)
                     || candidate.PropertiesList.Exists(property => property.Name == selected.Name)
-                    || candidate.FieldsList.Exists(field => field.Name == selected.Name);
+                    || candidate.FieldsList.Exists(field => field.Name == selected.Name)
+                    || DefaultMemberDuplication.For(candidate, candidate.MethodsList).Exists(restated =>
+                        restated.Method.Name == selected.Name && AbstractDispatch.Dispatched(restated.Method));
             }
         }
 

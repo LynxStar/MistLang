@@ -2829,6 +2829,11 @@ internal static partial class BodyEmitter
             return route;
         }
 
+        if(AbstractDispatch.RestatedCallName(method, receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)
+        {
+            return restated;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()

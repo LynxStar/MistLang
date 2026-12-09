@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -24,6 +25,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// for anyone who does not answer for themselves. <c>declared</c> is passed in rather than read off
 /// the type for the same reason a duplicate member would otherwise reach C#: a struct emits a
 /// FLATTENED set, so only what is actually being emitted can decide what is already answered.
+/// A default that differs by value is the exception: its hidden slot parameters give it C# parameters
+/// its Mist signature does not have, so where those coincide with a member the conformer declares or
+/// inherits it takes its own name (see <see cref="AbstractDispatch.RestatedName"/>) and hides nothing.
 /// </para>
 /// <para>
 /// The walk is seeded from the type's OWN base list and proceeds breadth-first, so where two
@@ -57,6 +61,15 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    public static bool Restates(ConcreteType type, Method member)
+    {
+        IReadOnlyList<Method> declared = type is StructType structure
+            ? new StructFlattener(new DiagnosticBag()).Flatten(structure).Methods
+            : type.MethodsList;
+
+        return For(type, declared).Exists(entry => ReferenceEquals(entry.Method, member));
     }
 
     private static bool Claims(IReadOnlyList<Method> methods, string name, int parameterCount)

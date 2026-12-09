@@ -425,6 +425,57 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void ARestatedDefaultWithTheCSharpParametersOfADeclaredOrInheritedOverloadTakesItsOwnName()
+    {
+        var (sized, n, based) = SizedOverBase();
+        var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
+        inheriting.BaseType = based;
+        var owning = SizedAtTwo(HandBuiltModel.Class("Owning"), sized);
+        var held = SizedAtTwo(HandBuiltModel.Struct("Held"), sized);
+        var plain = SizedAtTwo(HandBuiltModel.Class("Plain"), sized);
+
+        foreach(var type in new ConcreteType[] { owning, held })
+        {
+            type.MethodsList.Add(SizeOf(type, 7L));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        foreach(var type in new ConcreteType[] { inheriting, owning, held })
+        {
+            var lines = TypeBody(type);
+            Assert.Contains("public int Size__Default__Restated(int __N)", lines);
+            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.DoesNotContain("public int Size(int __N)", lines);
+        }
+
+        Assert.Contains("public int Size(int __N)", TypeBody(plain));
+    }
+
+    [Fact]
+    public void ACallOnAConcreteReceiverReachesTheRestatedDefaultAndNotAnOverloadWithItsCSharpParameters()
+    {
+        var (sized, n, based) = SizedOverBase();
+        var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
+        inheriting.BaseType = based;
+        var plain = SizedAtTwo(HandBuiltModel.Class("Plain"), sized);
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = plain;
+        derived.MethodsList.Add(SizeOf(derived, 7L));
+        var size = sized.MethodsList.Single();
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        var s = HandBuiltRefinements.Local(inheriting, "s");
+        var d = HandBuiltRefinements.Local(derived, "d");
+        Assert.Equal("s.Size__Default__Restated(2)", Emit(Through(s, size, [], [], [])));
+        Assert.Equal("((Base)s).Size(3)", Emit(Through(s, based.MethodsList.Single(), [], [HandBuiltModel.Literal(slots.Int, 3L)], [slots.Int])));
+        Assert.Equal("((Plain)d).Size(2)", Emit(Through(d, size, [], [], [])));
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);
@@ -1356,6 +1407,39 @@ public sealed class ValueRouteEmissionTests
         sized.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
         TypeParameterDomainResolver.ProjectValues(sized);
         return (sized, sized.TypeParametersList[0]);
+    }
+
+    private (AbstractType Sized, TypeParameter N, ClassType Base) SizedOverBase()
+    {
+        var (sized, n) = Sized();
+        sized.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 0L), slots.Int)),
+        });
+        var based = HandBuiltModel.Class("Base");
+        based.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        based.MethodsList.Add(SizeOf(based, 7L));
+        return (sized, n, based);
+    }
+
+    private T SizedAtTwo<T>(T type, AbstractType sized)
+        where T : ConcreteType
+    {
+        type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        return type;
+    }
+
+    private Method SizeOf(ConcreteType type, long value)
+    {
+        return new Method("Size", slots.Int, [new Parameter("k", slots.Int)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = type,
+            Scope = type.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, value), slots.Int)),
+        };
     }
 
     private MemberAccessExpression ThroughClosing(IMistType argument)

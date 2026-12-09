@@ -24,6 +24,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// declares that has the C# name and parameters of an interface member at a closing it does not answer would be taken
 /// by C# as that member's implementation, so the member is implemented explicitly; for an abstract whose dependent slot
 /// stays in the C# type, that is the one case it is dispatched here, through the type's own copy of the default.
+/// The same coincidence would let a type's public restated copy of the default hide, or collide with, a method the
+/// type declares or inherits, so that copy takes its own name too, and a call on a concrete receiver spells it.
 /// </summary>
 internal static class AbstractDispatch
 {
@@ -96,6 +98,50 @@ internal static class AbstractDispatch
         var coinciding = owner.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name && ValueRouteEmitter.Spelled(other) == spelled);
 
         return coinciding ? $"{IdentifierSpelling.Of(method.Name)}__{string.Join("__", method.ParametersList.Select(parameter => Mangled(TypeDisplay.Mist(parameter.Type))))}" : null;
+    }
+
+    public static string? RestatedName(Method member, ConcreteType owner)
+    {
+        if(!Dispatched(member) || (member.SourceDeclaration ?? member).DeclaringType is not AbstractType definition)
+        {
+            return null;
+        }
+
+        var declared = Answering.Declared(owner, member.Name);
+
+        return declared.Count > 0 && ConversionClassifier.ClosingsOf(owner, definition).Any(closing => Answering.Collides(member, closing, answer: null, declared))
+            ? $"{DefaultName(member)}__Restated"
+            : null;
+    }
+
+    public static ConcreteType? Restating(Method? method, IMistType? receiver)
+    {
+        var member = method?.SourceDeclaration ?? method;
+
+        if(member is null || !Dispatched(member))
+        {
+            return null;
+        }
+
+        for(var type = Definition(receiver) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
+        {
+            if(DefaultMemberDuplication.Restates(type, member))
+            {
+                return type;
+            }
+        }
+
+        return null;
+    }
+
+    public static string? RestatedCallName(Method? method, IMistType? receiver)
+    {
+        return Restating(method, receiver) is { } owner ? RestatedName((method?.SourceDeclaration ?? method)!, owner) : null;
+    }
+
+    private static IMistType? Definition(IMistType? type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     public static bool EmitDispatchers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -315,21 +361,23 @@ internal static class AbstractDispatch
         {
             var declared = Declared(owner, member.Name);
 
-            return new Answering(member, answers, declared.Count > 0 && answers.Exists(each =>
-            {
-                string spelled;
-
-                using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(each.Closing)))
-                {
-                    spelled = InterfaceSpelling(member);
-                }
-
-                return declared.Exists(other => !ReferenceEquals(other.Method.SourceDeclaration ?? other.Method, each.Answer?.SourceDeclaration ?? each.Answer)
-                    && other.Spelled == spelled);
-            }));
+            return new Answering(member, answers, declared.Count > 0 && answers.Exists(each => Collides(member, each.Closing, each.Answer, declared)));
         }
 
-        private static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)
+        public static bool Collides(Method member, ConstructedType closing, Method? answer, List<(Method Method, string Spelled)> declared)
+        {
+            string spelled;
+
+            using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing)))
+            {
+                spelled = InterfaceSpelling(member);
+            }
+
+            return declared.Exists(other => !ReferenceEquals(other.Method.SourceDeclaration ?? other.Method, answer?.SourceDeclaration ?? answer)
+                && other.Spelled == spelled);
+        }
+
+        public static List<(Method Method, string Spelled)> Declared(ConcreteType owner, string name)
         {
             var declared = new List<(Method, string)>();
             var bases = new Stack<IDisposable>();

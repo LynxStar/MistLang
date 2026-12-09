@@ -476,6 +476,30 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void ACallOnAnOptionalOrGenericReceiverReachesTheRestatedDefaultWithTheSlotValuesOfItsClosing()
+    {
+        var (sized, n, based) = SizedOverBase();
+        var inheriting = SizedAtTwo(HandBuiltModel.Class("Inheriting"), sized);
+        inheriting.BaseType = based;
+        var plain = SizedAtTwo(HandBuiltModel.Class("Plain"), sized);
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = plain;
+        derived.MethodsList.Add(SizeOf(derived, 7L));
+        var size = sized.MethodsList.Single();
+        var model = new HandBuiltModel();
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        var s = HandBuiltRefinements.Local(model.Interner.GetOrCreateUnionType([inheriting, model.Type("Void")]), "s");
+        var conditional = new MemberAccessExpression(HandBuiltModel.Node(), s, size.Name, size.ReturnType, [], isConditional: true);
+        Assert.Equal("s?.Size__Default__Restated(2)", Emit(new InvocationExpression(HandBuiltModel.Node(), conditional, [], size.ReturnType, size, [])));
+        Assert.Equal("t.Size__Default__Restated(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(inheriting), "t"), size, [], [], [])));
+        Assert.Equal("t.Size(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(plain), "t"), size, [], [], [])));
+        Assert.Equal("((Plain)t).Size(2)", Emit(Through(HandBuiltRefinements.Local(Bounded(derived), "t"), size, [], [], [])));
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);
@@ -1430,6 +1454,13 @@ public sealed class ValueRouteEmissionTests
         type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
         type.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
         return type;
+    }
+
+    private static TypeParameter Bounded(ConcreteType bound)
+    {
+        var parameter = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+        return parameter;
     }
 
     private Method SizeOf(ConcreteType type, long value)

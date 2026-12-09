@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -65,9 +66,11 @@ internal static class AbstractDispatch
             return new ConstructedType(definition, definition.TypeParametersList);
         }
 
-        return AbstractClosingEmitter.Closing(SlotReads.Receiving(held)) is { } closing && ReferenceEquals(closing.Definition, definition)
-            ? closing
-            : SlotReads.Closing(SlotReads.Receiving(held), definition);
+        return Bounds(held)
+            .Select(bound => AbstractClosingEmitter.Closing(bound) is { } closing && ReferenceEquals(closing.Definition, definition)
+                ? closing
+                : SlotReads.Closing(bound, definition))
+            .FirstOrDefault(found => found is not null);
     }
 
     public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics)
@@ -123,11 +126,14 @@ internal static class AbstractDispatch
             return null;
         }
 
-        for(var type = Definition(receiver) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
+        foreach(var bound in Bounds(receiver))
         {
-            if(DefaultMemberDuplication.Restates(type, member))
+            for(var type = Definition(bound) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
             {
-                return type;
+                if(DefaultMemberDuplication.Restates(type, member))
+                {
+                    return type;
+                }
             }
         }
 
@@ -137,6 +143,25 @@ internal static class AbstractDispatch
     public static string? RestatedCallName(Method? method, IMistType? receiver)
     {
         return Restating(method, receiver) is { } owner ? RestatedName((method?.SourceDeclaration ?? method)!, owner) : null;
+    }
+
+    public static IEnumerable<IMistType> Bounds(IMistType? type)
+    {
+        if(type is null)
+        {
+            yield break;
+        }
+
+        var receiving = SlotReads.Receiving(type);
+        yield return receiving;
+
+        foreach(var constraint in (receiving as TypeParameter)?.ConstraintsList.OfType<TypeConstraint>() ?? [])
+        {
+            foreach(var bound in Bounds(constraint.ConstraintType))
+            {
+                yield return bound;
+            }
+        }
     }
 
     private static IMistType? Definition(IMistType? type)

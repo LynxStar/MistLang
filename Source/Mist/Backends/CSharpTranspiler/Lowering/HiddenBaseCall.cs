@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -11,9 +10,9 @@ internal static class HiddenBaseCall
 {
     public static IMistType? ReceiverType(IMistType receiver, Method? selected)
     {
-        var inner = OptionalUnion.InnerType(receiver) ?? receiver;
+        var inner = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound => Definition(bound) is ClassType);
 
-        if(selected is null || selected.Modifiers.IsIntrinsic || selected.Modifiers.IsClrProjected
+        if(inner is null || selected is null || selected.Modifiers.IsIntrinsic || selected.Modifiers.IsClrProjected
             || (selected.DeclaringType as ClassType ?? AbstractDispatch.Restating(selected, inner) as ClassType) is not { } owner)
         {
             return null;

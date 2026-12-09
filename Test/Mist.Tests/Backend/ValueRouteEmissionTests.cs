@@ -721,6 +721,31 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureIsRefusedOnlyWhereTheSlotIsHeldByValue()
+    {
+        var (sized, n, _) = SizedOverBase();
+        var size = sized.MethodsList.Single();
+        var told = Defaulting("ITold", []);
+        var both = HandBuiltModel.Class("Both");
+        both.BaseAbstractTypes.Add(told);
+        _ = SizedAtTwo(both, sized);
+        var s = HandBuiltRefinements.Local(both, "s");
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+
+        using(SlotRoutes.Enter([n]))
+        {
+            Assert.Contains(Refused(Through(s, size, [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
+            Assert.Contains(Refused(Through(s, told.MethodsList.Single(), [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
+            Assert.Contains(Refused(Bound(s, size)), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
+        }
+
+        using(SlotRoutes.Enter([]))
+        {
+            Assert.DoesNotContain(Refused(Through(s, size, [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
+        }
+    }
+
+    [Fact]
     public void AMemberAnsweringOneClosingLeavesAnotherClosingWithTheSameErasedParametersToItsOwnCopyOfTheDefault()
     {
         var told = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITold<>", "Probe", new Scope(null), null, null), "M", slots.Int);

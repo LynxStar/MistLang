@@ -173,7 +173,7 @@ public sealed class AbstractClosingDecisionTests
     }
 
     [Fact]
-    public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureNamesBothUnlessNeitherHasADependentSlot()
+    public void AnotherAbstractsDefaultOfTheSameSignatureRivalsADefaultUnlessNeitherHasADependentSlotAndOnlyTheEmitterRefusesIt()
     {
         var size = Default(sized);
         var told = new AbstractType("ITold", "Probe", new Scope(null), null, null);
@@ -189,11 +189,12 @@ public sealed class AbstractClosingDecisionTests
         typeRouted.BaseAbstractTypes.Add(told);
         typeRouted.BaseAbstractTypes.Add(plain);
 
-        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, rivalled)));
-        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(tell, rivalled)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, Implementing("Alone", 2)));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(tell, answering));
-        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(plainSize, typeRouted));
+        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(size, rivalled)));
+        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(tell, rivalled)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(size, Implementing("Alone", 2)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(tell, answering));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(plainSize, typeRouted));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, rivalled));
     }
 
     private Method Default(MemberType owner)

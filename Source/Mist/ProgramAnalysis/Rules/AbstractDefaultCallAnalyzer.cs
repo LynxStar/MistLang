@@ -13,9 +13,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// the abstract at several closings and answers the member at none of them itself (abstract-type-unification
 /// Requirement 15.7). The default fills the member once per closing, and the value names no closing, so the call
 /// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
-/// call is that closing's. The same holds where another abstract the class reaches defaults a member of the same
-/// signature that the class does not answer either, and one of the two abstracts has a dependent slot (14.10): the
-/// two defaults are two answers.
+/// call is that closing's. Rivals finds the same where another abstract the class reaches defaults a member of the
+/// same signature that the class does not answer either, and one of the two has a dependent slot (14.10): the two
+/// defaults are two answers. The emitter refuses that call where it holds one of the two abstracts by value.
 /// </summary>
 internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 {
@@ -50,7 +50,27 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         }
     }
 
-    public static IReadOnlyList<IMistType> Ambiguous(Method method, IMistType? held)
+    public static IReadOnlyList<ConstructedType> Ambiguous(Method method, IMistType? held)
+    {
+        var member = method.SourceDeclaration ?? method;
+
+        if(member is not { Body: not null, DeclaringType: AbstractType definition } || !definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
+            || Concrete(held) is not { } concrete)
+        {
+            return [];
+        }
+
+        var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+
+        return closings.Count > 1 && closings.Exists(closing => ConformanceAnswers.Method(
+                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
+            || ReferenceEquals(answer.SourceDeclaration ?? answer, member))
+            ? closings
+            : [];
+    }
+
+    public static IReadOnlyList<IMistType> Rivals(Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
 
@@ -60,17 +80,11 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         }
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-        var closings = Abstracts(concrete).Where(closing => ReferenceEquals(Definition(closing), definition)).ToList();
-        var defaulted = closings.FindAll(closing => Defaults(member, closing, fillers, concrete));
+        var defaulted = Abstracts(concrete).Where(closing => ReferenceEquals(Definition(closing), definition) && Defaults(member, closing, fillers, concrete)).ToList();
 
         if(defaulted.Count == 0)
         {
             return [];
-        }
-
-        if(Dependent(definition) && closings.Count > 1)
-        {
-            return closings;
         }
 
         var rivals = Abstracts(concrete).Where(closing => Definition(closing) is AbstractType other && !ReferenceEquals(other, definition))

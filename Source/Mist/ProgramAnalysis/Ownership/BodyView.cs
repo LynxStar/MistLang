@@ -63,7 +63,9 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         foreach(var node in roots.SelectMany(Within))
         {
             _ = order.TryAdd(node, order.Count);
-            retainedStores |= node is AssignmentExpression { Target: IndexExpression index } && BorrowedElements.In(index.Receiver.Type);
+            retainedStores |= node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
+                && (BorrowedElements.In(index.Receiver.Type) || (OptionalUnion.InnerType(index.Type) is not null
+                    && OwnedTypes.OwnedArrayElement(index.Receiver.Type, clones) is not null));
 
             foreach(var local in Declared(node))
             {

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -188,6 +189,11 @@ internal sealed partial class ScopeResolver
             SpreadSingleTypeRefSingleTypeRefNode spread => ResolveSpread(spread, scope),
             _ => ReportUnsupported(singleRef),
         };
+
+        if(inner is TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed } projected)
+        {
+            inner = Interner.GetOrCreateQualifiedType(projected, OwnershipKind.Borrowed);
+        }
 
         // A sized rank is left to pass: `TArgs[1]` indexes the pack, where `TArgs[]` is an array of it.
         if(GetArrayRank(singleRef) is not SizedArrayRankArrayRankSuffixNode)
@@ -666,11 +672,11 @@ internal sealed partial class ScopeResolver
         return $"{baseName}<{commas}>";
     }
 
-    public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode typeArgList, Scope scope, bool arrayElements = false)
+    public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode typeArgList, Scope scope)
     {
         var args = new List<IMistType>();
 
-        ResolveTypeArgument(typeArgList.TypeArgument, scope, args, arrayElements);
+        ResolveTypeArgument(typeArgList.TypeArgument, scope, args);
 
         foreach(var arg in typeArgList.TypeArguments)
         {
@@ -680,16 +686,37 @@ internal sealed partial class ScopeResolver
         return args;
     }
 
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool arrayElement = false)
+    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsBorrow = false, bool projects = false)
     {
         switch(arg)
         {
             case BorrowedTypeArgumentTypeArgumentNode borrowed:
-                args.Add(ResolveBorrowedElement(borrowed, scope, arrayElement));
+                args.Add(ResolveBorrowedElement(borrowed, scope, allowsBorrow));
+                break;
+
+            case OwnedTypeArgumentTypeArgumentNode owned:
+                if(projects && Resolve(owned.Referent, scope) is { } referent && referent is not IQualifiedType)
+                {
+                    args.Add(referent);
+                }
+                else
+                {
+                    ReportResolutionFailure(ProgramModelDiagnostics.InvalidDisciplineProjection, owned, null,
+                        new TextValue("an owned argument must supply an owning element to a projected slot"));
+                    args.Add(ErrorType.Instance);
+                }
+
                 break;
 
             case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:
-                args.Add(Resolve(typeRefArg.Type, scope));
+                var argument = Resolve(typeRefArg.Type, scope);
+                if(!allowsBorrow && (OptionalUnion.InnerType(argument) ?? argument) is IQualifiedType)
+                {
+                    ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, typeRefArg, null);
+                    argument = ErrorType.Instance;
+                }
+
+                args.Add(argument);
                 break;
 
             case IntegerLiteralTypeArgumentTypeArgumentNode intLit:

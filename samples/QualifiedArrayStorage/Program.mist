@@ -28,6 +28,7 @@ public class Program
     {
         ExchangeOwnedPages();
         RetainBorrowedPage();
+        OwnPageInList();
         RetainPageInList();
     }
 
@@ -63,11 +64,22 @@ public class Program
         page.Drop();
     }
 
+    private static void OwnPageInList()
+    {
+        owned var page = new Page(8);
+        {
+            owned var list = new UserList<owned Page>();
+            Console.WriteLine($"owning list added page {list.Add(page)}");
+        }
+
+        Console.WriteLine("owning list scope ended");
+    }
+
     private static void RetainPageInList()
     {
         owned var page = new Page(9);
         {
-            owned var list = new UserList<Page>();
+            owned var list = new UserList<borrowed Page>();
             Console.WriteLine($"list added page {list.Add(page)}");
         }
 

@@ -72,6 +72,23 @@ internal sealed class DelegateResolver
         {
             switch(clause)
             {
+                case ProjectedCaptureClauseWithClauseNode projected:
+                    var input = callable.Parameters.Find(p => p.Name == projected.Parameter.Lexeme);
+                    if(method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync && host is ClassType
+                        && input is { Type: TypeParameter slot, IsFlattened: false, Modifier.IsRef: false, DeclarationNode.OwnershipSpecifier: null }
+                        && ReferenceEquals(slot.DeclaringType, host) && slot.ProjectedOwnership != OwnershipKind.Unrestricted
+                        && withClauses.OfType<ProjectedCaptureClauseWithClauseNode>().Count(clause => clause.Parameter.Lexeme == input.Name) == 1)
+                    {
+                        input.IsRetainedByReceiver = slot.ProjectedOwnership == OwnershipKind.Borrowed;
+                    }
+                    else
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, projected, null,
+                            new TextValue("capture must name a parameter of the projected slot on a synchronous instance method"));
+                    }
+
+                    break;
+
                 case ReceiverCaptureClauseWithClauseNode capture:
                     var parameter = callable.Parameters.Find(p => p.Name == capture.Parameter.Lexeme);
                     if(capture.CaptureKind.Lexeme == "borrow" && method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync

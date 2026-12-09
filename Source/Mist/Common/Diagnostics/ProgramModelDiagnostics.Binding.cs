@@ -2,6 +2,16 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic InvalidDisciplineProjection = new(
+        DiagnosticNumber.Mint("MIST0636"),
+        Title: "Invalid discipline projection",
+        Template: "Cannot project @discipline here: {reason}.",
+        Description: "A projected linear class binds one class-constrained linear element slot. Its capture follows that slot's ownership.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+
     public static readonly MistDiagnostic InvalidReceiverCapture = new(
         DiagnosticNumber.Mint("MIST0635"),
         Title: "Invalid receiver capture",
@@ -15,7 +25,7 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic BorrowedElementPosition = new(
         DiagnosticNumber.Mint("MIST0633"),
         Title: "Unsupported borrowed type argument",
-        Template: "Write 'borrowed T' or 'borrowed T | void' in the element position of Array.",
+        Template: "Write a borrowed argument in an Array element position or a declared @discipline slot.",
         Description: "Borrowed element storage requires a holder that tracks the lease.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,

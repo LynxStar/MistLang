@@ -193,7 +193,10 @@ internal static partial class UsesTable
 
         if(target is IndexExpression index && OwningElement(index, view))
         {
-            return [RefusedAt(RowReason.ArrayElementAccess, index, index.Receiver.Type)];
+            return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)
+                && OptionalUnion.InnerType(index.Type) is not null
+                ? FillOwnedElement(index, from, value, view)
+                : [RefusedAt(RowReason.ArrayElementAccess, index, index.Receiver.Type)];
         }
 
         if(LenderOf(target, view) is { } lender)

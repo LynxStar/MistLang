@@ -2,17 +2,17 @@ using Standard;
 
 namespace QualifiedArrayStorage;
 
-public linear class UserList<T> where T : class, linear
+public @discipline class UserList<@discipline T> where T : class, linear
 {
-    private readonly Array<borrowed T | void, 2> backing;
+    private readonly Array<T | void, 2> backing;
     private int count;
 
     public UserList()
     {
-        this.backing = new Array<borrowed T | void, 2>(i => void);
+        this.backing = new Array<T | void, 2>(i => void);
     }
 
-    public bool Add(borrowed T value) with borrowed with borrow(value)
+    public bool Add(T value) with borrowed with @discipline(value)
     {
         var index = this.count;
         if (index >= 0 && index < this.backing.Length && this.backing[index] is void)

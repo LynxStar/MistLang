@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -133,6 +134,14 @@ internal static class TypeDisplay
 
     private static string Segment(ConstructedType constructed, Func<IMistType, string> mist)
     {
+        if(constructed.Definition is ClassType { ProjectionSource: { } source } variant)
+        {
+            var args = constructed.TypeArguments.Select((arg, index) => index < variant.TypeParametersList.Count
+                && variant.TypeParametersList[index].ProjectedOwnership == OwnershipKind.Borrowed
+                ? $"borrowed {mist(arg)}" : mist(arg));
+            return $"{MistType.StripArity(source.Name)}<{string.Join(", ", args)}>";
+        }
+
         var name = MistType.StripArity(constructed.Definition.Name);
 
         return constructed.TypeArguments.Count == 0

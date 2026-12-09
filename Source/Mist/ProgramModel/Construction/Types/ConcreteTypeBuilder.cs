@@ -54,7 +54,7 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
             };
         }
 
-        typeDef.Modifiers = modifiers;
+        typeDef.Modifiers = body.TypeBody.Projection is null ? modifiers : modifiers with { Discipline = SubstructuralDiscipline.Linear };
 
         // Refused here rather than left to emission, which drops an intrinsic type and everything it
         // declares, so a call to one of its ordinary members fails against generated C#. The
@@ -76,6 +76,15 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
         }
 
         ConstraintResolver.Resolve(body.TypeBody.Constraints, typeDef.TypeParametersList, typeDef.Scope);
+        if(body.TypeBody.Projection is not null && typeDef is ClassType { BorrowedProjection: not null }
+            && typeDef.TypeParametersList.Find(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) is { } slot
+            && (!slot.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Linear })
+                || !slot.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class })
+                || modifiers.Discipline != SubstructuralDiscipline.None))
+        {
+            Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
+                new TextValue("the projected slot must be constrained to class and linear, and supplies the class discipline"));
+        }
     }
 
     private void BuildMembers(ConcreteType typeDef)

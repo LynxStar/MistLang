@@ -251,6 +251,7 @@ internal sealed class TypeBuilder
         }
 
         FinalizeRegistration(typeDef, declaringType);
+        RegisterProjection(typeDef, typeDecl, parentScope);
 
         // Newtypes and type aliases don't have member bodies.
         if(typeDef is Newtype or TypeAlias)
@@ -285,7 +286,33 @@ internal sealed class TypeBuilder
         PopulateTypeParameters(typeDef, bodyDecl.TypeParams);
 
         FinalizeRegistration(typeDef, declaringType);
+        RegisterProjection(typeDef, wrappedDecl, parentScope);
         RegisterNestedTypes(typeDef.Scope, wrappedDecl, typeDef);
+    }
+
+    private void RegisterProjection(DeclaredType definition, TypeDeclarationNode syntax, Scope parent)
+    {
+        if(syntax is not BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } body)
+        {
+            return;
+        }
+
+        if(definition is not ClassType { DeclaringType: null } source
+            || source.TypeParametersList.Count(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) != 1
+            || body.TypeBody.Members.Any(member => member is NestedBodyTypeMemberMemberDeclarationNode or NestedTypeAliasMemberMemberDeclarationNode
+                or NestedEnumMemberMemberDeclarationNode or NestedNewtypeMemberMemberDeclarationNode))
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
+                new TextValue("expected a top-level class with one @discipline parameter and no nested declarations"));
+            return;
+        }
+
+        // U+02B9 is legal in a CLR identifier and cannot appear in a Mist source identifier.
+        var name = source.Name.Insert(source.Name.IndexOf('<', StringComparison.Ordinal), "ʹBorrowed");
+        var borrowed = new ClassType(name, source.NamespaceName, parent, null, syntax) { ProjectionSource = source };
+        source.BorrowedProjection = borrowed;
+        PopulateTypeParameters(borrowed, body.TypeBody.TypeParams);
+        FinalizeRegistration(borrowed, declaringType: null);
     }
 
     private void RegisterNestedEnum(Scope parentScope, EnumDeclarationNode enumDecl, DeclaredType declaringType)

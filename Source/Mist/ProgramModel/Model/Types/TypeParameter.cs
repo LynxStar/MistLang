@@ -26,6 +26,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public int Ordinal { get; }
 
+    public OwnershipKind ProjectedOwnership { get; internal set; }
+
     public Method? DeclaringMethod { get; internal set; }
 
     public MistType? Domain { get; internal set; }

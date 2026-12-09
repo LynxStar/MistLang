@@ -42,7 +42,7 @@ internal static partial class UsesTable
     private static ImmutableArray<Call> EmptyOnBranch(FlowStep step, BodyView view)
     {
         return step is { Holds: true, Node: IsPatternExpression { Scrutinee: IndexExpression index, Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } } }
-            && BorrowedElements.In(index.Receiver.Type) && ElementLocation(index, view) is { } empty
+            && ElementLocation(index, view) is { } empty
             ? [new Call { ProvenEmpty = empty }] : [];
     }
 
@@ -77,6 +77,17 @@ internal static partial class UsesTable
             Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), borrow],
             RequiresEmpty = (slot, index),
         }];
+    }
+
+    private static ImmutableArray<Call> FillOwnedElement(IndexExpression index, Expression source, Stands value, BodyView view)
+    {
+        return ElementLocation(index, view) is { } slot
+            ? Takes.After([value], new Call
+            {
+                Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), .. MoveTo(value, source, view, "store", "in the array")],
+                RequiresEmpty = (slot, index),
+            })
+            : [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
     }
 
     private static ImmutableArray<Call> ArrayEntries(ArrayLiteralExpression literal, BodyView view)

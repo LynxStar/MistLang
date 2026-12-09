@@ -86,6 +86,7 @@ token OWNED    = "owned";
 token FROZEN   = "frozen";
 token REF      = "ref";
 token BORROWED = "borrowed";
+token DISCIPLINE_SLOT = "@discipline";
 
 // Substructural (drop) modifier keywords
 token AFFINE   = "affine";

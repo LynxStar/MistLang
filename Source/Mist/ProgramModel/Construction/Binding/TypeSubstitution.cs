@@ -468,10 +468,13 @@ internal sealed class TypeSubstitution
     private static ConstructedType Construct(
         IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner)
     {
-        return interner is null
-            ? new ConstructedType(definition, arguments, enclosing)
-            : interner.GetOrCreateConstructedType(definition, arguments, enclosing)
-            ;
+        if(interner is not null)
+        {
+            return interner.GetOrCreateConstructedType(definition, arguments, enclosing);
+        }
+
+        (definition, arguments) = ClassType.Project(definition, arguments);
+        return new ConstructedType(definition, arguments, enclosing);
     }
 
     private IMistType SpliceTuple(TupleType tuple, TypeInterner? interner)

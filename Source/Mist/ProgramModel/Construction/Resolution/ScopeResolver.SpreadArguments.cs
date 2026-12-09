@@ -12,14 +12,22 @@ internal sealed partial class ScopeResolver
 {
     public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode syntax, Scope scope, IMistType definition)
     {
-        var arguments = ResolveTypeArguments(syntax, scope, arrayElements: definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName).ToList();
+        var nodes = syntax.TypeArguments.Prepend(syntax.TypeArgument).ToList();
+        var slots = (definition as IHasTypeParameters)?.TypeParametersList;
+        var arguments = new List<IMistType>(nodes.Count);
+        for(var i = 0; i < nodes.Count; i++)
+        {
+            var projects = slots is not null && i < slots.Count && slots[i].ProjectedOwnership != OwnershipKind.Unrestricted;
+            var arrayElement = i == 0 && definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
+            ResolveTypeArgument(nodes[i], scope, arguments, allowsBorrow: arrayElement || projects, projects: projects);
+        }
+
         if(definition is not IHasTypeParameters generic)
         {
             return arguments;
         }
 
         var parameters = generic.TypeParametersList;
-        var nodes = new[] { syntax.TypeArgument }.Concat(syntax.TypeArguments).ToList();
         for(var i = 0; i < arguments.Count; i++)
         {
             if(arguments[i] is not SpreadType spread)
@@ -40,9 +48,9 @@ internal sealed partial class ScopeResolver
         return arguments;
     }
 
-    private IMistType ResolveBorrowedElement(BorrowedTypeArgumentTypeArgumentNode argument, Scope scope, bool arrayElement)
+    private IMistType ResolveBorrowedElement(BorrowedTypeArgumentTypeArgumentNode argument, Scope scope, bool allowsBorrow)
     {
-        if(!arrayElement || argument.SingleTypeRefs is not ([] or [VoidSingleTypeRefSingleTypeRefNode]))
+        if(!allowsBorrow || argument.SingleTypeRefs is not ([] or [VoidSingleTypeRefSingleTypeRefNode]))
         {
             ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, argument, null);
             return ErrorType.Instance;

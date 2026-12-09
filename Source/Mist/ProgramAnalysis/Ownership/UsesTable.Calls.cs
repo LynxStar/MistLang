@@ -169,6 +169,7 @@ internal static partial class UsesTable
         {
             var permitted = view.Taker(node) switch
             {
+                AssignmentExpression assignment => ReferenceEquals(assignment.Target, node),
                 SwapExpression => true,
                 ReplaceExpression replace => ReferenceEquals(replace.Slot, node),
                 IsPatternExpression { Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } } => true,

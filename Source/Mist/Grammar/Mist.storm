@@ -65,7 +65,7 @@ rule TypeParameter
     | domainName:IDENTIFIER arrayRank:ArrayRankSuffix COLON name:IDENTIFIER  as ExplicitPackTypeParameter
     | name:IDENTIFIER COLON valueType:PrimitiveType           as DependentTypeParameter
     | name:IDENTIFIER COLON constraintName:QualifiedIdentifier as NamedConstraintDependentTypeParameter
-    | name:IDENTIFIER                                          as RegularTypeParameter
+    | projection:DISCIPLINE_SLOT? name:IDENTIFIER                as RegularTypeParameter
     ;
 
 rule TypeArgumentList = LESS_THAN TypeArgument (COMMA TypeArgument)* GREATER_THAN;
@@ -79,6 +79,7 @@ rule TypeArgument
     | FALSE                           as FalseLiteralTypeArgument
     | literal:CHAR_LITERAL            as CharLiteralTypeArgument
     | LEFT_BRACKET packElements:BracketedPackList? RIGHT_BRACKET as BracketedPackTypeArgument
+    | OWNED referent:SingleTypeRef as OwnedTypeArgument
     | BORROWED referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as BorrowedTypeArgument
     | type:TypeReference              as TypeReferenceTypeArgument
     ;
@@ -138,7 +139,7 @@ rule AttributeExpression
 
 rule TypeKeyword = CLASS as ClassKeyword | STRUCT as StructKeyword | ABSTRACT as AbstractKeyword;
 
-rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* keyword:TypeKeyword name:IDENTIFIER
+rule TypeBodyDeclaration : HasModifiers = attributes:AttributeList* modifiers:Modifier* projection:DISCIPLINE_SLOT? keyword:TypeKeyword name:IDENTIFIER
     typeParams:TypeParameterList?
     baseClause:(COLON baseList:BaseList)?
     constraints:WhereClause*
@@ -553,7 +554,8 @@ rule WithVarBlockStatement = WITH LEFT_PARENTHESIS VAR name:IDENTIFIER EQUAL ini
 // ─── Parser Rules — With Clause (Method Signature Context Bindings + This-Tier) ─
 
 rule WithClause
-    = WITH captureKind:IDENTIFIER LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ReceiverCaptureClause
+    = WITH DISCIPLINE_SLOT LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ProjectedCaptureClause
+    | WITH captureKind:IDENTIFIER LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ReceiverCaptureClause
     | WITH tier:OwnershipSpecifier  as ThisTierWithClause
     | WITH type:TypeReference name:IDENTIFIER as ContextWithClause
     ;

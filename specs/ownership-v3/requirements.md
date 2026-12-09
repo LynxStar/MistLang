@@ -319,6 +319,13 @@ the owner.
    owned array field. Once stored, that parameter is unavailable. Omitting the capture
    clause forbids this store. A consuming drop may dispose of the backing storage but
    cannot export it with its outstanding leases.
+8. For a projected class with one `@discipline T` constrained to `class, linear`,
+   `with @discipline(value)` on a by-value parameter of that slot applies its
+   closed qualification. Both the owned and borrowed readings of the declaration
+   must pass the ordinary ownership checks even when only one is instantiated.
+   In `Array<T | void, N>` the same guarded assignment moves an owned input or
+   retains a borrowed input. Each path through the owning method accounts for
+   the input, including dropping it if the method exits without storing it.
 
 #### Example
 

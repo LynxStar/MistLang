@@ -123,6 +123,7 @@ internal sealed class TypeInterner
     public ConstructedType GetOrCreateConstructedType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null)
     {
+        (definition, typeArguments) = ClassType.Project(definition, typeArguments);
         var key = new ConstructedTypeKey(definition, typeArguments, enclosing);
 
         if(constructedTypes.TryGetValue(key, out var existing))

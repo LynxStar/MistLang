@@ -47,6 +47,19 @@ internal static class TypeParameterPopulator
             var typeParam = AddTypeParameter(
                 declaration, declaringScope, declaringType, nodes[ordinal], ordinal, lonePack);
 
+            if(nodes[ordinal] is RegularTypeParameterTypeParameterNode { Projection: not null } projected)
+            {
+                if(declaration is ClassType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } } holder)
+                {
+                    typeParam.ProjectedOwnership = holder.ProjectionSource is null ? OwnershipKind.Owned : OwnershipKind.Borrowed;
+                }
+                else
+                {
+                    diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, projected, null,
+                        new TextValue("the parameter must belong to a class marked @discipline"));
+                }
+            }
+
             if(!names.Add(typeParam.Name))
             {
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateTypeParameter, nodes[ordinal], null, new NameValue(typeParam.Name));

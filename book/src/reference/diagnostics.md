@@ -400,6 +400,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0632 | Lease cannot be retained here | A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty. | Error | Fixed | reason: Text | None |
 | MIST0634 | Runtime test cannot establish element qualification | Array element ownership is erased at runtime. A type test can only use a qualification already known for the input. | Error | Fixed | source: Type, target: Type | None |
 | MIST0635 | Invalid receiver capture | A receiver capture names the parameter whose exclusive loan can remain in the receiver after the call. | Error | Fixed | parameter: Name | None |
+| MIST0636 | Invalid discipline projection | A projected linear class binds one class-constrained linear element slot. Its capture follows that slot's ownership. | Error | Fixed | reason: Text | None |
 
 ## EFF
 

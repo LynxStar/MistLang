@@ -135,6 +135,12 @@ A method such as `Add(borrowed T value) with borrowed with borrow(value)`
 can retain the same lease in its receiver's readonly backing array. The first
 clause authorizes mutation of the list. The second keeps the lender unavailable
 to the caller until the list drops, including when the call declines the insertion.
+A class declared `@discipline class UserList<@discipline T> where T : class, linear`
+can use one `Add(T value) with borrowed with @discipline(value)` body and
+an `Array<T | void, 2>` field. A guarded assignment moves the incoming value
+for `UserList<owned Page>` and retains its lease for `UserList<borrowed Page>`.
+On scope exit the first list drops each occupied page. The second releases
+its loans and each page's owner remains responsible for cleanup.
 Ordinary generic containers such as `List<T>` accept ordinary or copyable elements.
 
 {{#tabs }}

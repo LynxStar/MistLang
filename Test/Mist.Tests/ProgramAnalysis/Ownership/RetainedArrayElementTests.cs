@@ -35,6 +35,36 @@ public sealed class RetainedArrayElementTests
         pages = u.Local("pages", array);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FillingAnOwnedOptionalSlotRequiresAbsenceAndMovesTheInput(bool guarded)
+    {
+        var u = body.U;
+        var optional = u.F.Model.Interner.GetOrCreateUnionType([owner.Type, u.F.Void]);
+        var storage = u.Local("storage", new ConstructedType(u.F.Model.Type("Array<,>"), [optional, new LiftedType(u.F.Int32, 2)]));
+        IndexExpression slot()
+        {
+            return new IndexExpression(Node(), Ref(storage), Literal(u.F.Int32, 0), optional);
+        }
+
+        var destination = slot();
+        var store = Run(StoreFragments.Assign(destination, Ref(owner)));
+        var absent = new IsPatternExpression(Node(), slot(), new TypeTestPattern(Node(), u.F.Void, null) { TestsAbsence = true }, u.F.Model.Type("Boolean"));
+        var after = ReadPage();
+        var branches = guarded ? new IfStatement(absent, Block(store), null) : (Statement)store;
+        var result = body.Walk(Block(Declare(owner), Declare(storage), branches, Run(after)));
+        if(guarded)
+        {
+            Assert.Empty(result.Rows);
+            Assert.Equal(new Place(owner), Assert.Single(result.Uses).Moved);
+        }
+        else
+        {
+            Assert.Same(destination, Assert.Single(result.Rows).At);
+        }
+    }
+
     [Fact]
     public void TheArrayHoldsAnExclusiveGrantAcrossTheJoinAndReleasesItAtItsEnd()
     {

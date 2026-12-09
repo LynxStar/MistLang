@@ -70,6 +70,7 @@ internal sealed class ConstraintClosureRegistry
         IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null,
         bool isQualifier = false)
     {
+        (definition, typeArguments) = ClassType.Project(definition, typeArguments);
         var location = SiteAt(node, isQualifier);
 
         if(boundIn is not null && substitutionTargets.TryGetValue(boundIn, out var capture))

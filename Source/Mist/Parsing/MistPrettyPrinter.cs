@@ -230,7 +230,7 @@ public sealed class MistPrettyPrinter
         }
 
         var constraints = EmitConstraintClauses(typeBody.Constraints);
-        AppendLine($"{modifiers}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
+        AppendLine($"{modifiers}{(typeBody.Projection is null ? "" : "@discipline ")}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
         indentLevel++;
 
         EmitMembers(typeBody.Members);
@@ -1240,6 +1240,9 @@ public sealed class MistPrettyPrinter
         {
             switch(clause)
             {
+                case ProjectedCaptureClauseWithClauseNode projected:
+                    _ = sb.Append($" with @discipline({projected.Parameter.Lexeme})");
+                    break;
                 case ReceiverCaptureClauseWithClauseNode capture:
                     _ = sb.Append($" with {capture.CaptureKind.Lexeme}({capture.Parameter.Lexeme})");
                     break;
@@ -2389,7 +2392,7 @@ public sealed class MistPrettyPrinter
             NamedConstraintDependentTypeParameterTypeParameterNode named =>
                 $"{named.Name.Lexeme}:{ExtractQualifiedName(named.ConstraintName)}",
             RegularTypeParameterTypeParameterNode reg =>
-                reg.Name.Lexeme,
+                reg.Projection is null ? reg.Name.Lexeme : $"@discipline {reg.Name.Lexeme}",
             _ => tp.GetName().Lexeme,
         };
     }
@@ -2435,6 +2438,7 @@ public sealed class MistPrettyPrinter
             FalseLiteralTypeArgumentTypeArgumentNode => "false",
             CharLiteralTypeArgumentTypeArgumentNode charLit => charLit.Literal.Lexeme,
             BracketedPackTypeArgumentTypeArgumentNode bracketed => EmitBracketedPackTypeArgument(bracketed),
+            OwnedTypeArgumentTypeArgumentNode owned => $"owned {EmitSingleTypeRef(owned.Referent)}",
             BorrowedTypeArgumentTypeArgumentNode borrowed => $"borrowed {string.Join(" | ", borrowed.SingleTypeRefs.Prepend(borrowed.Referent).Select(EmitSingleTypeRef))}",
             TypeReferenceTypeArgumentTypeArgumentNode typeRef => EmitTypeReference(typeRef.Type),
             _ => "",

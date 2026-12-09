@@ -29,3 +29,7 @@ public class PlainSiblingInterfaces : IMarker, IDisposable, IPairs<(int Kept, in
     {
     }
 }
+
+public class NullabilityOnlyInterface : IPairs<(int, int, string)>
+{
+}

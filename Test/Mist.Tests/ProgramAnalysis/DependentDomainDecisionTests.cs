@@ -253,6 +253,32 @@ public sealed class DependentDomainDecisionTests
         Assert.Equal(expected, RefinementAnalyzer.DependentFinding(slot, forwarded)?.Number.Value);
     }
 
+    [Fact]
+    public void AParameterForwardedWithoutADomain_IsNotJudgedForConversion()
+    {
+        var domainless = new TypeParameter("M", 0, new Scope(null), null) { IsDependent = true };
+
+        Assert.Null(RefinementAnalyzer.DomainFinding(Dependent("Int32"), domainless));
+    }
+
+    [Theory]
+    [InlineData(0L, "MIST0278")]
+    [InlineData(1L, null)]
+    [InlineData(10L, null)]
+    [InlineData(11L, "MIST0278")]
+    public void ARefinedDomainAndTheSlotsWhereAreBothDemanded(long value, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var slot = new TypeParameter("N", 0, new Scope(null), null)
+        {
+            IsDependent = true,
+            Domain = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 1L, "PositiveInt"),
+            Refinement = h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 10L),
+        };
+
+        Assert.Equal(expected, RefinementAnalyzer.DependentFinding(slot, new LiftedType(h.Int, value))?.Number.Value);
+    }
+
     [Theory]
     [InlineData(5L, "int")]
     [InlineData(2147483648L, "uint")]

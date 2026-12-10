@@ -364,7 +364,7 @@ public sealed class PartlyUnknownClosingEmissionTests
             Assert.True(SlotRoutes.IsValueRouted(ring.TypeParametersList[0]));
             Assert.True(SlotRoutes.IsValueRouted(tag.TypeParametersList[0]));
             Assert.Equal("Probe.Box<Probe.R>", TypeNameEmitter.Emit(boxed));
-            Assert.Equal("Probe.Tag[]", TypeNameEmitter.Emit(tags));
+            Assert.Equal("Probe.Tag<Anchor_Integral_Min_Max>[]", TypeNameEmitter.Emit(tags));
         }
     }
 

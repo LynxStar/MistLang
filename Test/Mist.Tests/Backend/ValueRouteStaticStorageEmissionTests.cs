@@ -208,8 +208,8 @@ public sealed class ValueRouteStaticStorageEmissionTests
         plain.FieldsList.Add(new Field("seven", slots.Closed(cell, slots.Literal(7)), OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = plain });
         using var routes = SlotRoutes.Enter([n, m]);
 
-        Assert.Contains("this.cell = Probe.Cell.__CreateDefault(__N);", TypeBody(counter));
-        Assert.Contains("public static Probe.Cell seven = Probe.Cell.__CreateDefault(7);", TypeBody(plain));
+        Assert.Contains("this.cell = Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__N);", TypeBody(counter));
+        Assert.Contains("public static Probe.Cell<Const_7> seven = Probe.Cell<Const_7>.__CreateDefault(7);", TypeBody(plain));
     }
 
     [Fact]

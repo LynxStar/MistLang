@@ -285,9 +285,10 @@ public sealed class SlotSensitivityDecisionTests
         Assert.Equal(
             "tests a value against a type that nests 'W' in an array, which has nowhere to keep the slot's value",
             Assert.NotNull(tested.Judge(w, ring5)).Reason);
+        Assert.Null(tested.Judge(k, cell7));
         Assert.Equal(
             "passes a type that mentions 'K' to a CLR generic, whose body no description of the closing reaches and which may hand back a zeroed value",
-            Assert.NotNull(tested.Judge(k, cell7)).Reason);
+            Assert.NotNull(tested.Judge(k, slots.Closed(cell, ring.TypeParametersList[0]))).Reason);
         Assert.Null(tested.Judge(k, ring5));
         Assert.False(tested.IsSensitive(e));
     }

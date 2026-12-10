@@ -26,6 +26,13 @@ internal static class EnumerableElement
         return Search(collection, TypeSubstitution.Empty, depth: 0);
     }
 
+    public static IMistType? FromClr(IMistType collection, BuilderContext context)
+    {
+        return Of(collection) is { } element && Argument(collection, WellKnownTypes.Array) is null && Declaring(collection) is MemberType { Assembly.Kind: MistAssemblyKind.Ambient }
+            ? RunTimeClosings.Lift(element, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner)
+            : Of(collection);
+    }
+
     public static EnumerationMembers Members(IMistType collection, SyntaxNode node, Scope scope, BuilderContext context)
     {
         if(Declaring(collection) is not { } declaring

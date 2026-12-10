@@ -497,7 +497,14 @@ internal static class TypeNameEmitter
 
         for(var ordinal = 0; ordinal < constructed.TypeArguments.Count; ordinal++)
         {
-            if(!IsValueRouted(constructed.Definition, ordinal))
+            if(SlotRoutes.ValueRoutedSlot(constructed.Definition, ordinal) is { } slot)
+            {
+                if(SlotRoutes.IsAnchored(slot))
+                {
+                    spelled.Add(SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal]));
+                }
+            }
+            else
             {
                 spelled.Add(EmitArgument(constructed.Definition, ordinal, constructed.TypeArguments[ordinal]));
             }
@@ -622,7 +629,7 @@ internal static class TypeNameEmitter
     /// </summary>
     private static string Qualified(DeclaredType type)
     {
-        var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).ToList() : [];
+        var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var segment = carried.Count > 0
             ? $"{IdentifierSpelling.Of(MistType.StripArity(type.Name))}<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>"
             : IdentifierSpelling.Of(MistType.StripArity(type.Name));

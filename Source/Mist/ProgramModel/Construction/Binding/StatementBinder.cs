@@ -627,7 +627,7 @@ internal static class StatementBinder
 
             case VarForeachForeachStatementNode varForeach:
                 collection = ExpressionBinder.BindExpression(varForeach.Collection, ctx, context);
-                variableType = EnumerableElement.Of(collection.Type) ?? ErrorType.Instance;
+                variableType = EnumerableElement.FromClr(collection.Type, context) ?? ErrorType.Instance;
                 if(variableType is ErrorType && collection.Type is not ErrorType)
                 {
                     context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ForEachElementNotInferable, varForeach.Collection, null, DiagnosticSnapshot.Type(collection.Type));
@@ -654,7 +654,7 @@ internal static class StatementBinder
         var body = new Block(bodyNode);
         BodyBinder.BindNestedBlock(body, new BodyScope(foreachScope), ctx, context);
 
-        var conversion = EnumerableElement.Of(collection.Type) is { } element
+        var conversion = EnumerableElement.FromClr(collection.Type, context) is { } element
             ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner, (ctx.Scope, context)) as ImplicitConversionExpression
             : null;
 

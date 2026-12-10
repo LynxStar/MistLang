@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -56,7 +57,12 @@ internal static partial class BodyEmitter
     {
         return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
                 || AbstractClosingEmitter.Closing(tested) is not null)
-            && !SlotSensitivity.AdmitsOnly(patternSubject, tested);
+            && (!SlotSensitivity.AdmitsOnly(patternSubject, tested) || CrossedBack(patternSubject, tested));
+    }
+
+    private static bool CrossedBack(IMistType? subject, IMistType tested)
+    {
+        return subject is UnionType union && OptionalUnion.ContainsVoid(union) && RunTimeClosings.Qualifies(tested);
     }
 
     internal static IDisposable? Within(MemberType type)

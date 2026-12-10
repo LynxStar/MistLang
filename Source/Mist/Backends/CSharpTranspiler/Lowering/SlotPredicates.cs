@@ -47,6 +47,11 @@ internal sealed class SlotPredicates : IDisposable
         return argument is CapturedValue or RefinementArgument && slot.DeclaringType is not AbstractType;
     }
 
+    public static IntegralSet? Values(TypeParameter slot, IMistType argument)
+    {
+        return current?.refinements?.Of(argument, slot);
+    }
+
     public static string? Condition(string read, TypeParameter slot, IMistType argument)
     {
         if(current?.refinements?.Of(argument, slot) is not { } values)

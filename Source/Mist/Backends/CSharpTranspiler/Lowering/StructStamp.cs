@@ -73,6 +73,36 @@ internal static class StructStamp
         return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
     }
 
+    public static ConstructedType? ZeroedOutsideRefinement(IMistType type, bool checkedOnReturn = false)
+    {
+        return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), checkedOnReturn ? Checked.OnReturn : Checked.Anchored);
+    }
+
+    public static bool ZeroesOutsideRefinement(IMistType type, bool checkedOnReturn = false)
+    {
+        return ZeroedOutsideRefinement(type, checkedOnReturn) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Valid(ConstructedType closing, Checked valid)
+    {
+        if(valid == Checked.OnReturn && RunTimeClosings.Qualifies(closing))
+        {
+            return true;
+        }
+
+        return valid != Checked.Never && SlotRoutes.ValueRouted(closing.Definition).All(slot => SlotRoutes.IsAnchored(slot)
+            && !RunTimeClosings.IsUnnamedRefinement(SlotRoutes.Argument(closing, slot) ?? slot)
+            && (SlotRoutes.Argument(closing, slot) is not TypeParameter { IsDependent: true } parameter
+                || !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)));
+    }
+
+    private enum Checked
+    {
+        Never,
+        Anchored,
+        OnReturn,
+    }
+
     private static string Build(IMistType type, DiagnosticBag diagnostics)
     {
         return type switch
@@ -120,30 +150,33 @@ internal static class StructStamp
         return $"{TypeNameEmitter.Emit(type)}.{StructAncestorFactory.Name(flattened)}({string.Join(", ", arguments)})";
     }
 
-    private static ConstructedType? HeldByValue(IMistType type, HashSet<IMistType> seen)
+    private static ConstructedType? HeldByValue(IMistType type, HashSet<IMistType> seen, Checked valid = Checked.Never)
     {
         if(!seen.Add(type))
         {
             return null;
         }
 
+        var inner = valid == Checked.OnReturn ? Checked.Anchored : valid;
+
         return BodyEmitter.Unaliased(type) switch
         {
             ConstructedType { Definition: StructType definition } constructed => SlotRoutes.ValueRouted(definition).Count > 0
+                && !Valid(constructed, valid)
                 ? constructed
-                : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen),
-            StructType definition => HeldByValue(definition, TypeSubstitution.Empty, seen),
-            TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen)).FirstOrDefault(found => found is not null),
-            NamedTupleType named => named.ElementTypes.Select(element => HeldByValue(element, seen)).FirstOrDefault(found => found is not null),
+                : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen, inner),
+            StructType definition => HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
+            TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
+            NamedTupleType named => named.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
             _ => null,
         };
     }
 
-    private static ConstructedType? HeldByValue(StructType definition, TypeSubstitution closing, HashSet<IMistType> seen)
+    private static ConstructedType? HeldByValue(StructType definition, TypeSubstitution closing, HashSet<IMistType> seen, Checked valid)
     {
         foreach(var field in definition.FieldsList)
         {
-            if(!field.Modifiers.IsStatic && HeldByValue(closing.Apply(field.Type, interner: null), seen) is { } inField)
+            if(!field.Modifiers.IsStatic && HeldByValue(closing.Apply(field.Type, interner: null), seen, valid) is { } inField)
             {
                 return inField;
             }
@@ -151,7 +184,8 @@ internal static class StructStamp
 
         foreach(var property in definition.PropertiesList)
         {
-            if(property.Modifiers is { IsStatic: false } && property.HasBackingStorage && HeldByValue(closing.Apply(property.Type, interner: null), seen) is { } inProperty)
+            if(property.Modifiers is { IsStatic: false } && property.HasBackingStorage
+                && HeldByValue(closing.Apply(property.Type, interner: null), seen, valid) is { } inProperty)
             {
                 return inProperty;
             }

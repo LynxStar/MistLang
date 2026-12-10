@@ -21,7 +21,7 @@ namespace Mist.Tests.Backend;
 /// (runtime-dependent-values design, <em>Identity by value: a closing as a type argument</em>): a closing a witness
 /// answers for is admitted whether stated or carried by a call, and the three reasons no witness answers are refused
 /// at the closing, a type value, a test that nests the parameter or the argument's closing in a CLR container, and a
-/// CLR generic a struct closing reaches directly or through a declaration; a call through an abstract's method slot,
+/// CLR generic a struct closing whose slot no C# type argument carries reaches directly or through a declaration; a call through an abstract's method slot,
 /// a declaration that only holds and passes its parameter, and the test exemption written without a slot comparison
 /// in a copy union specialization makes.
 /// </summary>
@@ -120,7 +120,7 @@ public sealed class SlotSensitivityRefusalTests
     }
 
     [Fact]
-    public void AClrGenericRefusesAStructClosingDirectlyAndThroughADeclarationAndAdmitsAClassClosing()
+    public void AClrGenericAdmitsAStructClosingItsCSharpTypeCarriesAndRefusesOneNestedWhoseSlotNoCSharpTypeCarries()
     {
         var list = List();
         var keeper = HandBuiltModel.Class("Keeper<>");
@@ -128,13 +128,18 @@ public sealed class SlotSensitivityRefusalTests
         keeper.TypeParametersList.Add(u);
         keeper.FieldsList.Add(new Field("items", slots.Closed(list, u), default, new MemberModifiers()) { DeclaringType = keeper });
 
-        var direct = Assert.Single(Refuse([New(slots.Closed(list, slots.Closed(cell, slots.Literal(7)))), New(slots.Closed(list, slots.Closed(ring, slots.Literal(7))))], []));
-        var through = Assert.Single(Refuse([New(slots.Closed(keeper, slots.Closed(cell, slots.Literal(7)))), New(slots.Closed(keeper, slots.Closed(ring, slots.Literal(7))))], [keeper]));
+        Assert.Empty(Refuse([New(slots.Closed(list, slots.Closed(cell, slots.Literal(7)))), New(slots.Closed(list, slots.Closed(ring, slots.Literal(7))))], []));
+        Assert.Empty(Refuse([New(slots.Closed(keeper, slots.Closed(cell, slots.Literal(7)))), New(slots.Closed(keeper, slots.Closed(ring, slots.Literal(7))))], [keeper]));
+
+        var unanchored = slots.Closed(cell, capacity);
+        Assert.Empty(Refuse([New(slots.Closed(list, unanchored))], []));
+        var direct = Assert.Single(Refuse([New(slots.Closed(list, slots.Closed(ValueRouteProbes.GenericStruct("Pair<>"), unanchored)))], []));
+        var through = Assert.Single(Refuse([New(slots.Closed(keeper, unanchored))], [keeper]));
 
         Assert.Equal(
-            "'Cell<7>' cannot fill 'E' of 'List': it mentions 'Cell<7>', whose dependent parameter 'N' is closed somewhere with a value known only when the "
-            + "program runs, so every closing of 'Cell<7>' is one C# type, and 'List' is a CLR generic, whose body no description of the closing reaches and "
-            + "which may hand back a zeroed value for 'E'.",
+            "'Pair<Cell<Capacity>>' cannot fill 'E' of 'List': it mentions 'Cell<Capacity>', whose dependent parameter 'N' is closed somewhere with a value known "
+            + "only when the program runs, so every closing of 'Cell<Capacity>' is one C# type, and 'List' is a CLR generic, whose body no description of the "
+            + "closing reaches and which may hand back a zeroed value for 'E'.",
             direct.Message);
         Assert.EndsWith(
             "'Keeper' passes a type that mentions 'U' to a CLR generic, whose body no description of the closing reaches and which may hand back a zeroed value.",

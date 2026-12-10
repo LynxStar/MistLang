@@ -145,6 +145,7 @@ internal sealed partial class CSharpEmitterV2
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var anchors = SlotAnchors.Enter([]);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
 
@@ -189,6 +190,7 @@ internal sealed partial class CSharpEmitterV2
             }
         }
 
+        SlotAnchors.Emit(outputDir, emittedFiles);
         RuntimeFiles.Emit(outputDir, emittedFiles);
         LocaleStartup.EmitFile(options, outputDir, emittedFiles);
 
@@ -396,6 +398,7 @@ internal sealed partial class CSharpEmitterV2
                 && DependentCarrierNames.Carrier(lifted.Value) is { } name)
             {
                 carriers[name] = (kind, lifted.Value);
+                SlotAnchors.Declare(name);
             }
         }
 

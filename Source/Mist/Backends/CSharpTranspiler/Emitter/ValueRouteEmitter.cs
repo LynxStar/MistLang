@@ -31,6 +31,14 @@ internal static class ValueRouteEmitter
 
         foreach(var slot in SlotRoutes.Carried(type).Except(AbstractClosingEmitter.Slots(type)))
         {
+            if(SlotRoutes.IsAnchored(slot) && ReferenceEquals(slot.DeclaringType, type))
+            {
+                writer.WriteLine($"public readonly {SlotRoutes.Keyword(slot)} {SlotAnchors.Field(slot)};");
+                writer.WriteLine($"public readonly {SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} => {SlotAnchors.Decode(slot, SlotAnchors.Field(slot))};");
+                written = true;
+                continue;
+            }
+
             writer.WriteLine(type is AbstractType
                 ? $"{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}"
                 : $"public readonly {SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)};");
@@ -52,6 +60,7 @@ internal static class ValueRouteEmitter
             }
         }
 
+        written |= EmitReencoding(type, writer);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
         written |= AbstractDispatch.EmitDispatchers(type, writer, diagnostics);
 
@@ -72,6 +81,43 @@ internal static class ValueRouteEmitter
         return written;
     }
 
+    private static bool EmitReencoding(MemberType type, CSharpWriter writer)
+    {
+        var own = SlotAnchors.Own(type);
+
+        if(own.Count == 0)
+        {
+            return false;
+        }
+
+        var self = TypeEmitter.EmitTypeName(type);
+        var target = SlotAnchors.Retargeted(type);
+        var parameters = string.Join(", ", own.Select(SlotAnchors.TargetParameter));
+        var unsafeType = "System.Runtime.CompilerServices.Unsafe";
+
+        writer.WriteLine($"public readonly {target} {SlotAnchors.Reencode}<{parameters}>()");
+
+        foreach(var slot in own)
+        {
+            writer.WriteLine($"    where {SlotAnchors.TargetParameter(slot)} : {DependentCarrierNames.Witness(slot.Domain!)}");
+        }
+
+        using(writer.Block())
+        {
+            writer.WriteLine("var copy = this;");
+            writer.WriteLine($"ref var target = ref {unsafeType}.As<{self}, {target}>(ref copy);");
+
+            foreach(var slot in own)
+            {
+                writer.WriteLine($"{unsafeType}.AsRef(in target.{SlotAnchors.Field(slot)}) = {SlotAnchors.Encode(slot, $"this.{SlotRoutes.Hidden(slot)}", SlotAnchors.TargetParameter(slot))};");
+            }
+
+            writer.WriteLine("return target;");
+        }
+
+        return true;
+    }
+
     private static IEnumerable<ConstructedType> Answered(MemberType type)
     {
         var reached = type is AbstractType abstractType ? abstractType.BaseAbstractTypes : TypeSlots.Reached(type);
@@ -83,7 +129,9 @@ internal static class ValueRouteEmitter
     {
         foreach(var slot in SlotRoutes.Carried(type))
         {
-            writer.WriteLine($"this.{SlotRoutes.Hidden(slot)} = {SlotRoutes.Hidden(slot)};");
+            writer.WriteLine(SlotRoutes.IsAnchored(slot) && ReferenceEquals(slot.DeclaringType, type)
+                ? $"this.{SlotAnchors.Field(slot)} = {SlotAnchors.Encode(slot, SlotRoutes.Hidden(slot), DependentCarrierNames.Parameter(slot))};"
+                : $"this.{SlotRoutes.Hidden(slot)} = {SlotRoutes.Hidden(slot)};");
         }
 
         StaticHolderEmitter.Touch(type, writer);

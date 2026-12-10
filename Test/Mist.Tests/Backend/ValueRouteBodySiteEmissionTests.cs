@@ -76,10 +76,11 @@ public sealed class ValueRouteBodySiteEmissionTests
     public void ADefaultOfAValueRoutedClosingConsumesItsCaptureAndOneOfAnotherTypeEvaluatesItAhead()
     {
         using var routes = SlotRoutes.Enter([capacity, size]);
+        using var kept = Kept((capture, 1, 9));
         var stamped = new DefaultExpression(HandBuiltModel.Node(), slots.Closed(cell, capture.Value)) { Captures = [capture] };
         var nested = new DefaultExpression(HandBuiltModel.Node(), slots.Closed(bag, closing)) { Captures = [capture] };
 
-        Assert.Equal("Probe.Cell.__CreateDefault(p.Count)", Emit(stamped));
+        Assert.Equal("Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count)", Emit(stamped));
         Assert.Equal("(p.Count switch { _ => Probe.Bag<Probe.Ring>.__CreateDefault() })", Emit(nested));
     }
 
@@ -87,6 +88,7 @@ public sealed class ValueRouteBodySiteEmissionTests
     public void AnArrayOrAStackAllocationStampsItsElementWithTheCaptureOrEvaluatesItAhead()
     {
         using var routes = SlotRoutes.Enter([capacity, size]);
+        using var kept = Kept((capture, 1, 9));
         var two = slots.Refinements.Literal(2L);
         var cellOf = slots.Closed(cell, capture.Value);
         var pair = GenericStruct("Pair<>");
@@ -96,9 +98,9 @@ public sealed class ValueRouteBodySiteEmissionTests
         var span = ((ConstructedType)slots.Refinements.Sequence("Span")).Definition;
         var stack = new StackallocExpression(HandBuiltModel.Node(), cellOf, two, slots.Closed(span, cellOf, slots.Literal(2))) { Captures = [capture] };
 
-        Assert.Equal("MistArray.Stamp(new Probe.Cell[2], Probe.Cell.__CreateDefault(p.Count))", Emit(array));
+        Assert.Equal("MistArray.Stamp(new Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(array));
         Assert.Equal("(p.Count switch { _ => new Probe.Pair<Probe.Ring>[2] })", Emit(nested));
-        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell[2], Probe.Cell.__CreateDefault(p.Count))", Emit(stack));
+        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(stack));
     }
 
     [Fact]
@@ -135,12 +137,13 @@ public sealed class ValueRouteBodySiteEmissionTests
     public void ANestedStructClosingsFactoryReadsTheValueItsOwnerEvaluatedOnce()
     {
         using var routes = SlotRoutes.Enter([capacity, size]);
+        using var kept = Kept((capture, 1, 9));
         var duo = GenericStruct("Duo<>");
         var nested = slots.Closed(duo, slots.Closed(cell, capture.Value));
         var defaulted = new DefaultExpression(HandBuiltModel.Node(), nested) { Captures = [capture] };
 
         Assert.Equal(
-            ["int __c1;", "__c1 = p.Count;", "Probe.Duo<Probe.Cell> d = Probe.Duo<Probe.Cell>.__CreateDefault(() => Probe.Cell.__CreateDefault(__c1));"],
+            ["int __c1;", "__c1 = p.Count;", "Probe.Duo<Probe.Cell<Anchor_Integral_1_9>> d = Probe.Duo<Probe.Cell<Anchor_Integral_1_9>>.__CreateDefault(() => Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("d", nested), defaulted)));
     }
 
@@ -148,12 +151,13 @@ public sealed class ValueRouteBodySiteEmissionTests
     public void AnArrayEvaluatesItsElementTypesCaptureBeforeALengthThatRunsCode()
     {
         using var routes = SlotRoutes.Enter([capacity, size]);
+        using var kept = Kept((capture, 1, 9));
         var cellOf = slots.Closed(cell, capture.Value);
         var length = Count(slots, "q");
         var array = new ArrayCreationExpression(HandBuiltModel.Node(), cellOf, length, slots.Closed(slots.Array, cellOf, UnknownType.Instance)) { Captures = [capture] };
 
         Assert.Equal(
-            ["int __c1;", "__c1 = p.Count;", "Probe.Cell[] cells = MistArray.Stamp(new Probe.Cell[q.Count], Probe.Cell.__CreateDefault(__c1));"],
+            ["int __c1;", "__c1 = p.Count;", "Probe.Cell<Anchor_Integral_1_9>[] cells = MistArray.Stamp(new Probe.Cell<Anchor_Integral_1_9>[q.Count], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("cells", array.Type), array)));
     }
 

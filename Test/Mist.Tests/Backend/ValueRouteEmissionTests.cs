@@ -72,11 +72,13 @@ public sealed class ValueRouteEmissionTests
 
         var lines = TypeBody(span);
 
-        Assert.Contains("public struct FixedSpan", lines);
-        Assert.Contains("public readonly int __Length;", lines);
+        Assert.Contains("public struct FixedSpan<TLength>", lines);
+        Assert.Contains("where TLength : IConstIntegral", lines);
+        Assert.Contains("public readonly int __Length\u01C0;", lines);
+        Assert.Contains("public readonly int __Length => unchecked((int)(__Length\u01C0 + (int)TLength.Value));", lines);
         Assert.Contains("private FixedSpan(int __Length, Mist.Emission.CSharp.__StructInit marker)", lines);
         Assert.Contains("public FixedSpan(int __Length)", lines);
-        Assert.Contains("this.__Length = __Length;", lines);
+        Assert.Equal(2, lines.Count(line => line == "this.__Length\u01C0 = unchecked((int)(__Length - (int)TLength.Value));"));
     }
 
     [Fact]
@@ -1136,10 +1138,11 @@ public sealed class ValueRouteEmissionTests
 
         var lines = TypeBody(wide);
 
-        Assert.Contains("public readonly int __M;", lines);
+        Assert.Contains("public readonly int __M\u01C0;", lines);
+        Assert.Contains("public readonly int __M => unchecked((int)(__M\u01C0 + (int)TM.Value));", lines);
         Assert.Contains("public int __N => __M;", lines);
         Assert.Contains("public Wide(int __M)", lines);
-        Assert.Contains("return Probe.Cell.__FromParts(value.__M, default);", lines);
+        Assert.Contains("return Probe.Cell<TM>.__FromParts(value.__M, default);", lines);
         Assert.DoesNotContain(lines, line => line.Contains(": base(", StringComparison.Ordinal));
     }
 

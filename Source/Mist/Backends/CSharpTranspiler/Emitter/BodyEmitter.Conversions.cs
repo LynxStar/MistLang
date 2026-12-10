@@ -157,6 +157,13 @@ internal static partial class BodyEmitter
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(SlotAnchors.Reencoding(value.Type, slot) is { } anchors)
+        {
+            EmitSubExpression(value, PostfixPrecedence, writer, diagnostics);
+            writer.Append($".{SlotAnchors.Reencode}<{string.Join(", ", anchors)}>()");
+            return;
+        }
+
         if(UnknownUnions.Entering(value, slot, "") is not null)
         {
             writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);

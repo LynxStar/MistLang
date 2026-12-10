@@ -102,18 +102,20 @@ internal static class StaticHolderEmitter
         var key = StaticHolders.KeyType(slots);
         var table = $"{StaticHolders.Runtime()}.Table<{key}, {StaticHolders.Holder}>";
 
-        var built = $"new {StaticHolders.Holder}({string.Join(", ", ConstructorWitnesses.Names(factories).Prepend(StaticHolders.Unpacked(slots, "key")))})";
+        var shared = SlotAnchors.Own(type).Count > 0 ? $"{SlotAnchors.Canonical(type)}." : "";
+        var arguments = string.Join(", ", ConstructorWitnesses.Names(factories).Prepend(StaticHolders.Unpacked(slots, "key")));
+        var built = $"new {StaticHolders.Holder}({arguments})";
 
         writer.WriteBlankLine();
         writer.WriteLine($"private static readonly {table} {StaticHolders.Table} = new {table}({(factories.Count == 0 ? $"static key => {built}" : "null!")});");
         writer.WriteBlankLine();
-        writer.WriteLine($"public static {StaticHolders.Holder} {StaticHolders.Lookup}({parameters})");
+        writer.WriteLine($"public static {shared}{StaticHolders.Holder} {StaticHolders.Lookup}({parameters})");
 
         using(writer.Block())
         {
             writer.WriteLine(factories.Count == 0
-                ? $"return {StaticHolders.Table}.Of({StaticHolders.Key(slots)});"
-                : $"return {StaticHolders.Table}.Of({StaticHolders.Key(slots)}, key => {built});");
+                ? $"return {shared}{StaticHolders.Table}.Of({StaticHolders.Key(slots)});"
+                : $"return {shared}{StaticHolders.Table}.Of({StaticHolders.Key(slots)}, key => new {shared}{StaticHolders.Holder}({arguments}));");
         }
     }
 

@@ -42,6 +42,12 @@ internal static class ConstraintEmitter
 
         foreach(var parameter in constrained)
         {
+            if(SlotRoutes.IsAnchored(parameter) && parameter.Domain is { } anchored && DependentCarrierNames.Witness(anchored) is { } anchor)
+            {
+                lines.Add($"where {DependentCarrierNames.Parameter(parameter)} : {anchor}");
+                continue;
+            }
+
             if(SlotRoutes.IsValueRouted(parameter))
             {
                 continue;

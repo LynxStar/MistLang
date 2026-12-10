@@ -42,6 +42,8 @@ internal sealed class Parameter(
     /// </summary>
     public bool ClrDeclaresNullable { get; init; }
 
+    public bool IsClrProjected { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

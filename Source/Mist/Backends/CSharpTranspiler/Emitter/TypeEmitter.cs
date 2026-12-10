@@ -210,7 +210,7 @@ internal static class TypeEmitter
 
             foreach(var parameter in Parameters(type))
             {
-                if(DependentCarrierNames.ValueProperty(parameter) is { } projection)
+                if(!SlotRoutes.IsValueRouted(parameter) && DependentCarrierNames.ValueProperty(parameter) is { } projection)
                 {
                     writer.WriteLine(projection);
                     anyEmitted = true;
@@ -681,7 +681,7 @@ internal static class TypeEmitter
         var declared = Monomorph.InScope() is { } monomorph && monomorph.Owns(type.TypeParametersList)
             ? monomorph.Parameters(type.TypeParametersList)
             : IsSpecializing(type) ? [] : type.TypeParametersList;
-        var carried = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).ToList();
+        var carried = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList();
 
         return lifted.Count == 0 ? carried : [.. carried, .. lifted];
     }

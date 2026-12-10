@@ -62,6 +62,13 @@ internal sealed class SlotRoutes : IDisposable
         return current?.valueRouted.Contains(parameter) == true;
     }
 
+    public static bool IsAnchored(TypeParameter parameter)
+    {
+        return parameter is { IsDependent: true, IsPack: false, DeclaringMethod: null, DeclaringType: StructType }
+            && IsValueRouted(parameter)
+            && DependentCarrierNames.Witness(parameter.Domain ?? parameter) is not null;
+    }
+
     public static TypeParameter? ValueRoutedSlot(IMistType definition, int ordinal)
     {
         return ValueRoutedSlot(definition as IHasTypeParameters, ordinal);

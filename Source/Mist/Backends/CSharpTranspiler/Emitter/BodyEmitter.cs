@@ -2371,7 +2371,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics))
+        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
         {
             return;
         }

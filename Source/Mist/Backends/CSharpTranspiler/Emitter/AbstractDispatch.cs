@@ -89,6 +89,11 @@ internal static class AbstractDispatch
 
     public static string? DistinctName(Method? method)
     {
+        if(ValueRouteEmitter.RenamesToString(method))
+        {
+            return $"{method!.Name}{SlotAnchors.Stored}";
+        }
+
         if(method is not { Modifiers.IsStatic: false, DeclaringType: ConcreteType owner } || !Answers(owner, method))
         {
             return null;

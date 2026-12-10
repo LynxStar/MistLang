@@ -29,7 +29,7 @@ internal static class MethodEmitter
         var fills = NativeSlotFills.Fills(method);
         var drop = OwnDrop(method, owner);
         var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
-            + (!fills && HidesObjectToString(method) ? "new " : "")
+            + (!fills && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
         RefuseAsyncLocation(method, enclosing: null, diagnostics);

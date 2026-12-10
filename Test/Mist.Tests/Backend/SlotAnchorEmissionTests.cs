@@ -380,6 +380,106 @@ public sealed class SlotAnchorEmissionTests
         Assert.Equal(anchored, SlotRoutes.IsAnchored(n));
     }
 
+    [Fact]
+    public void AUnionHoldsEveryRefinementOfAClosingAtTheWholeDomainCarrierAndAValueEnteringItIsReEncodedToIt()
+    {
+        var refinements = new SlotRefinements();
+        var range = slots.Closed(cell, Argument("11 to 29", refinements));
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var union = slots.Refinements.Built.Interner.GetOrCreateUnionType([range, slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(refinements);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(range));
+        Assert.Equal("Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(fifteen));
+        Assert.Equal(
+            ["Union_Cell_1_Int32_String r = (c).ǀAs<Anchor_Integral_Min_Max>();"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("r", union), HandBuiltRefinements.Local(fifteen, "c"))));
+    }
+
+    [Fact]
+    public void ATupleOrFunctionHoldingAClosingIsHeldAtTheWholeDomainCarrierWhereItIsBoxed()
+    {
+        var interner = slots.Refinements.Built.Interner;
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var tuple = interner.GetOrCreateTupleType([fifteen, slots.Int]);
+        var function = interner.GetOrCreateFunctionType([fifteen], fifteen);
+        using var routes = SlotRoutes.Enter([n]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("(Probe.Cell<Const_15>, int)", TypeNameEmitter.Emit(tuple));
+        Assert.Equal("(Probe.Cell<Anchor_Integral_Min_Max>, int)", TypeNameEmitter.EmitErased(tuple));
+        Assert.Equal("System.Func<Probe.Cell<Anchor_Integral_Min_Max>, Probe.Cell<Anchor_Integral_Min_Max>>", TypeNameEmitter.EmitErased(function));
+        Assert.Equal(
+            ["object o = ((t) is var __e1 ? (__e1.Item1.ǀAs<Anchor_Integral_Min_Max>(), __e1.Item2) : default);"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("o", UnknownType.Instance), HandBuiltRefinements.Local(tuple, "t"))));
+        Assert.Equal(
+            ["object o = ((f) is var __e1 ? (System.Func<Probe.Cell<Anchor_Integral_Min_Max>, Probe.Cell<Anchor_Integral_Min_Max>>)((__e2) => __e1(__e2.ǀAs<Const_15>()).ǀAs<Anchor_Integral_Min_Max>()) : default);"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("o", UnknownType.Instance), HandBuiltRefinements.Local(function, "f"))));
+    }
+
+    [Fact]
+    public void ATestOfABoxedTupleNamesTheWholeDomainCarrierAndBindsTheValueReEncoded()
+    {
+        var tuple = slots.Refinements.Built.Interner.GetOrCreateTupleType([slots.Closed(cell, slots.Literal(15)), slots.Int]);
+        using var routes = SlotRoutes.Enter([n]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal(
+            "(o is System.ValueTuple<Probe.Cell<Anchor_Integral_Min_Max>, int> { Item1: { __N: 15 } } __e1 && ((__e1 is var __e2 ? (__e2.Item1.ǀAs<Const_15>(), __e2.Item2) : default) is var p))",
+            Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), Tested(tuple, "p"))));
+        Assert.Equal(
+            "t is System.ValueTuple<Probe.Cell<Const_15>, int> { Item1: { __N: 15 } } p",
+            Emit(Is(slots, HandBuiltRefinements.Local(tuple, "t"), Tested(tuple, "p"))));
+    }
+
+    [Fact]
+    public void AStructPrintsAsItsSingleRepresentationDidAndItsOwnToStringIsRenamed()
+    {
+        var own = new Method("ToString", slots.Refinements.String, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = cell, Scope = new Scope(null) };
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = TypeBody(cell);
+
+        Assert.Contains("public override string ToString() => default(Cell).ToString();", lines);
+        Assert.Contains("internal readonly struct Cell", lines);
+        Assert.Equal("ToStringǀ", AbstractDispatch.DistinctName(own));
+    }
+
+    [Theory]
+    [InlineData("a tuple filling a Mist generic method's type argument", false)]
+    [InlineData("a function filling a Mist generic type's type argument", false)]
+    [InlineData("the closing itself filling a Mist generic method's type argument", true)]
+    [InlineData("a tuple filling a CLR generic type's type argument", true)]
+    public void AStructWhoseClosingSitsInATupleOrFunctionFillingAMistGenericsTypeArgumentKeepsItsPlainSlot(string position, bool anchored)
+    {
+        var model = slots.Refinements.Built.Model;
+        var interner = slots.Refinements.Built.Interner;
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var tuple = interner.GetOrCreateTupleType([fifteen, slots.Int]);
+        var source = new MistAssembly("Probe", MistAssemblyKind.Self);
+
+        if(position.Contains("method", StringComparison.Ordinal))
+        {
+            var g = HandBuiltModel.Class("G");
+            g.Assembly = source;
+            var show = new Method("Show", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = g, Scope = new Scope(null) };
+            show.TypeParametersList.Add(new TypeParameter("T", 0, show.Scope, null) { DeclaringMethod = show });
+            model.GenericCalls.Record(show, [position.StartsWith("a tuple", StringComparison.Ordinal) ? tuple : fifteen]);
+        }
+        else
+        {
+            var holder = Generic("Holder<>");
+            holder.Assembly = position.Contains("Mist", StringComparison.Ordinal) ? source : MistAssembly.Synthetic;
+            _ = interner.GetOrCreateConstructedType(holder, [position.StartsWith("a tuple", StringComparison.Ordinal) ? tuple : interner.GetOrCreateFunctionType([], fifteen)]);
+        }
+
+        using var routes = SlotRoutes.Enter(model, [n]);
+
+        Assert.Equal(anchored, SlotRoutes.IsAnchored(n));
+    }
+
     private StructType Outer(out TypeParameter m)
     {
         var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "M", slots.Int);

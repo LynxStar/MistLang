@@ -74,7 +74,7 @@ internal static class UnionCarrierEmitter
     private static void EmitAccessors(UnionType union, IMistType constituent, int tag, CSharpWriter writer)
     {
         var constituentName = UnionCarrierNames.ConstituentName(constituent, union);
-        var typeName = TypeNameEmitter.Emit(constituent);
+        var typeName = TypeNameEmitter.EmitErased(constituent);
 
         writer.WriteBlankLine();
         writer.WriteLine($"public bool Is{constituentName} => _tag == {tag};");
@@ -96,12 +96,12 @@ internal static class UnionCarrierEmitter
     /// </summary>
     private static string Optional(IMistType constituent, string typeName)
     {
-        return TaskResult.IsValueTask(TypeNameEmitter.Closed(constituent)) ? $"{typeName}?" : TypeNameEmitter.EmitOptional(constituent);
+        return TaskResult.IsValueTask(TypeNameEmitter.Closed(constituent)) ? $"{typeName}?" : TypeNameEmitter.EmitOptionalErased(constituent);
     }
 
     private static void EmitEntry(string name, UnionType union, IMistType constituent, int tag, CSharpWriter writer)
     {
-        var typeName = TypeNameEmitter.Emit(constituent);
+        var typeName = TypeNameEmitter.EmitErased(constituent);
 
         writer.WriteBlankLine();
         writer.WriteLine(UnionEntry.NeedsFactory(union, constituent)

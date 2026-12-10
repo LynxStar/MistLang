@@ -15,7 +15,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// own C# type, so a pattern conjoined after it still reads the struct; a value held in a box or a union is tested
 /// against the interface every refinement of the struct implements, and what is conjoined after that test reads the
 /// re-encoded value. The binding, and any slot compared at run time, is the value re-encoded to the tested closing's C#
-/// type. A test where the value is already spelled as the tested closing is left as it was.
+/// type. A test where the value is already spelled as the tested closing is left as it was. A union carrier holds a
+/// closing at its whole-domain carrier, and a box or a union carrier holds a tuple or function type holding one with that
+/// closing at its whole-domain carrier, so a value is re-encoded to that spelling where it is erased, and a test there
+/// names that spelling and re-encodes what it binds.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -204,6 +207,22 @@ internal static partial class BodyEmitter
             ? UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union)
             : slot;
 
+        var erasing = Erases(slot) && (Unaliased(TypeNameEmitter.Closed(slot!)) is UnknownType ? !TypeNameEmitter.IsWholeCase(value.Type) : entered is not null);
+
+        if(erasing)
+        {
+            if(!TypeNameEmitter.ErasesDifferently(value.Type))
+            {
+                return false;
+            }
+
+            var rendered = $"({Render(value, diagnostics)})";
+            var erased = Erased(rendered, value.Type) ?? rendered;
+            var through = ReferenceEquals(entered, slot) ? null : UnionEntry.Factory(entered!, slot);
+            writer.Append(through is null ? erased : $"{through}({erased})");
+            return true;
+        }
+
         if(SlotAnchors.Reencoding(value.Type, entered) is not { } anchors)
         {
             return false;
@@ -214,6 +233,97 @@ internal static partial class BodyEmitter
         EmitSubExpression(value, PostfixPrecedence, writer, diagnostics);
         writer.Append($".{SlotAnchors.Reencode}<{string.Join(", ", anchors)}>()");
         writer.Append(factory is null ? "" : ")");
+        return true;
+    }
+
+    private static bool Erases(IMistType? held)
+    {
+        return held is not null && Unaliased(TypeNameEmitter.Closed(held)) switch
+        {
+            UnknownType => true,
+            UnionType union => !OptionalUnion.IsOptional(union),
+            _ => false,
+        };
+    }
+
+    private static string? Erased(string value, IMistType type)
+    {
+        return Reencoded(value, type, erasing: true);
+    }
+
+    private static string? Reencoded(string value, IMistType type, bool erasing)
+    {
+        if(!TypeNameEmitter.ErasesDifferently(type))
+        {
+            return null;
+        }
+
+        switch(Unaliased(TypeNameEmitter.Closed(type)))
+        {
+            case RefinedType refined:
+                return Reencoded(value, refined.BaseType, erasing);
+
+            case ConstructedType closing when TypeNameEmitter.IsWholeCase(closing):
+                var carriers = erasing ? SlotAnchors.Own((MemberType)closing.Definition).Select(SlotAnchors.Canonical) : SlotAnchors.Carriers(closing);
+                return $"{value}.{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>()";
+
+            case ITupleType tuple:
+                var elements = TypeNameEmitter.Expand(tuple.ElementTypes);
+                var held = TemporaryName();
+                var parts = elements.Select((element, i) => Reencoded($"{held}.{ValueTupleNesting.Path(i)}", element, erasing) ?? $"{held}.{ValueTupleNesting.Path(i)}");
+                var built = elements.Count < 2 ? $"System.ValueTuple.Create({string.Join(", ", parts)})" : $"({string.Join(", ", parts)})";
+                return $"({value} is var {held} ? {built} : default)";
+
+            case FunctionType function:
+                var parameters = TypeNameEmitter.Expand(function.ParameterTypes);
+                var invoked = TemporaryName();
+                var names = parameters.Select(_ => TemporaryName()).ToList();
+                var call = $"{invoked}({string.Join(", ", parameters.Select((parameter, i) => Reencoded(names[i], parameter, !erasing) ?? names[i]))})";
+                var body = OptionalUnion.IsVoid(function.ReturnType) ? call : Reencoded(call, function.ReturnType, erasing) ?? call;
+                var target = erasing ? TypeNameEmitter.EmitErased(function) : TypeNameEmitter.Emit(function);
+                return $"({value} is var {invoked} ? ({target})(({string.Join(", ", names)}) => {body}) : default)";
+
+            default:
+                return EmissionDiagnostics.Fallback("erased closing", TypeDisplay.Mist(type), value);
+        }
+    }
+
+    private static bool EmitErasedTest(TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(typeTest.Refinement is not null || !Erases(patternSubject) || TypeNameEmitter.IsWholeCase(typeTest.NarrowedType)
+            || !TypeNameEmitter.ErasesDifferently(typeTest.NarrowedType))
+        {
+            return false;
+        }
+
+        using(TypeNameEmitter.Erasing())
+        {
+            writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
+        }
+
+        var compared = Compared(typeTest.NarrowedType);
+
+        if(typeTest.Binding is null && !compared)
+        {
+            return true;
+        }
+
+        if(hoisted is null)
+        {
+            EmissionDiagnostics.Report(diagnostics, "runtime slot comparison", TypeDisplay.Mist(typeTest.NarrowedType), typeTest.Node);
+            return true;
+        }
+
+        var held = TemporaryName();
+        var bound = typeTest.Binding is { } binding ? LocalNames.Of(binding) : TemporaryName();
+        writer.Append($" {held}");
+        hoisted.Add(new HoistedTest($"({Reencoded(held, typeTest.NarrowedType, erasing: false)} is var {bound})"));
+
+        if(compared)
+        {
+            hoisted.AddRange(RuntimeComparisons(typeTest.NarrowedType, bound, diagnostics).Select(test => new HoistedTest(test)));
+        }
+
         return true;
     }
 }

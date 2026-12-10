@@ -23,6 +23,12 @@ internal static class TypeNameEmitter
     [ThreadStatic]
     private static bool readingBase;
 
+    [ThreadStatic]
+    private static bool spellingCase;
+
+    [ThreadStatic]
+    private static bool erasing;
+
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
@@ -110,10 +116,12 @@ internal static class TypeNameEmitter
 
         return type switch
         {
+            ConstructedType constructed when erasing => EmitErasedConstructed(constructed),
             ConstructedType constructed => EmitConstructed(constructed),
             LiftedType lifted => Emit(lifted.Type),
             UnknownValueType unknownValue => Emit(unknownValue.Domain),
             CapturedValue captured => Emit(captured.Domain),
+            UnionType union when erasing => Unerased(() => EmitUnion(union)),
             UnionType union => EmitUnion(union),
             NamedTupleType named => EmitTuple(named.ElementTypes, keying ? null : named.ElementNames),
             TupleType tuple => EmitTuple(tuple.ElementTypes, elementNames: null),
@@ -494,7 +502,8 @@ internal static class TypeNameEmitter
     private static List<string> Spelled(ConstructedType constructed)
     {
         var spelled = new List<string>();
-        var whole = SlotAnchors.Whole(constructed);
+        var whole = spellingCase || SlotAnchors.Whole(constructed);
+        spellingCase = false;
 
         for(var ordinal = 0; ordinal < constructed.TypeArguments.Count; ordinal++)
         {
@@ -512,6 +521,91 @@ internal static class TypeNameEmitter
         }
 
         return spelled;
+    }
+
+    /// <summary>
+    /// A struct whose slots are anchored is a C# type per refinement, and so is a tuple or function type holding one, while
+    /// a box or a union carrier holds every refinement of the type as one. Where a value is erased so, each such closing
+    /// it holds through tuples and function types is spelled with its slots' whole-domain carriers: a value is re-encoded
+    /// to that spelling where it is erased, and a test names it and re-encodes what it binds.
+    /// </summary>
+    public static bool IsWholeCase(IMistType constituent)
+    {
+        return Unaliased(Closed(constituent)) is ConstructedType { Definition: MemberType definition } closing
+            && SlotAnchors.Viewed(definition)
+            && UnionSpecialization.NameOf(closing) is null;
+    }
+
+    public static bool ErasesDifferently(IMistType type)
+    {
+        if(!HoldsWholeCase(type))
+        {
+            return false;
+        }
+
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return Emit(type) != EmitErased(type);
+    }
+
+    private static bool HoldsWholeCase(IMistType type)
+    {
+        return Unaliased(Closed(type)) switch
+        {
+            RefinedType refined => HoldsWholeCase(refined.BaseType),
+            ConstructedType => IsWholeCase(type),
+            ITupleType tuple => Expand(tuple.ElementTypes).Any(HoldsWholeCase),
+            FunctionType function => Expand(function.ParameterTypes).Append(function.ReturnType).Any(HoldsWholeCase),
+            _ => false,
+        };
+    }
+
+    public static string EmitErased(IMistType type)
+    {
+        using var scope = Erasing();
+        return Emit(type);
+    }
+
+    public static string EmitOptionalErased(IMistType type)
+    {
+        using var scope = Erasing();
+        return EmitOptional(type);
+    }
+
+    public static IDisposable Erasing()
+    {
+        var outer = erasing;
+        erasing = true;
+        return new ErasingScope(outer);
+    }
+
+    private static string EmitErasedConstructed(ConstructedType constructed)
+    {
+        spellingCase = IsWholeCase(constructed);
+        erasing = false;
+
+        try
+        {
+            return EmitConstructed(constructed);
+        }
+        finally
+        {
+            spellingCase = false;
+            erasing = true;
+        }
+    }
+
+    private static string Unerased(Func<string> spell)
+    {
+        erasing = false;
+
+        try
+        {
+            return spell();
+        }
+        finally
+        {
+            erasing = true;
+        }
     }
 
     public static string EmitView(ConstructedType closing)
@@ -708,6 +802,14 @@ internal static class TypeNameEmitter
         public void Dispose()
         {
             oblivious = outer;
+        }
+    }
+
+    private sealed class ErasingScope(bool outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            erasing = outer;
         }
     }
 }

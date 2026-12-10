@@ -57,6 +57,11 @@ internal sealed class SlotRoutes : IDisposable
             routes.unanchored.UnionWith(Contained(signature, nested: false, routes.valueRouted));
         }
 
+        foreach(var argument in MistGenericArguments(model))
+        {
+            routes.unanchored.UnionWith(Composed(argument, held: false));
+        }
+
         return routes;
     }
 
@@ -82,6 +87,44 @@ internal sealed class SlotRoutes : IDisposable
             && IsValueRouted(parameter)
             && !current!.unanchored.Contains((StructType)parameter.DeclaringType)
             && DependentCarrierNames.Witness(parameter.Domain ?? parameter) is not null;
+    }
+
+    private static IEnumerable<IMistType> MistGenericArguments(ProgramModelClass model)
+    {
+        foreach(var constructed in model.TypeInterner.ConstructedTypes)
+        {
+            if(constructed.Definition is DeclaredType { Assembly.HasMistSource: true })
+            {
+                foreach(var argument in constructed.TypeArguments)
+                {
+                    yield return argument;
+                }
+            }
+        }
+
+        foreach(var (method, typeArguments) in model.GenericCalls.All())
+        {
+            if(method is Method { DeclaringType: DeclaredType { Assembly.HasMistSource: true } })
+            {
+                foreach(var argument in typeArguments)
+                {
+                    yield return argument;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<StructType> Composed(IMistType type, bool held)
+    {
+        return type switch
+        {
+            TypeAlias { AliasedType: { } aliased } => Composed(aliased, held),
+            RefinedType refined => Composed(refined.BaseType, held),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(element => Composed(element, held: true)),
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Composed(each, held: true)),
+            ConstructedType { Definition: StructType definition } when held => [definition],
+            _ => [],
+        };
     }
 
     private static IEnumerable<IMistType> Signatures(ProgramModelClass model)

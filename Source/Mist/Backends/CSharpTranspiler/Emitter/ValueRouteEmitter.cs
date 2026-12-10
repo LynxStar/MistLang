@@ -144,7 +144,29 @@ internal static class ValueRouteEmitter
         writer.WriteLine($"public static implicit operator {canonical}({self} value) => value.{SlotAnchors.Reencode}<{string.Join(", ", own.Select(SlotAnchors.Canonical))}>();");
         writer.WriteLine($"public static implicit operator {self}({canonical} value) => value.{SlotAnchors.Reencode}<{ownNames}>();");
 
+        if(PrintsAsBase(type))
+        {
+            writer.WriteLine($"public override string ToString() => default({Printed(type)}).ToString();");
+        }
+
         return true;
+    }
+
+    private static bool PrintsAsBase(MemberType type)
+    {
+        return SlotAnchors.Viewed(type) && !UnionSpecialization.Specializes(type);
+    }
+
+    public static bool RenamesToString(Method? method)
+    {
+        return method is { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0, DeclaringBlock: null, DeclaringType: MemberType type }
+            && PrintsAsBase(type);
+    }
+
+    private static string Printed(MemberType type)
+    {
+        var ordinary = SlotAnchors.Ordinary(type);
+        return ordinary.Count == 0 ? TypeEmitter.CleanName(type) : $"{TypeEmitter.CleanName(type)}<{string.Join(", ", ordinary.Select(DependentCarrierNames.Parameter))}>";
     }
 
     public static void EmitView(MemberType type, string accessibility, CSharpWriter writer)
@@ -155,6 +177,14 @@ internal static class ValueRouteEmitter
         }
 
         var own = SlotAnchors.Own(type);
+
+        if(PrintsAsBase(type))
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal readonly struct {Printed(type)}");
+            writer.WriteLine("{");
+            writer.WriteLine("}");
+        }
 
         writer.WriteBlankLine();
         writer.WriteLine($"{accessibility}interface {SlotAnchors.ViewDeclared(type)}");

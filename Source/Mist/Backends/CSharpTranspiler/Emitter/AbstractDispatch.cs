@@ -275,6 +275,7 @@ internal static class AbstractDispatch
         List<string> constraints;
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
+        using(AbstractClosingEmitter.Slots(member.DeclaringType).Count > 0 ? SlotAnchors.AsDeclared() : null)
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
             keptAt = kept.ConvertAll(TypeNameEmitter.Emit);

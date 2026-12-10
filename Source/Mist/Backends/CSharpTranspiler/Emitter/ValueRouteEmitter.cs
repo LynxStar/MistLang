@@ -60,7 +60,7 @@ internal static class ValueRouteEmitter
             }
         }
 
-        written |= EmitReencoding(type, writer);
+        written |= EmitReencoding(type, writer, diagnostics);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
         written |= AbstractDispatch.EmitDispatchers(type, writer, diagnostics);
 
@@ -81,7 +81,7 @@ internal static class ValueRouteEmitter
         return written;
     }
 
-    private static bool EmitReencoding(MemberType type, CSharpWriter writer)
+    private static bool EmitReencoding(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var own = SlotAnchors.Own(type);
 
@@ -112,8 +112,20 @@ internal static class ValueRouteEmitter
                 writer.WriteLine($"{unsafeType}.AsRef(in target.{SlotAnchors.Field(slot)}) = {SlotAnchors.Encode(slot, $"this.{SlotRoutes.Hidden(slot)}", SlotAnchors.TargetParameter(slot))};");
             }
 
+            foreach(var (field, carriers) in SlotAnchors.NestedFields(type, diagnostics))
+            {
+                writer.WriteLine($"{unsafeType}.AsRef(in target.{field}) = this.{field}.{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>();");
+            }
+
             writer.WriteLine("return target;");
         }
+
+        var canonical = SlotAnchors.Canonical(type);
+        var ownNames = string.Join(", ", own.Select(DependentCarrierNames.Parameter));
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static implicit operator {canonical}({self} value) => value.{SlotAnchors.Reencode}<{string.Join(", ", own.Select(SlotAnchors.Canonical))}>();");
+        writer.WriteLine($"public static implicit operator {self}({canonical} value) => value.{SlotAnchors.Reencode}<{ownNames}>();");
 
         return true;
     }

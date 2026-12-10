@@ -36,6 +36,8 @@ internal sealed class SlotRoutes : IDisposable
 
     private readonly HashSet<TypeParameter> valueRouted;
 
+    private readonly HashSet<StructType> unanchored = new(ReferenceEqualityComparer.Instance);
+
     private SlotRoutes(HashSet<TypeParameter> valueRouted)
     {
         this.valueRouted = valueRouted;
@@ -43,7 +45,19 @@ internal sealed class SlotRoutes : IDisposable
 
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(Discover(model));
+        return Enter(model, Discover(model));
+    }
+
+    public static IDisposable Enter(ProgramModelClass model, IEnumerable<TypeParameter> routed)
+    {
+        var routes = (SlotRoutes)Enter(routed);
+
+        foreach(var signature in Signatures(model))
+        {
+            routes.unanchored.UnionWith(Contained(signature, nested: false, routes.valueRouted));
+        }
+
+        return routes;
     }
 
     public static IDisposable Enter(IEnumerable<TypeParameter> routed)
@@ -66,7 +80,88 @@ internal sealed class SlotRoutes : IDisposable
     {
         return parameter is { IsDependent: true, IsPack: false, DeclaringMethod: null, DeclaringType: StructType }
             && IsValueRouted(parameter)
+            && !current!.unanchored.Contains((StructType)parameter.DeclaringType)
             && DependentCarrierNames.Witness(parameter.Domain ?? parameter) is not null;
+    }
+
+    private static IEnumerable<IMistType> Signatures(ProgramModelClass model)
+    {
+        var methods = new List<Method>();
+
+        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
+        {
+            methods.AddRange(type.MethodsList);
+
+            foreach(var property in type.PropertiesList)
+            {
+                yield return property.Type;
+            }
+
+            foreach(var indexer in type.IndexersList)
+            {
+                yield return indexer.Type;
+
+                foreach(var parameter in indexer.ParametersList)
+                {
+                    yield return parameter.Type;
+                }
+            }
+
+            if(type is ConcreteType concrete)
+            {
+                methods.AddRange(concrete.ConstructorsList);
+
+                foreach(var field in concrete.FieldsList)
+                {
+                    yield return field.Type;
+                }
+            }
+        }
+
+        methods.AddRange(SourceTypes.ExtensionsOf(model).SelectMany(block => block.MethodsList));
+
+        foreach(var method in methods)
+        {
+            yield return method.ReturnType;
+
+            foreach(var parameter in method.ParametersList)
+            {
+                yield return parameter.Type;
+            }
+        }
+    }
+
+    private static IEnumerable<StructType> Contained(IMistType type, bool nested, HashSet<TypeParameter> routed)
+    {
+        switch(type)
+        {
+            case TypeAlias { AliasedType: { } aliased }:
+                return Contained(aliased, nested, routed);
+
+            case RefinedType refined:
+                return Contained(refined.BaseType, nested, routed);
+
+            case UnionType union:
+                return union.Constituents.SelectMany(constituent => Contained(constituent, nested: true, routed));
+
+            case ITupleType tuple:
+                return tuple.ElementTypes.SelectMany(element => Contained(element, nested: true, routed));
+
+            case FunctionType function:
+                return function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Contained(each, nested: true, routed));
+
+            case ConstructedType constructed:
+                var inner = constructed.TypeArguments.SelectMany(argument => Contained(argument, nested: true, routed));
+
+                return nested && constructed.Definition is StructType definition
+                    && definition.TypeParametersList.Where((slot, ordinal) => ordinal < constructed.TypeArguments.Count && routed.Contains(slot)
+                        && constructed.TypeArguments[ordinal] is TypeParameter argument && routed.Contains(argument)).Any()
+                        ? inner.Append(definition)
+                        : inner;
+
+            default:
+                return [];
+        }
     }
 
     public static TypeParameter? ValueRoutedSlot(IMistType definition, int ordinal)

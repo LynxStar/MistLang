@@ -1,9 +1,11 @@
 using System.Globalization;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -22,6 +24,9 @@ internal sealed class SlotAnchors : IDisposable
 
     [ThreadStatic]
     private static SlotAnchors? current;
+
+    [ThreadStatic]
+    private static bool asDeclared;
 
     private readonly HashSet<string> declared;
     private readonly SortedDictionary<string, (DependentKind Kind, object Value)> needed = new(StringComparer.Ordinal);
@@ -42,6 +47,21 @@ internal sealed class SlotAnchors : IDisposable
     public void Dispose()
     {
         current = previous;
+    }
+
+    public static IDisposable AsDeclared()
+    {
+        var outer = asDeclared;
+        asDeclared = true;
+        return new Restore(() => asDeclared = outer);
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose()
+        {
+            restore();
+        }
     }
 
     public const string Reencode = "\u01C0As";
@@ -80,6 +100,33 @@ internal sealed class SlotAnchors : IDisposable
         return [.. own.Select(slot => Carrier(slot, SlotRoutes.Argument(to, slot) ?? slot))];
     }
 
+    public static IEnumerable<(string Field, IReadOnlyList<string> Carriers)> NestedFields(MemberType type, DiagnosticBag diagnostics)
+    {
+        if(type is not StructType definition)
+        {
+            yield break;
+        }
+
+        foreach(var field in new StructFlattener(diagnostics).Flatten(definition).Fields.Where(field => !field.Field.Modifiers.IsStatic))
+        {
+            if(Unaliased(field.Type) is not ConstructedType { Definition: StructType inner } closing
+                || Own(inner) is not { Count: > 0 } slots
+                || !slots.Any(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)))
+            {
+                continue;
+            }
+
+            yield return (IdentifierSpelling.Of(field.Name), [.. slots.Select(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)
+                ? TargetParameter(parameter)
+                : Carrier(slot, SlotRoutes.Argument(closing, slot) ?? slot))]);
+        }
+    }
+
+    private static bool OwnedBy(TypeParameter parameter, MemberType type)
+    {
+        return SlotRoutes.IsAnchored(parameter) && ReferenceEquals(parameter.DeclaringType, type);
+    }
+
     private static IMistType Unaliased(IMistType type)
     {
         return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
@@ -103,8 +150,16 @@ internal sealed class SlotAnchors : IDisposable
                 Need(name, kind, lifted.Value);
                 return name;
 
+            case TypeParameter { IsDependent: true } parameter when SlotRoutes.IsAnchored(parameter) && asDeclared:
+                return Canonical(slot);
+
             case TypeParameter { IsDependent: true } parameter when !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter):
                 return DependentCarrierNames.Parameter(parameter);
+
+            case CapturedValue { Capture.Initializer: MemberAccessExpression access } when InstanceSlotReads.Through(access) is var (closing, read):
+                return !SlotRoutes.IsValueRouted(read) || SlotRoutes.IsAnchored(read)
+                    ? Carrier(slot, closing.TypeArguments[read.Ordinal])
+                    : Canonical(slot);
 
             case CapturedValue:
                 return Of(slot, SlotPredicates.Values(slot, argument) ?? Missing(argument));

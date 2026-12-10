@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -174,6 +175,113 @@ public sealed class SlotAnchorEmissionTests
         Assert.Equal(
             "got is Probe.Ring r",
             Emit(Is(slots, HandBuiltRefinements.Local(closing, "got"), Tested(closing, "r", capture))));
+    }
+
+    [Fact]
+    public void TheStructConvertsToAndFromTheWholeDomainCarrierThatAValueRoutedClassOrMethodSpellsItWith()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = TypeBody(cell);
+
+        Assert.Contains("public static implicit operator Cell<Anchor_Integral_Min_Max>(Cell<TN> value) => value.ǀAs<Anchor_Integral_Min_Max>();", lines);
+        Assert.Contains("public static implicit operator Cell<TN>(Cell<Anchor_Integral_Min_Max> value) => value.ǀAs<TN>();", lines);
+    }
+
+    [Fact]
+    public void ReEncodingAStructReEncodesEachFieldHoldingAClosingOverItsOwnSlotAndNoOther()
+    {
+        var outer = Outer(out var m);
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = TypeBody(outer);
+
+        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in target.__Mǀ) = unchecked((int)(this.__M - (int)TMǀ.Value));", lines);
+        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in target.inner) = this.inner.ǀAs<TMǀ>();", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("target.seven", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASlotReadThroughAValueIsSpelledAsThatValuesCSharpTypeSpellsTheField()
+    {
+        var refinements = new SlotRefinements();
+        var outer = Outer(out var m);
+        var ring = Ring(slots, out var capacity);
+        var throughStruct = slots.Closed(outer, Argument("11 to 29", refinements));
+        var throughClass = slots.Closed(ring, Argument("11 to 29", refinements));
+        using var routes = SlotRoutes.Enter([n, m, capacity]);
+        using var store = SlotPredicates.Enter(refinements);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("Anchor_Integral_11_29", SlotAnchors.Carrier(n, SlotRead(throughStruct, m, "o").Value));
+        Assert.Equal("Anchor_Integral_Min_Max", SlotAnchors.Carrier(n, SlotRead(throughClass, capacity, "r").Value));
+    }
+
+    [Fact]
+    public void AStructsOwnSlotIsSpelledWithTheWholeDomainCarrierWhereAnAbstractDeclaresTheSignature()
+    {
+        var outer = Outer(out var m);
+        using var routes = SlotRoutes.Enter([n, m]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("TM", SlotAnchors.Carrier(n, m));
+
+        using(SlotAnchors.AsDeclared())
+        {
+            Assert.Equal("Anchor_Integral_Min_Max", SlotAnchors.Carrier(n, m));
+        }
+
+        Assert.Equal("TM", SlotAnchors.Carrier(n, m));
+        Assert.NotNull(outer);
+    }
+
+    [Theory]
+    [InlineData("a generic argument of a method parameter", false)]
+    [InlineData("a method parameter itself", true)]
+    [InlineData("a generic argument of the struct's own field", false)]
+    public void AStructWhoseClosingOverARoutedParameterSitsInsideASignaturesContainerKeepsItsPlainSlot(string position, bool anchored)
+    {
+        var model = slots.Refinements.Built.Model;
+        var box = Generic("Box<>");
+        var holder = HandBuiltModel.Class("K");
+        var m = slots.Dependent("M");
+        var routed = new List<TypeParameter> { n, m };
+
+        if(position == "a generic argument of the struct's own field")
+        {
+            var outer = Outer(out var own);
+            outer.FieldsList.Add(new Field("cells", slots.Closed(box, slots.Closed(cell, own)), OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = outer });
+            _ = model.RegisterType(outer);
+            routed.Add(own);
+        }
+        else
+        {
+            var taken = position == "a method parameter itself" ? slots.Closed(cell, m) : (IMistType)slots.Closed(box, slots.Closed(cell, m));
+            holder.MethodsList.Add(Inferring("First", slots.Int, m, new Parameter("a", taken)));
+        }
+
+        _ = model.RegisterType(holder);
+        using var routes = SlotRoutes.Enter(model, routed);
+
+        Assert.Equal(anchored, SlotRoutes.IsAnchored(n));
+    }
+
+    private StructType Outer(out TypeParameter m)
+    {
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "M", slots.Int);
+        outer.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(outer);
+        m = outer.TypeParametersList[0];
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        outer.FieldsList.Add(new Field("inner", slots.Closed(cell, m), OwnershipKind.Unrestricted, modifiers) { DeclaringType = outer });
+        outer.FieldsList.Add(new Field("seven", slots.Closed(cell, slots.Literal(7)), OwnershipKind.Unrestricted, modifiers) { DeclaringType = outer });
+        return outer;
+    }
+
+    private SlotCapture SlotRead(ConstructedType receiver, TypeParameter slot, string name)
+    {
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(receiver, name), slot.Name, slots.Int, member: new TypeResult(slot));
+        return Capture(slots, read, $"{name}.{slot.Name}");
     }
 
     private IMistType Argument(string written, SlotRefinements refinements)

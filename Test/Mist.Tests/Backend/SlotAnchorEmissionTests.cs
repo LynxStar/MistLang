@@ -235,6 +235,21 @@ public sealed class SlotAnchorEmissionTests
         Assert.NotNull(outer);
     }
 
+    [Fact]
+    public void AClosingWithOneSlotOverARoutedParameterSpellsEverySlotWithTheWholeDomainCarrier()
+    {
+        var pair = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Pair<>"), "A", slots.Int);
+        pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+        pair.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var (a, b) = (pair.TypeParametersList[0], pair.TypeParametersList[1]);
+        var m = slots.Dependent("M");
+        using var routes = SlotRoutes.Enter([a, b, m]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("Probe.Pair<Anchor_Integral_Min_Max, Anchor_Integral_Min_Max>", TypeNameEmitter.Emit(slots.Closed(pair, m, slots.Literal(3))));
+        Assert.Equal("Probe.Pair<Const_4, Const_3>", TypeNameEmitter.Emit(slots.Closed(pair, slots.Literal(4), slots.Literal(3))));
+    }
+
     [Theory]
     [InlineData("a generic argument of a method parameter", false)]
     [InlineData("a method parameter itself", true)]

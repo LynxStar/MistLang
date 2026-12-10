@@ -172,6 +172,24 @@ internal sealed class SlotAnchors : IDisposable
         }
     }
 
+    public static bool Whole(ConstructedType constructed)
+    {
+        return constructed.Definition is StructType definition && Own(definition) is { Count: > 1 } own
+            && own.Any(slot => slot.Ordinal < constructed.TypeArguments.Count && SpelledWhole(constructed.TypeArguments[slot.Ordinal]));
+    }
+
+    private static bool SpelledWhole(IMistType argument)
+    {
+        return argument switch
+        {
+            TypeParameter { IsDependent: true } parameter when SlotRoutes.IsAnchored(parameter) => asDeclared,
+            TypeParameter { IsDependent: true } parameter => SlotRoutes.IsValueRouted(parameter),
+            CapturedValue { Capture.Initializer: MemberAccessExpression access } when InstanceSlotReads.Through(access) is var (closing, read) =>
+                SlotRoutes.IsValueRouted(read) && (!SlotRoutes.IsAnchored(read) || SpelledWhole(closing.TypeArguments[read.Ordinal])),
+            _ => false,
+        };
+    }
+
     public static string Canonical(TypeParameter slot)
     {
         return Of(slot, IntegralSet.Everything);

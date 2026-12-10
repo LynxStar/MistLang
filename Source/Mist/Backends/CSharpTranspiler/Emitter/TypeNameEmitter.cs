@@ -494,6 +494,7 @@ internal static class TypeNameEmitter
     private static List<string> Spelled(ConstructedType constructed)
     {
         var spelled = new List<string>();
+        var whole = SlotAnchors.Whole(constructed);
 
         for(var ordinal = 0; ordinal < constructed.TypeArguments.Count; ordinal++)
         {
@@ -501,7 +502,7 @@ internal static class TypeNameEmitter
             {
                 if(SlotRoutes.IsAnchored(slot))
                 {
-                    spelled.Add(SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal]));
+                    spelled.Add(whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal]));
                 }
             }
             else

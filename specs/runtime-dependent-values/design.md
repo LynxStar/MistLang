@@ -973,6 +973,18 @@ A literal closing is unaffected: `List<Cell<5>>` hands back a `Cell<5>`, since
 crosses back, not on reads in Mist code. This replaces MIST0502's third kept
 case and closes the class leak, which a presence check alone does not.
 
+It replaces it for a struct only where the struct has a C# type per
+refinement. Some programs put a closing written with a dependent parameter the
+backend routes by value inside an array or a type argument of a member's
+declared type: `Cell<M>[] Make<M:int>()` called with a run-time `M`, or a
+`Cell<N>[]` field of a value-routed class. Such a struct keeps the
+representation it had before step 8 e. An array cannot be re-encoded the way
+one value is, since it must stay the same array on both sides. For that struct
+MIST0502's CLR-generic case stands as before, so no program that compiled
+before 8 e changes. The owner ruled this on 2026-12-10 ("Fall back (option
+1)"). It has a cost: whether `List<Cell<x>>` compiles depends on whether such a
+member exists elsewhere in the program.
+
 **Containers and generics, decided 2026-11-21 ("Choose by value"), superseded
 the same day by *The refinement meaning* above.** An
 array or generic built from a run-time closing gets its C# type by value, as a

@@ -1,0 +1,271 @@
+{
+  "schema": 1,
+  "session": "bc8b7e56-a646-4362-8a09-82c5af4a2518",
+  "run": "f3717105-625a-4b33-9e29-1fbff8801ded",
+  "task": "MIST-2467",
+  "mode": "inventory only",
+  "starting_checkpoint": "9c9f8dee34ee02a30b250b3aecb74d0223ce3651",
+  "current_base": "e96cffad89ff93547eb76c90e9b298da4ede3c16",
+  "source_profiled": "2f66b1d1e3f758cd45e3281fde05699789ef8840",
+  "storm": "b71f605438263e820b6271123f1eb703af458563",
+  "environment": {
+    "os": "macOS-27.0.1-arm64-arm-64bit",
+    "architecture": "arm64",
+    "cpu": "Apple M5 Pro",
+    "logical_cpus": 18,
+    "memory_bytes": 68719476736,
+    "sdk": "10.0.113",
+    "runtime": "10.0.13",
+    "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+    "MSBUILDDISABLENODEREUSE": "1",
+    "configuration": "Debug/default",
+    "GC_tiering": "no task overrides; inherited defaults",
+    "timing_claim": "none; accepted full-suite timings reused for original inputs",
+    "competing_dotnet_processes_at_initial_probe_check": []
+  },
+  "builds": [
+    {
+      "path": "TestResults/inventory2467/probe-build-final.txt",
+      "bytes": 356,
+      "sha256": "178e8de1359faf72c51d42d6f02e3218a1bb68fe2dc2d29d3e8a4f88253d5220",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:01.40"
+      ]
+    },
+    {
+      "path": "TestResults/inventory2467/roslyn-probe/build.txt",
+      "bytes": 3982,
+      "sha256": "c971cae83e2bb6feeb55972e751e749793564d08491fa73701361cf69ec97d6a",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:24.72"
+      ]
+    },
+    {
+      "path": "TestResults/inventory2467/restored-build.txt",
+      "bytes": 2171,
+      "sha256": "30769aefab684e545518fbe2729126f350d220561aa8925b11df58b3d2188a47",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:13.50"
+      ]
+    },
+    {
+      "path": "TestResults/inventory2467/survey-probe/build.txt",
+      "bytes": 2171,
+      "sha256": "c10d2295e9a488d21ac68308587284ad34c51895f14c8b1602d9e43de70ea8dd",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:23.67"
+      ]
+    },
+    {
+      "path": "TestResults/inventory2467/final-build.txt",
+      "bytes": 2171,
+      "sha256": "4f12a5876389492761ca67943cfd5b90e7e4fe33b709a6cbb7d1f5ec0c2c43d5",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:37.56"
+      ]
+    },
+    {
+      "path": "TestResults/inventory2467/current-build.txt",
+      "bytes": 2171,
+      "sha256": "c4c7ffc45345deb393dfd4a0dd9b8cd5af502c7a7333a425298feae84344c530",
+      "exit": 0,
+      "result_lines": [
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:22.92"
+      ]
+    }
+  ],
+  "format_checks": [
+    {
+      "path": "TestResults/inventory2467/format.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 0,
+      "empty_output": true
+    },
+    {
+      "path": "TestResults/inventory2467/final-format.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 0,
+      "empty_output": true
+    },
+    {
+      "path": "TestResults/inventory2467/current-format.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 0,
+      "empty_output": true
+    }
+  ],
+  "accepted_scripts": [
+    {
+      "path": "tools/test-ledger/profile_analyze.py",
+      "bytes": 13071,
+      "sha256": "6d0ce76e34dbc90a47fdb3ed60fe17a410ab4ecbeaab544eef8e0b25f930aa81"
+    },
+    {
+      "path": "tools/test-ledger/profile_bundle.py",
+      "bytes": 5388,
+      "sha256": "808e47ab938e9d40a14fac8b5aa62d64a995de051755e02f1924a7fc5c8ed5f4"
+    },
+    {
+      "path": "tools/test-ledger/profile_capture.py",
+      "bytes": 5040,
+      "sha256": "94c82792f7081a5ecc3b7b93cd08011931576dc45b19fd05bb054f0346feeaaa"
+    },
+    {
+      "path": "tools/test-ledger/profile_codec.py",
+      "bytes": 16990,
+      "sha256": "c5e01cc536678ad2350ed6706c5d6081af964e39a4e980ef0c263bdcaa47d98d"
+    },
+    {
+      "path": "tools/test-ledger/profile_counters.py",
+      "bytes": 3678,
+      "sha256": "5afbdbd6aa2df0298dc89eebceac093d303ec3224970f607c755b1aa48787b36"
+    },
+    {
+      "path": "tools/test-ledger/profile_extract.py",
+      "bytes": 8002,
+      "sha256": "62137dfea02014b4087cf0b8cdf9092b5c3ce46f31053f4925b348f2f469f28b"
+    },
+    {
+      "path": "tools/test-ledger/profile_readback.py",
+      "bytes": 2076,
+      "sha256": "dd76397d9a25f6d5da7bc26fb1a2b4edcbe4ef19cff3f651cf33217c7fb84b1b"
+    },
+    {
+      "path": "tools/test-ledger/profile_restore.py",
+      "bytes": 559,
+      "sha256": "5e482cdf91a570f2cf827379926a1a31eb416b4b31fb5ea572eef9c890474f1d"
+    },
+    {
+      "path": "tools/test-ledger/profile_size.py",
+      "bytes": 1439,
+      "sha256": "3d9d9c620ea08e6151423a85a66c232ac5a2c6aade13e27c4b439eabcb4b1df6"
+    },
+    {
+      "path": "tools/test-ledger/profile_step.py",
+      "bytes": 501,
+      "sha256": "1ae2ec3af3e1487c959a22eaeaebffb34763f37ee9ad3850549eade22f68dd14"
+    }
+  ],
+  "configurations": [
+    {
+      "path": ".editorconfig",
+      "bytes": 17528,
+      "sha256": "fc9906bcfd7671e600b7c8ce46d082fe36feab31132dc9382875cad7526ff9a1"
+    },
+    {
+      "path": "Mist.slnx",
+      "bytes": 803,
+      "sha256": "06e45fea0eddbc553bf4cb795e87f58f9c7f4548d7bff4b454fde5816028f5a9"
+    },
+    {
+      "path": "Source/Mist/Mist.csproj",
+      "bytes": 1814,
+      "sha256": "9323b1c2a5ba9714553e1fca40475e79dfc4373ac33b6fc55cdb7517d2b8c479"
+    },
+    {
+      "path": "Source/Mist.CLI/Mist.CLI.csproj",
+      "bytes": 2617,
+      "sha256": "32f51be6c272cd45e9a17d5c67cd4a91a037639fc2781b0d58de93822fbd3cd5"
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Storm.SourceGenerator.csproj",
+      "bytes": 797,
+      "sha256": "dcc1b3c09b075fcc650a8b53ee4fd0b405e0892cbbaf9ab6aa8ffef18fa0b420"
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+      "bytes": 862,
+      "sha256": "a4a7b0023df93d282d095bfa471e9f590387f1cf25994f761264c94583c31a90"
+    },
+    {
+      "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+      "bytes": 1195,
+      "sha256": "912fc005d8fe9dac06bb858f426611623100fd5db6f23610fb5ec29c2f01ff62"
+    },
+    {
+      "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+      "bytes": 956,
+      "sha256": "f1df2dea4fe7e21847c85aa9b7b0d5189730efc4bda1e0e8243097ed772b4af2"
+    },
+    {
+      "path": "Test/Mist.Tests/Mist.Tests.csproj",
+      "bytes": 2964,
+      "sha256": "4b19bc6811d1a0e93adb0724b90ac04b56f82648d24f67f8f57fb5c514c23225"
+    },
+    {
+      "path": "Test/Mist.Tests.InteropFixtures/Mist.Tests.InteropFixtures.csproj",
+      "bytes": 569,
+      "sha256": "6c8ad3d849f812eede0823e02fe492c36d3ef3092b10f75ba55caec2560194bd"
+    }
+  ],
+  "setup_failure": {
+    "command": "dotnet build tools/test-ledger/inventory-probe/InventoryProbe.csproj",
+    "exit": 1,
+    "warnings": 0,
+    "errors": 1,
+    "diagnostic": "Program.cs(44,39): error CS0136: local t conflicts with another pattern local t",
+    "resolution": "Rename pattern local to declaration; succeeding final tool build retained",
+    "kind": "tool development compile failure; no tests ran"
+  },
+  "preservation": {
+    "source_test_submodule_diffs": "empty relative to current base after restore; indexed source hashes verified at readback",
+    "candidate": null,
+    "new_tests": 0,
+    "new_tier_metadata": 0,
+    "production_changes": 0,
+    "publication": false,
+    "flake_observations": []
+  },
+  "authority_limit": {
+    "native_history_read": "403: This action requires the routine coordinator.",
+    "scope_reference": "nineteen frozen native descriptions from MIST-2467",
+    "operator_clarification": "pending native question; not inferred"
+  },
+  "raw_retention": "ignored TestResults only; hashes are provenance, normalized inputs are durable evidence",
+  "budget_bytes": 8388608,
+  "checks": {
+    "python_syntax": "all inventory scripts AST parse successfully",
+    "diff_check": "git diff --check exit 0",
+    "source_test_restoration": "git diff --quiet e96cffad89ff93547eb76c90e9b298da4ede3c16 -- Source Test exit 0; submodule status clean",
+    "git_readback": "required after local commit; actual result in Session evidence",
+    "cumulative_accounting": "required after local commit; actual result in Session evidence"
+  }
+}

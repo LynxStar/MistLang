@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "fixtures": [
+    {
+      "name": "0.trx",
+      "text": "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"2026-12-10T00:00:00.0000000Z\" finish=\"2026-12-10T00:00:01.0000000Z\"/><TestDefinitions><UnitTest id=\"0\" storage=\"/fixture/mist.tests.dll\"/></TestDefinitions><Results><UnitTestResult testName=\"fixture-0\" outcome=\"Passed\" startTime=\"2026-12-10T00:00:00.0000000Z\" duration=\"00:00:01.0000000\"/></Results><ResultSummary><Counters total=\"1\" passed=\"1\" failed=\"0\"/></ResultSummary></TestRun>"
+    },
+    {
+      "name": "1.trx",
+      "text": "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"2026-12-10T00:00:00.0000000Z\" finish=\"2026-12-10T00:00:01.0000000Z\"/><TestDefinitions><UnitTest id=\"1\" storage=\"/fixture/mist.cli.tests.dll\"/></TestDefinitions><Results><UnitTestResult testName=\"fixture-1\" outcome=\"Passed\" startTime=\"2026-12-10T00:00:00.0000000Z\" duration=\"00:00:01.0000000\"/></Results><ResultSummary><Counters total=\"1\" passed=\"1\" failed=\"0\"/></ResultSummary></TestRun>"
+    },
+    {
+      "name": "2.trx",
+      "text": "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"2026-12-10T00:00:00.0000000Z\" finish=\"2026-12-10T00:00:01.0000000Z\"/><TestDefinitions><UnitTest id=\"2\" storage=\"/fixture/storm.sourcegenerator.tests.dll\"/></TestDefinitions><Results><UnitTestResult testName=\"fixture-2\" outcome=\"Passed\" startTime=\"2026-12-10T00:00:00.0000000Z\" duration=\"00:00:01.0000000\"/></Results><ResultSummary><Counters total=\"1\" passed=\"1\" failed=\"0\"/></ResultSummary></TestRun>"
+    },
+    {
+      "name": "3.trx",
+      "text": "<TestRun xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\"><Times start=\"2026-12-10T00:00:00.0000000Z\" finish=\"2026-12-10T00:00:01.0000000Z\"/><TestDefinitions><UnitTest id=\"3\" storage=\"/fixture/storm.consumerintegration.tests.dll\"/></TestDefinitions><Results><UnitTestResult testName=\"fixture-3\" outcome=\"Passed\" startTime=\"2026-12-10T00:00:00.0000000Z\" duration=\"00:00:01.0000000\"/></Results><ResultSummary><Counters total=\"1\" passed=\"1\" failed=\"0\"/></ResultSummary></TestRun>"
+    }
+  ],
+  "test_stdout": "Test run for /fixture/mist.tests.dll (.NETCoreApp,Version=v10.0)\nTest run for /fixture/mist.cli.tests.dll (.NETCoreApp,Version=v10.0)\nTest run for /fixture/storm.sourcegenerator.tests.dll (.NETCoreApp,Version=v10.0)\nTest run for /fixture/storm.consumerintegration.tests.dll (.NETCoreApp,Version=v10.0)\nTest run for /fixture/Testing.dll (.NETCoreApp,Version=v10.0)\nPassed! - Failed: 0, Passed: 5, Skipped: 0, Total: 5 - Testing.dll\n",
+  "env": "outcome: test exit 0 after 1s\n",
+  "command": "python3 tools/test-ledger/failures.py <fixture>",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "",
+  "summary": "outcome: test exit 0 after 1s\nno trx: Testing.dll started and never finished\n  test.log shows no failure before the run stopped\nmist.tests.dll: total 1, passed 1, failed 0, 1s\nmist.cli.tests.dll: total 1, passed 1, failed 0, 1s\nstorm.sourcegenerator.tests.dll: total 1, passed 1, failed 0, 1s\nstorm.consumerintegration.tests.dll: total 1, passed 1, failed 0, 1s\n",
+  "failures": "",
+  "subject": {
+    "path": "tools/test-ledger/failures.py",
+    "bytes": 9919,
+    "sha256": "d311d31381ae47e64c72c751d6156191d3a6870014df097fe03065b7a88eec19"
+  }
+}

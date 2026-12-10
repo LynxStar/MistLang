@@ -161,6 +161,11 @@ internal static class AbstractClosingEmitter
 
     private static List<AbstractType> Reached(ConcreteType type, bool typeRouted)
     {
+        return Reached(type).FindAll(definition => Slots(definition).Count > 0 || (typeRouted && definition.TypeParametersList.Exists(parameter => parameter.IsDependent)));
+    }
+
+    internal static List<AbstractType> Reached(ConcreteType type)
+    {
         var found = new List<AbstractType>();
         var pending = new Queue<IMistType>(TypeSlots.Reached(type));
 
@@ -179,6 +184,6 @@ internal static class AbstractClosingEmitter
             }
         }
 
-        return found.FindAll(definition => Slots(definition).Count > 0 || (typeRouted && definition.TypeParametersList.Exists(parameter => parameter.IsDependent)));
+        return found;
     }
 }

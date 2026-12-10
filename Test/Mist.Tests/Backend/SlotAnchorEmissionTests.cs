@@ -447,6 +447,23 @@ public sealed class SlotAnchorEmissionTests
         Assert.Equal("ToStringǀ", AbstractDispatch.DistinctName(own));
     }
 
+    [Fact]
+    public void AStructsOwnToStringAnsweringAnAbstractIsReachedThroughItByAnExplicitImplementationNotTheOverride()
+    {
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var showing = new AbstractType("IShow", "Probe", new Scope(null), null, null) { Modifiers = modifiers };
+        showing.MethodsList.Add(new Method("ToString", slots.Refinements.String, [], modifiers) { DeclaringType = showing, Scope = showing.Scope });
+        cell.BaseAbstractTypes.Add(showing);
+        cell.MethodsList.Add(new Method("ToString", slots.Refinements.String, [], modifiers) { DeclaringType = cell, Scope = new Scope(null) });
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = TypeBody(cell);
+
+        Assert.Contains("public override string ToString() => default(Cell).ToString();", lines);
+        Assert.Contains("string IShow.ToString() => this.ToStringǀ();", lines);
+        _ = Assert.Single(lines, line => line.Contains("IShow.ToString()", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("a tuple filling a Mist generic method's type argument", false)]
     [InlineData("a function filling a Mist generic type's type argument", false)]

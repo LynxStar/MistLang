@@ -147,6 +147,7 @@ internal static class ValueRouteEmitter
         if(PrintsAsBase(type))
         {
             writer.WriteLine($"public override string ToString() => default({Printed(type)}).ToString();");
+            AbstractDispatch.EmitRenamedAnswers(type, writer, diagnostics);
         }
 
         return true;

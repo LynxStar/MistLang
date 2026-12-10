@@ -233,6 +233,48 @@ internal static class AbstractDispatch
     }
 
     /// <summary>
+    /// A struct's own <c>ToString()</c> is declared under the backend's name (<see cref="ValueRouteEmitter.RenamesToString"/>),
+    /// so the override that prints the struct's old name would answer an abstract's <c>ToString()</c> implicitly. Each such
+    /// member it answers is implemented explicitly instead, forwarding to it; a value-routed abstract's already are, and a
+    /// mapped one is <see cref="ConformanceEmitter"/>'s.
+    /// </summary>
+    public static void EmitRenamedAnswers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(type is not ConcreteType concrete || concrete.MethodsList.Find(ValueRouteEmitter.RenamesToString) is not { } renamed)
+        {
+            return;
+        }
+
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+        var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>()).Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
+        var written = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach(var definition in AbstractClosingEmitter.Reached(concrete).Where(definition => AbstractClosingEmitter.Slots(definition).Count == 0))
+        {
+            IEnumerable<IMistType> closings = definition.TypeParametersList.Count == 0 ? [definition] : ConversionClassifier.ClosingsOf(concrete, definition);
+            var members = definition.MethodsList.Where(member => member is { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0 }
+                && !mapped.Exists(target => ReferenceEquals(target, member))).ToList();
+
+            foreach(var closing in closings)
+            {
+                var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
+                var spelled = TypeNameEmitter.Emit(closing);
+
+                foreach(var member in members.Where(member => ReferenceEquals(ConformanceAnswers.Method(member, substitution, fillers, mappings: null, interner: null, concrete)?.Member, renamed)))
+                {
+                    if(written.Add(spelled))
+                    {
+                        using(TypeNameEmitter.Substituting(substitution))
+                        {
+                            writer.WriteLine($"{MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}")} => this.{DistinctName(renamed)}();");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// A property whose type the interface spells at the abstract's own slot, where the answering property spells it at
     /// the type's: a struct closing is a C# type per refinement, so the two differ, and the explicit implementation
     /// converts between them.

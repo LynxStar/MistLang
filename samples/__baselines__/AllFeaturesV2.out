@@ -1634,15 +1634,14 @@ sizeCalls=2
 --- 9. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
   LinearToken(9).Drop()
---- 10. Generic affine box with affine type argument ---
-  AffineBox<T>.Drop()
+--- 10. Linear generic owner holds an affine token ---
+  LinearHolder<T>.Drop()
   AffineToken(10).Drop()
---- 11. Generic relevant box with relevant type argument ---
-  RelevantBox<T>.Drop()
+--- 11. Relevant owner holds a relevant token ---
   RelevantToken(11).Drop()
---- 12. Linear satisfies affine constraint ---
-  AffineBoxWithLinear.Drop()
-  AffineBox<T>.Drop()
+  RelevantBox.Drop()
+--- 12. Linear token satisfies the same affine constraint ---
+  LinearHolder<T>.Drop()
   LinearToken(12).Drop()
 --- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()

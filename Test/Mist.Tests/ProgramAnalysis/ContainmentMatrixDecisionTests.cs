@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -34,13 +36,61 @@ public sealed class ContainmentMatrixDecisionTests
     [InlineData(new[] { TypeParameterConstraintKind.Relevant }, SubstructuralDiscipline.Relevant)]
     public void AnOwnedConstraintCountsAsUnrestrictedUnlessADisciplineIsNamed(TypeParameterConstraintKind[] kinds, SubstructuralDiscipline expected)
     {
-        Assert.Equal(expected, DisciplineAnalyzer.Constrained(Parameter(kinds)));
+        Assert.Equal(expected, OwnedTypes.DeclaredDiscipline(Parameter(kinds)));
     }
 
     [Fact]
     public void AParameterWithNoOwnershipOrDisciplineConstraintIsUnconstrained()
     {
-        Assert.Null(DisciplineAnalyzer.Constrained(Parameter([TypeParameterConstraintKind.Class])));
+        Assert.Null(OwnedTypes.DeclaredDiscipline(Parameter([TypeParameterConstraintKind.Class])));
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Affine, SubstructuralDiscipline.Affine, SubstructuralDiscipline.Linear)]
+    [InlineData(TypeParameterConstraintKind.Affine, SubstructuralDiscipline.Linear, null)]
+    [InlineData(TypeParameterConstraintKind.Linear, SubstructuralDiscipline.Affine, SubstructuralDiscipline.Linear)]
+    [InlineData(TypeParameterConstraintKind.Relevant, SubstructuralDiscipline.Relevant, SubstructuralDiscipline.Linear)]
+    [InlineData(TypeParameterConstraintKind.Relevant, SubstructuralDiscipline.Linear, SubstructuralDiscipline.Relevant)]
+    public void EveryDisciplineAllowedByTheBoundMustFitTheOwningField(
+        TypeParameterConstraintKind bound, SubstructuralDiscipline container, SubstructuralDiscipline? refused)
+    {
+        Assert.Equal(refused, DisciplineAnalyzer.FieldRefusal(container, Parameter([bound]))?.Held);
+    }
+
+    [Theory]
+    [InlineData("optional", SubstructuralDiscipline.Linear)]
+    [InlineData("owning array", SubstructuralDiscipline.Linear)]
+    [InlineData("borrowed array", null)]
+    [InlineData("nominal argument", null)]
+    public void AStoredValueCarriesItsObligationThroughItsStorageShape(string shape, SubstructuralDiscipline? refused)
+    {
+        var built = new HandBuiltModel();
+        var parameter = Parameter([TypeParameterConstraintKind.Affine]);
+        var optional = new UnionType([parameter, built.Type("Void")]);
+        var size = new LiftedType(built.Type("Int32"), 1L);
+        IMistType field = shape switch
+        {
+            "optional" => optional,
+            "owning array" => new ConstructedType(built.Type("Array<,>"), [optional, size]),
+            "borrowed array" => new ConstructedType(built.Type("Array<,>"),
+                [new UnionType([QualifiedType.Create(parameter, OwnershipKind.Borrowed), built.Type("Void")]), size]),
+            "nominal argument" => new ConstructedType(HandBuiltModel.Class("Marker<>"), [parameter]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        Assert.Equal(refused, DisciplineAnalyzer.FieldRefusal(SubstructuralDiscipline.Affine, field)?.Held);
+    }
+
+    [Fact]
+    public void OptionalOwningArrayRequiresABoundForItsElement()
+    {
+        var built = new HandBuiltModel();
+        var parameter = Parameter([]);
+        var element = new UnionType([parameter, built.Type("Void")]);
+        var array = new ConstructedType(built.Type("Array<,>"), [element, new LiftedType(built.Type("Int32"), 1L)]);
+
+        Assert.Same(parameter, DisciplineAnalyzer.UnconstrainedStorage(array));
+        Assert.Null(DisciplineAnalyzer.UnconstrainedStorage(QualifiedType.Create(array, OwnershipKind.Borrowed)));
     }
 
     private static TypeParameter Parameter(TypeParameterConstraintKind[] kinds)

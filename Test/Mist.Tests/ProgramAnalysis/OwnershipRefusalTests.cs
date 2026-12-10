@@ -210,6 +210,7 @@ public sealed class OwnershipRefusalTests
     [InlineData("stack-span-returned", "MIST0265")]
     [InlineData("task-field-in-unrestricted-container", "MIST0240")]
     [InlineData("unconstrained-type-parameter-field-in-linear-container", "MIST0241")]
+    [InlineData("linear-argument-closing-an-affine-constrained-field", "MIST0240")]
     [InlineData("linear-argument-closing-a-generic-alias", "MIST0240")]
     [InlineData("linear-argument-closing-an-unconstrained-field", "MIST0240")]
     [InlineData("linear-argument-reaching-an-unconstrained-field-through-a-wrapper", "MIST0240")]
@@ -248,12 +249,10 @@ public sealed class OwnershipRefusalTests
         Assert.Empty(ReadonlyFragments.Analyze("readonly-method-sets-indexer-on-fresh-local"));
     }
 
-    [Theory]
-    [InlineData("plain-argument-closing-an-unconstrained-field")]
-    [InlineData("linear-argument-closing-an-affine-constrained-field")]
-    public void AllowedGenericClosuresHaveNoDisciplineRefusal(string shape)
+    [Fact]
+    public void APlainArgumentMayCloseAnUnconstrainedField()
     {
-        Assert.Empty(OwnershipDeclarations.Analyze(shape));
+        Assert.Empty(OwnershipDeclarations.Analyze("plain-argument-closing-an-unconstrained-field"));
     }
 
     private static IReadOnlyList<Diagnostic> RunNeutral(string shape)

@@ -64,11 +64,10 @@ internal static class ClosedContainment
                 continue;
             }
 
-            var held = OwnedTypes.DisciplineOf(substitutedType);
-            if(DisciplineAnalyzer.Reason(OwnedTypes.Substructural(closed), held, OwnedTypes.UndroppedTuple(substitutedType)) is { } reason
+            if(DisciplineAnalyzer.FieldRefusal(OwnedTypes.Substructural(closed), substitutedType) is { } refusal
                 && NeedsClosingCheck(openType, container.Discipline))
             {
-                yield return new Violation(closed, slot.Name, container.Discipline, held, reason + route);
+                yield return new Violation(closed, slot.Name, container.Discipline, refusal.Held, refusal.Reason + route);
             }
         }
     }
@@ -166,11 +165,8 @@ internal static class ClosedContainment
 
     private static bool NeedsClosingCheck(IMistType openType, SubstructuralDiscipline container)
     {
-        return openType switch
-        {
-            TypeParameter parameter => DisciplineAnalyzer.Constrained(parameter) is null,
-            _ => DisciplineAnalyzer.Reason(container, OwnedTypes.DisciplineOf(openType), OwnedTypes.UndroppedTuple(openType)) is null,
-        };
+        return (container == SubstructuralDiscipline.None || DisciplineAnalyzer.UnconstrainedStorage(openType) is null)
+            && DisciplineAnalyzer.FieldRefusal(container, openType) is null;
     }
 
     internal sealed record Violation(ConstructedType Container, string Slot, SubstructuralDiscipline Declared, SubstructuralDiscipline Held, string Reason);

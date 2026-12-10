@@ -253,9 +253,9 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             TypeParameterConstraintKind.Readonly => definition is not MemberType || Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Mutable => !Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None,
-            TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Linear,
-            TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine,
-            TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant,
+            TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(argument)),
+            TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(argument)),
+            TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
             _ => true,
         };

@@ -23,36 +23,51 @@ public class Connection
     }
 }
 
-public class Subscription
+public class Ticket
 {
-    private int Id;
-    private bool Dropped;
-
-    public Subscription(int id)
+    public void Drop()
     {
-        this.Id = default(int);
-        this.Dropped = default(bool);
-        this.Id = id;
-        this.Dropped = false;
+        System.Console.WriteLine("Ticket.Drop()");
+    }
+
+    public Ticket()
+    {
+    }
+
+    public static Ticket __CreateDefault()
+    {
+        return new Ticket();
+    }
+}
+
+public class Holder__Snippets_Ticket
+{
+    private Snippets.Ticket Value;
+
+    public Holder__Snippets_Ticket(Snippets.Ticket value)
+    {
+        this.Value = Snippets.Ticket.__CreateDefault();
+        this.Value = value;
     }
 
     public void Drop()
     {
-        if (this.Dropped)
+        try
         {
-            return;
+            System.Console.WriteLine("Holder<T>.Drop()");
         }
-        this.Dropped = true;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
+        finally
+        {
+            this.Value.Drop();
+        }
     }
 }
 
-public class AffineHolder<T>
+public class Holder__Snippets_Connection
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T Value;
+    private Snippets.Connection Value;
 
-    public AffineHolder(T value)
+    public Holder__Snippets_Connection(Snippets.Connection value)
     {
         this.Value = value;
     }
@@ -61,42 +76,11 @@ public class AffineHolder<T>
     {
         try
         {
-            System.Console.WriteLine("AffineHolder<T>.Drop()");
+            System.Console.WriteLine("Holder<T>.Drop()");
         }
         finally
         {
-            MistOwnership.Released(this.Value);
-        }
-    }
-}
-
-public class RelevantHolder<T>
-{
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T Value;
-    private bool Dropped;
-
-    public RelevantHolder(T value)
-    {
-        this.Dropped = default(bool);
-        this.Value = value;
-        this.Dropped = false;
-    }
-
-    public void Drop()
-    {
-        try
-        {
-            if (this.Dropped)
-            {
-                return;
-            }
-            this.Dropped = true;
-            System.Console.WriteLine("RelevantHolder<T>.Drop()");
-        }
-        finally
-        {
-            MistOwnership.Released(this.Value);
+            this.Value.Drop();
         }
     }
 }
@@ -106,26 +90,24 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = new Snippets.AffineHolder<Snippets.Connection>(new Snippets.Connection(1));
-            MistContext.Push<Snippets.AffineHolder<Snippets.Connection>>(__e1309);
+            Snippets.Holder__Snippets_Ticket ticket = new Snippets.Holder__Snippets_Ticket(new Snippets.Ticket());
             try
             {
-                System.Console.WriteLine("Linear type in affine box");
             }
             finally
             {
-                MistContext.Pop<Snippets.AffineHolder<Snippets.Connection>>();
-                __e1309.Drop();
+                ticket.Drop();
             }
         }
-        Snippets.RelevantHolder<Snippets.Subscription> r = new Snippets.RelevantHolder<Snippets.Subscription>(new Snippets.Subscription(2));
-        try
         {
-            System.Console.WriteLine("Relevant type in relevant box");
-        }
-        finally
-        {
-            r.Drop();
+            Snippets.Holder__Snippets_Connection connection = new Snippets.Holder__Snippets_Connection(new Snippets.Connection(1));
+            try
+            {
+            }
+            finally
+            {
+                connection.Drop();
+            }
         }
     }
 

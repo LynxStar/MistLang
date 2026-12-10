@@ -374,7 +374,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.OwnedSubstructuralBinding"] = "The 'owned' specifier cannot be applied to 'arg0' of arg1 type 'arg2': a substructural type carries its own discipline.",
         ["ProgramAnalysisDiagnostics.ConflictingDiscipline"] = "'arg0' cannot be both arg1 and 'owned': arg2.",
         ["ProgramAnalysisDiagnostics.FieldDisciplineContainment"] = "Type 'arg1' (arg0) cannot contain arg2 field 'arg3': arg4.",
-        ["ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained"] = "arg0 type 'arg1' contains field 'arg2' of unconstrained type parameter 'arg3'. Add a substructural constraint, such as 'where arg3 : arg4'.",
+        ["ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained"] = "arg0 type 'arg1' contains field 'arg2' of unconstrained type parameter 'arg3'. Constrain 'arg3' so every admitted discipline fits arg4 storage.",
         ["ProgramAnalysisDiagnostics.RefOnClass"] = "The 'ref' modifier is only valid on struct declarations; 'arg0' is a class.",
         ["ProgramAnalysisDiagnostics.RefStructField"] = "Ref struct 'arg0' cannot be a field of 'arg1', which is not a ref struct.",
         ["ProgramAnalysisDiagnostics.RefStructTypeArgument"] = "Ref struct 'arg0' cannot be a type argument.",

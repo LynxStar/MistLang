@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -10,6 +12,24 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class ClosedContainmentDecisionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosingDoesNotRepeatTheLinearCounterexampleForOptionalStorage(bool property)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Affine };
+        var parameter = DeclarationFragments.Parameter(box, box.Scope, "T");
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        var field = new UnionType([parameter, HandBuiltModel.Struct("Void")]);
+        AddStorage(box, "Item", field, property);
+        var page = HandBuiltModel.Class("Page");
+        page.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+
+        Assert.Equal(SubstructuralDiscipline.Linear, DisciplineAnalyzer.FieldRefusal(box.Discipline, field)?.Held);
+        Assert.Empty(JudgeStorage(new ConstructedType(box, [page])));
+    }
+
     [Theory]
     [InlineData(true, false, SubstructuralDiscipline.Relevant, true)]
     [InlineData(true, false, SubstructuralDiscipline.None, false)]
@@ -139,7 +159,7 @@ public sealed class ClosedContainmentDecisionTests
 
         var violations = JudgeStorage(closed);
 
-        if(held == SubstructuralDiscipline.None)
+        if(container != SubstructuralDiscipline.None || held == SubstructuralDiscipline.None)
         {
             Assert.Empty(violations);
             return;
@@ -149,10 +169,6 @@ public sealed class ClosedContainmentDecisionTests
         Assert.Same(closed, violation.Container);
         Assert.Equal("Stored", violation.Slot);
         Assert.Equal(held, violation.Held);
-        if(container == held)
-        {
-            Assert.Contains("nothing drops a tuple by its members", violation.Reason);
-        }
     }
 
     [Theory]

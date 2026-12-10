@@ -127,7 +127,7 @@ The constraint decides which types you can give the box.
 
 A `linear` type satisfies an `affine` constraint, because exactly-once (linear) is a stronger guarantee that implies at-most-once (affine). Exactly-once implies at-least-once too, yet a `linear` type does not satisfy a `relevant` constraint: a `linear` type is owned, and a type parameter constrained `relevant` is ordinary, so the generic code would treat its values as shared references. That instantiation is refused with `MIST0536`.
 
-So you can pass a `linear` type to a generic that only requires `affine`, while a relevant box takes a relevant type:
+A linear owner can store either argument admitted by `where T : affine`. Its single Drop satisfies both. An affine owner with the same field fails at its declaration because it may skip the Drop that a linear argument requires. The same rule checks optional fields, owned array elements and property backing storage. A retained borrowed element leaves its Drop obligation with its lender.
 
 {{#tabs }}
 {{#tab name="Mist" }}

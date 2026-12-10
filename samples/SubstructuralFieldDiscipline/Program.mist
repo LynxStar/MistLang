@@ -125,45 +125,26 @@ public linear class LinearBox<T> where T : linear
     }
 }
 
-// PROOF: generic affine container requires 'where T : affine' for field of type T
-// PROOF: affine constraint allows T to be used as a field in an affine container
-public affine class AffineBox<T> where T : affine
+public linear class LinearHolder<T> where T : affine
 {
     T Value;
-    public AffineBox(owned T value) { this.Value = value; }
+    public LinearHolder(owned T value) { this.Value = value; }
     public void Drop()
     {
-        Console.WriteLine("  AffineBox<T>.Drop()");
+        Console.WriteLine("  LinearHolder<T>.Drop()");
     }
 }
 
-// PROOF: generic relevant container requires 'where T : relevant' for field of type T
-// PROOF: relevant constraint allows T to be used as a field in a relevant container
-public relevant class RelevantBox<T> where T : relevant
+public relevant class RelevantBox
 {
-    T Value;
+    RelevantToken Value;
     bool Dropped;
-    public RelevantBox(T value) { this.Value = value; this.Dropped = false; }
+    public RelevantBox(RelevantToken value) { this.Value = value; this.Dropped = false; }
     public void Drop()
     {
         if (Dropped) { return; }
         this.Dropped = true;
-        Console.WriteLine("  RelevantBox<T>.Drop()");
-    }
-}
-
-
-// PROOF: linear type argument satisfies affine constraint (exactly-once ⊆ at-most-once)
-public affine class AffineBoxWithLinear
-{
-    AffineBox<LinearToken> Boxed;
-    public AffineBoxWithLinear(int id)
-    {
-        this.Boxed = new AffineBox<LinearToken>(new LinearToken(id));
-    }
-    public void Drop()
-    {
-        Console.WriteLine("  AffineBoxWithLinear.Drop()");
+        Console.WriteLine("  RelevantBox.Drop()");
     }
 }
 
@@ -264,22 +245,19 @@ public class Program
             // Drop returns the LinearToken
         }
 
-        Console.WriteLine("--- 10. Generic affine box with affine type argument ---");
-        with (var box = new AffineBox<AffineToken>(new AffineToken(10)))
+        Console.WriteLine("--- 10. Linear generic owner holds an affine token ---");
         {
-            // PROOF: AffineBox<AffineToken> is valid — AffineToken satisfies 'where T : affine'
+            var box = new LinearHolder<AffineToken>(new AffineToken(10));
         }
 
-        Console.WriteLine("--- 11. Generic relevant box with relevant type argument ---");
+        Console.WriteLine("--- 11. Relevant owner holds a relevant token ---");
         {
-            var box = new RelevantBox<RelevantToken>(new RelevantToken(11));
-            // PROOF: RelevantBox<RelevantToken> is valid — RelevantToken satisfies 'where T : relevant'
+            var box = new RelevantBox(new RelevantToken(11));
         }
 
-        Console.WriteLine("--- 12. Linear satisfies affine constraint ---");
-        with (var holder = new AffineBoxWithLinear(12))
+        Console.WriteLine("--- 12. Linear token satisfies the same affine constraint ---");
         {
-            // PROOF: LinearToken satisfies 'where T : affine' — exactly-once ⊆ at-most-once
+            var box = new LinearHolder<LinearToken>(new LinearToken(12));
         }
 
         // 6. Task<T> and ValueTask<T> stored in compatible containers (MIST_TC_0110 removal)

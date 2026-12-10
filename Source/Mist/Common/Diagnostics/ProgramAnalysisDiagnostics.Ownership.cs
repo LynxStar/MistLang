@@ -155,8 +155,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic FieldTypeParameterUnconstrained = new(
         DiagnosticNumber.Mint("MIST0241"),
         Title: "Unconstrained type parameter field",
-        Template: "{discipline} type '{type}' contains field '{field}' of unconstrained type parameter '{parameter}'. Add a substructural constraint, such as 'where {parameter} : {required}'.",
-        Description: "A disciplined type contains a field whose type parameter has no substructural constraint, so an argument could carry a discipline the container cannot enforce. Add a constraint such as 'where T : affine' matching the container.",
+        Template: "{discipline} type '{type}' contains field '{field}' of unconstrained type parameter '{parameter}'. Constrain '{parameter}' so every admitted discipline fits {required} storage.",
+        Description: "A disciplined type contains a field whose type parameter has no substructural constraint, so an argument could carry a discipline the container cannot enforce. Choose a bound whose admitted disciplines all fit the container.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

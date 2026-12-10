@@ -224,33 +224,82 @@ internal static class OwnedTypes
 
     public static SubstructuralDiscipline DisciplineOf(IMistType type)
     {
-        return Unwrapped(type) switch
+        return DisciplineOf(type, admitLinearArgument: false);
+    }
+
+    internal static SubstructuralDiscipline DisciplineOf(IMistType type, bool admitLinearArgument)
+    {
+        var unwrapped = Unwrapped(type);
+        return unwrapped switch
         {
-            UnionType union => UnionMembers.Strictest(union.Constituents.Select(DisciplineOf)),
-            ITupleType tuple => UnionMembers.Strictest(tuple.ElementTypes.Select(DisciplineOf)),
-            var array when Indexability.ArrayElement(array) is { } element => DisciplineOf(element) switch
+            IQualifiedType { Ownership: OwnershipKind.Owned } owned => DisciplineOf(owned.ReferentType, admitLinearArgument),
+            IQualifiedType => SubstructuralDiscipline.None,
+            TypeParameter parameter => ParameterDiscipline(parameter, admitLinearArgument),
+            SpreadType spread => DisciplineOf(spread.Operand, admitLinearArgument),
+            UnionType union => strictest(union.Constituents),
+            ITupleType tuple => strictest(tuple.ElementTypes),
+            _ when Indexability.ArrayElement(unwrapped) is { } element => DisciplineOf(element, admitLinearArgument) switch
             {
                 SubstructuralDiscipline.Linear => SubstructuralDiscipline.Linear,
                 SubstructuralDiscipline.Affine => SubstructuralDiscipline.Affine,
                 _ => SubstructuralDiscipline.None,
             },
-            TypeParameter parameter => UnionMembers.Strictest(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
-            {
-                TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
-                TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
-                TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
-                _ => SubstructuralDiscipline.None,
-            })),
-            var unwrapped => UnionMembers.Strictest([ResultTransfers.Discipline(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
+            _ when ResultTransfers.Payloads(unwrapped) is { Count: > 0 } payloads => strictest(payloads),
+            _ => UnionMembers.Strictest([Substructural(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
         };
+
+        SubstructuralDiscipline strictest(IReadOnlyList<IMistType> members)
+        {
+            return UnionMembers.Strictest(members.Select(member => DisciplineOf(member, admitLinearArgument)));
+        }
     }
 
-    public static bool UndroppedTuple(IMistType type)
+    private static SubstructuralDiscipline ParameterDiscipline(TypeParameter parameter, bool admitLinearArgument)
+    {
+        var declared = DeclaredDiscipline(parameter) ?? SubstructuralDiscipline.None;
+        if(admitLinearArgument && AdmitsDiscipline(declared, SubstructuralDiscipline.Linear))
+        {
+            return SubstructuralDiscipline.Linear;
+        }
+
+        return declared;
+    }
+
+    internal static SubstructuralDiscipline? DeclaredDiscipline(TypeParameter parameter)
+    {
+        SubstructuralDiscipline? declared = null;
+        foreach(var constraint in parameter.ConstraintsList.OfType<KeywordConstraint>())
+        {
+            switch(constraint.Kind)
+            {
+                case TypeParameterConstraintKind.Linear:
+                    return SubstructuralDiscipline.Linear;
+                case TypeParameterConstraintKind.Affine:
+                    declared = SubstructuralDiscipline.Affine;
+                    break;
+                case TypeParameterConstraintKind.Relevant:
+                    declared = SubstructuralDiscipline.Relevant;
+                    break;
+                case TypeParameterConstraintKind.Owned:
+                    declared ??= SubstructuralDiscipline.None;
+                    break;
+            }
+        }
+
+        return declared;
+    }
+
+    internal static bool AdmitsDiscipline(SubstructuralDiscipline bound, SubstructuralDiscipline argument)
+    {
+        return argument == bound || (argument == SubstructuralDiscipline.Linear && bound is SubstructuralDiscipline.Affine or SubstructuralDiscipline.Relevant);
+    }
+
+    public static bool UndroppedTuple(IMistType type, bool admitLinearArgument = false)
     {
         return Unwrapped(type) switch
         {
-            UnionType union when ResultTransfers.Inspection(union) is null => union.Constituents.Any(UndroppedTuple),
-            ITupleType tuple => DisciplineOf(tuple) != SubstructuralDiscipline.None,
+            UnionType union when ResultTransfers.Inspection(union) is null => union.Constituents.Any(member => UndroppedTuple(member, admitLinearArgument)),
+            ITupleType tuple => DisciplineOf(tuple, admitLinearArgument) != SubstructuralDiscipline.None,
             _ => false,
         };
     }

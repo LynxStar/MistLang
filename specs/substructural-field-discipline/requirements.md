@@ -34,7 +34,7 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 
 #### Acceptance Criteria
 
-1. WHEN a **linear** container declares a field, THE DropAnalyzer SHALL permit fields of any discipline (linear, affine, relevant, unrestricted) because the container's exactly-once drop satisfies all field invariants.
+1. WHEN a **linear** container declares a field, THE DropAnalyzer SHALL permit any field discipline in the Drop-count check because exactly one Drop satisfies each discipline's count. Ownership v3 Requirement 4 independently restricts the fields of owned types, including linear containers.
 2. WHEN an **affine** container declares a field, THE DropAnalyzer SHALL permit only affine and unrestricted fields. IF the field's discipline is linear or relevant, THEN THE DropAnalyzer SHALL report exactly one compile-time error per incompatible field, indicating that affine containers may never be dropped and therefore cannot satisfy the field's at-least-once drop requirement.
 3. WHEN a **relevant** container declares a field, THE DropAnalyzer SHALL permit only relevant and unrestricted fields. IF the field's discipline is affine or linear, THEN THE DropAnalyzer SHALL report exactly one compile-time error per incompatible field, indicating that relevant containers may be dropped multiple times and therefore cannot satisfy the field's at-most-once drop requirement.
 4. WHEN an **unrestricted** container (no substructural modifier, not owned) declares a field, THE DropAnalyzer SHALL permit only unrestricted fields. IF the field's discipline is linear, affine, or relevant, THEN THE DropAnalyzer SHALL report exactly one compile-time error per incompatible field, indicating that unrestricted containers make no drop guarantees.
@@ -64,9 +64,9 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 2. THE Semantic_Model SHALL store substructural constraints on `TypeParameterConstraints` with three new boolean properties: `HasLinearConstraint`, `HasAffineConstraint`, `HasRelevantConstraint`.
 3. IF a `where` clause specifies more than one substructural constraint keyword on the same type parameter (e.g., `where T : linear, affine`), THEN THE Compiler SHALL emit a diagnostic error indicating that multiple substructural constraints cannot be combined on a single type parameter.
 4. THE Compiler SHALL permit combining a single substructural constraint with other non-substructural constraint kinds on the same type parameter (e.g., `where T : linear, class`, `where T : affine, ISomething`).
-5. WHEN a type parameter has a `linear` constraint, THE Compiler SHALL treat it as having the `Linear` discipline for the purposes of the field containment check defined in the substructural compatibility table (container may hold any discipline).
-6. WHEN a type parameter has an `affine` constraint, THE Compiler SHALL treat it as having the `Affine` discipline for the purposes of the field containment check defined in the substructural compatibility table (container must permit affine fields).
-7. WHEN a type parameter has a `relevant` constraint, THE Compiler SHALL treat it as having the `Relevant` discipline for the purposes of the field containment check defined in the substructural compatibility table (container must permit relevant fields).
+5. A linear constraint admits the linear discipline.
+6. An affine constraint admits affine and linear disciplines.
+7. A relevant constraint admits relevant and linear disciplines in the discipline relation. Closing a type parameter must also satisfy the independent ownership rules.
 8. IF a type argument supplied at an instantiation site does not satisfy the substructural constraint declared on the corresponding type parameter (e.g., a non-linear type is passed for `where T : linear`), THEN THE Compiler SHALL emit a diagnostic error indicating the type argument violates the substructural constraint.
 9. IF a type parameter has no substructural constraint and is used as a field in a type with a substructural discipline, THEN THE Compiler SHALL emit a diagnostic error indicating that the type parameter requires a substructural constraint to be held in that container.
 
@@ -76,13 +76,11 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 
 #### Acceptance Criteria
 
-1. WHEN a substructural container declares a field whose type is a type parameter (e.g., `T Value;`), THE DropAnalyzer SHALL evaluate the type parameter's discipline based on its declared constraints.
-2. IF the type parameter has no substructural constraint, THEN THE DropAnalyzer SHALL treat it as unrestricted for the containment check.
-3. IF a type parameter used as a field in a substructural container (linear, affine, or relevant) has no substructural constraint, THEN THE DropAnalyzer SHALL report a compile-time error indicating that the type parameter needs a constraint, regardless of whether the container's discipline would permit unrestricted fields in the concrete-type case.
-4. WHEN a linear container declares a field of type `T` with no substructural constraint, THE DropAnalyzer SHALL report: "Linear type '{ContainerName}' contains field '{FieldName}' of unconstrained type parameter '{T}'. Add a substructural constraint (e.g., 'where {T} : linear') to ensure the field's discipline is compatible."
-5. WHEN an affine container declares a field of type `T` with no substructural constraint, THE DropAnalyzer SHALL report: "Affine type '{ContainerName}' contains field '{FieldName}' of unconstrained type parameter '{T}'. Add a substructural constraint (e.g., 'where {T} : affine') to ensure the field's discipline is compatible."
-6. WHEN a relevant container declares a field of type `T` with no substructural constraint, THE DropAnalyzer SHALL report: "Relevant type '{ContainerName}' contains field '{FieldName}' of unconstrained type parameter '{T}'. Add a substructural constraint (e.g., 'where {T} : relevant') to ensure the field's discipline is compatible."
-7. WHEN a type parameter has a substructural constraint, THE DropAnalyzer SHALL determine the field's effective discipline from the constraint and apply the Requirement 1 compatibility matrix. IF the constraint's discipline is compatible with the container's discipline per that matrix, THEN THE DropAnalyzer SHALL permit the field. IF it is not compatible, THEN THE DropAnalyzer SHALL report the corresponding Requirement 2 diagnostic for the container/field discipline mismatch.
+1. At the declaration of instance storage, including property backing fields, the compiler SHALL check every discipline its declared bounds permit. One incompatible discipline is sufficient to refuse the field, even when the generic has no callers.
+2. Apply the same owning-containment rule used for a concrete field, including ownership v3's field restrictions. An affine owner with a field of `T` constrained affine fails for the linear possibility. A relevant owner with a field of `T` constrained relevant fails for the same possibility. A linear owner can own either an affine or a linear argument under the affine constraint.
+3. Check the qualified value held by the storage. An optional preserves the obligation of a present value. An owning array carries its owned elements' discipline. An array of retained borrowed elements releases their leases and leaves their referents' Drop obligations with the lenders. An ordinary nominal type supplies its own discipline independently of any unused type arguments.
+4. A disciplined owner with a field of an unconstrained type parameter requires a bound that establishes compatible storage. The concrete containment rules and independent lifetime and ownership checks also apply at use sites.
+5. Report one incompatible discipline at the field declaration. A closing of that declaration SHALL NOT repeat the same field error.
 
 ### Requirement 5: Instantiation-Site Constraint Satisfaction
 
@@ -119,7 +117,7 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 #### Acceptance Criteria
 
 1. A sample project SHALL exist at `samples/SubstructuralFieldDiscipline/Program.mist` with a `mist.toml` project file.
-2. The sample SHALL demonstrate at minimum the following valid combinations: a linear container with linear, affine, relevant, and unrestricted fields; an affine container with affine and unrestricted fields; a relevant container with relevant and unrestricted fields; at least one generic substructural container with a constrained type parameter (e.g., `where T : affine`); at least one instantiation site that satisfies the generic constraint; a relevant container holding a `Task<T>` field (proving MIST_TC_0110 (historical) removal — Task is relevant, relevant containers hold relevant fields); a linear container holding a `Task<T>` field (linear holds anything); and a linear container holding a `ValueTask<T>` field (ValueTask is linear, linear containers hold linear fields).
+2. The sample SHALL exercise a linear generic owner under an affine constraint with both an affine token and a linear token, concrete affine and relevant owners with compatible fields, a relevant owner of a Task and a linear owner of a ValueTask.
 3. Each demonstrated pattern SHALL print labeled output to stdout so correctness is observable.
 4. `samples/AllFeatures/Program.mist` SHALL call `SubstructuralFieldDiscipline.Program.RunDemo()`, and `samples/AllFeatures/mist.toml` SHALL include a reference entry `SubstructuralFieldDiscipline = { path = "../SubstructuralFieldDiscipline" }`.
 5. WHEN the sample is compiled via the Mist compiler, THE system SHALL produce zero diagnostic errors and zero diagnostic warnings, and WHEN the compiled output is executed, THE system SHALL exit with code 0 and produce no output on stderr.
@@ -254,45 +252,26 @@ public linear class LinearBox<T> where T : linear
     }
 }
 
-// PROOF: generic affine container requires 'where T : affine' for field of type T
-// PROOF: affine constraint allows T to be used as a field in an affine container
-public affine class AffineBox<T> where T : affine
+public linear class LinearHolder<T> where T : affine
 {
     T Value;
-    public AffineBox(owned T value) { this.Value = value; }
+    public LinearHolder(owned T value) { this.Value = value; }
     public void Drop()
     {
-        Console.WriteLine("  AffineBox<T>.Drop()");
+        Console.WriteLine("  LinearHolder<T>.Drop()");
     }
 }
 
-// PROOF: generic relevant container requires 'where T : relevant' for field of type T
-// PROOF: relevant constraint allows T to be used as a field in a relevant container
-public relevant class RelevantBox<T> where T : relevant
+public relevant class RelevantBox
 {
-    T Value;
+    RelevantToken Value;
     bool Dropped;
-    public RelevantBox(T value) { this.Value = value; this.Dropped = false; }
+    public RelevantBox(RelevantToken value) { this.Value = value; this.Dropped = false; }
     public void Drop()
     {
         if (Dropped) { return; }
         this.Dropped = true;
-        Console.WriteLine("  RelevantBox<T>.Drop()");
-    }
-}
-
-
-// PROOF: linear type argument satisfies affine constraint (exactly-once ⊆ at-most-once)
-public affine class AffineBoxWithLinear
-{
-    AffineBox<LinearToken> Boxed;
-    public AffineBoxWithLinear(int id)
-    {
-        this.Boxed = new AffineBox<LinearToken>(new LinearToken(id));
-    }
-    public void Drop()
-    {
-        Console.WriteLine("  AffineBoxWithLinear.Drop()");
+        Console.WriteLine("  RelevantBox.Drop()");
     }
 }
 
@@ -393,22 +372,19 @@ public class Program
             // Drop returns the LinearToken
         }
 
-        Console.WriteLine("--- 10. Generic affine box with affine type argument ---");
-        with (var box = new AffineBox<AffineToken>(new AffineToken(10)))
+        Console.WriteLine("--- 10. Linear generic owner holds an affine token ---");
         {
-            // PROOF: AffineBox<AffineToken> is valid — AffineToken satisfies 'where T : affine'
+            var box = new LinearHolder<AffineToken>(new AffineToken(10));
         }
 
-        Console.WriteLine("--- 11. Generic relevant box with relevant type argument ---");
+        Console.WriteLine("--- 11. Relevant owner holds a relevant token ---");
         {
-            var box = new RelevantBox<RelevantToken>(new RelevantToken(11));
-            // PROOF: RelevantBox<RelevantToken> is valid — RelevantToken satisfies 'where T : relevant'
+            var box = new RelevantBox(new RelevantToken(11));
         }
 
-        Console.WriteLine("--- 12. Linear satisfies affine constraint ---");
-        with (var holder = new AffineBoxWithLinear(12))
+        Console.WriteLine("--- 12. Linear token satisfies the same affine constraint ---");
         {
-            // PROOF: LinearToken satisfies 'where T : affine' — exactly-once ⊆ at-most-once
+            var box = new LinearHolder<LinearToken>(new LinearToken(12));
         }
 
         // 6. Task<T> and ValueTask<T> stored in compatible containers (MIST_TC_0110 removal)
@@ -454,15 +430,14 @@ public class Program
 --- 9. Generic linear box with linear type argument ---
   LinearBox<T>.Drop()
   LinearToken(9).Drop()
---- 10. Generic affine box with affine type argument ---
-  AffineBox<T>.Drop()
+--- 10. Linear generic owner holds an affine token ---
+  LinearHolder<T>.Drop()
   AffineToken(10).Drop()
---- 11. Generic relevant box with relevant type argument ---
-  RelevantBox<T>.Drop()
+--- 11. Relevant owner holds a relevant token ---
   RelevantToken(11).Drop()
---- 12. Linear satisfies affine constraint ---
-  AffineBoxWithLinear.Drop()
-  AffineBox<T>.Drop()
+  RelevantBox.Drop()
+--- 12. Linear token satisfies the same affine constraint ---
+  LinearHolder<T>.Drop()
   LinearToken(12).Drop()
 --- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()

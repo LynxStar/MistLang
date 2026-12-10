@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -120,23 +121,18 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(slot.Type is TypeParameter parameter)
+            if(discipline != SubstructuralDiscipline.None && UnconstrainedStorage(slot.Type) is { } parameter)
             {
-                if(Constrained(parameter) is { } constrained)
-                {
-                    JudgeField(context, container, slot.Name, constrained, at, undroppedTuple: false);
-                }
-                else if(discipline != SubstructuralDiscipline.None)
-                {
-                    context.Report(
-                        ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained, at, [],
-                        new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(container, container.Name), new NameValue(slot.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
-                }
-
-                continue;
+                context.Report(
+                    ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained, at, [],
+                    new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(container, container.Name), new NameValue(slot.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
             }
-
-            JudgeField(context, container, slot.Name, OwnedTypes.DisciplineOf(slot.Type), at, OwnedTypes.UndroppedTuple(slot.Type));
+            else if(FieldRefusal(discipline, slot.Type) is { } refusal)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],
+                    new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(refusal.Held)), new NameValue(slot.Name), new NameValue(refusal.Reason));
+            }
         }
     }
 
@@ -157,37 +153,32 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         return reason ?? (undroppedTuple ? $"nothing drops a tuple by its members, so its {Display(held)} member would never be dropped" : null);
     }
 
-    private static void JudgeField(AnalysisContext context, ConcreteType container, string field, SubstructuralDiscipline held, Storm.Runtime.SyntaxNode at, bool undroppedTuple)
+    internal static TypeParameter? UnconstrainedStorage(IMistType type)
     {
-        if(Reason(container.Discipline, held, undroppedTuple) is { } reason)
+        var storage = OwnedTypes.Unwrapped(type);
+        return storage switch
         {
-            context.Report(
-                ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],
-                new EnumValue(Display(container.Discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(held)), new NameValue(field), new NameValue(reason));
-        }
+            TypeParameter parameter when OwnedTypes.DeclaredDiscipline(parameter) is null => parameter,
+            IQualifiedType { Ownership: OwnershipKind.Owned } owned => UnconstrainedStorage(owned.ReferentType),
+            SpreadType spread => UnconstrainedStorage(spread.Operand),
+            UnionType union => union.Constituents.Select(UnconstrainedStorage).FirstOrDefault(found => found is not null),
+            ITupleType tuple => tuple.ElementTypes.Select(UnconstrainedStorage).FirstOrDefault(found => found is not null),
+            _ when Indexability.ArrayElement(storage) is { } element => UnconstrainedStorage(element),
+            _ => null,
+        };
     }
 
-    internal static SubstructuralDiscipline? Constrained(TypeParameter parameter)
+    internal static (SubstructuralDiscipline Held, string Reason)? FieldRefusal(SubstructuralDiscipline container, IMistType type)
     {
-        var owned = false;
+        // A broad discipline bound can only strengthen to linear. Across a union, tuple or owning array,
+        // any such strengthening either leaves the aggregate unchanged or makes it linear.
+        return refusal(admitLinearArgument: false) ?? refusal(admitLinearArgument: true);
 
-        foreach(var constraint in parameter.ConstraintsList)
+        (SubstructuralDiscipline, string)? refusal(bool admitLinearArgument)
         {
-            switch((constraint as KeywordConstraint)?.Kind)
-            {
-                case TypeParameterConstraintKind.Linear:
-                    return SubstructuralDiscipline.Linear;
-                case TypeParameterConstraintKind.Affine:
-                    return SubstructuralDiscipline.Affine;
-                case TypeParameterConstraintKind.Relevant:
-                    return SubstructuralDiscipline.Relevant;
-                case TypeParameterConstraintKind.Owned:
-                    owned = true;
-                    break;
-            }
+            var held = OwnedTypes.DisciplineOf(type, admitLinearArgument);
+            return Reason(container, held, OwnedTypes.UndroppedTuple(type, admitLinearArgument)) is { } reason ? (held, reason) : null;
         }
-
-        return owned ? SubstructuralDiscipline.None : null;
     }
 
     internal static string Display(SubstructuralDiscipline discipline)

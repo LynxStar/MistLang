@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -109,17 +110,41 @@ internal sealed class SlotAnchors : IDisposable
 
         foreach(var field in new StructFlattener(diagnostics).Flatten(definition).Fields.Where(field => !field.Field.Modifiers.IsStatic))
         {
-            if(Unaliased(field.Type) is not ConstructedType { Definition: StructType inner } closing
-                || Own(inner) is not { Count: > 0 } slots
-                || !slots.Any(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)))
+            if(NestedCarriers(field.Type, type) is { } carriers)
             {
-                continue;
+                yield return (IdentifierSpelling.Of(field.Name), carriers);
             }
-
-            yield return (IdentifierSpelling.Of(field.Name), [.. slots.Select(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)
-                ? TargetParameter(parameter)
-                : Carrier(slot, SlotRoutes.Argument(closing, slot) ?? slot))]);
         }
+    }
+
+    public static IEnumerable<(Property Property, IReadOnlyList<string> Carriers)> NestedProperties(MemberType type)
+    {
+        if(type is not StructType definition)
+        {
+            yield break;
+        }
+
+        foreach(var property in definition.PropertiesList.Where(property => property is { HasBackingStorage: true, Modifiers.IsStatic: false, Modifiers.IsIntrinsic: false }))
+        {
+            if(NestedCarriers(property.Type, type) is { } carriers)
+            {
+                yield return (property, carriers);
+            }
+        }
+    }
+
+    private static IReadOnlyList<string>? NestedCarriers(IMistType stored, MemberType type)
+    {
+        if(Unaliased(stored) is not ConstructedType { Definition: StructType inner } closing
+            || Own(inner) is not { Count: > 0 } slots
+            || !slots.Any(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)))
+        {
+            return null;
+        }
+
+        return [.. slots.Select(slot => SlotRoutes.Argument(closing, slot) is TypeParameter parameter && OwnedBy(parameter, type)
+            ? TargetParameter(parameter)
+            : Carrier(slot, SlotRoutes.Argument(closing, slot) ?? slot))];
     }
 
     private static bool OwnedBy(TypeParameter parameter, MemberType type)

@@ -202,6 +202,23 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
+    public void ReEncodingAStructReEncodesTheStorageOfEachAutoPropertyHoldingAClosingOverItsOwnSlotAndNoOther()
+    {
+        var outer = Outer(out var m);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        outer.PropertiesList.Add(new Property("Held", slots.Closed(cell, m), modifiers) { DeclaringType = outer, Getter = new PropertyAccessor { IsAuto = true } });
+        outer.PropertiesList.Add(new Property("Fixed", slots.Closed(cell, slots.Literal(7)), modifiers) { DeclaringType = outer, Getter = new PropertyAccessor { IsAuto = true } });
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = TypeBody(outer);
+
+        Assert.Contains("Outer<TMǀ>.ǀBackingHeld(ref target) = ǀBackingHeld(ref copy).ǀAs<TMǀ>();", lines);
+        Assert.Contains("[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<Held>k__BackingField\")]", lines);
+        Assert.Contains(lines, line => line.StartsWith("private static extern ref ", StringComparison.Ordinal) && line.EndsWith(" ǀBackingHeld(ref Outer<TM> target);", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("Fixed>k__BackingField", StringComparison.Ordinal) || line.Contains("ǀBackingFixed", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ASlotReadThroughAValueIsSpelledAsThatValuesCSharpTypeSpellsTheField()
     {
         var refinements = new SlotRefinements();

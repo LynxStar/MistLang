@@ -93,7 +93,9 @@ internal static class ValueRouteEmitter
         var self = TypeEmitter.EmitTypeName(type);
         var target = SlotAnchors.Retargeted(type);
         var parameters = string.Join(", ", own.Select(SlotAnchors.TargetParameter));
-        var unsafeType = "System.Runtime.CompilerServices.Unsafe";
+        var services = "System.Runtime.CompilerServices";
+        var unsafeType = $"{services}.Unsafe";
+        var properties = SlotAnchors.NestedProperties(type).ToList();
 
         writer.WriteLine($"public readonly {target} {SlotAnchors.Reencode}<{parameters}>()");
 
@@ -117,7 +119,22 @@ internal static class ValueRouteEmitter
                 writer.WriteLine($"{unsafeType}.AsRef(in target.{field}) = this.{field}.{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>();");
             }
 
+            foreach(var (property, carriers) in properties)
+            {
+                var reencoded = $"{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>()";
+
+                writer.WriteLine(BackingStorage.DeclaredField(property) is { } field
+                    ? $"{unsafeType}.AsRef(in target.{field}) = this.{field}.{reencoded};"
+                    : $"{target}.{Backing(property)}(ref target) = {Backing(property)}(ref copy).{reencoded};");
+            }
+
             writer.WriteLine("return target;");
+        }
+
+        foreach(var (property, _) in properties.Where(entry => BackingStorage.DeclaredField(entry.Property) is null))
+        {
+            writer.WriteLine($"[{services}.UnsafeAccessor({services}.UnsafeAccessorKind.Field, Name = \"<{property.Name}>k__BackingField\")]");
+            writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(property.Type)} {Backing(property)}(ref {self} target);");
         }
 
         var canonical = SlotAnchors.Canonical(type);
@@ -128,6 +145,11 @@ internal static class ValueRouteEmitter
         writer.WriteLine($"public static implicit operator {self}({canonical} value) => value.{SlotAnchors.Reencode}<{ownNames}>();");
 
         return true;
+    }
+
+    private static string Backing(Property property)
+    {
+        return $"{SlotAnchors.Stored}Backing{property.Name}";
     }
 
     private static IEnumerable<ConstructedType> Answered(MemberType type)

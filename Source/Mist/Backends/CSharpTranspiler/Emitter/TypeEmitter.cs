@@ -548,7 +548,7 @@ internal static class TypeEmitter
             bases.Add(slotBase);
         }
 
-        if(SlotAnchors.Viewed(type))
+        if(SlotAnchors.DeclaresView(type))
         {
             bases.Add(SlotAnchors.ViewDeclared(type));
         }

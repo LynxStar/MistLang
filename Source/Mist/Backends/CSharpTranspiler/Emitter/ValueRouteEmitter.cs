@@ -149,7 +149,7 @@ internal static class ValueRouteEmitter
 
     public static void EmitView(MemberType type, string accessibility, CSharpWriter writer)
     {
-        if(!SlotAnchors.Viewed(type))
+        if(!SlotAnchors.DeclaresView(type))
         {
             return;
         }

@@ -72,7 +72,7 @@ public sealed class ValueRouteEmissionTests
 
         var lines = TypeBody(span);
 
-        Assert.Contains("public struct FixedSpan<TLength>", lines);
+        Assert.Contains("public struct FixedSpan<TLength> : FixedSpanǀ", lines);
         Assert.Contains("where TLength : IConstIntegral", lines);
         Assert.Contains("public readonly int __Length\u01C0;", lines);
         Assert.Contains("public readonly int __Length => unchecked((int)(__Length\u01C0 + (int)TLength.Value));", lines);

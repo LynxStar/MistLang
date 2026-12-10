@@ -514,6 +514,22 @@ internal static class TypeNameEmitter
         return spelled;
     }
 
+    public static string EmitView(ConstructedType closing)
+    {
+        var args = new List<string>();
+
+        for(var ordinal = 0; ordinal < closing.TypeArguments.Count; ordinal++)
+        {
+            if(!IsValueRouted(closing.Definition, ordinal))
+            {
+                args.Add(EmitArgument(closing.Definition, ordinal, closing.TypeArguments[ordinal]));
+            }
+        }
+
+        var name = SlotAnchors.ViewName((MemberType)closing.Definition);
+        return Qualify(closing.Definition, args.Count == 0 ? name : $"{name}<{string.Join(", ", args)}>");
+    }
+
     private static bool IsValueRouted(IMistType definition, int ordinal)
     {
         return definition is IHasTypeParameters generic

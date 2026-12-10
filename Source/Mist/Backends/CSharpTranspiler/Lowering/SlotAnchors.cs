@@ -26,9 +26,6 @@ internal sealed class SlotAnchors : IDisposable
     [ThreadStatic]
     private static SlotAnchors? current;
 
-    [ThreadStatic]
-    private static bool asDeclared;
-
     private readonly HashSet<string> declared;
     private readonly SortedDictionary<string, (DependentKind Kind, object Value)> needed = new(StringComparer.Ordinal);
     private readonly SlotAnchors? previous;
@@ -50,26 +47,39 @@ internal sealed class SlotAnchors : IDisposable
         current = previous;
     }
 
-    public static IDisposable AsDeclared()
-    {
-        var outer = asDeclared;
-        asDeclared = true;
-        return new Restore(() => asDeclared = outer);
-    }
-
-    private sealed class Restore(Action restore) : IDisposable
-    {
-        public void Dispose()
-        {
-            restore();
-        }
-    }
-
     public const string Reencode = "\u01C0As";
 
     public static IReadOnlyList<TypeParameter> Own(MemberType type)
     {
         return type is StructType ? [.. type.TypeParametersList.Where(SlotRoutes.IsAnchored)] : [];
+    }
+
+    public static bool Viewed(MemberType type)
+    {
+        return type is StructType { DeclaringType: null, IsRef: false, BaseType: null } && Own(type) is { Count: > 0 } own
+            && own.Count == SlotRoutes.ValueRouted(type).Count;
+    }
+
+    public static string ViewName(MemberType type)
+    {
+        return $"{TypeEmitter.CleanName(type)}{Stored}";
+    }
+
+    public static IReadOnlyList<TypeParameter> Ordinary(MemberType type)
+    {
+        return [.. TypeEmitter.Parameters(type).Where(parameter => !SlotRoutes.IsAnchored(parameter) || !ReferenceEquals(parameter.DeclaringType, type))];
+    }
+
+    public static string ViewDeclared(MemberType type)
+    {
+        var ordinary = Ordinary(type);
+        return ordinary.Count == 0 ? ViewName(type) : $"{ViewName(type)}<{string.Join(", ", ordinary.Select(DependentCarrierNames.Parameter))}>";
+    }
+
+    public static IReadOnlyList<string> Carriers(ConstructedType closing)
+    {
+        var whole = Whole(closing);
+        return [.. Own((MemberType)closing.Definition).Select(slot => whole ? Canonical(slot) : Carrier(slot, SlotRoutes.Argument(closing, slot) ?? slot))];
     }
 
     public static string TargetParameter(TypeParameter slot)
@@ -175,9 +185,6 @@ internal sealed class SlotAnchors : IDisposable
                 Need(name, kind, lifted.Value);
                 return name;
 
-            case TypeParameter { IsDependent: true } parameter when SlotRoutes.IsAnchored(parameter) && asDeclared:
-                return Canonical(slot);
-
             case TypeParameter { IsDependent: true } parameter when !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter):
                 return DependentCarrierNames.Parameter(parameter);
 
@@ -207,8 +214,7 @@ internal sealed class SlotAnchors : IDisposable
     {
         return argument switch
         {
-            TypeParameter { IsDependent: true } parameter when SlotRoutes.IsAnchored(parameter) => asDeclared,
-            TypeParameter { IsDependent: true } parameter => SlotRoutes.IsValueRouted(parameter),
+            TypeParameter { IsDependent: true } parameter => SlotRoutes.IsValueRouted(parameter) && !SlotRoutes.IsAnchored(parameter),
             CapturedValue { Capture.Initializer: MemberAccessExpression access } when InstanceSlotReads.Through(access) is var (closing, read) =>
                 SlotRoutes.IsValueRouted(read) && (!SlotRoutes.IsAnchored(read) || SpelledWhole(closing.TypeArguments[read.Ordinal])),
             _ => false,

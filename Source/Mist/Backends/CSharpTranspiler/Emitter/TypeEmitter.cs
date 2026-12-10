@@ -433,6 +433,7 @@ internal static class TypeEmitter
         }
 
         SlotBaseEmitter.EmitDeclaration(type, accessibility, writer, diagnostics);
+        ValueRouteEmitter.EmitView(type, accessibility, writer);
     }
 
     public static IDisposable? Substituting(IReadOnlyList<ConstructedType>? path)
@@ -545,6 +546,11 @@ internal static class TypeEmitter
         if(SlotBaseEmitter.Base(type) is { } slotBase)
         {
             bases.Add(slotBase);
+        }
+
+        if(SlotAnchors.Viewed(type))
+        {
+            bases.Add(SlotAnchors.ViewDeclared(type));
         }
 
         return bases.Count > 0 ? $" : {string.Join(", ", bases.Distinct(StringComparer.Ordinal))}" : "";

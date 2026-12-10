@@ -112,7 +112,7 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
-        writer.Append($"{narrowed} is {tested} {bound}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
     private static string? Accessor(AsExpression asExpression)
@@ -157,10 +157,8 @@ internal static partial class BodyEmitter
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(SlotAnchors.Reencoding(value.Type, slot) is { } anchors)
+        if(EmitReencoded(value, slot, writer, diagnostics))
         {
-            EmitSubExpression(value, PostfixPrecedence, writer, diagnostics);
-            writer.Append($".{SlotAnchors.Reencode}<{string.Join(", ", anchors)}>()");
             return;
         }
 

@@ -147,6 +147,35 @@ internal static class ValueRouteEmitter
         return true;
     }
 
+    public static void EmitView(MemberType type, string accessibility, CSharpWriter writer)
+    {
+        if(!SlotAnchors.Viewed(type))
+        {
+            return;
+        }
+
+        var own = SlotAnchors.Own(type);
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"{accessibility}interface {SlotAnchors.ViewDeclared(type)}");
+        ConstraintEmitter.Emit(SlotAnchors.Ordinary(type), writer);
+
+        using(writer.Block())
+        {
+            foreach(var slot in own)
+            {
+                writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}");
+            }
+
+            writer.WriteLine($"{SlotAnchors.Retargeted(type)} {SlotAnchors.Reencode}<{string.Join(", ", own.Select(SlotAnchors.TargetParameter))}>()");
+
+            for(var i = 0; i < own.Count; i++)
+            {
+                writer.WriteLine($"    where {SlotAnchors.TargetParameter(own[i])} : {DependentCarrierNames.Witness(own[i].Domain!)}{(i == own.Count - 1 ? ";" : "")}");
+            }
+        }
+    }
+
     private static string Backing(Property property)
     {
         return $"{SlotAnchors.Stored}Backing{property.Name}";

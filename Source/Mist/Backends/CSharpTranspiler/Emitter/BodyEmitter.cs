@@ -1232,7 +1232,12 @@ internal static partial class BodyEmitter
             case CoalesceExpression coalesce:
                 EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
                 writer.Append(" ?? ");
-                EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
+
+                if(!EmitReencoded(coalesce.Right, Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type, writer, diagnostics))
+                {
+                    EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
+                }
+
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
@@ -2300,6 +2305,9 @@ internal static partial class BodyEmitter
                 EmitPattern(negated.Operand, NegationPrecedence, hoisted: null, writer, diagnostics);
                 break;
 
+            case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction:
                 EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
                     EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
@@ -2360,6 +2368,11 @@ internal static partial class BodyEmitter
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
             writer.Append("(null or Standard.Void)");
+            return;
+        }
+
+        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics))
+        {
             return;
         }
 
@@ -2561,6 +2574,11 @@ internal static partial class BodyEmitter
         if(property.NarrowedType is UnknownType && property.Subpatterns.Count > 0)
         {
             EmitUnknownPropertyPattern(property, hoisted, writer, diagnostics);
+            return;
+        }
+
+        if(EmitViewedProperty(property, hoisted, writer, diagnostics))
+        {
             return;
         }
 
@@ -2826,7 +2844,10 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(member)} = ");
             }
 
-            EmitExpression(assignment.Value, writer, diagnostics);
+            if(assignment.MemberName is null || !EmitReencoded(assignment.Value, assignment.TargetType, writer, diagnostics))
+            {
+                EmitExpression(assignment.Value, writer, diagnostics);
+            }
         });
 
         writer.Append(" }");

@@ -10,7 +10,9 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
@@ -107,7 +109,7 @@ public sealed class SlotAnchorEmissionTests
 
         var lines = TypeBody(cell);
 
-        Assert.Contains("public struct Cell<TN>", lines);
+        Assert.Contains("public struct Cell<TN> : Cellǀ", lines);
         Assert.Contains("where TN : IConstIntegral", lines);
         Assert.Contains("public readonly int __Nǀ;", lines);
         Assert.Contains("public readonly int __N => unchecked((int)(__Nǀ + (int)TN.Value));", lines);
@@ -235,21 +237,101 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
-    public void AStructsOwnSlotIsSpelledWithTheWholeDomainCarrierWhereAnAbstractDeclaresTheSignature()
+    public void AnAbstractsMemberThatMentionsAClosingOverItsOwnSlotIsImplementedAtTheCarrierTheInterfaceSpellsAndThePropertyIsBridged()
     {
-        var outer = Outer(out var m);
-        using var routes = SlotRoutes.Enter([n, m]);
-        using var anchors = SlotAnchors.Enter([]);
-
-        Assert.Equal("TM", SlotAnchors.Carrier(n, m));
-
-        using(SlotAnchors.AsDeclared())
+        var getting = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IGet<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        getting.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(getting);
+        var slot = getting.TypeParametersList[0];
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        getting.MethodsList.Add(new Method("Get", slots.Closed(cell, slot), [], modifiers) { DeclaringType = getting, Scope = getting.Scope });
+        getting.PropertiesList.Add(new Property("C", slots.Closed(cell, slot), modifiers) { DeclaringType = getting, Getter = new PropertyAccessor() });
+        var holder = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Holder<>"), "M", slots.Int);
+        holder.Modifiers = modifiers;
+        TypeParameterDomainResolver.ProjectValues(holder);
+        var m = holder.TypeParametersList[0];
+        holder.BaseAbstractTypes.Add(slots.Closed(getting, m));
+        holder.MethodsList.Add(new Method("Get", slots.Closed(cell, m), [], modifiers)
         {
-            Assert.Equal("Anchor_Integral_Min_Max", SlotAnchors.Carrier(n, m));
-        }
+            DeclaringType = holder,
+            Scope = holder.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(new DefaultExpression(HandBuiltModel.Node(), slots.Closed(cell, m)), slots.Closed(cell, m))),
+        });
+        holder.PropertiesList.Add(new Property("C", slots.Closed(cell, m), modifiers) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true } });
+        using var routes = SlotRoutes.Enter([n, slot]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
 
-        Assert.Equal("TM", SlotAnchors.Carrier(n, m));
-        Assert.NotNull(outer);
+        var declared = TypeBody(getting);
+        var lines = TypeBody(holder);
+
+        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Get(int __N);", declared);
+        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Probe.IGet.Get(int __N)", lines);
+        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Probe.IGet.C { get => this.C; }", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("Probe.Cell<TM> Probe.IGet.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheStructImplementsAnInterfaceEveryRefinementSharesThatReadsTheSlotAndReEncodes()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = TypeBody(cell);
+
+        Assert.Contains("public interface Cellǀ", lines);
+        Assert.Contains("int __N { get; }", lines);
+        Assert.Contains("Cell<TNǀ> ǀAs<TNǀ>()", lines);
+        Assert.Contains("where TNǀ : IConstIntegral;", lines);
+    }
+
+    [Fact]
+    public void ATestAgainstAClosingHeldAtAnotherRefinementChecksTheSlotAndBindsTheValueReEncoded()
+    {
+        var refinements = new SlotRefinements();
+        var range = slots.Closed(cell, Argument("11 to 29", refinements));
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(refinements);
+
+        Assert.Equal(
+            "(a is { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b))",
+            Emit(Is(slots, HandBuiltRefinements.Local(range, "a"), Tested(fifteen, "b"))));
+        Assert.Equal(
+            "(o is Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b))",
+            Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), Tested(fifteen, "b"))));
+        Assert.Equal("a is { __N: 15 }", Emit(Is(slots, HandBuiltRefinements.Local(range, "a"), Tested(fifteen, null))));
+        Assert.Equal(
+            "c is Probe.Cell<Const_15> { __N: 15 } b",
+            Emit(Is(slots, HandBuiltRefinements.Local(fifteen, "c"), Tested(fifteen, "b"))));
+    }
+
+    [Fact]
+    public void WhatIsConjoinedAfterATestOnABoxedValueReadsTheValueReEncoded()
+    {
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var tested = new ConjunctionPattern(HandBuiltModel.Node(), fifteen, [Tested(fifteen, "b"), new PropertyPattern(HandBuiltModel.Node(), fifteen, [])]);
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Equal(
+            "(o is Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b) && (b is { }))",
+            Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), tested)));
+    }
+
+    [Fact]
+    public void AValueEnteringAnOptionalOrTheRightOfACoalesceAtAnotherRefinementIsReEncoded()
+    {
+        var refinements = new SlotRefinements();
+        var range = slots.Closed(cell, Argument("11 to 29", refinements));
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([range, slots.Refinements.Built.Type("Void")]);
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(refinements);
+
+        Assert.Equal(
+            ["Probe.Cell<Anchor_Integral_11_29>? r = c.ǀAs<Anchor_Integral_11_29>();"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("r", optional), HandBuiltRefinements.Local(fifteen, "c"))));
+        Assert.Equal(
+            "a ?? c.ǀAs<Anchor_Integral_11_29>()",
+            Emit(new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "a"), HandBuiltRefinements.Local(fifteen, "c"), range)));
     }
 
     [Fact]

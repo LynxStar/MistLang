@@ -216,9 +216,58 @@ internal static class AbstractDispatch
                 Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics);
                 written = true;
             }
+
+            foreach(var bridge in valueRouted ? definition.PropertiesList.Select(property => Bridged(concrete, spelled, property, fillers)).OfType<string>() : [])
+            {
+                writer.WriteLine(bridge);
+                written = true;
+            }
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// A property whose type the interface spells at the abstract's own slot, where the answering property spells it at
+    /// the type's: a struct closing is a C# type per refinement, so the two differ, and the explicit implementation
+    /// converts between them.
+    /// </summary>
+    private static string? Bridged(ConcreteType owner, string spelled, Property slot, List<ConformanceAnalyzer.Filler> fillers)
+    {
+        if(slot.Modifiers.IsStatic
+            || owner.ConformancesList.Exists(conformance => conformance.Mappings.OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Target, slot)))
+            || fillers.Find(filler => filler.Property is { } property && property.Name == slot.Name) is not { Property: { } answer } found)
+        {
+            return null;
+        }
+
+        var declared = TypeNameEmitter.Emit(slot.Type);
+        string held;
+
+        using(TypeNameEmitter.Substituting(found.Substitution))
+        {
+            held = TypeNameEmitter.Emit(answer.Type);
+        }
+
+        if(declared == held)
+        {
+            return null;
+        }
+
+        var name = IdentifierSpelling.Of(slot.Name);
+        var accessors = new List<string>(2);
+
+        if(slot.Getter is not null)
+        {
+            accessors.Add($"get => this.{name};");
+        }
+
+        if(slot.Setter is not null)
+        {
+            accessors.Add($"set => this.{name} = value;");
+        }
+
+        return $"{declared} {spelled}.{name} {{ {string.Join(" ", accessors)} }}";
     }
 
     public static bool Dispatches(ConcreteType type, MethodMapping mapping)
@@ -274,8 +323,7 @@ internal static class AbstractDispatch
         List<string> keptAt;
         List<string> constraints;
 
-        using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(answers[0].Closing)))
-        using(AbstractClosingEmitter.Slots(member.DeclaringType).Count > 0 ? SlotAnchors.AsDeclared() : null)
+        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), [.. AbstractClosingEmitter.Slots(member.DeclaringType)])))
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
             keptAt = kept.ConvertAll(TypeNameEmitter.Emit);

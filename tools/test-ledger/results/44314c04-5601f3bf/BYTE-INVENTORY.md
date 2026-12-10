@@ -14,16 +14,16 @@ MIST-2497 cap: 8,388,608 cumulative unique new evidence Git blob bytes across al
 | tools/test-ledger/reference_collect.py | 2819 |
 | tools/test-ledger/reference_size.py | 1843 |
 | tools/test-ledger/results/44314c04-5601f3bf/COMMANDS.md | 7051 |
-| tools/test-ledger/results/44314c04-5601f3bf/REPORT.md | 17721 |
+| tools/test-ledger/results/44314c04-5601f3bf/REPORT.md | 18387 |
 | tools/test-ledger/results/44314c04-5601f3bf/analysis.json.gz | 722902 |
 | tools/test-ledger/results/44314c04-5601f3bf/identities.json.gz | 781216 |
 | tools/test-ledger/results/44314c04-5601f3bf/identity-cases.json.gz | 42998 |
 | tools/test-ledger/results/44314c04-5601f3bf/identity-controls-initial.json.gz | 1275 |
 | tools/test-ledger/results/44314c04-5601f3bf/identity-controls.json | 8661 |
-| tools/test-ledger/results/44314c04-5601f3bf/manifest.json | 23303 |
+| tools/test-ledger/results/44314c04-5601f3bf/manifest.json | 24757 |
 | tools/test-ledger/results/44314c04-5601f3bf/restored-cases.json.gz | 41878 |
 | tools/test-ledger/results/44314c04-5601f3bf/source-audit.json.gz | 89604 |
 | tools/test-ledger/results/44314c04-5601f3bf/BYTE-INVENTORY.md | 2139 |
 
-Current new file bytes: **1,778,867**.
+Current new file bytes: **1,780,987**.
 Exact cumulative Git result and checkpoint are recorded in the Session completion evidence. No storage blocker or inherited exception applies.

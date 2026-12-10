@@ -597,7 +597,39 @@
     "sourceSites": "80/80 observed in 17 unchanged files",
     "pythonSyntax": "reference scripts parse with ast.parse",
     "diffCheck": "git diff --check passes; Source/Test and Storm diffs empty",
-    "gitReadback": "required after local checkpoint; exact outputs recorded in completion report",
-    "sourceOnlyValidation": "temporary collector reapplication reproduced all patch hashes and restored originals, without rebuilding instrumented tests"
+    "gitReadback": {
+      "checkpoint": "3cf070c11f8cd55b6de780d737f4b2a8f31f912f",
+      "exit": 0,
+      "sourceHashesChecked": 17,
+      "sourceSites": 80,
+      "caseRows": 184,
+      "exactAnalysisRecomputation": true,
+      "rawInputsUsed": false,
+      "scriptAndProbeInputsMatchedGit": true,
+      "note": "Final checkpoint is checked again and recorded in the Session completion evidence."
+    },
+    "sourceOnlyValidation": "temporary collector reapplication reproduced all patch hashes and restored originals, without rebuilding instrumented tests",
+    "cumulativeAccounting": {
+      "checkpoint": "3cf070c11f8cd55b6de780d737f4b2a8f31f912f",
+      "base": "44314c04628c6b68864c4110b6f78a50319fc22d",
+      "uniqueBlobBytes": 1778867,
+      "budgetBytes": 8388608,
+      "withinBudget": true,
+      "note": "Cumulative final accounting includes this metadata update and is reported in Session evidence."
+    }
+  },
+  "concurrentDestinationObservation": {
+    "originMain": "8a89aad2e6a8930ae2906d99775766b01ceb48c6",
+    "selectedDirectCallFilesChanged": false,
+    "stormGitlinkChanged": false,
+    "changedPaths": [
+      "Test/Mist.Tests/Backend/AnonymousEqualityLoweringTests.cs",
+      "Test/Mist.Tests/Construction/CloneRenamingRepeatedBindingTests.cs",
+      "Test/Mist.Tests/ProgramAnalysis/CloneRefusalMemberAttributionTests.cs",
+      "Test/Mist.Tests/ProgramAnalysis/UnknownEnclosingClosureDecisionTests.cs",
+      "Test/Mist.Tests/Semantics/CommonTypeConstraintDecisionTests.cs",
+      "Test/Mist.Tests/Semantics/NestedOverloadSignatureTests.cs"
+    ],
+    "action": "No merge/publication in implementation; accepted measurements remain scoped to their captured source/population."
   }
 }

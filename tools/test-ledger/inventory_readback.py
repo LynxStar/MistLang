@@ -16,7 +16,7 @@ parser.add_argument('bundle')
 args = parser.parse_args()
 checkpoint = subprocess.check_output(['git', 'rev-parse', args.checkpoint], text=True).strip()
 paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', checkpoint, 'tools/test-ledger'], text=True).splitlines()
-paths = [p for p in paths if p.startswith(args.bundle + '/') or Path(p).name.startswith(('inventory_', 'profile_')) or '/inventory-probe/' in p]
+paths = [p for p in paths if p.startswith(args.bundle + '/') or Path(p).name.startswith(('inventory_', 'profile_')) or '/inventory-probe/' in p or p == 'tools/test-ledger/failures.py']
 records = []
 with tempfile.TemporaryDirectory(prefix='mist2467-readback-') as temporary:
     scratch = Path(temporary)
@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory(prefix='mist2467-readback-') as temporary:
                 assert all(validation[k] for k in ('counter_matches', 'all_definitions_resolve', 'exact_result_attributes', 'exact_definition_nodes', 'outcomes_match'))
         validations[name] = {'totals': totals, 'cases': sum(len(a['results']) for p in probe['attempts'] for a in p['assemblies'])}
     nested = (bundle / 'nested-transcript.json').read_bytes()
-    subprocess.run([sys.executable, str(scratch / 'tools/test-ledger/inventory_probes.py'), 'nested', str(bundle)], check=True, stdout=subprocess.DEVNULL)
+    (scratch / 'TestResults').mkdir()
+    subprocess.run([sys.executable, str(scratch / 'tools/test-ledger/inventory_probes.py'), 'nested', str(bundle)], check=True, stdout=subprocess.DEVNULL, cwd=scratch)
     assert nested == (bundle / 'nested-transcript.json').read_bytes()
 print(json.dumps({'checkpoint': checkpoint, 'unchanged_accepted_scripts': True, 'source_hashes_checked': len(source),
                   'exact_inventory_recomputation': True, 'probes': validations, 'files': records}, indent=2))

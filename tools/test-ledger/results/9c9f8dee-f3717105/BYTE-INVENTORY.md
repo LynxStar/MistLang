@@ -8,7 +8,7 @@ MIST-2467 cumulative cap: 8,388,608 bytes. Accepted MIST-2459 inputs are referen
 | tools/test-ledger/inventory-probe/InventoryProbe.csproj | 571 |
 | tools/test-ledger/inventory-probe/Program.cs | 7905 |
 | tools/test-ledger/inventory_probes.py | 6781 |
-| tools/test-ledger/inventory_readback.py | 4059 |
+| tools/test-ledger/inventory_readback.py | 4150 |
 | tools/test-ledger/inventory_recompute.py | 13312 |
 | tools/test-ledger/inventory_size.py | 1859 |
 | tools/test-ledger/results/9c9f8dee-f3717105/ANALYZERS.md | 11076 |
@@ -26,5 +26,5 @@ MIST-2467 cumulative cap: 8,388,608 bytes. Accepted MIST-2459 inputs are referen
 | tools/test-ledger/results/9c9f8dee-f3717105/verification.json | 9778 |
 | tools/test-ledger/results/9c9f8dee-f3717105/BYTE-INVENTORY.md | 2091 |
 
-Current new file bytes: **6,384,670**.
+Current new file bytes: **6,384,761**.
 All raw TRX, stdout, build logs and unabridged environment/process observations remain ignored scratch; they are excluded from Git. No uploads or storage exception are used.

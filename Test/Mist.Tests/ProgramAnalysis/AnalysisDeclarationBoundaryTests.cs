@@ -48,6 +48,7 @@ public sealed class AnalysisDeclarationBoundaryTests
         Assert.True(boundary.Contains(Finding(newtypeFile, 18, 5)));
         Assert.False(boundary.Contains(Finding(sourceFile, 6, 5)));
         Assert.False(boundary.Contains(Finding(newtypeFile, 5, 6)));
+        Assert.False(boundary.Contains(Finding(newtypeFile, 18, 4)));
         Assert.False(boundary.Contains(Finding(new SourceText("other.mist", newtypeFile.Contents), 0, 24)));
         Assert.False(boundary.Contains(Finding(new SourceText("newtype.mist", "type Jaguar = new Lion; "), 0, 24)));
     }

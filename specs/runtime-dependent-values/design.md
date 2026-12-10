@@ -938,10 +938,17 @@ parameter, as `ArrayPool<Ring<N>>` inside a value-routed `Box<N>` is one
 `Box<N>`, a `Ring<N>` read from a `List<Ring<N>>` is `Ring<N> | void` even in a
 program that closes `Box` only with literals. Whether a program compiles then
 never depends on code elsewhere that makes the backend route a type. Only a
-closing whose slots are all literals comes back as `T`. A struct closing is
-its own C# type for each refinement, so a CLR generic hands back only a value
-of that refinement or a zeroed one, which the anchor makes valid; it needs no
-check.
+closing whose slots are all literals comes back as `T`. A struct closing
+written with a capture or a refinement is its own C# type for each refinement,
+so a CLR generic hands back only a value of that refinement or a zeroed one,
+which the anchor makes valid; it needs no check. A struct closing written with
+a dependent parameter is not: inside a value-routed `Box<N>`,
+`ArrayPool<Cell<N>>` is one pool for every `N`, and a cell another `Box`
+returned is the same C# type. It comes back as `T | void`, like a class
+closing, and narrowing it to `T` checks that its slot holds `N`'s value. The
+owner ruled on 2026-12-10 that this too holds whatever the backend routes
+("Yes, always"), so inside a `Box<N>` closed only with literals,
+`Cell<N> c = cells[0];` is refused until it is narrowed.
 
 ```mist
 var rings = new List<Ring<n>>();
@@ -958,7 +965,7 @@ rented[0] is Ring<n>                // false: null, or a ring outside n's refine
 
 var cells = new List<Cell<n>>();
 cells.Add(new Cell<n>());
-Cell<n> first = cells[0];           // a Cell<n>: a struct closing needs no check
+Cell<n> first = cells[0];           // a Cell<n>: a capture's struct closing needs no check
 ```
 
 A literal closing is unaffected: `List<Cell<5>>` hands back a `Cell<5>`, since

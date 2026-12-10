@@ -14,8 +14,8 @@ MIST-2467 cumulative cap: 8,388,608 bytes. Accepted MIST-2459 inputs are referen
 | tools/test-ledger/results/9c9f8dee-f3717105/ANALYZERS.md | 11076 |
 | tools/test-ledger/results/9c9f8dee-f3717105/COMMANDS.md | 9122 |
 | tools/test-ledger/results/9c9f8dee-f3717105/FAMILIES.md | 3139 |
-| tools/test-ledger/results/9c9f8dee-f3717105/NATIVE-OBSERVATIONS.md | 10193 |
-| tools/test-ledger/results/9c9f8dee-f3717105/REPORT.md | 16203 |
+| tools/test-ledger/results/9c9f8dee-f3717105/NATIVE-OBSERVATIONS.md | 10355 |
+| tools/test-ledger/results/9c9f8dee-f3717105/REPORT.md | 16524 |
 | tools/test-ledger/results/9c9f8dee-f3717105/graph-control.json.gz | 3713 |
 | tools/test-ledger/results/9c9f8dee-f3717105/inventory.json.gz | 3052010 |
 | tools/test-ledger/results/9c9f8dee-f3717105/main-delta.json.gz | 2833 |
@@ -23,8 +23,8 @@ MIST-2467 cumulative cap: 8,388,608 bytes. Accepted MIST-2459 inputs are referen
 | tools/test-ledger/results/9c9f8dee-f3717105/roslyn-probe.json.gz | 43429 |
 | tools/test-ledger/results/9c9f8dee-f3717105/source-index.json.gz | 3179650 |
 | tools/test-ledger/results/9c9f8dee-f3717105/survey-probe.json.gz | 1986 |
-| tools/test-ledger/results/9c9f8dee-f3717105/verification.json | 9003 |
+| tools/test-ledger/results/9c9f8dee-f3717105/verification.json | 9778 |
 | tools/test-ledger/results/9c9f8dee-f3717105/BYTE-INVENTORY.md | 2091 |
 
-Current new file bytes: **6,383,412**.
+Current new file bytes: **6,384,670**.
 All raw TRX, stdout, build logs and unabridged environment/process observations remain ignored scratch; they are excluded from Git. No uploads or storage exception are used.

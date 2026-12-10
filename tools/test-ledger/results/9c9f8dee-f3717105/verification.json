@@ -257,7 +257,11 @@
   "authority_limit": {
     "native_history_read": "403: This action requires the routine coordinator.",
     "scope_reference": "nineteen frozen native descriptions from MIST-2467",
-    "operator_clarification": "pending native question; not inferred"
+    "operator_clarification": {
+      "request_id": "mist_2467_native_history_authority",
+      "answer": "Use the 19 captured descriptions and proceed to independent review. The coordinator will reconcile the current scope histories on its next pass.",
+      "effect": "Captured descriptions are the authorized inventory reference; no native history read or lifecycle assessment is claimed."
+    }
   },
   "raw_retention": "ignored TestResults only; hashes are provenance, normalized inputs are durable evidence",
   "budget_bytes": 8388608,
@@ -265,7 +269,21 @@
     "python_syntax": "all inventory scripts AST parse successfully",
     "diff_check": "git diff --check exit 0",
     "source_test_restoration": "git diff --quiet e96cffad89ff93547eb76c90e9b298da4ede3c16 -- Source Test exit 0; submodule status clean",
-    "git_readback": "required after local commit; actual result in Session evidence",
-    "cumulative_accounting": "required after local commit; actual result in Session evidence"
+    "git_readback": {
+      "checkpoint": "b88585054190e8c3e08be593a854b9586dbe54b7",
+      "exit": 0,
+      "source_hashes_checked": 2751,
+      "exact_inventory_recomputation": true,
+      "accepted_scripts_unchanged": true,
+      "raw_files_used": false
+    },
+    "cumulative_accounting": {
+      "checkpoint": "b88585054190e8c3e08be593a854b9586dbe54b7",
+      "base": "e96cffad89ff93547eb76c90e9b298da4ede3c16",
+      "unique_blob_bytes": 6383412,
+      "budget_bytes": 8388608,
+      "within_budget": true,
+      "final_checkpoint": "Rechecked after prose-only authority update; final result in Session evidence."
+    }
   }
 }

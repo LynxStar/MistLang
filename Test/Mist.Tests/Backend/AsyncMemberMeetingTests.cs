@@ -290,7 +290,7 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Fact]
-    public void AbstractBridgeUsesTheInstanceEntryAndDirectCallsCanSupplyTheirOwnCell()
+    public void AbstractBridgeCopiesItsCellBackAndDirectCallsCanSupplyTheirOwnCell()
     {
         var (_, _, implementation) = WritingSlot();
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
@@ -301,7 +301,14 @@ public sealed class AsyncMemberMeetingTests
         var code = Result();
         Assert.Contains("Bump(new global::System.Runtime.CompilerServices.StrongBox<Meter>(this))", code);
         Assert.Contains("StrongBox<Meter> @this)", code);
-        Assert.Contains("void IBump.Bump() => this.Bump().GetAwaiter().GetResult();", code);
+        Assert.Contains("""
+            void IBump.Bump()
+            {
+                var __slotCell = new global::System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                Meter.Bump(__slotCell).GetAwaiter().GetResult();
+                this = __slotCell.Value;
+            }
+            """, code);
     }
 
     [Theory]

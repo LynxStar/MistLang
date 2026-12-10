@@ -985,6 +985,12 @@ before 8 e changes. The owner ruled this on 2026-12-10 ("Fall back (option
 1)"). It has a cost: whether `List<Cell<x>>` compiles depends on whether such a
 member exists elsewhere in the program.
 
+The same holds where a Mist generic method or type is instantiated with a tuple
+or a function type that holds the struct's closing. `Show<T>` called with
+`(new Cell<15>(), 1)` boxes the tuple inside its body as the C# type of
+`Cell<15>`, and a test there against `(Cell<Range>, int)` would miss what it
+matched before 8 e. The owner ruled this on 2026-12-10 too ("Fall back").
+
 **Containers and generics, decided 2026-11-21 ("Choose by value"), superseded
 the same day by *The refinement meaning* above.** An
 array or generic built from a run-time closing gets its C# type by value, as a

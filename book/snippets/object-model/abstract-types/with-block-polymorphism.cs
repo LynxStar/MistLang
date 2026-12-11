@@ -24,6 +24,8 @@ public class Sensor : Snippet.IDescribable
     }
 
     string Snippet.IDescribable.Describe() => this.GetReading();
+
+    protected string __conformance_536e69707065742e53656e736f72_0_0() => this.GetReading();
 }
 
 public class Actuator : Snippet.IDescribable
@@ -43,6 +45,8 @@ public class Actuator : Snippet.IDescribable
     }
 
     string Snippet.IDescribable.Describe() => this.GetStatus();
+
+    protected string __conformance_536e69707065742e4163747561746f72_0_0() => this.GetStatus();
 }
 
 public class Program

@@ -161,8 +161,9 @@ internal static class TypeEmitter
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
 
+        var reimplemented = type is ClassType implementingClass ? InheritedDefaultConformances.ReimplementedBy(implementingClass).ToList() : [];
         writer.WriteLine(
-            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{EmitBaseList(type, closedConstraints)}");
+            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}");
         ConstraintEmitter.Emit(Parameters(type), writer);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
@@ -379,6 +380,12 @@ internal static class TypeEmitter
             if(concrete is not null)
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is ClassType conformer)
+                {
+                    InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
+                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
+                }
+
                 AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
@@ -492,46 +499,6 @@ internal static class TypeEmitter
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
-    }
-
-    /// <summary>
-    /// The concrete base comes first because C# requires it to. Mist keeps the two apart --
-    /// <see cref="ConcreteType.BaseType"/> against <see cref="MemberType.BaseAbstractTypes"/> --
-    /// so the ordering does not depend on how the declaration was written.
-    /// </summary>
-    private static string EmitBaseList(MemberType type, IReadOnlyList<ConstructorWitness> closedConstraints)
-    {
-        var bases = new List<string>();
-
-        // A struct's base is flattened in, and naming it here would have C# read it as an
-        // interface for the struct to implement.
-        if(type is ConcreteType { BaseType: { } baseType } and not StructType)
-        {
-            bases.Add(TypeNameEmitter.Emit(baseType));
-        }
-
-        foreach(var abstractRef in SlotLift.Reached(type))
-        {
-            if(type is ConcreteType { DerivedCloneConformance: { } derived } concrete
-                && derived.FullyQualifiedName == abstractRef.FullyQualifiedName)
-            {
-                if(DerivedCloneEmitter.IsEmitted(concrete))
-                {
-                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
-                }
-
-                continue;
-            }
-
-            bases.Add(TypeNameEmitter.Emit(SlotLift.Base(abstractRef, type) ?? abstractRef));
-        }
-
-        foreach(var witness in closedConstraints)
-        {
-            bases.Add(ConstructorConstraintInterfaces.Closed(witness.Signature, witness.Factory, EmitTypeName(type)));
-        }
-
-        return bases.Count > 0 ? $" : {string.Join(", ", bases)}" : "";
     }
 
     /// <summary>

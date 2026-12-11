@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -93,6 +95,85 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Equal(matches ? 0 : 1, restated.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedDefaultClosingIsReimplementedOnlyForAMatchingMember(bool matches)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var parent = shape.Fragment.Abstract("IParent");
+        parent.BaseAbstractTypes.Add(shape.OfInt);
+        var first = shape.Fragment.Class("First");
+        first.BaseAbstractTypes.Add(parent);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = first;
+        _ = DeclarationFragments.Method(middle, "Pick", matches ? shape.Integer : shape.Text);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = middle;
+        derived.BaseAbstractTypes.Add(shape.OfText);
+
+        var reimplemented = InheritedDefaultConformances.ReimplementedBy(middle).ToList();
+
+        Assert.Equal(matches ? [shape.OfInt.FullyQualifiedName] : [], reimplemented.Select(closing => closing.FullyQualifiedName));
+        Assert.Empty(InheritedDefaultConformances.ReimplementedBy(derived));
+    }
+
+    [Fact]
+    public void ANewMemberReimplementsOnlyTheInheritedClosingWhereTheDefaultStillAnswers()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var other = shape.Fragment.Abstract("IOther");
+        _ = QualifiedFixture.Default(other, "Pick", shape.Integer);
+        _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+        shape.Concrete.BaseAbstractTypes.Add(other);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = shape.Concrete;
+        _ = DeclarationFragments.Method(derived, "Pick", shape.Integer);
+
+        Assert.Same(other, Assert.Single(InheritedDefaultConformances.ReimplementedBy(derived)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReimplementingADefaultPreservesOtherExplicitAnswers(bool qualified)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        _ = DeclarationFragments.Method(shape.Contract, "Measure", shape.Integer);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = shape.Concrete;
+        _ = DeclarationFragments.Method(derived, "Pick", shape.Integer);
+        _ = DeclarationFragments.Method(derived, "Measure", shape.Integer);
+        Method? answer = null;
+        if(qualified)
+        {
+            answer = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Measure", shape.Integer);
+        }
+        else
+        {
+            var source = DeclarationFragments.Method(shape.Concrete, "Read", shape.Integer);
+            var slot = shape.Contract.MethodsList.Single(method => method.Name == "Measure");
+            shape.Concrete.BaseAbstractTypes.Clear();
+            shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.OfInt, "Fixture",
+                [new MethodMapping(source, slot, shape.OfInt)], [], HandBuiltModel.Node()));
+        }
+
+        var writer = new CSharpWriter();
+        var emitted = false;
+        var reimplemented = InheritedDefaultConformances.ReimplementedBy(derived).ToList();
+        InheritedDefaultBridges.EmitInherited(derived, reimplemented, writer, new DiagnosticBag(), ref emitted);
+
+        var output = writer.ToString();
+        if(answer is not null)
+        {
+            Assert.Contains($".Measure() => this.{QualifiedCall.HiddenName(answer)}();", output, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Matches(@"\.Measure\(\) => this\.__conformance_[a-f0-9]+_0_0\(\);", output);
+        }
+    }
+
     [Fact]
     public void ANewClosingKeepsItsDefaultWhenACompetingDefaultWasRestatedOnTheBase()
     {
@@ -138,6 +219,18 @@ public sealed class QualifiedDefaultRestatementTests
         }
 
         Assert.Null(QualifiedCall.Through(shape.Concrete, shape.Slot));
+    }
+
+    [Fact]
+    public void AClassDefaultCallsAnotherDefaultThroughItsClosing()
+    {
+        var (shape, shout) = Child();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+
+        using(QualifiedCall.Restating(shape.Concrete, shout, []))
+        {
+            Assert.Same(shape.OfInt, QualifiedCall.Through(shape.Concrete, shape.Slot));
+        }
     }
 
     private static (QualifiedFixture Shape, Method Shout) Child()

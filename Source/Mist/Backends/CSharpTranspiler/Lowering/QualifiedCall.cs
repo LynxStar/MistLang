@@ -55,16 +55,25 @@ internal static class QualifiedCall
 
     public static IMistType? Through(IMistType? receiver, Method? selected)
     {
-        return Within(receiver, selected) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within ? within.Closing : null;
+        return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within
+            && restating is { } scope ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
     }
 
-    private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected)
+    private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool throughDefault = false)
     {
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
 
         if(restating is not { } scope || start is null || !ReferenceEquals(start is ConstructedType constructed ? constructed.Definition : start, scope.Type)
-            || QualifiedAnswers.SlotOwner(selected) is not { } abstractType
-            || (!QualifiedAnswers.Splits(scope.Type, abstractType) && DefaultSlots.CompetingClosings(start, selected).Count < 2))
+            || QualifiedAnswers.SlotOwner(selected) is not { } abstractType)
+        {
+            return null;
+        }
+
+        // A subclass can reimplement this closing after the restated body is emitted.
+        var dispatchesDefault = throughDefault && scope.Type is ClassType && selected is Method method
+            && (method.SourceDeclaration ?? method).Body is not null;
+
+        if(!dispatchesDefault && !QualifiedAnswers.Splits(scope.Type, abstractType) && DefaultSlots.CompetingClosings(start, selected).Count < 2)
         {
             return null;
         }

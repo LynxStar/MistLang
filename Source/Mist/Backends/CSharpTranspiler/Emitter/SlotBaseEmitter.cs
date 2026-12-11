@@ -79,6 +79,12 @@ internal static class SlotBaseEmitter
             anyEmitted = true;
         }
 
+        foreach(var ancestor in SlotBases.Sliced(type))
+        {
+            using var inherited = TypeEmitter.Substituting(ancestor.Path);
+            writer.WriteLine($"object {SlotBases.Declared(type)}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
+        }
+
         if(SlotBases.Forwards(type).Count > 0)
         {
             EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
@@ -122,6 +128,11 @@ internal static class SlotBaseEmitter
             if(type is StructType)
             {
                 writer.WriteLine($"{SlotBases.Declared(type)} {SlotBases.Copy} {{ get; }}");
+            }
+
+            foreach(var ancestor in SlotBases.Sliced(type))
+            {
+                writer.WriteLine($"object {SlotBases.Slicer(ancestor.Definition)} {{ get; }}");
             }
 
             foreach(var forward in SlotBases.Forwards(type))

@@ -152,6 +152,40 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void AValueEntersAnAncestorsAnsweredClosingThroughObjectOrByTheStructConversionAndAKnownClassNeedsNeither()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var wide = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<,>"), "M", slots.Int);
+        wide.TypeParametersList.Add(new TypeParameter("K", 1, wide.Scope, wide) { IsDependent = true, Domain = (MistType)slots.Int });
+        wide.BaseType = slots.Closed(pair, wide.TypeParametersList[0], wide.TypeParametersList[1]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownPair = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+
+        using(SlotBases.Enter([tag, sub, pair, wide], []))
+        {
+            var sliced = SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag);
+            Assert.Equal("ǀTo_Tag", sliced?.Slicer);
+            Assert.Null(sliced?.Ancestor);
+            Assert.Equal(["ǀTo_Tag"], SlotBases.Sliced(sub).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), unknownTag)?.Ancestor?.FullyQualifiedName);
+
+            var cast = SlotBases.Converting(slots.Closed(wide, UnknownType.Instance, slots.Literal(2)), unknownPair);
+            Assert.Equal(unknownPair.FullyQualifiedName, cast?.Target.FullyQualifiedName);
+            Assert.Null(cast?.Slicer);
+            Assert.Null(cast?.Ancestor);
+            Assert.Null(SlotBases.Converting(slots.Closed(wide, slots.Literal(1), slots.Literal(2)), unknownPair));
+            Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), slots.Closed(sub, UnknownType.Instance)));
+        }
+
+        using(SlotBases.Enter([sub], []))
+        {
+            Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag));
+            Assert.Empty(SlotBases.Sliced(sub));
+        }
+    }
+
+    [Fact]
     public void OnlyAStructsBindingIsACopy()
     {
         Assert.True(SlotBases.IsCopied(slots.Closed(tag, UnknownType.Instance)));

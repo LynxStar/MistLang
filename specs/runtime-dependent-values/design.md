@@ -727,7 +727,8 @@ literal closing*'s `Ring__Any`. It is an interface for every kind, which a
 class with its own base class can also take, and each carrier answers it
 explicitly (MIST-2253). The backend adds the base and every member it
 declares, so each name holds U+01C0, which no Mist declaration can be spelled
-with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits` and each forwarder.
+with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits`, each forwarder and each
+struct conversion `ǀTo_Base`.
 
 - The test is a test against the base. A slot holding a literal or a
   refinement is checked through the base's getter for it, so
@@ -746,11 +747,24 @@ with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits` and each forwarder.
   receiver of its own members, an assignment's target, and an argument lent
   by reference. Copying such a place gives an independent struct, and a
   class's place shares its object as any class place does.
+- A value entering a place typed with an answered closing of a declaration
+  it inherits or implements, such as a `Derived<unknown>` passed as a
+  `Base<unknown>`, is converted there, since the two bases are unrelated
+  interfaces. A class's or an abstract's value is cast through `object` to
+  the target's base, which its object implements. A struct, unrelated in C#
+  to the struct it inherits, is converted by `ǀTo_Base`, which the derived
+  struct's base declares for each ancestor whose base is answered, and which
+  copies as Mist's struct conversion does. A struct of a known closing is
+  first converted to its ancestor's closing by its own operator, since C#
+  applies no user-defined conversion on the way to an interface (MIST-2254).
 - A closing a reached member yields is spelled as its declaration's base.
-- A closing holding an unknown value that sits where a base cannot stand,
-  an array element, a type argument, a tuple element, a union member or a
-  function's parameter or result, routes its declaration by value as before,
-  since CLR generics are invariant and struct arrays do not convert.
+- A closing holding an unknown value, the slot a member's type carries when
+  it is reached through a closing holding `unknown`, routes its declaration
+  by value as before where it is nested in another type: an array's element
+  type, a type argument, a tuple element, a union member or a function's
+  parameter or result. No base can stand there, since CLR generics are
+  invariant and struct arrays do not convert. An array element typed with a
+  closing written with `unknown` is a place, as the bullet above says.
   Overloads that differ only in that declaration's slot take distinct C#
   names (*Identity by value: overloads that differ only in a slot*).
 

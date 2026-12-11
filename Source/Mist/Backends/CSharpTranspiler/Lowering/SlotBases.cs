@@ -188,6 +188,56 @@ internal sealed class SlotBases : IDisposable
         return Asked(type) is { Definition: MemberType definition } closing && Has(definition) && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted) ? closing : null;
     }
 
+    /// <summary>
+    /// How a value enters a place typed with an answered closing of a declaration it inherits or implements, where C#
+    /// relates the two by nothing. A value typed with another declaration's answered closing is held as that
+    /// declaration's base, an interface unrelated to the target's: a class or an abstract's is cast through object to
+    /// the target's base, which its object implements, and a struct, unrelated in C# to the struct it inherits, is
+    /// first converted to that struct by its <see cref="Slicer"/>, a copy, as a struct is. A struct's base declares a
+    /// slicer for each ancestor whose closings are answered, as <see cref="Sliced"/> gives them. A struct of a known
+    /// closing converts to its ancestor's closing by its own operator, which C# applies on the way to no interface.
+    /// </summary>
+    public static Converted? Converting(IMistType? from, IMistType? to)
+    {
+        if(Answered(to) is not { Definition: MemberType target } closing)
+        {
+            return null;
+        }
+
+        if(Answered(from) is { Definition: MemberType source } value)
+        {
+            return ReferenceEquals(source, target) ? null : new Converted(closing, value, source is StructType && target is StructType ? Slicer(target) : null, Ancestor: null);
+        }
+
+        return target is StructType && Inherited(Unwrapped(from), target) is { } ancestor ? new Converted(closing, Source: null, Slicer: null, ancestor) : null;
+    }
+
+    private static IMistType? Inherited(IMistType? type, MemberType target)
+    {
+        var (derived, receiver) = type switch
+        {
+            ConstructedType { Definition: StructType definition } constructed => (definition, constructed),
+            StructType definition => (definition, null),
+            _ => (null, null),
+        };
+
+        return derived is null || StructFlattener.CollectAncestors(derived).FirstOrDefault(each => ReferenceEquals(each.Definition, target)) is not { } ancestor
+            ? null
+            : TypeSubstitution.ForPath(receiver, ancestor.Path, null).Apply(new ConstructedType(target, target.TypeParametersList), null);
+    }
+
+    public static string Slicer(MemberType ancestor)
+    {
+        return $"ǀTo_{TypeEmitter.DeclaredName(ancestor)}";
+    }
+
+    public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)
+    {
+        return type is StructType derived && Has(type)
+            ? StructFlattener.CollectAncestors(derived).Where(ancestor => Has(ancestor.Definition) && !ancestor.Definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+            : [];
+    }
+
     public static ConstructedType? Asked(IMistType? type)
     {
         return Unwrapped(type) is ConstructedType { Definition: MemberType definition } closing
@@ -482,3 +532,5 @@ internal sealed record Discovered(
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
 
 internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
+
+internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

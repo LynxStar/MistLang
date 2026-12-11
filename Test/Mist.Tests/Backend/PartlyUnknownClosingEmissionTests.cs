@@ -450,6 +450,39 @@ public sealed class PartlyUnknownClosingEmissionTests
     }
 
     [Fact]
+    public void AValueEnteringItsAncestorsClosingOfUnknownIsCastThroughObjectOrConvertedToTheAncestorIfAStruct()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        var derivedRing = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<>"), "M", slots.Int);
+        derivedRing.BaseType = slots.Closed(ring, derivedRing.TypeParametersList[0]);
+
+        foreach(var type in new MemberType[] { derivedTag, derivedRing })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter(SlotRoutes.Discover([], [], [ring, tag, derivedTag, derivedRing]));
+        using var bases = SlotBases.Enter([ring, tag, derivedTag, derivedRing], []);
+
+        Assert.Equal("((Probe.TagǀAny)((Probe.SubǀAny)(object)s.ǀCopy).ǀTo_Tag)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.TagǀAny)(object)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.RǀAny)(object)w)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w"), slots.Closed(ring, UnknownType.Instance)));
+        Assert.Equal("v", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, slots.Literal(4)), "v"), slots.Closed(ring, UnknownType.Instance)));
+        var body = TypeBody(derivedTag);
+        Assert.Contains("object SubǀAny.ǀTo_Tag => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("object ǀTo_Tag { get; }", body);
+    }
+
+    private static string Entering(Expression value, IMistType slot)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(value, slot, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    [Fact]
     public void OverloadsOverTwoLiteralClosingsStayDistinctWhereAClosingOfUnknownIsOnlyPassed()
     {
         var program = new ClassType("Program", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());

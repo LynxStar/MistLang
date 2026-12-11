@@ -184,7 +184,7 @@ internal sealed class StructFlattener
     /// as the PARENT spelled it. For a generic ancestor more than one level up that means its type
     /// arguments are the parent's, which is only correct where they pass straight through unchanged.
     /// </summary>
-    private static ImmutableArray<AbsorbedAncestor> CollectAncestors(StructType structType)
+    internal static ImmutableArray<AbsorbedAncestor> CollectAncestors(StructType structType)
     {
         var ancestors = new List<AbsorbedAncestor>();
         var path = new List<ConstructedType>();

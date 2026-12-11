@@ -40,7 +40,7 @@ internal sealed class TypeTestPattern(
 
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
-    public bool TestsTupleSlots { get; init; }
+    public IReadOnlyList<ITupleType> TupleSlotConstituents { get; init; } = [];
 
     public bool MovesScrutinee { get; init; }
 

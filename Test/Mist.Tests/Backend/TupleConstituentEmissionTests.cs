@@ -2,7 +2,9 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -32,7 +34,7 @@ public sealed class TupleConstituentEmissionTests
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("p", tested), constituent)
         {
             Captures = literal ? [] : [captured],
-            TestsTupleSlots = true,
+            TupleSlotConstituents = [constituent],
         };
 
         using var routes = SlotRoutes.Enter([parameter]);
@@ -67,7 +69,7 @@ public sealed class TupleConstituentEmissionTests
         var unknown = interner.GetOrCreateTupleType([slots.Closed(ring, new UnknownValueType(slots.Int)), slots.Int]);
         var (constituent, tested) = unknownStorage ? (unknown, known) : (known, unknown);
         var union = interner.GetOrCreateUnionType([constituent, slots.Refinements.String]);
-        var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("p", tested), constituent) { TestsTupleSlots = true };
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("p", tested), constituent) { TupleSlotConstituents = [constituent] };
         var expression = ValueRouteProbes.Is(slots, HandBuiltRefinements.Local(union, "b"), pattern);
         var emitted = ValueRouteProbes.Emit(expression);
 
@@ -78,5 +80,56 @@ public sealed class TupleConstituentEmissionTests
         {
             Assert.Contains($"is {TypeNameEmitter.Emit(known.ElementTypes[0])} ", emitted, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATuplePropertyClauseRetainsTheTestedBinding(bool withMember)
+    {
+        var slots = new HandBuiltSlots();
+        var interner = slots.Refinements.Built.Interner;
+        var ring = ValueRouteProbes.Ring(slots, out _);
+        var tested = interner.GetOrCreateTupleType([slots.Closed(ring, slots.Literal(5)), slots.Int]);
+        var union = interner.GetOrCreateUnionType([tested, slots.Refinements.String]);
+        var node = HandBuiltModel.Node();
+        var typeTest = new TypeTestPattern(node, tested, binding: null, tested) { TupleSlotConstituents = [tested] };
+        var count = new ComparisonPattern(node, slots.Int, ComparisonKind.Equal, slots.Refinements.Literal(1L));
+        IReadOnlyList<PropertySubpattern> subpatterns = withMember
+            ? [new PropertySubpattern(node, "Item2", count, slots.Int, new NotFoundResult())]
+            : [];
+        var property = new PropertyPattern(node, tested, subpatterns, new LocalVariable("p", tested), typeTest);
+        var expression = ValueRouteProbes.Is(slots, HandBuiltRefinements.Local(union, "b"), property);
+        var emitted = ValueRouteProbes.Emit(expression);
+
+        Assert.DoesNotContain(withMember ? "{ } { Item2:" : "{ } { }", emitted, StringComparison.Ordinal);
+        Assert.Contains(withMember ? " is { Item2: 1 } p)" : " is { } p", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompatibleTupleAccessorsSupplyOneTestedBinding(bool switchArm)
+    {
+        var slots = new HandBuiltSlots();
+        var interner = slots.Refinements.Built.Interner;
+        var ring = ValueRouteProbes.Ring(slots, out _);
+        var exact = interner.GetOrCreateTupleType([slots.Closed(ring, slots.Literal(5)), slots.Int]);
+        var wide = interner.GetOrCreateTupleType([slots.Closed(ring, new UnknownValueType(slots.Int)), slots.Int]);
+        var union = Assert.IsType<UnionType>(interner.GetOrCreateUnionType([exact, wide, slots.Refinements.String]));
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), exact, new LocalVariable("p", exact), exact)
+        {
+            TupleSlotConstituents = [exact, wide],
+        };
+        var scrutinee = HandBuiltRefinements.Local(union, "b");
+        Expression expression = switchArm
+            ? ValueRouteProbes.Switch(slots, scrutinee, pattern)
+            : ValueRouteProbes.Is(slots, scrutinee, pattern);
+        var emitted = ValueRouteProbes.Emit(expression);
+
+        Assert.Contains($"{{ {UnionCarrierNames.NarrowingAccessor(exact, union)}: {{ }} ", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{{ {UnionCarrierNames.NarrowingAccessor(wide, union)}: {{ }} ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(UnionCarrierNames.NarrowingAccessor(slots.Refinements.String, union), emitted, StringComparison.Ordinal);
+        Assert.Contains(" is { } p)", emitted, StringComparison.Ordinal);
     }
 }

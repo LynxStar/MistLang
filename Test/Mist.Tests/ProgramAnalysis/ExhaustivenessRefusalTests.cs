@@ -100,9 +100,9 @@ public sealed class ExhaustivenessRefusalTests
         var constituent = interner.GetOrCreateTupleType([slots.Closed(ring, capture.Value), slots.Int]);
         var tested = interner.GetOrCreateTupleType([slots.Closed(ring, slots.Literal(5)), slots.Int]);
         var text = slots.Refinements.String;
-        var union = interner.GetOrCreateUnionType([constituent, text]);
+        var union = interner.GetOrCreateUnionType([constituent, tested, text]);
         var node = HandBuiltModel.Node();
-        var tuple = new TypeTestPattern(node, tested, null, constituent) { TestsTupleSlots = true };
+        var tuple = new TypeTestPattern(node, tested, null, tested) { TupleSlotConstituents = [constituent, tested] };
         var switched = new SwitchExpression(node, HandBuiltRefinements.Local(union),
         [
             new SwitchArm(node, tuple, null, slots.Refinements.Literal(1L)),

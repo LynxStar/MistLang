@@ -6,19 +6,14 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class TupleConstituents
 {
-    public static IMistType? Agreeing(UnionType union, IMistType tested)
+    public static IReadOnlyList<ITupleType> Agreeing(UnionType union, IMistType tested)
     {
         if(tested is not ITupleType tuple || !HasDependentElements(tuple))
         {
-            return null;
+            return [];
         }
 
-        return union.Constituents.FirstOrDefault(held => held is ITupleType constituent && Agrees(tuple, constituent));
-    }
-
-    public static bool TestsSlots(IMistType tested, IMistType constituent)
-    {
-        return tested is ITupleType tuple && constituent is ITupleType held && HasDependentElements(tuple) && Agrees(tuple, held);
+        return [.. union.Constituents.OfType<ITupleType>().Where(constituent => Agrees(tuple, constituent))];
     }
 
     private static bool HasDependentElements(ITupleType tuple)

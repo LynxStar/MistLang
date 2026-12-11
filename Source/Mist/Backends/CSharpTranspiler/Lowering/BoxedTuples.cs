@@ -41,21 +41,27 @@ internal static class BoxedTuples
         return Tuple(type) is { } tuple && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => Boxed(element) || Holds(element));
     }
 
-    public static string Copy(IMistType type, string read, string? bound)
+    public static string Copy(IMistType type, string read, string? bound, bool preserveDefault = false)
     {
         if(Boxed(type))
         {
-            return $"{read}.{SlotBases.Copy}";
+            return CopyBox(read, preserveDefault);
         }
 
-        return bound is null ? Rebuilt(type, read) : $"({read} switch {{ var {bound} => {Rebuilt(type, bound)} }})";
+        return bound is null ? Rebuilt(type, read, preserveDefault) : $"({read} switch {{ var {bound} => {Rebuilt(type, bound, preserveDefault)} }})";
     }
 
-    private static string Rebuilt(IMistType type, string read)
+    private static string CopyBox(string read, bool preserveDefault)
+    {
+        // An unfilled array slot holds no box, and binding it in a loop must still reach the body.
+        return preserveDefault ? $"({read}?.{SlotBases.Copy})!" : $"{read}.{SlotBases.Copy}";
+    }
+
+    private static string Rebuilt(IMistType type, string read, bool preserveDefault)
     {
         var parts = TypeNameEmitter.Expand(Tuple(type)!.ElementTypes)
             .Select((element, position) => (element, path: $"{read}.{ValueTupleNesting.Path(position)}"))
-            .Select(each => Boxed(each.element) ? $"{each.path}.{SlotBases.Copy}" : Holds(each.element) ? Rebuilt(each.element, each.path) : each.path)
+            .Select(each => Boxed(each.element) ? CopyBox(each.path, preserveDefault) : Holds(each.element) ? Rebuilt(each.element, each.path, preserveDefault) : each.path)
             .ToList();
 
         return parts.Count == 1 ? $"System.ValueTuple.Create({parts[0]})" : $"({string.Join(", ", parts)})";

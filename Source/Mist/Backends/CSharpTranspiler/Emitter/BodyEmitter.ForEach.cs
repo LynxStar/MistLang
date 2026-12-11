@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
             }
             else if(copy)
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {BoxedTuples.Copy(loop.Variable.Type, element, null)};");
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {BoxedTuples.Copy(loop.Variable.Type, element, null, preserveDefault: true)};");
             }
 
             EmitBlock(loop.Body, writer, diagnostics);

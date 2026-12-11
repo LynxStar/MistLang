@@ -69,6 +69,17 @@ public sealed class BoxedTupleDecisionTests
     }
 
     [Fact]
+    public void AForeachCopyPreservesDefaultSlotsInStructAndNestedTupleBindings()
+    {
+        var pair = new TupleType([unknownTag, slots.Int]);
+        var nested = new TupleType([pair, unknownTag]);
+        using var bases = SlotBases.Enter([tag], []);
+
+        Assert.Equal("(t?.ǀCopy)!", BoxedTuples.Copy(unknownTag, "t", null, preserveDefault: true));
+        Assert.Equal("(((n.Item1.Item1?.ǀCopy)!, n.Item1.Item2), (n.Item2?.ǀCopy)!)", BoxedTuples.Copy(nested, "n", null, preserveDefault: true));
+    }
+
+    [Fact]
     public void APlaceHoldingSuchATupleAndSuchAStructReadOutOfATupleAreCopiedAndAStructLocalIsLeftToItsOwnCopy()
     {
         var pair = new TupleType([unknownTag, slots.Int]);

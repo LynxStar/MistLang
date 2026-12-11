@@ -99,6 +99,38 @@ public sealed class WrittenClosingFlowTests
     }
 
     [Theory]
+    [InlineData(-1, false, "MIST0279")]
+    [InlineData(-1, true, "MIST0279")]
+    [InlineData(0, false, "MIST0626")]
+    public void AHoistedCallChecksFitAfterTheWrittenSignature(int floor, bool returnsBeforeDeclaration, string diagnostic)
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var closed = slots.Closed(target, length);
+        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode(), Parameters = new ParameterListNode() };
+        var parameter = new ParameterNode { Parent = node.Parameters };
+        var written = HandBuiltModel.Node();
+        written.Parent = parameter;
+        var scope = new MemberScope(new TypeScope(null, caller));
+        var function = new Method("Use", slots.Int, [new Parameter("value", closed) { DeclarationNode = parameter }], new MemberModifiers())
+        {
+            DeclarationNode = node,
+            Body = HandBuiltModel.Block(),
+            Scope = scope,
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: scope);
+        var declaration = new LocalFunctionStatement(function, [new LocalVariable("value", closed)]);
+        var argument = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, slots.Literal(0)), [], null, [], null);
+        var reference = new MethodReferenceExpression(HandBuiltModel.Node(), function, []);
+        var call = new InvocationExpression(HandBuiltModel.Node(), reference, [argument], slots.Int, function, [closed]);
+        var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+        var branch = returnsBeforeDeclaration ? new ReturnStatement(call, slots.Int) : (Statement)HandBuiltRefinements.Evaluate(call);
+
+        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, HandBuiltModel.Block(branch, declaration), null))), diagnostic);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ARefusedWrittenClosingDoesNotAlsoOweAFit(bool refusedSource)

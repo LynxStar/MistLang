@@ -35,8 +35,7 @@ internal sealed partial class RefinementAnalyzer
 
         public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
         {
-            var checks = written?.ReplayIn(graph);
-            if(checks is null && !NeedsFacts(graph))
+            if(written?.HasSitesIn(graph) != true && !NeedsFacts(graph))
             {
                 foreach(var (node, nested) in graph.Nested)
                 {
@@ -49,7 +48,10 @@ internal sealed partial class RefinementAnalyzer
             entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
             var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
             var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
-            solution.Replay((state, step) => Replayed(graph, flow, state, step), checks);
+
+            // A hoisted call can need the verdict of a signature written later in this graph.
+            written?.JudgeIn(graph, solution);
+            solution.Replay((state, step) => Replayed(graph, flow, state, step));
         }
 
         private void JudgeNested(object node, FlowGraph graph)

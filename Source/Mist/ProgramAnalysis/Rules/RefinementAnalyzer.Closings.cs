@@ -131,23 +131,34 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        public Action<FlowSite, FactState>? ReplayIn(FlowGraph graph)
+        public bool HasSitesIn(FlowGraph graph)
+        {
+            return sites.ContainsKey(graph);
+        }
+
+        public void JudgeIn(FlowGraph graph, FlowSolution<FactState> solution)
         {
             if(!sites.TryGetValue(graph, out var placed))
             {
-                return null;
+                return;
             }
 
-            return (site, state) =>
+            solution.ReplaySites(placed.Keys, (site, state) => judgeSite(placed[site], state));
+            foreach(var (site, here) in placed)
             {
-                if(placed.TryGetValue(site, out var here))
+                if(!solution.Reaches(site.Block))
                 {
-                    foreach(var (syntax, closing) in here)
-                    {
-                        Judge(closing, state, syntax);
-                    }
+                    judgeSite(here, FactFlow.Nothing);
                 }
-            };
+            }
+
+            void judgeSite(List<LocatedClosing> here, FactState state)
+            {
+                foreach(var (syntax, closing) in here)
+                {
+                    Judge(closing, state, syntax);
+                }
+            }
         }
 
         public void JudgeRemaining()

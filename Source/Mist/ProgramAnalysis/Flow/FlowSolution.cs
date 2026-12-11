@@ -196,7 +196,32 @@ internal sealed class FlowSolution<TState>
         return entries[block.Ordinal];
     }
 
-    public void Replay(Action<TState, FlowStep> judge, Action<FlowSite, TState>? at = null)
+    public void ReplaySites(IEnumerable<FlowSite> sites, Action<FlowSite, TState> at)
+    {
+        foreach(var blockSites in sites.GroupBy(site => site.Block))
+        {
+            var block = blockSites.Key;
+            if(!Reaches(block))
+            {
+                continue;
+            }
+
+            var state = At(block);
+            var nextStep = 0;
+            foreach(var site in blockSites.OrderBy(site => site.BeforeStep))
+            {
+                while(nextStep < site.BeforeStep)
+                {
+                    state = lattice.Transfer(state, block.Steps[nextStep]);
+                    nextStep++;
+                }
+
+                at(site, state);
+            }
+        }
+    }
+
+    public void Replay(Action<TState, FlowStep> judge)
     {
         foreach(var block in graph.Blocks)
         {
@@ -207,15 +232,11 @@ internal sealed class FlowSolution<TState>
 
             var state = entries[block.Ordinal];
 
-            for(var i = 0; i < block.Steps.Count; i++)
+            foreach(var step in block.Steps)
             {
-                at?.Invoke(new FlowSite(block, i), state);
-                var step = block.Steps[i];
                 judge(state, step);
                 state = lattice.Transfer(state, step);
             }
-
-            at?.Invoke(new FlowSite(block, block.Steps.Count), state);
         }
     }
 }

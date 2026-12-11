@@ -109,7 +109,7 @@ internal static class MonomorphReference
 
             if(!SlotRoutes.IsValueRouted(parameters[i]))
             {
-                written.Add(emitType(typeArguments[i]));
+                written.Add(DependentCarrierNames.SlotCarrier(parameters[i], typeArguments[i]) ?? emitType(typeArguments[i]));
             }
         }
 
@@ -176,7 +176,7 @@ internal static class MonomorphReference
             }
             else if(!SlotRoutes.IsValueRouted(parameters[i]))
             {
-                arguments.Add(emitType(constructed.TypeArguments[i]));
+                arguments.Add(DependentCarrierNames.SlotCarrier(parameters[i], constructed.TypeArguments[i]) ?? emitType(constructed.TypeArguments[i]));
             }
         }
 

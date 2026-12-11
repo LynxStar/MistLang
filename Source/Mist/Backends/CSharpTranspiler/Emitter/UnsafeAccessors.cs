@@ -161,7 +161,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
         IEnumerable<IMistType> arguments = owner is ConstructedType construction ? construction.TypeArguments : declaring.TypeParametersList;
 
-        return $"{HolderName(declaring)}<{string.Join(", ", arguments.Select(TypeNameEmitter.Emit))}>.{known}";
+        return $"{HolderName(declaring)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)))}>.{known}";
     }
 
     private string Declare(object member, string stem, Func<string, string[]> declaration)

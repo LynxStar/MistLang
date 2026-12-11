@@ -108,6 +108,7 @@ internal sealed partial class RefinementAnalyzer
 
         private Proof? Proves(FactState state, Expression expression, Requirement required, Reading reading, Expression? measured, IMistType? target = null)
         {
+            required = reading.Owed(required);
             if(RealRequirement.KindOf(expression.Type) is { } real)
             {
                 return ProvesReal(state, expression, required, real, target is null ? required.Values.IsEverything ? RealSet.Everything(real) : null : RealRequirement.Literal(target),
@@ -292,8 +293,13 @@ internal sealed partial class RefinementAnalyzer
         // a captured receiver is a different instance. Sibling bounds read the corresponding call argument.
         private sealed class Reading(
             LocalVariable? receiver, Func<Parameter, Admitted?>? sibling, Func<Parameter, Expression?>? argument = null, Expression? instance = null, bool currentInstance = true,
-            IReadOnlyDictionary<TypeParameter, IMistType>? slots = null)
+            IReadOnlyDictionary<TypeParameter, IMistType>? slots = null, Func<SymbolicBound, bool>? later = null)
         {
+            public Requirement Owed(Requirement required)
+            {
+                return later is null || !required.Bounds.Any(later) ? required : new Requirement(required.Values, [.. required.Bounds.Where(bound => !later(bound))]);
+            }
+
             public Expression? Argument(Parameter parameter)
             {
                 return argument?.Invoke(parameter);
@@ -311,9 +317,9 @@ internal sealed partial class RefinementAnalyzer
                 return new Reading(null, null, instance: instance);
             }
 
-            public static Reading ForClosing(IReadOnlyDictionary<TypeParameter, IMistType>? closing)
+            public static Reading ForClosing(IReadOnlyDictionary<TypeParameter, IMistType>? closing, Func<SymbolicBound, bool>? later = null)
             {
-                return closing is null ? None : new Reading(null, null, slots: closing);
+                return closing is null ? None : new Reading(null, null, slots: closing, later: later);
             }
 
             public Expression? Member(SymbolicBound bound, Storm.Runtime.SyntaxNode node)

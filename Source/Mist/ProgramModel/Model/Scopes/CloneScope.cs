@@ -32,14 +32,14 @@ internal sealed class CloneScope(Scope? parent, ConcreteType source, Scope decla
 
         if(Arguments is not null && Source.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter)
         {
-            return new TypeResult(Arguments[parameter.Ordinal]);
+            return new TypeResult(Arguments[parameter.Ordinal], Slot: parameter);
         }
 
         for(var enclosing = Enclosing; enclosing is not null; enclosing = enclosing.Enclosing)
         {
             if(enclosing.Definition is IHasTypeParameters generic && generic.TypeParametersList.Find(outer => outer.Name == request.Name) is { } outer)
             {
-                return new TypeResult(enclosing.TypeArguments[outer.Ordinal]);
+                return new TypeResult(enclosing.TypeArguments[outer.Ordinal], Slot: outer);
             }
         }
 

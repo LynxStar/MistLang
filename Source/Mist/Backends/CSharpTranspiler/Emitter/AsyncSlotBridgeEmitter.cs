@@ -55,7 +55,7 @@ internal static class AsyncSlotBridgeEmitter
                 var arguments = MethodEmitter.ForwardingArguments(slot, source, SlotSignatures.Closing(slot, source, substitution));
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine($"{signature} => this.{IdentifierSpelling.Of(source.Name)}{typeParameters}({arguments}).GetAwaiter().GetResult();");
+                SlotBridgeBody.Emit(type, source, writer, signature, $"{IdentifierSpelling.Of(source.Name)}{typeParameters}", arguments);
             }
         }
     }

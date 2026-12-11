@@ -2756,3 +2756,51 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+=== Runtime Dependent Values Sample ===
+--- 1. Sizes: a slot closed with what is provable ---
+a: length 15, last 15
+d: length 7
+a: length 25, last 25
+b: length 25
+d: length 7
+--- 2. Fits: a closing fits where its refinement fits ---
+a: length 20
+cell holds 15
+as a Cell<15>: 15
+a: length 20
+cell holds 12
+--- 3. Written: a name in a slot ---
+a: length 16
+b: length 2
+--- 4. Reads: the slot read through a value ---
+ring holds 4
+its slots: 4
+a Ring<4>: 4
+ring holds 9
+its slots: 9
+--- 5. Signatures: a relation through a signature ---
+b: length 3
+b[0] after the copy: 1
+b: length 0
+--- 6. Tests: testing a value against a closing ---
+is a Ring<n>: True
+is any Ring: True
+is a Ring<n>: True
+found a Ring<15>: 15
+is any Ring: True
+is a Ring<n>: False
+is any Ring: False
+--- 7. Statics: static storage by value ---
+Counter<2>.hits = 0
+Counter<n>.hits = 5
+Counter<n>.slots: length 1
+Twice(3) = 6
+--- 8. Abstracts: an abstract at more than one value ---
+two.N = 2, b.N = 2
+Use(b) = 2
+as ISized<1>: 1
+is ISized<ZeroOrPositiveInt>: False
+--- 9. Boundary: closings in containers ---
+cell from a List: 15
+ring from a List: 15
+stamped: 15

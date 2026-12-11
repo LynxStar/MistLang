@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -9,6 +10,7 @@ internal static partial class BodyEmitter
     private static void EmitTuplePattern(
         TuplePattern tuple, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var matched = MatchedElements(tuple);
         using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);
 
@@ -48,6 +50,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            using var held = Subject(null, matched?[i]);
             EmitPattern(element, 0, hoisted, writer, diagnostics);
         }
 
@@ -62,5 +65,15 @@ internal static partial class BodyEmitter
         {
             writer.Append(")");
         }
+    }
+
+    private static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple)
+    {
+        if((tuple.TestedType ?? matchedSubject) is not { } scrutinee || Unaliased(TypeNameEmitter.Closed(scrutinee)) is not ITupleType { ElementTypes: var types })
+        {
+            return null;
+        }
+
+        return types.Count == tuple.Elements.Count ? types : null;
     }
 }

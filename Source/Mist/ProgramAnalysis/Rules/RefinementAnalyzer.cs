@@ -132,7 +132,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     }
                     else
                     {
-                        Need(state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture)));
+                        Need(state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture), bound => Later(state, capture, bound)));
                     }
 
                     NeedRelations(state, capture);
@@ -578,6 +578,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         // only once the member is one value, so a value it merely might exceed stays unproven.
         private Requirement Read(Requirement required, bool proving, Reading reading)
         {
+            required = reading.Owed(required);
             var values = required.Values;
             var bounds = ImmutableArray.CreateBuilder<SymbolicBound>();
 

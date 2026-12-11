@@ -1,0 +1,203 @@
+// V2-ONLY: each section is a program runtime-dependent-values accepts under the refinement meaning; the baseline was captured from v2 and read against the program by hand.
+using System;
+using Standard;
+using System.Collections.Generic;
+
+namespace RuntimeDependentValues;
+
+type Range = int > 10 and < 30;
+type Above1 = int > 1;
+public class Ring<Capacity:ZeroOrPositiveInt>
+{
+    public int[Capacity] Slots = new int[Capacity];
+    public int Size() { return Capacity; }
+}
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+public class Counter<N:ZeroOrPositiveInt>
+{
+    public static int hits;
+    public static int[N] slots = new int[N];
+    public static int Twice(int x) { return x * 2; }
+}
+public abstract ISized<N:ZeroOrPositiveInt>
+{
+    string Describe();
+}
+public class Both : ISized<1>, ISized<2>
+{
+    public string Describe() { return "both"; }
+}
+public class S
+{
+    public static void Sizes(Range n)
+    {
+        var a = new int[n];
+        a[n - 1] = n;
+        Console.WriteLine($"a: length {a.Length}, last {a[n - 1]}");
+        if (n > 20)
+        {
+            var b = new int[n];
+            Console.WriteLine($"b: length {b.Length}");
+        }
+        var seven = 7;
+        var c = new int[seven];
+        int[7] d = c;
+        Console.WriteLine($"d: length {d.Length}");
+    }
+    public static void Fits(Range n, Range m)
+    {
+        var a = new int[n];
+        a = new int[m];
+        Console.WriteLine($"a: length {a.Length}");
+        var cell = new Cell<n>();
+        Console.WriteLine($"cell holds {cell.N}");
+        if (n == 15)
+        {
+            Cell<15> y = cell;
+            Console.WriteLine($"as a Cell<15>: {y.Size()}");
+        }
+    }
+    public static void Written(Range n, string[] source)
+    {
+        var size = n + 1;
+        var a = new Array<string, size>(k => "x");
+        Console.WriteLine($"a: length {a.Length}");
+        var b = new Array<string, source.Length>(k => "y");
+        Console.WriteLine($"b: length {b.Length}");
+    }
+    public static void Reads(Ring<unknown> ring)
+    {
+        Console.WriteLine($"ring holds {ring.Capacity}");
+        Console.WriteLine($"its slots: {ring.Slots.Length}");
+        if (ring.Capacity == 4)
+        {
+            Ring<4> same = ring;
+            Console.WriteLine($"a Ring<4>: {same.Size()}");
+        }
+    }
+    public static Array<int, N> Zeroes<N:ZeroOrPositiveInt>()
+    {
+        return new Array<int, N>(k => 0);
+    }
+    public static void Blit<N:ZeroOrPositiveInt>(Array<int, N> source, Array<int, N> target)
+    {
+        for (var i = 0; i < N; i++)
+        {
+            target[i] = source[i];
+        }
+    }
+    public static int[n] Ones(readonly ZeroOrPositiveInt n)
+    {
+        return new Array<int, n>(k => 1);
+    }
+    public static void Signatures(ZeroOrPositiveInt count)
+    {
+        var a = Ones(count);
+        var b = Zeroes<count>();
+        Blit(a, b);
+        Console.WriteLine($"b: length {b.Length}");
+        if (count > 0)
+        {
+            Console.WriteLine($"b[0] after the copy: {b[0]}");
+        }
+    }
+    public static void Tests(Range n, unknown thing)
+    {
+        var isRing = thing is Ring<n>;
+        Console.WriteLine($"is a Ring<n>: {isRing}");
+        if (n == 15 && thing is Ring<n> found)
+        {
+            Console.WriteLine($"found a Ring<15>: {found.Capacity}");
+        }
+        var anyRing = thing is Ring<unknown>;
+        Console.WriteLine($"is any Ring: {anyRing}");
+    }
+    public static void Statics(ZeroOrPositiveInt n)
+    {
+        Counter<1>.hits = 5;
+        Console.WriteLine($"Counter<2>.hits = {Counter<2>.hits}");
+        Console.WriteLine($"Counter<n>.hits = {Counter<n>.hits}");
+        var a = Counter<n>.slots;
+        Console.WriteLine($"Counter<n>.slots: length {a.Length}");
+        Console.WriteLine($"Twice(3) = {Counter<ZeroOrPositiveInt>.Twice(3)}");
+    }
+    public static int Use<N:ZeroOrPositiveInt>(ISized<N> s) { return N; }
+    public static void Abstracts()
+    {
+        ISized<2> two = new Both();
+        ISized<Above1> b = new Both();
+        Console.WriteLine($"two.N = {two.N}, b.N = {b.N}");
+        Console.WriteLine($"Use(b) = {Use(b)}");
+        unknown o = new Both();
+        if (o is ISized<1> one)
+        {
+            Console.WriteLine($"as ISized<1>: {one.N}");
+        }
+        var fitsBoth = o is ISized<ZeroOrPositiveInt>;
+        Console.WriteLine($"is ISized<ZeroOrPositiveInt>: {fitsBoth}");
+    }
+    public static void Boundary(Range x)
+    {
+        var cells = new List<Cell<x>>();
+        cells.Add(new Cell<x>());
+        Cell<x> first = cells[0];
+        Console.WriteLine($"cell from a List: {first.Size()}");
+        var rings = new List<Ring<x>>();
+        rings.Add(new Ring<x>());
+        if (rings[0] is Ring<x> r)
+        {
+            Console.WriteLine($"ring from a List: {r.Capacity}");
+        }
+        var stamped = new Cell<x>[2];
+        Console.WriteLine($"stamped: {stamped[1].Size()}");
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Runtime Dependent Values Sample ===");
+
+        Console.WriteLine("--- 1. Sizes: a slot closed with what is provable ---");
+        S.Sizes(15);
+        S.Sizes(25);
+
+        Console.WriteLine("--- 2. Fits: a closing fits where its refinement fits ---");
+        S.Fits(15, 20);
+        S.Fits(12, 20);
+
+        Console.WriteLine("--- 3. Written: a name in a slot ---");
+        S.Written(15, ["p", "q"]);
+
+        Console.WriteLine("--- 4. Reads: the slot read through a value ---");
+        S.Reads(new Ring<4>());
+        S.Reads(new Ring<9>());
+
+        Console.WriteLine("--- 5. Signatures: a relation through a signature ---");
+        S.Signatures(3);
+        S.Signatures(0);
+
+        Console.WriteLine("--- 6. Tests: testing a value against a closing ---");
+        S.Tests(15, new Ring<20>());
+        S.Tests(15, new Ring<15>());
+        S.Tests(15, "text");
+
+        Console.WriteLine("--- 7. Statics: static storage by value ---");
+        S.Statics(1);
+
+        Console.WriteLine("--- 8. Abstracts: an abstract at more than one value ---");
+        S.Abstracts();
+
+        Console.WriteLine("--- 9. Boundary: closings in containers ---");
+        S.Boundary(15);
+    }
+}

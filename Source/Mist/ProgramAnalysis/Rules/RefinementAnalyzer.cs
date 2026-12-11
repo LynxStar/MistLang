@@ -118,6 +118,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 NeedClosing(state, met, closing);
             }
 
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })
+            {
+                NeedReceived(state, evaluated);
+            }
+
             switch(step)
             {
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture, Initializer: { } captured } }:

@@ -196,10 +196,14 @@ internal static class SlotReads
     /// whose domain the flow spec records no facts for (runtime-dependent-values Requirement 6). Each side lies in the
     /// types it was written with, so the judgement is containment between those types.
     /// </summary>
-    public static bool StampedWithin(IMistType argument, IMistType slot, TypeParameter parameter)
+    public static bool StampedWithin(IMistType argument, IMistType slot, TypeParameter parameter, bool admitForwarded = false)
     {
-        return StampedTypes(argument, parameter) is { } holds && StampedTypes(slot, parameter) is { } admits
-            && admits.All(admitted => holds.Exists(held => ConversionRelation.IsWithinAsItself(held, admitted)));
+        var holds = admitForwarded && argument is TypeParameter { IsDependent: true, Domain: { } domain }
+            ? [domain]
+            : StampedTypes(argument, parameter);
+
+        return holds is not null && StampedTypes(slot, parameter) is { } admits
+            && admits.All(admitted => holds.Exists(held => RefinementClosings.StampedTypeFits(held, admitted)));
     }
 
     public static IEnumerable<IMistType> StampedRefinements(IMistType argument, TypeParameter parameter)

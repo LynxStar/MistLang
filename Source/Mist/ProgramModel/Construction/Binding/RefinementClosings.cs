@@ -38,8 +38,19 @@ internal static class RefinementClosings
 
     public static bool LiesInDomain(RefinementArgument argument, IMistType domain)
     {
+        if(DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable)
+        {
+            return StampedTypeFits(argument.Refinement, domain);
+        }
+
         return Requirement.Refined(argument.Refinement) is null
             || (Requirement.ValuesOf(argument.Refinement) is { } values && values.IsSubsetOf(Requirement.ValuesOf(domain) ?? Admitted.Everything));
+    }
+
+    public static bool StampedTypeFits(IMistType source, IMistType target)
+    {
+        return DependentDomains.Forwards(source, target)
+            && (Requirement.Refined(target) is not RefinedType refinement || ContractImplication.IncludesRefinement(source, refinement));
     }
 
     public static (TypeParameter Parameter, RefinementArgument Argument)? Slot(IMistType? type)

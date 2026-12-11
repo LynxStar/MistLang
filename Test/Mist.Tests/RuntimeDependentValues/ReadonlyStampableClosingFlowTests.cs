@@ -125,4 +125,59 @@ public sealed class ReadonlyStampableClosingFlowTests
         Assert.Empty(Analyze(declare(p, right)));
         Assert.Equal("MIST0626", Assert.Single(Analyze(declare(right, p))).Number.Value);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AClosingFitsARefinementNameOnlyWithProof(bool proven)
+    {
+        var right = HandBuiltModel.Refined(point, "Right");
+        var narrow = HandBuiltModel.Refined(right, "UpperRight");
+        var source = proven ? new LocalVariable("r", narrow) : p;
+        var argument = new RefinementArgument(point, right, point);
+        var target = new LocalVariable("x", slots.Closed(marker, argument));
+
+        var diagnostics = Analyze(new LocalDeclarationStatement(target, Create(source)));
+
+        if(proven)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal("MIST0627", Assert.Single(diagnostics).Number.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(false, false, "MIST0627")]
+    [InlineData(true, true, "MIST0626")]
+    public void AForwardedSlotUsesItsDomainForDirectRefinementConversions(bool proven, bool nested, string? diagnostic)
+    {
+        var right = HandBuiltModel.Refined(point, "Right");
+        var forwarded = new TypeParameter("Q", 0, new Scope(null), null) { IsDependent = true, Domain = proven ? right : point };
+        var sourceType = slots.Closed(marker, forwarded);
+        var targetType = slots.Closed(marker, new RefinementArgument(point, right, point));
+
+        if(nested)
+        {
+            var box = HandBuiltModel.Class("Box<>");
+            box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+            sourceType = slots.Closed(box, sourceType);
+            targetType = slots.Closed(box, targetType);
+        }
+
+        var source = HandBuiltRefinements.Read(new LocalVariable("source", sourceType));
+        var diagnostics = Analyze(new LocalDeclarationStatement(new LocalVariable("target", targetType), source));
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal(diagnostic, Assert.Single(diagnostics).Number.Value);
+        }
+    }
 }

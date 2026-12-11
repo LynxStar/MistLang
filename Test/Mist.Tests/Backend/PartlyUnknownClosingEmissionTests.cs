@@ -466,13 +466,13 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = SlotRoutes.Enter(SlotRoutes.Discover([], [], [ring, tag, derivedTag, derivedRing]));
         using var bases = SlotBases.Enter([ring, tag, derivedTag, derivedRing], []);
 
-        Assert.Equal("((Probe.TagǀAny)((Probe.SubǀAny)(object)s.ǀCopy).ǀTo_Tag)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.TagǀAny)((Probe.SubǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTag)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s"), slots.Closed(tag, UnknownType.Instance)));
         Assert.Equal("((Probe.TagǀAny)(object)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), slots.Closed(tag, UnknownType.Instance)));
         Assert.Equal("((Probe.RǀAny)(object)w)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w"), slots.Closed(ring, UnknownType.Instance)));
         Assert.Equal("v", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, slots.Literal(4)), "v"), slots.Closed(ring, UnknownType.Instance)));
         var body = TypeBody(derivedTag);
-        Assert.Contains("object SubǀAny.ǀTo_Tag => (Probe.Tag<TM>)this;", body);
-        Assert.Contains("object ǀTo_Tag { get; }", body);
+        Assert.Contains("object SubǀAny.ǀTo_ProbeǀTag => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("object ǀTo_ProbeǀTag { get; }", body);
     }
 
     private static string Entering(Expression value, IMistType slot)

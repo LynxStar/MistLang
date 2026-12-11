@@ -165,9 +165,9 @@ public sealed class SlotBaseDecisionTests
         using(SlotBases.Enter([tag, sub, pair, wide], []))
         {
             var sliced = SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag);
-            Assert.Equal("ǀTo_Tag", sliced?.Slicer);
+            Assert.Equal("ǀTo_ProbeǀTag", sliced?.Slicer);
             Assert.Null(sliced?.Ancestor);
-            Assert.Equal(["ǀTo_Tag"], SlotBases.Sliced(sub).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal(["ǀTo_ProbeǀTag"], SlotBases.Sliced(sub).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
             Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), unknownTag)?.Ancestor?.FullyQualifiedName);
 
             var cast = SlotBases.Converting(slots.Closed(wide, UnknownType.Instance, slots.Literal(2)), unknownPair);
@@ -182,6 +182,24 @@ public sealed class SlotBaseDecisionTests
         {
             Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag));
             Assert.Empty(SlotBases.Sliced(sub));
+        }
+    }
+
+    [Fact]
+    public void AncestorsOfOneNameInDifferentNamespacesTakeDistinctStructConversions()
+    {
+        var first = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NA", new Scope(null), null, null), "N", slots.Int);
+        var second = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NB.Inner", new Scope(null), null, null), "N", slots.Int);
+        second.BaseType = slots.Closed(first, second.TypeParametersList[0]);
+        var most = (StructType)HandBuiltSlots.Generic(new StructType("C<>", "", new Scope(null), null, null), "N", slots.Int);
+        most.BaseType = slots.Closed(second, most.TypeParametersList[0]);
+
+        using(SlotBases.Enter([first, second, most], []))
+        {
+            Assert.Equal(["ǀTo_NAǀS", "ǀTo_NBǀInnerǀS"], SlotBases.Sliced(most).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal("ǀTo_NAǀS", SlotBases.Converting(slots.Closed(most, UnknownType.Instance), slots.Closed(first, UnknownType.Instance))?.Slicer);
+            Assert.Equal("ǀTo_NBǀInnerǀS", SlotBases.Converting(slots.Closed(most, UnknownType.Instance), slots.Closed(second, UnknownType.Instance))?.Slicer);
+            Assert.Equal("ǀTo_C", SlotBases.Slicer(most));
         }
     }
 

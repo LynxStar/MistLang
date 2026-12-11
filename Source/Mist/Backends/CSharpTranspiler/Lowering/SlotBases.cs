@@ -194,8 +194,10 @@ internal sealed class SlotBases : IDisposable
     /// declaration's base, an interface unrelated to the target's: a class or an abstract's is cast through object to
     /// the target's base, which its object implements, and a struct, unrelated in C# to the struct it inherits, is
     /// first converted to that struct by its <see cref="Slicer"/>, a copy, as a struct is. A struct's base declares a
-    /// slicer for each ancestor whose closings are answered, as <see cref="Sliced"/> gives them. A struct of a known
-    /// closing converts to its ancestor's closing by its own operator, which C# applies on the way to no interface.
+    /// slicer for each ancestor whose closings are answered, as <see cref="Sliced"/> gives them, named by the ancestor's
+    /// namespace and name joined by U+01C0, so ancestors of one name in different namespaces take distinct slicers. A
+    /// struct of a known closing converts to its ancestor's closing by its own operator, which C# applies on the way
+    /// to no interface.
     /// </summary>
     public static Converted? Converting(IMistType? from, IMistType? to)
     {
@@ -228,7 +230,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Slicer(MemberType ancestor)
     {
-        return $"ǀTo_{TypeEmitter.DeclaredName(ancestor)}";
+        return $"ǀTo_{string.Join("ǀ", [.. ancestor.NamespaceName.Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor)])}";
     }
 
     public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)

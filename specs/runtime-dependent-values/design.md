@@ -728,7 +728,7 @@ class with its own base class can also take, and each carrier answers it
 explicitly (MIST-2253). The backend adds the base and every member it
 declares, so each name holds U+01C0, which no Mist declaration can be spelled
 with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits`, each forwarder and each
-struct conversion `ǀTo_Base`.
+struct conversion `ǀTo_NǀBase`.
 
 - The test is a test against the base. A slot holding a literal or a
   refinement is checked through the base's getter for it, so
@@ -752,9 +752,11 @@ struct conversion `ǀTo_Base`.
   `Base<unknown>`, is converted there, since the two bases are unrelated
   interfaces. A class's or an abstract's value is cast through `object` to
   the target's base, which its object implements. A struct, unrelated in C#
-  to the struct it inherits, is converted by `ǀTo_Base`, which the derived
+  to the struct it inherits, is converted by `ǀTo_NǀBase`, which the derived
   struct's base declares for each ancestor whose base is answered, and which
-  copies as Mist's struct conversion does. A struct of a known closing is
+  copies as Mist's struct conversion does. The name joins the ancestor's
+  namespace, here `N`, and its name with U+01C0, so two ancestors of one name
+  in different namespaces take distinct conversions. A struct of a known closing is
   first converted to its ancestor's closing by its own operator, since C#
   applies no user-defined conversion on the way to an interface (MIST-2254).
 - A closing a reached member yields is spelled as its declaration's base.

@@ -121,6 +121,17 @@ public sealed class OperandSlotDecisionTests
     }
 
     [Fact]
+    public void AnArmAlreadyRefusedWhereItWasEvaluatedOwesNothingMoreAtTheStore()
+    {
+        var refused = slots.Create(second);
+        var switched = Switch(slots.ArrayOf(Unknown), slots.Create(first), refused);
+
+        Assert.NotNull(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact));
+        Assert.Null(SlotIdentity.Judge(Holding(m, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
+        Assert.NotNull(SlotIdentity.Judge(Holding(n, n), switched, Target, reading, meeting: Exact with { Refused = new HashSet<Expression>([refused]) }));
+    }
+
+    [Fact]
     public void OnlyACoalesceOrASwitchOwesThroughItsOperands()
     {
         var switched = Switch(Target, slots.Create(first));

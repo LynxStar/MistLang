@@ -15,6 +15,8 @@ internal sealed partial class RefinementAnalyzer
     {
         private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
 
+        private readonly HashSet<Expression> refused = new(ReferenceEqualityComparer.Instance);
+
         private HashSet<Expression>? parts;
 
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
@@ -72,11 +74,13 @@ internal sealed partial class RefinementAnalyzer
 
         private SlotMeeting Met(SlotMeeting? meeting)
         {
-            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated };
+            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated, Refused = refused };
         }
 
         private void ReportClosing(UnprovenSlot unproven, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about)
         {
+            refused.UnionWith(about);
+
             switch(unproven.Kind)
             {
                 case UnprovenKind.Ambiguous:

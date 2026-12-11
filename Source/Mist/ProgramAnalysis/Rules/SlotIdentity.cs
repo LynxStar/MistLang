@@ -51,6 +51,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
 
+    private static readonly HashSet<Expression> NoneRefused = new(ReferenceEqualityComparer.Instance);
+
     public static readonly SlotMeeting Fit = new([]);
 
     public static readonly SlotMeeting Equal = new([], Alike: true);
@@ -66,6 +68,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
 
     public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
+
+    public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
 
     public bool OneValue(IMistType argument)
     {
@@ -129,7 +133,7 @@ internal static partial class SlotIdentity
             return Judge(state, SlotReads.Written(value).Type, target, value, reading, budget, meeting);
         }
 
-        foreach(var (operand, source) in operands)
+        foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
             if(Judge(meeting?.Evaluated.GetValueOrDefault(operand) ?? state, source, target, operand, reading, budget, meeting) is { } unproven)
             {
@@ -158,7 +162,7 @@ internal static partial class SlotIdentity
     }
 
     // A ?? or a switch holds whichever operand or arm produced it, so its slot is that value's own, met as that value would be where it
-    // was evaluated (SlotMeeting.Evaluated), and the left of ?? by the value it holds when present.
+    // was evaluated (SlotMeeting.Evaluated), and the left of ?? by the value it holds when present; one already refused there owes nothing more.
     private static List<(Expression Value, IMistType Source)>? Operands(Expression value, bool held)
     {
         IEnumerable<(Expression Part, bool Held)>? parts = SlotReads.Written(value) switch

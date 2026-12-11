@@ -464,6 +464,26 @@ public sealed class SlotAnchorEmissionTests
         _ = Assert.Single(lines, line => line.Contains("IShow.ToString()", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ACallToAnAbstractsToStringInsideAStructWhoseOwnToStringIsRenamedGoesToTheRenamedMethodNotTheOverride()
+    {
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var showing = new AbstractType("IShow", "Probe", new Scope(null), null, null) { Modifiers = modifiers, Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) };
+        var slot = new Method("ToString", slots.Refinements.String, [], modifiers) { DeclaringType = showing, Scope = showing.Scope };
+        showing.MethodsList.Add(slot);
+        cell.BaseAbstractTypes.Add(showing);
+        cell.MethodsList.Add(new Method("ToString", slots.Refinements.String, [], modifiers) { DeclaringType = cell, Scope = new Scope(null) });
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+
+        var bare = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), slot), [], slot.ReturnType, slot, []);
+        var self = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), slots.Closed(cell, n)), "ToString", slot.ReturnType);
+        var through = new InvocationExpression(HandBuiltModel.Node(), self, [], slot.ReturnType, slot, []);
+
+        Assert.EndsWith("ToStringǀ()", Emit(bare), StringComparison.Ordinal);
+        Assert.Equal("this.ToStringǀ()", Emit(through));
+    }
+
     [Theory]
     [InlineData("a tuple filling a Mist generic method's type argument", false)]
     [InlineData("a function filling a Mist generic type's type argument", false)]

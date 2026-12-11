@@ -169,6 +169,35 @@ internal static class AbstractDispatch
         return Answer(method, held) is { } answer ? DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name) : null;
     }
 
+    /// <summary>
+    /// A call to an abstract's <c>ToString()</c> on a struct whose own <c>ToString()</c> answers it and is declared under
+    /// the backend's name (<see cref="ValueRouteEmitter.RenamesToString"/>), such as a default restated into the struct,
+    /// goes to that method by its name; C# would otherwise bind the bare name to the override that prints the old type name.
+    /// </summary>
+    public static string? RenamedAnswerName(Method? method, IMistType? held)
+    {
+        var member = method?.SourceDeclaration ?? method;
+
+        if(member is not { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0, DeclaringType: AbstractType definition }
+            || AbstractClosingEmitter.Slots(definition).Count > 0
+            || Bounds(held).Select(Definition).OfType<ConcreteType>().FirstOrDefault() is not { } concrete
+            || concrete.MethodsList.Find(ValueRouteEmitter.RenamesToString) is not { } renamed)
+        {
+            return null;
+        }
+
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+        IEnumerable<IMistType> closings = definition.TypeParametersList.Count == 0 ? [definition] : ConversionClassifier.ClosingsOf(concrete, definition);
+
+        return closings.Any(closing => AnsweredBy(member, closing, fillers, concrete, renamed)) ? DistinctName(renamed) : null;
+    }
+
+    private static bool AnsweredBy(Method member, IMistType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete, Method renamed)
+    {
+        var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
+        return ReferenceEquals(ConformanceAnswers.Method(member, substitution, fillers, mappings: null, interner: null, concrete)?.Member, renamed);
+    }
+
     public static IEnumerable<IMistType> Bounds(IMistType? type)
     {
         if(type is null)
@@ -260,7 +289,7 @@ internal static class AbstractDispatch
                 var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
                 var spelled = TypeNameEmitter.Emit(closing);
 
-                foreach(var member in members.Where(member => ReferenceEquals(ConformanceAnswers.Method(member, substitution, fillers, mappings: null, interner: null, concrete)?.Member, renamed)))
+                foreach(var member in members.Where(member => AnsweredBy(member, closing, fillers, concrete, renamed)))
                 {
                     if(written.Add(spelled))
                     {

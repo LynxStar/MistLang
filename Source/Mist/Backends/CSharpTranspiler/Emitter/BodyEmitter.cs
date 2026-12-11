@@ -2871,7 +2871,9 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)
     {
-        if(AbstractDispatch.AnswerName(method, receiverExpression is null or ThisExpression ? EnclosingType : receiverType) is { } answered)
+        var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
+
+        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
         {
             return answered;
         }

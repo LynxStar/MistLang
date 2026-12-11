@@ -52,6 +52,13 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string? ValueRead(IMistType type)
     {
+        if(type is LiftedType closing)
+        {
+            return Keyword(closing.Type) is { } closingKeyword && DependentDomains.KindOfValue(closing.Value) is not null
+                ? $"(({closingKeyword}){Literal(closing.Value)})"
+                : null;
+        }
+
         if(type is not TypeParameter { IsDependent: true, IsPack: false, Domain: { } domain } parameter)
         {
             return null;
@@ -118,6 +125,11 @@ internal static class DependentCarrierNames
     public static string? Carrier(object value)
     {
         return DependentDomains.KindOfValue(value) is null ? null : $"Const_{ValuePart(value)}";
+    }
+
+    public static string? SlotCarrier(TypeParameter parameter, IMistType argument)
+    {
+        return argument is LiftedType lifted && parameter.Domain is { } domain ? Carrier(domain, lifted) : null;
     }
 
     public static string? Carrier(IMistType domain, LiftedType lifted)

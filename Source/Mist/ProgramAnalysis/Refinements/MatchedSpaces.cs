@@ -160,7 +160,35 @@ internal static partial class MatchedSpaces
 
     private static bool Tests(TypeTestPattern test, IMistType type)
     {
-        return !test.TestsAbsence && Same(Requirement.Unrefined(test.NarrowedType), type);
+        return !test.TestsAbsence && (Same(Requirement.Unrefined(test.NarrowedType), type) || (test.Refinement is null && Inherits(type, test.NarrowedType)));
+    }
+
+    // A struct value converts to each struct closing it inherits, so a test of one passes every value as a test of its
+    // own type does (struct-inheritance Requirement 4). C# relates class types, so a class test stays as it was.
+    private static bool Inherits(IMistType type, IMistType tested)
+    {
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>([type]);
+
+        while(pending.TryDequeue(out var each))
+        {
+            if(((each as ConstructedType)?.Definition ?? each) is not StructType definition || !visited.Add(definition))
+            {
+                continue;
+            }
+
+            if(!ReferenceEquals(each, type) && Same(tested, each))
+            {
+                return true;
+            }
+
+            foreach(var ancestor in ConversionRelation.Bases(each))
+            {
+                pending.Enqueue(Structure(ancestor));
+            }
+        }
+
+        return false;
     }
 
     private static IMistType Structure(IMistType type)

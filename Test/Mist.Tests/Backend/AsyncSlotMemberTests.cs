@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -72,7 +73,80 @@ public sealed class AsyncSlotMemberTests
         Assert.Empty(diagnostics.ToImmutableArray());
         var code = writer.ToString();
         Assert.Contains(awaited, code);
-        Assert.Contains("void IBump.Bump() => this.Bump().GetAwaiter().GetResult();", code);
+        if(structure)
+        {
+            Assert.Contains("""
+                void IBump.Bump()
+                {
+                    var __slotCell = new global::System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                    Meter.Bump(__slotCell).GetAwaiter().GetResult();
+                    this = __slotCell.Value;
+                }
+                """, code);
+        }
+        else
+        {
+            Assert.Contains("void IBump.Bump() => this.Bump().GetAwaiter().GetResult();", code);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void ReturningSlotCompletesOnceAndCopiesBackOnlyForALocatedStruct(bool structure, bool writes, bool native)
+    {
+        ConcreteType meter = structure ? HandBuiltModel.Struct("Meter") : HandBuiltModel.Class("Meter");
+        var field = new Field("Count", f.Int32, default, default) { DeclaringType = meter };
+        meter.FieldsList.Add(field);
+        var contract = new AbstractType(native ? "IComparable<>" : "ICounter", native ? "System" : "", meter.Scope, null, null);
+        if(native)
+        {
+            contract.Assembly = new MistAssembly("System.Runtime", MistAssemblyKind.Ambient);
+            contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        }
+
+        var parameter = new Parameter("__slotCell", f.Int32);
+        var name = native ? "CompareTo" : "Next";
+        var slot = new Method(name, f.Int32, [parameter], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        meter.BaseAbstractTypes.Add(native ? new ConstructedType(contract, [f.Int32]) : contract);
+        var source = new Method(name, f.Int32, [new Parameter("n", f.Int32)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = meter,
+            Body = writes
+                ? HandBuiltModel.Block(Run(Store(field, f.Call(f.Risky))), Return(Ref(field)))
+                : HandBuiltModel.Block(Return(Ref(field))),
+        };
+        meter.MethodsList.Add(source);
+        f.Model.Model.TaskDrops.RecordDrop(source);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        var emitted = false;
+
+        AsyncSlotBridgeEmitter.Emit(meter, writer, diagnostics, ref emitted);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString().Trim();
+        if(structure && writes)
+        {
+            var interfaceName = native ? "System.IComparable<int>" : "ICounter";
+            Assert.Equal($$"""
+                int {{interfaceName}}.{{name}}(int __slotCell)
+                {
+                    var __slotCell_ = new global::System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                    var __slotResult = Meter.{{name}}(__slotCell_, __slotCell).GetAwaiter().GetResult();
+                    this = __slotCell_.Value;
+                    return __slotResult;
+                }
+                """, code);
+        }
+        else
+        {
+            Assert.Equal("int ICounter.Next(int __slotCell) => this.Next(__slotCell).GetAwaiter().GetResult();", code);
+        }
     }
 
     private Expression Operation(string form, LocalVariable box)

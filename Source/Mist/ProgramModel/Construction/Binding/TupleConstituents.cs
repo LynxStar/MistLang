@@ -8,9 +8,12 @@ internal static class TupleConstituents
 {
     public static IMistType? Agreeing(UnionType union, IMistType tested)
     {
-        return tested is ITupleType tuple
-            ? union.Constituents.FirstOrDefault(held => held is ITupleType constituent && Agrees(tuple, constituent))
-            : null;
+        if(tested is not ITupleType tuple || !HasDependentElements(tuple))
+        {
+            return null;
+        }
+
+        return union.Constituents.FirstOrDefault(held => held is ITupleType constituent && Agrees(tuple, constituent));
     }
 
     public static bool TestsSlots(IMistType tested, IMistType constituent)

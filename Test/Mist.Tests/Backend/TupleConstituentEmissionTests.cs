@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -11,9 +12,10 @@ namespace Mist.Tests.Backend;
 public sealed class TupleConstituentEmissionTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ATuplePatternTestsTheStoredSlotBeforeReencodingTheStructBinding(bool literal)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ATuplePatternTestsTheStoredSlotBeforeReencodingTheStructBinding(bool literal, bool named)
     {
         var slots = new HandBuiltSlots();
         var interner = slots.Refinements.Built.Interner;
@@ -21,9 +23,11 @@ public sealed class TupleConstituentEmissionTests
         var local = new LocalVariable("n", slots.Int);
         var stored = slots.Capture(local, slots.Int);
         var captured = slots.Capture(local, slots.Int);
-        var constituent = interner.GetOrCreateTupleType([slots.Closed(cell, stored.Value), slots.Int]);
+        var storage = interner.GetOrCreateTupleType([slots.Closed(cell, stored.Value), slots.Int]);
         IMistType argument = literal ? slots.Literal(5) : captured.Value;
-        var tested = interner.GetOrCreateTupleType([slots.Closed(cell, argument), slots.Int]);
+        var target = interner.GetOrCreateTupleType([slots.Closed(cell, argument), slots.Int]);
+        var constituent = named ? interner.GetOrCreateTupleType([new NamedTupleType(storage, ["cell", "count"]), slots.Refinements.String]) : storage;
+        var tested = named ? interner.GetOrCreateTupleType([new NamedTupleType(target, ["cell", "count"]), slots.Refinements.String]) : target;
         var union = interner.GetOrCreateUnionType([constituent, slots.Refinements.String]);
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("p", tested), constituent)
         {
@@ -36,12 +40,43 @@ public sealed class TupleConstituentEmissionTests
         var expression = ValueRouteProbes.Is(slots, HandBuiltRefinements.Local(union, "b"), pattern);
         var emitted = ValueRouteProbes.Emit(expression);
 
-        Assert.Contains($" is {TypeNameEmitter.EmitErased(constituent)} ", emitted, StringComparison.Ordinal);
+        Assert.Contains(" is { } ", emitted, StringComparison.Ordinal);
         var check = literal ? ".Item1 is { __N: 5 }" : ".Item1.__N == 5";
         const string reencode = ".Item1.\u01C0As<Const_5>()";
         Assert.Contains(check, emitted, StringComparison.Ordinal);
         Assert.Contains(reencode, emitted, StringComparison.Ordinal);
         Assert.True(emitted.IndexOf(check, StringComparison.Ordinal) < emitted.IndexOf(reencode, StringComparison.Ordinal));
+
+        if(named)
+        {
+            Assert.Contains($"({TypeNameEmitter.Emit(tested)})", emitted, StringComparison.Ordinal);
+        }
+
         Assert.Contains(" is var p)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnknownClosingDoesNotSpellDynamicInATupleDeclarationPattern(bool unknownStorage)
+    {
+        var slots = new HandBuiltSlots();
+        var interner = slots.Refinements.Built.Interner;
+        var ring = ValueRouteProbes.Ring(slots, out _);
+        var known = interner.GetOrCreateTupleType([slots.Closed(ring, slots.Literal(5)), slots.Int]);
+        var unknown = interner.GetOrCreateTupleType([slots.Closed(ring, new UnknownValueType(slots.Int)), slots.Int]);
+        var (constituent, tested) = unknownStorage ? (unknown, known) : (known, unknown);
+        var union = interner.GetOrCreateUnionType([constituent, slots.Refinements.String]);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("p", tested), constituent) { TestsTupleSlots = true };
+        var expression = ValueRouteProbes.Is(slots, HandBuiltRefinements.Local(union, "b"), pattern);
+        var emitted = ValueRouteProbes.Emit(expression);
+
+        Assert.Contains(" is { } ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(" is dynamic", emitted, StringComparison.Ordinal);
+        Assert.Contains($"({TypeNameEmitter.Emit(tested)})", emitted, StringComparison.Ordinal);
+        if(unknownStorage)
+        {
+            Assert.Contains($"is {TypeNameEmitter.Emit(known.ElementTypes[0])} ", emitted, StringComparison.Ordinal);
+        }
     }
 }

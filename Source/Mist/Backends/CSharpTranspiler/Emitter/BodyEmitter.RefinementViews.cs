@@ -295,14 +295,24 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        writer.Append(TypeNameEmitter.EmitErased(constituent));
+        writer.Append("{ }");
         var held = TemporaryName();
         var tests = new List<HoistedTest>();
         var bound = typeTest.Binding is { } binding ? LocalNames.Of(binding) : null;
         var rebound = TestTupleElements(tuple, constituent, held, typeTest.Node, bound is not null, tests, diagnostics);
-        if(bound is not null && (rebound is not null || tests.Count > 0))
+        if(bound is not null)
         {
-            tests.Add(new HoistedTest($"({rebound ?? held} is var {bound})"));
+            var target = TypeNameEmitter.Emit(tuple);
+            var bindingValue = rebound ?? held;
+            if(rebound is not null || target != TypeNameEmitter.EmitErased(constituent))
+            {
+                bindingValue = $"({target}){bindingValue}";
+            }
+
+            if(bindingValue != held || tests.Count > 0)
+            {
+                tests.Add(new HoistedTest($"({bindingValue} is var {bound})"));
+            }
         }
 
         if(tests.Count > 0)
@@ -355,8 +365,9 @@ internal static partial class BodyEmitter
         IMistType element, IMistType source, string read, Storm.Runtime.SyntaxNode node, bool binds, List<HoistedTest> tests, DiagnosticBag diagnostics)
     {
         var spelled = TypeNameEmitter.EmitErased(element);
+        var storage = TypeNameEmitter.EmitErased(source);
         string? matched = null;
-        if(spelled != TypeNameEmitter.EmitErased(source))
+        if(spelled != "dynamic" && spelled != storage)
         {
             matched = TemporaryName();
             tests.Add(new HoistedTest($"((object){read} is {spelled} {matched})"));
@@ -371,7 +382,8 @@ internal static partial class BodyEmitter
         }
 
         var comparisons = RuntimeComparisons(element, value, diagnostics);
-        if(comparisons.Count > 0 && members.Count == 0 && matched is null && !TypeNameEmitter.IsValueKind(element))
+        if(members.Count == 0 && matched is null && !TypeNameEmitter.IsValueKind(element)
+            && (comparisons.Count > 0 || spelled != storage))
         {
             tests.Add(new HoistedTest($"{read} is not null"));
         }

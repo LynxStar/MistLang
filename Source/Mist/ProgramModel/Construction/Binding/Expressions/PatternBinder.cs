@@ -310,8 +310,7 @@ internal static partial class PatternBinder
             };
         }
 
-        var matched = MatchConstituent(union, tested);
-        if((matched ?? TupleConstituents.Agreeing(union, tested)) is { } constituent)
+        if(MatchConstituent(union, tested, testTupleSlots: true) is { } constituent)
         {
             return new TypeTestPattern(node, tested, binding, constituent, refinement)
             {
@@ -611,7 +610,7 @@ internal static partial class PatternBinder
     /// containment is tried at all: <c>Animal | int</c> narrows to Dog through the Animal accessor, but
     /// an exact constituent must never be answered by a wider one that merely also contains it.
     /// </summary>
-    internal static IMistType? MatchConstituent(UnionType union, IMistType tested)
+    internal static IMistType? MatchConstituent(UnionType union, IMistType tested, bool testTupleSlots = false)
     {
         foreach(var constituent in union.Constituents)
         {
@@ -619,6 +618,11 @@ internal static partial class PatternBinder
             {
                 return constituent;
             }
+        }
+
+        if(testTupleSlots && TupleConstituents.Agreeing(union, tested) is { } matchingTuple)
+        {
+            return matchingTuple;
         }
 
         foreach(var constituent in union.Constituents)

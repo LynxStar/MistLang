@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -37,5 +38,20 @@ public sealed class TupleConstituentDecisionTests
         var six = tuple(slots.Closed(ring, slots.Literal(6)), true);
         var literals = Assert.IsType<UnionType>(interner.GetOrCreateUnionType([five, slots.Refinements.String]));
         Assert.Null(TupleConstituents.Agreeing(literals, six));
+    }
+
+    [Fact]
+    public void ADependentTuplePatternPrefersTheMatchingShapeToNumericWidening()
+    {
+        var interner = slots.Refinements.Built.Interner;
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        var five = slots.Closed(ring, slots.Literal(5));
+        var captured = slots.Closed(ring, slots.Capture(new LocalVariable("m", slots.Int), slots.Int).Value);
+        var numericSibling = interner.GetOrCreateTupleType([five, slots.Refinements.Built.Type("Int64")]);
+        var compatible = interner.GetOrCreateTupleType([captured, slots.Int]);
+        var tested = interner.GetOrCreateTupleType([five, slots.Int]);
+        var union = Assert.IsType<UnionType>(interner.GetOrCreateUnionType([numericSibling, compatible, slots.Refinements.String]));
+
+        Assert.Same(compatible, PatternBinder.MatchConstituent(union, tested, testTupleSlots: true));
     }
 }

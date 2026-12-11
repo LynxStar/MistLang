@@ -725,11 +725,13 @@ beside `o is R<unknown>`, which coincided in C#. Instead every carrier type of
 the declaration shares a nominal base, the first piece of *A type for every
 literal closing*'s `Ring__Any`. It is an interface for every kind, which a
 class with its own base class can also take, and each carrier answers it
-explicitly (MIST-2253).
+explicitly (MIST-2253). The backend adds the base and every member it
+declares, so each name holds U+01C0, which no Mist declaration can be spelled
+with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits` and each forwarder.
 
 - The test is a test against the base. A slot holding a literal or a
   refinement is checked through the base's getter for it, so
-  `o is P<unknown, 3>` is `o is P__Any { __B: 3 }`. A value with no nominal
+  `o is P<unknown, 3>` is `o is PǀAny { ǀB: 3 }`. A value with no nominal
   relation to the declaration fails it.
 - For an abstract the base also answers how many of the object's closings
   fit, and the test passes on exactly one (Requirement 11.6).
@@ -1874,7 +1876,7 @@ back to one C# type when one of its closings, written with a dependent
 parameter of a value-routed declaration, sits nested in a member's signature,
 since CLR generics are invariant and struct arrays do not convert. `Rr` is
 carrier-routed, so `Tag<N>[]` did not trigger the fallback, but the test
-`o is Rr<unknown>` reaches `Ts` through `Rr__Any`, whose forwarder is spelled
+`o is Rr<unknown>` reaches `Ts` through `RrǀAny`, whose forwarder is spelled
 with the struct's general form. The fallback now also counts a closing nested
 in the signature of a member the nominal base forwards, written with the
 forwarded declaration's own dependent parameter. Making the crossing convert

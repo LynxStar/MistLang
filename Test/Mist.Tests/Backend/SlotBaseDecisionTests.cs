@@ -209,12 +209,12 @@ public sealed class SlotBaseDecisionTests
         using(SlotBases.Enter([tag], [], forwarded: forwarded))
         {
             Assert.Equal(6, SlotBases.Forwards(tag).Count);
-            Assert.Equal("__Ref_Id", SlotBases.Forwarder(tag, id));
-            Assert.Equal("__Field_Held", SlotBases.Forwarder(tag, held));
-            Assert.Equal("__Prop_Count", SlotBases.Forwarder(tag, count));
-            Assert.Equal("__Call_Get", SlotBases.Forwarder(tag, get));
-            Assert.Equal("__Call_Put_4", SlotBases.Forwarder(tag, putInt));
-            Assert.Equal("__Call_Put_5", SlotBases.Forwarder(tag, putText));
+            Assert.Equal("ǀRef_Id", SlotBases.Forwarder(tag, id));
+            Assert.Equal("ǀField_Held", SlotBases.Forwarder(tag, held));
+            Assert.Equal("ǀProp_Count", SlotBases.Forwarder(tag, count));
+            Assert.Equal("ǀCall_Get", SlotBases.Forwarder(tag, get));
+            Assert.Equal("ǀCall_Put_4", SlotBases.Forwarder(tag, putInt));
+            Assert.Equal("ǀCall_Put_5", SlotBases.Forwarder(tag, putText));
         }
 
         using(SlotBases.Enter([], [], forwarded: forwarded))

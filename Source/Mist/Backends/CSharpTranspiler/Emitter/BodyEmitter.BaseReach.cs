@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
         }
 
         var forwarder = SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member);
-        writer.Append(forwarder.StartsWith("__Ref_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
+        writer.Append(forwarder.StartsWith("ǀRef_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
     }
 
     private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)

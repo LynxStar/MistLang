@@ -158,11 +158,11 @@ internal sealed class SlotBases : IDisposable
 
         return member switch
         {
-            Field field when index >= 0 && BaseMembers.IsSlotted(type, field.Type, forwards[index].Path) => $"__Field_{field.Name}",
-            Field field => $"__Ref_{field.Name}",
-            Property property => $"__Prop_{property.Name}",
-            Method method when forwards.Count(each => each.Member is Method other && other.Name == method.Name) > 1 => $"__Call_{method.Name}_{index}",
-            Method method => $"__Call_{method.Name}",
+            Field field when index >= 0 && BaseMembers.IsSlotted(type, field.Type, forwards[index].Path) => $"ǀField_{field.Name}",
+            Field field => $"ǀRef_{field.Name}",
+            Property property => $"ǀProp_{property.Name}",
+            Method method when forwards.Count(each => each.Member is Method other && other.Name == method.Name) > 1 => $"ǀCall_{method.Name}_{index}",
+            Method method => $"ǀCall_{method.Name}",
             _ => "this",
         };
     }
@@ -179,9 +179,9 @@ internal sealed class SlotBases : IDisposable
                 || current?.aggregates.Values.Any(found => found.Any(each => ReferenceEquals(each.Abstract, definition))) == true);
     }
 
-    public const string Fits = "__Fits";
+    public const string Fits = "ǀFits";
 
-    public const string Copy = "__Copy";
+    public const string Copy = "ǀCopy";
 
     public static ConstructedType? Answered(IMistType? type)
     {
@@ -213,7 +213,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Name(MemberType definition)
     {
-        return $"{TypeEmitter.CleanName(definition)}__Any";
+        return $"{TypeEmitter.CleanName(definition)}ǀAny";
     }
 
     public static string Declared(MemberType definition)
@@ -238,7 +238,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Getter(TypeParameter parameter)
     {
-        return SlotRoutes.Hidden(parameter);
+        return $"ǀ{parameter.Name}";
     }
 
     public static IEnumerable<IMistType> Named(object node)

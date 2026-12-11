@@ -1,0 +1,65 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class EqualityRefusalDecisionTests
+{
+    [Theory]
+    [InlineData(false, "type", "bound")]
+    [InlineData(true, "bound", "type")]
+    [InlineData(false, "type", "type")]
+    [InlineData(true, "type", "type")]
+    [InlineData(false, "type", "int")]
+    [InlineData(true, "string", "type")]
+    [InlineData(false, "base", "base")]
+    [InlineData(false, "derived", "base")]
+    public void EqualityRequiresAnOperator(bool inequality, string left, string right)
+    {
+        var scope = new Scope(null);
+        var bound = new TypeParameter("A", 0, scope, null);
+        var type = new TypeParameter("T", 1, scope, null);
+        type.ConstraintsList.Add(new TypeConstraint(bound));
+
+        var assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var baseType = HandBuiltModel.Class("Base");
+        baseType.Assembly = assembly;
+        var derived = HandBuiltModel.Class("Derived", baseType);
+        derived.Assembly = assembly;
+        var types = new Dictionary<string, IMistType>
+        {
+            ["bound"] = bound,
+            ["type"] = type,
+            ["base"] = baseType,
+            ["derived"] = derived,
+            ["int"] = Primitive("Int32"),
+            ["string"] = Primitive("String"),
+        };
+        var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
+
+        Assert.Same(ProgramAnalysisDiagnostics.OperatorNotApplicable,
+            OperatorDecision.Binary(kind, types[left], types[right], _ => Primitive("Boolean")));
+    }
+
+    [Theory]
+    [InlineData(false, "Int32", "Int64")]
+    [InlineData(true, "String", "String")]
+    public void BuiltinEqualityRemainsAvailable(bool inequality, string left, string right)
+    {
+        var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
+
+        Assert.Null(OperatorDecision.Binary(kind, Primitive(left), Primitive(right), _ => Primitive("Boolean")));
+    }
+
+    private static ClassType Primitive(string name)
+    {
+        return new ClassType(name, "Standard", new Scope(null), null, null);
+    }
+}

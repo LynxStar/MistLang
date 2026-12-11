@@ -62,6 +62,12 @@ internal static class Assignability
         return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
     }
 
+    public static MistDiagnostic? JudgeByReference(IMistType location, IMistType parameter)
+    {
+        return location is ErrorType or NotProjectedType || parameter is ErrorType or NotProjectedType || Identical(location, parameter)
+            ? null : ProgramAnalysisDiagnostics.NoImplicitConversion;
+    }
+
     public static MistDiagnostic? JudgeSelection(int implicitOperatorCount)
     {
         return implicitOperatorCount > 1 ? ProgramAnalysisDiagnostics.AmbiguousImplicitConversion : null;

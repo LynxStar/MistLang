@@ -377,8 +377,8 @@ internal static partial class PostfixBinder
         // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
         // the call produces and where it sits, and a delegate returning a task is a task-returning
         // call however it was reached.
-        var converted = ImplicitConversions.AtParameters(bound, method: null, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var invoke = DelegateShape.InvokeOf(receiver.Type);
+        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);

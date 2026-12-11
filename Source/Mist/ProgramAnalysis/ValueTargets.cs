@@ -12,7 +12,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About)
+internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About, bool RequiresIdentity = false)
 {
     public static ValueTarget Of(Expression value, IMistType to, params Expression[] alsoAbout)
     {
@@ -50,7 +50,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Method, call.Node, interner))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner))
                 {
                     yield return pair;
                 }
@@ -247,7 +247,17 @@ internal static class ValueTargets
         {
             if(arguments[i] is not SpreadExpression && targets[i] is { } target)
             {
-                yield return ValueTarget.Of(arguments[i], target);
+                var argument = arguments[i];
+                var parameter = callee?.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(callee.ParametersList, arguments.Count, i));
+                if(parameter?.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out && !SlotBorrowArguments.IsSlotBorrow(parameter))
+                {
+                    var location = SlotBorrowArguments.Location(argument);
+                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
+                }
+                else
+                {
+                    yield return ValueTarget.Of(argument, target);
+                }
             }
         }
     }

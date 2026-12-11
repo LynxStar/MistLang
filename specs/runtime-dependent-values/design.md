@@ -799,6 +799,18 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   carrier, through its named factory where the constituent takes one. A tuple element that enters a value-routed class's
   or abstract's closing is cast through `object`, as an argument is
   (MIST-2608).
+- A derived struct entering a value-routed ancestor at a closing other than
+  the one it inherits, such as an `Outer<Range>` assigned to a `Base<Wide>`,
+  passed to `One<N:int>(Base<N> b)` or extended by `<N:int>
+  extension(Base<N> self)`, or an `Outer : Base<5>` assigned to a
+  `Base<Small>`, takes the same entry: its own operator yields the ancestor
+  at the closing it inherits, and `ǀAs` re-closes that to the target's
+  carriers, since C# chains no two user-defined conversions. Where the two
+  spell alike, as at a generic method's parameter, whose slot the argument's
+  own read closes, the entry is the operator alone, and C# applies the
+  ancestor's operator to the parameter's anchor closing. A closing the
+  inherited slot is not proven to fit is refused before emission, as the
+  class form is (MIST-2658).
 - A closing a reached member yields is spelled as its declaration's base.
 - A closing holding an unknown value, the slot a member's type carries when
   it is reached through a closing holding `unknown`, routes its declaration

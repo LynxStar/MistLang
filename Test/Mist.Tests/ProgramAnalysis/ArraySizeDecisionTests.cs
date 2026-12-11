@@ -9,10 +9,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What an array's size owes when its type is integral and the length's domain does not widen from it, decided by
-/// <see cref="ArraySizes"/> over a hand-built Array whose length slot is a <c>ZeroOrPositiveInt</c>, and how
-/// <see cref="RefinementAnalyzer.DomainFinding"/> leaves such a size to that proof while every other slot still
-/// takes a value by its type.
+/// What an array's or a span's size owes when its type is integral and the length's domain does not widen from it,
+/// decided by <see cref="ArraySizes"/> over a hand-built Array, Span and ReadOnlySpan whose length slot is a
+/// <c>ZeroOrPositiveInt</c>, and how <see cref="RefinementAnalyzer.DomainFinding"/> leaves such a size to that proof
+/// while every other slot still takes a value by its type.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ArraySizeDecisionTests
@@ -103,6 +103,52 @@ public sealed class ArraySizeDecisionTests
 
         Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(length, Held(type))?.Number.Value);
         Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(length, Captured(type))?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("Span", "UInt32")]
+    [InlineData("Span", "Int64")]
+    [InlineData("Span", "UInt64")]
+    [InlineData("ReadOnlySpan", "UInt32")]
+    [InlineData("ReadOnlySpan", "Int64")]
+    [InlineData("ReadOnlySpan", "UInt64")]
+    public void ASpansSizeOwesWhatAnArraysSizeOwes(string sequence, string size)
+    {
+        var span = SpanLength(sequence);
+        var type = slots.Refinements.Built.Type(size);
+
+        Assert.Equal(Admitted.Between(0, int.MaxValue), ArraySizes.Owed(span, type)?.Values);
+        Assert.Null(RefinementAnalyzer.DomainFinding(span, Held(type)));
+        Assert.Null(RefinementAnalyzer.DomainFinding(span, Captured(type)));
+    }
+
+    [Theory]
+    [InlineData("Span", "Int16")]
+    [InlineData("Span", "Int32")]
+    [InlineData("ReadOnlySpan", "Byte")]
+    [InlineData("ReadOnlySpan", "Int32")]
+    public void ASpanSizeTheDomainWidensFromKeepsTheContractsOwnRoute(string sequence, string size)
+    {
+        Assert.Null(ArraySizes.Owed(SpanLength(sequence), slots.Refinements.Built.Type(size)));
+    }
+
+    [Theory]
+    [InlineData("Span")]
+    [InlineData("ReadOnlySpan")]
+    public void AValueOfAnotherKindIsStillRefusedAsASpansLength(string sequence)
+    {
+        var span = SpanLength(sequence);
+        var text = slots.Refinements.Built.Type("String");
+
+        Assert.False(ArraySizes.Fills(span, text));
+        Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(span, Captured(text))?.Number.Value);
+    }
+
+    private TypeParameter SpanLength(string sequence)
+    {
+        var slot = ((ClassType)((ConstructedType)slots.Refinements.Sequence(sequence)).Definition).TypeParametersList[1];
+        slot.Domain = slots.ZeroOrPositive;
+        return slot;
     }
 
     private ParameterValue Held(IMistType type)

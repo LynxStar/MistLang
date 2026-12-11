@@ -187,11 +187,18 @@ internal static class TypeEmitter
             // between them.
             if(flattened is not null)
             {
-                foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
+                if(!StaticHolders.Keeps(type))
                 {
-                    using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
-                    anyEmitted = true;
+                    StaticHolderEmitter.EmitNativeStructStorage(flattened, inheritedSlots, readonlyMembers, inReadonlyType, writer, diagnostics, ref anyEmitted);
+                }
+                else
+                {
+                    foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
+                    {
+                        using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
+                        FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
+                        anyEmitted = true;
+                    }
                 }
             }
             else
@@ -264,7 +271,8 @@ internal static class TypeEmitter
 
             var properties = flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList;
 
-            foreach(var property in properties.Where(property => !StaticHolders.IsHeld(property, type)))
+            foreach(var property in properties.Where(property => !StaticHolders.IsHeld(property, type)
+                && (flattened is null || StaticHolders.Keeps(type) || !StaticHolderEmitter.HasNativeStorage(property))))
             {
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
@@ -608,7 +616,9 @@ internal static class TypeEmitter
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
         MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
-        using var absorbed = SlotReach.OfAbsorbedStatic(method, type);
+        var holder = StaticHolders.AbsorbingHolder(method, type);
+        using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
+        using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));
 
         if(type is AbstractType abstractType)
         {

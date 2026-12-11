@@ -15,6 +15,41 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class StaticHolderEmitter
 {
+    public static bool HasNativeStorage(Property property)
+    {
+        return property.Modifiers.IsStatic && (property.Initializer is not null || property.HasBackingStorage);
+    }
+
+    public static void EmitNativeStructStorage(
+        FlattenedStruct flattened, IReadOnlyList<InheritedSlot> inheritedSlots, ReadonlyEmission readonlyMembers,
+        bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
+        {
+            FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
+            anyEmitted = true;
+        }
+
+        var fields = flattened.Fields.Where(field => field.Field.Modifiers.IsStatic)
+            .ToDictionary<FlattenedField, Field>(field => field.Field, ReferenceEqualityComparer.Instance);
+        using var statics = SlotReach.OfInheritedStatics(inheritedSlots);
+
+        foreach(var member in StaticHolders.InitializerOrder(flattened, [.. fields.Keys], flattened.Properties.Where(HasNativeStorage)))
+        {
+            if(member is Field field)
+            {
+                FieldEmitter.Emit(fields[field], inReadonlyType, writer, diagnostics);
+                anyEmitted = true;
+            }
+            else if(member is Property property)
+            {
+                using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, property));
+                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                PropertyEmitter.Emit(property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property), writer, diagnostics);
+            }
+        }
+    }
+
     public static void Emit(ConcreteType type, FlattenedStruct? flattened, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var held = (flattened?.Fields.Select(field => field.Field) ?? type.FieldsList).Where(field => StaticHolders.IsHeld(field, type)).ToList();
@@ -82,18 +117,20 @@ internal static class StaticHolderEmitter
 
                 writer.WriteLine($"{StaticHolders.Table}.Enter({StaticHolders.Key(slots)}, this);");
 
-                foreach(var field in held)
+                foreach(var member in StaticHolders.InitializerOrder(flattened, held, heldProperties.Where(property => property.Initializer is not null || property.HasBackingStorage)))
                 {
-                    var path = StaticHolders.InheritedPath(flattened, field);
-                    using var inherited = TypeEmitter.Substituting(path);
-                    Initialize(IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, path, hosted, writer, diagnostics);
-                }
-
-                foreach(var property in heldProperties.Where(property => property.Initializer is not null || property.HasBackingStorage))
-                {
-                    var path = StaticHolders.InheritedPath(flattened, property);
-                    using var inherited = TypeEmitter.Substituting(path);
-                    Initialize(BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name), property.Name, property.Initializer, property.Type, path, hosted, writer, diagnostics);
+                    if(member is Field field)
+                    {
+                        var path = StaticHolders.InheritedPath(flattened, field);
+                        using var inherited = TypeEmitter.Substituting(path);
+                        Initialize(IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, path, hosted, writer, diagnostics);
+                    }
+                    else if(member is Property property)
+                    {
+                        var path = StaticHolders.InheritedPath(flattened, property);
+                        using var inherited = TypeEmitter.Substituting(path);
+                        Initialize(BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name), property.Name, property.Initializer, property.Type, path, hosted, writer, diagnostics);
+                    }
                 }
 
                 foreach(var constructor in bodies.Where(constructor => constructor.Body is not null))

@@ -168,6 +168,18 @@ internal sealed class SlotReach : IDisposable
             $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
     }
 
+    public static IDisposable OfAbsorbingHolder(StructType holder)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in SlotRoutes.Carried(holder))
+        {
+            sources[slot] = StaticHolders.AbsorbingParameter(slot);
+        }
+
+        return new SlotReach(sources, every: false, "the static method of the absorbing struct");
+    }
+
     public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)
     {
         var routed = SlotRoutes.Carried(method.DeclaringType);

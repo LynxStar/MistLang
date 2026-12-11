@@ -35,7 +35,7 @@ internal static class MethodEmitter
         RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, absorbing: StaticHolders.AbsorbingHolder(method, owner))}");
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
@@ -102,7 +102,7 @@ internal static class MethodEmitter
     /// interface member path in <see cref="TypeEmitter"/> so the two cannot disagree about
     /// what a method's signature contains.
     /// </summary>
-    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null)
+    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -135,8 +135,11 @@ internal static class MethodEmitter
             .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
+        var ownerSlots = absorbing is not null
+            ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
+            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
-            .Concat(SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []))
+            .Concat(ownerSlots)
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
             .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
         parts.AddRange(DefaultConstraintWitness.Parameters(declared));

@@ -52,6 +52,74 @@ public sealed class StaticHolderPathDecisionTests
     }
 
     [Theory]
+    [InlineData("M", false)]
+    [InlineData("N", false)]
+    [InlineData("M", true)]
+    [InlineData("N", true)]
+    public void AnAbsorbedStaticUsesTheValueRoutedStructHoldingTheCopy(string name, bool routeAncestor)
+    {
+        var ancestor = Struct("Ancestor<>", "N");
+        var middle = Struct("Middle<>", "K");
+        var outer = Struct("Outer<>", name);
+        middle.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        outer.BaseType = slots.Closed(middle, slots.Literal(7));
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        using var routes = SlotRoutes.Enter(routeAncestor ? [ancestor.TypeParametersList[0], outer.TypeParametersList[0]] : [outer.TypeParametersList[0]]);
+
+        Assert.Same(outer, StaticHolders.AbsorbingHolder(method, outer));
+        Assert.Null(StaticHolders.AbsorbingHolder(method, middle));
+        Assert.Null(StaticHolders.AbsorbingHolder(method, ancestor));
+    }
+
+    [Fact]
+    public void AStructHolderInitializesEachLevelInDeclarationOrderStartingAtTheRoot()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        var outer = HandBuiltModel.Struct("Outer");
+        var rootProperty = property("RootProperty", root, 120);
+        var rootField = field("RootField", root, 130);
+        var middleField = field("MiddleField", middle, 70);
+        var middleProperty = property("MiddleProperty", middle, 80);
+        var outerProperty = property("OuterProperty", outer, 20);
+        var outerField = field("OuterField", outer, 30);
+        var flattened = new FlattenedStruct(
+            [flattenedField(rootField, root), flattenedField(middleField, middle), flattenedField(outerField, outer)],
+            [],
+            [rootProperty, middleProperty, outerProperty])
+        {
+            Ancestors = [new AbsorbedAncestor(root, root), new AbsorbedAncestor(middle, middle)],
+        };
+
+        var ordered = StaticHolders.InitializerOrder(flattened, [rootField, middleField, outerField], [rootProperty, middleProperty, outerProperty]);
+
+        Assert.Equal([rootProperty, rootField, middleField, middleProperty, outerProperty, outerField], ordered);
+
+        Field field(string name, StructType declaring, int offset)
+        {
+            return new Field(name, slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = declaring,
+                DeclarationNode = HandBuiltModel.Node(offset),
+            };
+        }
+
+        Property property(string name, StructType declaring, int offset)
+        {
+            return new Property(name, slots.Int, new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = declaring,
+                DeclarationNode = HandBuiltModel.Node(offset),
+            };
+        }
+
+        FlattenedField flattenedField(Field declared, StructType declaring)
+        {
+            return new FlattenedField(declared, slots.Int, Accessibility.Public) { DeclaringStruct = declaring };
+        }
+    }
+
+    [Theory]
     [InlineData("N", false, false)]
     [InlineData("M", false, false)]
     [InlineData("N", true, false)]

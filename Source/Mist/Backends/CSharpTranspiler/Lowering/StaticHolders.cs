@@ -10,8 +10,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Static storage of a value-routed type, one storage for each value of its slots (runtime-dependent-values design,
 /// <em>Identity by value: static storage</em>). The type's static fields and static properties are instance members of a
 /// nested holder, whose constructor takes the slot values and runs the static initializers and the static
-/// constructor's body in the order the type's C# statics run them on the carrier route: the fields, then the
-/// properties, then the body. The type keeps one table from the values to the holder, and a read or a write finds
+/// constructor's body. A flattened struct initializes each ancestor's storage before its own. The type keeps
+/// one table from the values to the holder, and a read or a write finds
 /// the holder there. The table enters a holder before its constructor runs anything, so an initializer that reaches
 /// the storage of its own value, directly or through a call, finds the holder being built, as a C# static
 /// initializer reads its own type's statics while they are set; one lock across every table serializes the
@@ -61,6 +61,57 @@ internal static class StaticHolders
     public static bool Keeps(MemberType? type)
     {
         return type is ConcreteType && SlotRoutes.Carried(type).Count > 0;
+    }
+
+    public static StructType? AbsorbingHolder(Method method, MemberType? through)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring }
+            && through is StructType absorbing && !ReferenceEquals(absorbing, declaring)
+            && Keeps(absorbing) && UnsafeReach.DerivesFrom(absorbing, declaring)
+            ? absorbing
+            : null;
+    }
+
+    public static string AbsorbingParameter(TypeParameter slot)
+    {
+        return $"__holderǀ{SlotRoutes.Hidden(slot)}";
+    }
+
+    public static IEnumerable<object> InitializerOrder(
+        FlattenedStruct? flattened, IReadOnlyList<Field> fields, IEnumerable<Property> properties)
+    {
+        var members = fields.Cast<object>().Concat(properties);
+
+        if(flattened is null)
+        {
+            return members;
+        }
+
+        return members.OrderBy(member => level(member switch
+        {
+            Field field => flattened.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.DeclaringStruct,
+            Property property => property.DeclaringType,
+            _ => null,
+        }))
+            .ThenBy(member => (member switch
+            {
+                Field field => field.DeclarationNode,
+                Property property => property.DeclarationNode,
+                _ => null,
+            })?.Span.Start ?? int.MaxValue);
+
+        int level(MemberType? declaring)
+        {
+            for(var i = 0; i < flattened.Ancestors.Length; i++)
+            {
+                if(ReferenceEquals(flattened.Ancestors[i].Definition, declaring))
+                {
+                    return i;
+                }
+            }
+
+            return flattened.Ancestors.Length;
+        }
     }
 
     public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Field field)

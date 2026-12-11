@@ -34,7 +34,7 @@ public sealed class StaticHolderInheritedEmissionTests
         var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(outer, slots.Literal(15)));
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.Int);
         var invocation = new InvocationExpression(HandBuiltModel.Node(), access, [], slots.Int, method, null);
-        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0], middle.TypeParametersList[0], outer.TypeParametersList[0]]);
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0], middle.TypeParametersList[0]]);
         var diagnostics = new DiagnosticBag();
 
         var arguments = BodyEmitter.CallSlotArguments(invocation, diagnostics);

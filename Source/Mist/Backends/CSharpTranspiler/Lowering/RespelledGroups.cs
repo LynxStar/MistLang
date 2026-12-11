@@ -53,7 +53,10 @@ internal static class RespelledGroups
 
         var captured = receiver is null ? null : Bound;
         var packed = PackArguments(reference, arguments);
-        var callArguments = BodyEmitter.GroupSlotArguments(reference, packed, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This)
+        var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
+        var slots = SlotRoutes.Carried(absorbing);
+        var boundSlots = absorbing is null ? null : slots.Select(_ => BodyEmitter.TemporaryName()).ToArray();
+        var callArguments = BodyEmitter.GroupSlotArguments(reference, packed, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, boundSlots)
             .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed);
@@ -62,6 +65,12 @@ internal static class RespelledGroups
                 ? TypeNameEmitter.Emit(receiverType is null ? declaring : UnsafeReach.ClosedOwner(declaring, receiverType))
                 : null
             : ReceiverSpelling.This);
+
+        if(absorbing is not null)
+        {
+            target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
+        }
+
         var carrier = ExtensionCalls.Carrier(method);
         if(carrier is not null)
         {
@@ -86,6 +95,19 @@ internal static class RespelledGroups
         var lambda = unitFunction is null
             ? $"({string.Join(", ", arguments)}) => {call}"
             : $"({string.Join(", ", arguments)}) => {{ {call}; return Standard.Void.Instance; }}";
+
+        if(absorbing is not null)
+        {
+            var values = BodyEmitter.StaticOwnerValues(absorbing, reference.Receiver, diagnostics).ToList();
+            var boundLambda = $"(({function})({lambda}))";
+
+            for(var i = slots.Count - 1; i >= 0; i--)
+            {
+                boundLambda = $"((System.Func<{SlotRoutes.Keyword(slots[i])}, {function}>)({boundSlots![i]} => {boundLambda}))({values[i]})";
+            }
+
+            return boundLambda;
+        }
 
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"

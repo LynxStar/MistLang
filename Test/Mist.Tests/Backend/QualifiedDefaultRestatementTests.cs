@@ -192,6 +192,26 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Fact]
+    public void AWithClosingKeepsItsUnmappedDefaultAndItsMappedAnswer()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var name = QualifiedFixture.Default(shape.Contract, "Name", shape.Text);
+        var marker = QualifiedFixture.Default(shape.Contract, "Marker", shape.Integer);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = shape.Concrete;
+        var source = DeclarationFragments.Method(derived, "Read", shape.Integer);
+        derived.ConformancesList.Add(new ConformanceDeclaration(derived, shape.OfText, "Fixture",
+            [new MethodMapping(source, marker, shape.OfText)], [], HandBuiltModel.Node()));
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
+
+        Assert.True(restated.Explicit);
+        Assert.Same(shape.OfText, restated.Closing);
+        Assert.Same(name, restated.Method);
+    }
+
+    [Fact]
     public void ARestatedDefaultsCallOfASplitSlot_RunsTheQualifiedMemberAtTheClosingItReaches()
     {
         var (shape, shout) = Child();

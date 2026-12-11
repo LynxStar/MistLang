@@ -224,7 +224,7 @@ Each mapping declares that `sourceMember` on the concrete type fulfills `targetS
 
 ### Interaction with Defaults
 
-When the abstract type has default methods, only the required slots (those without bodies) need mappings in the `with` block. Default methods are inherited automatically — just as they would be for a type that directly implements the abstract type.
+An unmapped method with a default uses that default when no class member fills its slot. A call through an abstract type established by a `with` block uses that closing's answer, even if the base class already exposes a default from another closing.
 
 {{#tabs }}
 {{#tab name="Mist" }}

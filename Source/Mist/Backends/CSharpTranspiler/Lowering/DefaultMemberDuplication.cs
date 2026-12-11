@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,8 +39,18 @@ internal static class DefaultMemberDuplication
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var seen = new List<IMistType>();
+        var reached = AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null)
+            .Select(entry => (entry, ThroughWith: false));
+        var mappings = type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
 
-        foreach(var (closing, abstractType, substitution, path) in AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null))
+        if(includeExplicit)
+        {
+            reached = reached.Concat(AbstractInheritance.ReachedWithPath(
+                type.ConformancesList.Select(conformance => conformance.AbstractType), interner: null)
+                .Select(entry => (entry, ThroughWith: true)));
+        }
+
+        foreach(var ((closing, abstractType, substitution, path), throughWith) in reached)
         {
             if(seen.Exists(other => ContextKeys.Same(other, closing)))
             {
@@ -52,12 +63,14 @@ internal static class DefaultMemberDuplication
             {
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
                     || ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null) is not null
-                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null
+                    || mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
+                        && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
                     continue;
                 }
 
-                if(QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method).Count > 1)
+                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method).Count > 1)
                 {
                     if(includeExplicit)
                     {

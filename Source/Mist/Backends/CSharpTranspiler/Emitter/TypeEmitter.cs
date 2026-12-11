@@ -372,7 +372,7 @@ internal static class TypeEmitter
             foreach(var inherited in restated)
             {
                 using var through = Substituting(inherited.Path);
-                using var closing = QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var closing = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 SeparateMember(writer, ref anyEmitted);
                 EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type, explicitClosing: inherited.Explicit ? inherited.Closing : null);
             }
@@ -493,10 +493,13 @@ internal static class TypeEmitter
         }
 
         var accessibility = explicitClosing is null ? "public " : "";
-        var name = explicitClosing is null ? null : MethodEmitter.ExplicitName(explicitClosing, method.Name);
+        var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
+            (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
+        var name = interfaceName is null ? null : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
         writer.WriteLine($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
         using(writer.Block())
         {
+            using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
     }

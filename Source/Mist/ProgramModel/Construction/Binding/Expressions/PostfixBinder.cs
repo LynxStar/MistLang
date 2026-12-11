@@ -494,7 +494,8 @@ internal static partial class PostfixBinder
         if(found is MethodGroupResult { Methods.Count: > 0 } group)
         {
             var (owned, slots) = ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner);
-            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = group.Paths, ReceiverCaptures = slots };
+            var (paths, constrained) = ReceiverSlots.Own(receiver, group.Paths, context.ProgramModel.TypeInterner);
+            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = paths, ReceiverCaptures = [.. slots, .. constrained] };
         }
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
@@ -561,17 +562,22 @@ internal static partial class PostfixBinder
         }
 
         var (reaching, captures) = found is FieldResult or PropertyResult ? ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner) : (constructed, []);
+        var (path, reached) = found switch
+        {
+            FieldResult field => ReceiverSlots.Own(receiver, field.BaseConstructions, interner),
+            PropertyResult property => ReceiverSlots.Own(receiver, property.BaseConstructions, interner),
+            _ => ([], []),
+        };
         var resolved = ClrInboundLifting.Close(
             found,
-            TypeSubstitution
-                .ForMember(reaching, found, interner)
+            (reached.Count == 0 ? TypeSubstitution.ForMember(reaching, found, interner) : TypeSubstitution.ForPath(reaching, path, interner))
                 .Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
         return new MemberAccessExpression(node, receiver, memberName, resolved, member: found, isFailed: reported)
         {
-            Captures = ReceiverSlots.Used(captures, [resolved]),
+            Captures = ReceiverSlots.Used([.. captures, .. reached], [resolved]),
         };
     }
 

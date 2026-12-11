@@ -16,21 +16,22 @@ internal static class IntrinsicMemberEmitter
 {
     public static bool Carries(ConcreteType type)
     {
-        return Methods(type).Any() || Properties(type).Any() || Operators(type).Any();
+        return Methods(type).Any() || Properties(type).Any();
     }
 
     public static void EmitFile(
         ProgramModelClass programModel, string outputDir, List<string> emittedFiles, DiagnosticBag diagnostics)
     {
-        var carried = IntrinsicSupply.IntrinsicTypes(programModel).Where(Carries).ToList();
+        var types = IntrinsicSupply.IntrinsicTypes(programModel).ToList();
 
-        if(carried.Count == 0)
+        if(!types.Exists(Carries) && !CarriedOperatorUses.AnyPending())
         {
             return;
         }
 
+        using var oblivious = TypeNameEmitter.Oblivious();
         var writer = new CSharpWriter();
-        Emit(carried, writer, diagnostics);
+        Emit(types, writer, diagnostics);
 
         var path = Path.Combine(outputDir, "__Intrinsics.g.cs");
         File.WriteAllText(path, writer.ToString());
@@ -52,30 +53,46 @@ internal static class IntrinsicMemberEmitter
                 EmitBlock(type, isStatic: true, writer, diagnostics, ref first);
             }
 
-            EmitOperatorBlocks(types, writer, diagnostics, ref first);
+            foreach(var helper in UsedOperators(diagnostics))
+            {
+                Separate(writer, ref first);
+                writer.Append(helper);
+            }
         }
     }
 
-    private static void EmitOperatorBlocks(
-        IReadOnlyList<ConcreteType> types, CSharpWriter writer, DiagnosticBag diagnostics, ref bool first)
+    private static IEnumerable<string> UsedOperators(DiagnosticBag diagnostics)
     {
-        foreach(var op in types.SelectMany(Operators))
+        var helpers = new List<(string Owner, int Declared, string Name, string Text)>();
+
+        while(CarriedOperatorUses.TryTake(out var use))
         {
-            if(UnionSpecialization.Specializes(op))
+            var op = use.Operator;
+            var helper = new CSharpWriter();
+            helper.Indent();
+
+            if(use.Arguments.Count > 0)
             {
-                foreach(var arguments in UnionSpecialization.InstancesOf(op))
-                {
-                    using var specializing = TypeEmitter.Specializing(op, arguments);
-                    Separate(writer, ref first);
-                    CarriedOperator.Emit(op, writer, diagnostics);
-                }
+                var arguments = UnionSpecialization.InstancesOf(op)
+                    .FirstOrDefault(instance => UnionSpecialization.Name(op.Name, instance) == use.Name) ?? use.Arguments;
+
+                using var specializing = TypeEmitter.Specializing(op, arguments);
+                CarriedOperator.Emit(op, helper, diagnostics);
             }
             else
             {
-                Separate(writer, ref first);
-                CarriedOperator.Emit(op, writer, diagnostics);
+                CarriedOperator.Emit(op, helper, diagnostics);
             }
+
+            var declaring = (ConcreteType)op.DeclaringType!;
+            helpers.Add((declaring.FullyQualifiedName, declaring.OperatorsList.IndexOf(op), use.Name, helper.ToString()));
         }
+
+        return helpers
+            .OrderBy(helper => helper.Owner, StringComparer.Ordinal)
+            .ThenBy(helper => helper.Declared)
+            .ThenBy(helper => helper.Name, StringComparer.Ordinal)
+            .Select(helper => helper.Text);
     }
 
     private static void EmitBlock(
@@ -140,10 +157,5 @@ internal static class IntrinsicMemberEmitter
     private static IEnumerable<Property> Properties(ConcreteType type)
     {
         return type.PropertiesList.Where(property => !property.Modifiers.IsIntrinsic);
-    }
-
-    private static IEnumerable<Operator> Operators(ConcreteType type)
-    {
-        return type.OperatorsList.Where(op => !op.Modifiers.IsIntrinsic);
     }
 }

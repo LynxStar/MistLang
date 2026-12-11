@@ -6,12 +6,12 @@ public class Program
 {
     public static Standard.Result__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
     {
-        var __e1309 = (MistIntrinsics.Int32_op_Multiply(Standard.ResultArithmetic.DivideChecked(x, y), scale)).Inspect();
-        if (__e1309.IsTuple_2_Boolean_DivisionError)
+        var __e1 = (MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(Standard.ResultArithmetic.DivideChecked(x, y), scale)).Inspect();
+        if (__e1.IsTuple_2_Boolean_DivisionError)
         {
-            return Standard.Result__Standard_Int32__Standard_DivisionError.Failure(__e1309.AsTuple_2_Boolean_DivisionError.Item2);
+            return Standard.Result__Standard_Int32__Standard_DivisionError.Failure(__e1.AsTuple_2_Boolean_DivisionError.Item2);
         }
-        return Standard.Result__Standard_Int32__Standard_DivisionError.Success(__e1309.AsTuple_2_Boolean_Int32.Item2);
+        return Standard.Result__Standard_Int32__Standard_DivisionError.Success(__e1.AsTuple_2_Boolean_Int32.Item2);
     }
 
     public static void Main()

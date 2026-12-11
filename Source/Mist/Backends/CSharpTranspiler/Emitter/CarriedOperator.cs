@@ -85,6 +85,11 @@ internal static class CarriedOperator
 
         var name = arguments.Length > 0 ? UnionSpecialization.Name(op.Name, arguments) : op.Name;
         var declaring = op.DeclaringType!;
+        if(declaring is ConcreteType { IsIntrinsic: true })
+        {
+            CarriedOperatorUses.Record(op, arguments);
+        }
+
         var owner = declaring is ConcreteType { IsIntrinsic: true }
             ? "MistIntrinsics." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";

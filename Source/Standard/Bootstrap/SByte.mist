@@ -35,97 +35,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     intrinsic public pure static implicit operator Double(SByte value);
     intrinsic public pure static implicit operator Decimal(SByte value);
 
-    public static Result<SByte, DivisionError> operator +(Result<SByte, DivisionError> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator +(SByte a, Result<SByte, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator +(Result<SByte, DivisionError> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, Error> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(SByte a, Result<SByte, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, Error> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, System.Exception> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(SByte a, Result<SByte, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, System.Exception> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, Error> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, DivisionError> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, Error> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<SByte, Error> operator +(Result<SByte, System.Exception> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
     public static Result<SByte, E> operator +<E>(Result<SByte, E> a, SByte b)
     {
         var av = a!;
@@ -145,97 +54,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
         var av = a!;
         var bv = b!;
         return (av + bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator -(Result<SByte, DivisionError> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator -(SByte a, Result<SByte, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator -(Result<SByte, DivisionError> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, Error> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(SByte a, Result<SByte, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, Error> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, System.Exception> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(SByte a, Result<SByte, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, System.Exception> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, Error> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, DivisionError> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, Error> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<SByte, Error> operator -(Result<SByte, System.Exception> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
     }
 
     public static Result<SByte, E> operator -<E>(Result<SByte, E> a, SByte b)
@@ -259,97 +77,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
         return (av - bv)!;
     }
 
-    public static Result<SByte, DivisionError> operator *(Result<SByte, DivisionError> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator *(SByte a, Result<SByte, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator *(Result<SByte, DivisionError> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, Error> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(SByte a, Result<SByte, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, Error> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, System.Exception> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(SByte a, Result<SByte, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, System.Exception> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, Error> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, DivisionError> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, Error> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<SByte, Error> operator *(Result<SByte, System.Exception> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
     public static Result<SByte, E> operator *<E>(Result<SByte, E> a, SByte b)
     {
         var av = a!;
@@ -371,27 +98,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
         return (av * bv)!;
     }
 
-    public static Result<SByte, DivisionError> operator /(Result<SByte, DivisionError> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator /(SByte a, Result<SByte, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator /(Result<SByte, DivisionError> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
     public static Result<SByte, Error> operator /(Result<SByte, Error> a, SByte b)
     {
         var av = a!;
@@ -407,55 +113,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     }
 
     public static Result<SByte, Error> operator /(Result<SByte, Error> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, System.Exception> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(SByte a, Result<SByte, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, System.Exception> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, Error> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, DivisionError> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, Error> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<SByte, Error> operator /(Result<SByte, System.Exception> a, Result<SByte, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -483,27 +140,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
         return (av / bv)!;
     }
 
-    public static Result<SByte, DivisionError> operator %(Result<SByte, DivisionError> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator %(SByte a, Result<SByte, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, DivisionError> operator %(Result<SByte, DivisionError> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
     public static Result<SByte, Error> operator %(Result<SByte, Error> a, SByte b)
     {
         var av = a!;
@@ -519,55 +155,6 @@ intrinsic public readonly owned struct SByte : IClonable<SByte>
     }
 
     public static Result<SByte, Error> operator %(Result<SByte, Error> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, System.Exception> a, SByte b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(SByte a, Result<SByte, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, System.Exception> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, Error> a, Result<SByte, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, DivisionError> a, Result<SByte, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, Error> a, Result<SByte, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<SByte, Error> operator %(Result<SByte, System.Exception> a, Result<SByte, Error> b)
     {
         var av = a!;
         var bv = b!;

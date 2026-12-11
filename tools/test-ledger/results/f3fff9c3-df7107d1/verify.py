@@ -16,6 +16,7 @@ REPO = BUNDLE.parents[3]
 RELATIVE = BUNDLE.relative_to(REPO)
 from analyze import load, derive, SOURCE
 from census import packed
+from resolver_audit import check as check_resolvers
 
 
 def check(bundle):
@@ -65,6 +66,7 @@ def check(bundle):
     for row in load(bundle / 'census.json.gz')['source']:
         raw = subprocess.check_output(['git', 'show', SOURCE + ':' + row['path']], cwd=REPO)
         assert hashlib.sha256(raw).hexdigest() == row['sha256']
+    check_resolvers(bundle)
     print('PASS: exact derivation, case outcomes, clean runner controls, fresh equivalent outputs, added-input falsification, lifetime/interner/disposal/negative controls, cold state and source identities')
 
 
@@ -80,9 +82,9 @@ def readback(checkpoint):
             target.parent.mkdir(parents=True,exist_ok=True)
             target.write_bytes(subprocess.check_output(['git','show',checkpoint+':'+name],cwd=REPO))
         bundle = root / RELATIVE
-        originals = {name:(bundle/name).read_bytes() for name in ('derived.json.gz','historical.json.gz')}
+        originals = {name:(bundle/name).read_bytes() for name in ('derived.json.gz','historical.json.gz','resolver-coverage.json.gz')}
         environment = dict(os.environ, GIT_DIR=subprocess.check_output(['git','rev-parse','--absolute-git-dir'],cwd=REPO,text=True).strip(),GIT_WORK_TREE=str(REPO),PYTHONDONTWRITEBYTECODE='1')
-        for command in ([sys.executable,str(bundle/'analyze.py'),'recompute'],[sys.executable,str(bundle/'analyze.py'),'historical']):
+        for command in ([sys.executable,str(bundle/'analyze.py'),'recompute'],[sys.executable,str(bundle/'analyze.py'),'historical'],[sys.executable,str(bundle/'resolver_audit.py'),'recompute','--bundle',str(bundle)]):
             result=subprocess.run(command,cwd=REPO,env=environment,capture_output=True,text=True)
             assert result.returncode == 0,result.stdout+result.stderr
         for name,data in originals.items():

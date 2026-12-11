@@ -48,3 +48,25 @@ git diff --check
 `readback` rebuilds every retained file using `git show`, executes the checkpoint's scripts, decompresses complete inputs and reproduces derived and historical gzip bytes without worker raw files. It also checks all source identities against the recorded revision. It is separate from the reviewer-owned raw validation. Raw TRX/event JSON/build/test logs remain ignored local debugging references, identified by size/hash; no attachment, upload permission or raw-XML archive is assumed.
 
 Actual worker attempts, exact commands, outcomes, source/binary/observer identities, raw provenance and ledger paths are retained in `observations.json.gz`. Format output is a structured checks-attempt transcript. The session report records the actual checkpoint, readback and cumulative size results. The worker commits locally; independent review and delivery remain separate workflow stages.
+
+
+## Bounded R1 rework / review
+
+Reuse accepted source/count/owner evidence within its recorded scope. Run only the affected three cases in a fresh ignored scratch directory; no full-suite reprofile is needed. Initialize the exact pinned Storm dependency as above. The following commands reproduce the supplement on unchanged Source/Test/samples:
+
+```bash
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/resolver_patch.py apply TestResults/rework2512/patch
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/capture.py ledger TestResults/rework2512/resolver --instrument --filter-file resolver-filter.txt --wait-idle
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/resolver_patch.py restore TestResults/rework2512/patch
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/capture.py ledger TestResults/rework2512/restored --filter-file resolver-filter.txt --wait-idle
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/capture.py checks TestResults/rework2512/checks --wait-idle
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/resolver_audit.py collect
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/resolver_audit.py recompute
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/resolver_audit.py manifest
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/verify.py check
+python3 tools/test-ledger/results/f3fff9c3-df7107d1/size.py
+```
+
+Read each ledger's summary/failures before any rerun. Wait for every actual command result. The observer captures all resolver paths at the factory boundary before the owning case's teardown. A fresh synthetic file's hash never describes a deleted earlier capture. To validate reviewer-owned raw data without replacing the worker evidence, pass `--scratch <fresh-root> --bundle <fresh-output>` to `resolver_audit.py collect`; normalize and inspect those inputs independently. `analyze.py collect --scratch <fresh-root> --bundle <fresh-output>` also retains the full new raw extraction for independent comparison. Use a fresh root for each reproduction, and keep original observations/coverage available when running the combined audit. Compare case identities, all descriptors/order and role/context associations; fresh MVIDs/hashes/temporary paths may differ.
+
+After local commit, run `verify.py readback --checkpoint HEAD`, then the size and restoration/diff commands above. Supplementary raw provenance, exact commands, preparation/check transcripts, busy waits and monitored competing activity are in `resolver-observations.json.gz`. `resolver-manifest.json` is generated after the report/scripts are final; regenerate it before committing if any retained file changes. `BYTE-INVENTORY.md` is excluded from manifest self-accounting and is recomputed separately.

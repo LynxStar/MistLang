@@ -320,6 +320,38 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void ANarrowedReadOfAnOptionalOfAnAnsweredStructClosingIsACopyOfTheBoxAndOfAValueRoutedOneIsItsValue()
+    {
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownPair = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var o = new LocalVariable("o", built.Interner.GetOrCreateUnionType([unknownTag, built.Type("Void")]));
+        var p = new LocalVariable("p", built.Interner.GetOrCreateUnionType([unknownPair, built.Type("Void")]));
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), o, unknownTag);
+        var whole = HandBuiltRefinements.Read(o);
+        var narrowedClass = new LocalReferenceExpression(HandBuiltModel.Node(), p, unknownPair);
+
+        using(SlotBases.Enter([tag, pair], []))
+        {
+            Assert.True(SlotBases.Copies(narrowed));
+            Assert.Equal("o.ǀCopy", BodyEmitter.LocalRead(narrowed));
+            Assert.False(SlotBases.Copies(whole));
+            Assert.Equal("o", BodyEmitter.LocalRead(whole));
+            Assert.False(SlotBases.Copies(narrowedClass));
+            Assert.Equal("p", BodyEmitter.LocalRead(narrowedClass));
+        }
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([tag], []))
+            {
+                Assert.False(SlotBases.Copies(narrowed));
+                Assert.Equal("o.Value", BodyEmitter.LocalRead(narrowed));
+            }
+        }
+    }
+
+    [Fact]
     public void AnArgumentPassedOneByOneToAParamsCollectionEntersItsElementAndACollectionHandedWholeEntersTheCollection()
     {
         var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);

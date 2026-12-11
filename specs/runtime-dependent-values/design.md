@@ -749,6 +749,10 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   receiver of its own members, an assignment's target, and an argument lent
   by reference. Copying such a place gives an independent struct, and a
   class's place shares its object as any class place does.
+- A union member typed with an answered closing is spelled as the base, an
+  interface, which C# lets no user-defined conversion take, so a value
+  enters the union through the carrier's named factory, as an abstract's
+  closing does (MIST-2594).
 - A value entering a place typed with an answered closing of a declaration
   it inherits or implements, such as a `Derived<unknown>` passed as a
   `Base<unknown>`, is converted there, since the two bases are unrelated

@@ -1,0 +1,33 @@
+using Standard;
+
+type Above1 = int > 1;
+
+public abstract ISized<N:ZeroOrPositiveInt>
+{
+    string Describe();
+}
+
+public class Both : ISized<1>, ISized<2>
+{
+    public string Describe() { return "both"; }
+}
+
+public class Program
+{
+    public static int Use<N:ZeroOrPositiveInt>(ISized<N> s) { return N; }
+
+    public static void Main()
+    {
+        ISized<2> two = new Both();
+        ISized<Above1> b = new Both();
+        Console.WriteLine($"two.N = {two.N}, b.N = {b.N}");
+        Console.WriteLine($"Use(b) = {Use(b)}");
+        unknown o = new Both();
+        if (o is ISized<1> one)
+        {
+            Console.WriteLine($"as ISized<1>: {one.N}");
+        }
+        var fitsBoth = o is ISized<ZeroOrPositiveInt>;
+        Console.WriteLine($"is ISized<ZeroOrPositiveInt>: {fitsBoth}");
+    }
+}

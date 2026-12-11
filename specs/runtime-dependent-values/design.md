@@ -2066,6 +2066,9 @@ and one entry conversion. The value itself carries its slots. Closings
 with different C# storage types keep their own entries. When the carrier
 holds a struct at its whole-domain anchor, conversion into the entry
 and narrowing from it re-encode the struct at the corresponding anchor.
+This re-encoding reaches through tuple elements and function signatures.
+An invariant construction such as `Box<Ring<5>>` retains the anchor in
+its type argument, so it has a different storage entry from `Box<Ring<7>>`.
 
 The representation key records the full declaration name and the structure
 of its arguments, including nested tuples, functions and type arguments. Its
@@ -2080,7 +2083,7 @@ both may provide an input to a widening conversion.
 | Site | Lowering |
 |---|---|
 | Conversion into a union | The binder's constituent selects the storage entry. The value enters that constituent before the carrier wraps it, including via a factory where C# requires one. A shared entry accepts a value from any of its closings without recording which closing admitted it. |
-| `is` and a pattern binding | Read the entry's narrowing accessor, then apply Requirement 9 to the payload. Where the test passes, the binding has the tested closing. |
+| `is` and a pattern binding | Read the entry's narrowing accessor, then apply Requirement 9 to the payload, including to each carried slot within a tuple element. Where the test passes, the binding has the tested closing. |
 | `is not` | Negate the whole test, including the slot predicates. |
 | `as` | Read the same accessor and apply the same test, yielding the tested closing or absence. |
 | Switch arm | Test the entry as a property pattern and apply the slot predicates before the arm's guard. The original scrutinee is evaluated once. |
@@ -2095,8 +2098,9 @@ tested pure type. An impure test can also accept a pure entry when the
 binder admits that conversion under the function type rules, including
 parameter and return positions through nested functions. The same type
 conversion decides tests when purity is nested in a constituent, for
-example in one element of a tuple. A function constituent's name carries
-its purity, and union widening preserves the admission tag.
+example in one element of a tuple. Entry names distinguish purity where
+their ordinary names coincide. A union with a single purity variant keeps
+its printed name, and union widening preserves the admission tag.
 
 ### Where the C# backend falls short
 

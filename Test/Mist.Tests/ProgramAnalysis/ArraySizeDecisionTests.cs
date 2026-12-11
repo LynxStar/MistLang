@@ -56,10 +56,51 @@ public sealed class ArraySizeDecisionTests
     [InlineData("Char")]
     [InlineData("Boolean")]
     [InlineData("String")]
-    public void ASizeThatIsNotIntegralIsNotAnArraySize(string size)
+    public void ANonIntegralSizeDoesNotFillByValue(string size)
     {
         Assert.False(ArraySizes.Fills(length, slots.Refinements.Built.Type(size)));
         Assert.Null(ArraySizes.Owed(length, slots.Refinements.Built.Type(size)));
+    }
+
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("Int64")]
+    [InlineData("UInt32")]
+    [InlineData("Int16")]
+    [InlineData("UInt16")]
+    [InlineData("SByte")]
+    [InlineData("Byte")]
+    [InlineData("UInt64")]
+    public void ANullableIntegralIsRefusedAsAnAllocationSizeAndAWrittenLength(string size)
+    {
+        var type = new UnionType([slots.Refinements.Built.Type(size), slots.Refinements.Built.Type("Void")]);
+
+        Assert.True(ArraySizes.Refuses(length, type));
+        Assert.True(ArraySizes.Refuses(SpanLength("Span"), type));
+        Assert.True(ArraySizes.Refuses(SpanLength("ReadOnlySpan"), type));
+        Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(length, Held(type))?.Number.Value);
+        Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(length, Captured(type))?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("String")]
+    [InlineData("Boolean")]
+    [InlineData("Double")]
+    public void ANonConvertibleNonIntegralAllocationSizeIsRefused(string size)
+    {
+        Assert.True(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
+    }
+
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("Int16")]
+    [InlineData("Char")]
+    [InlineData("UInt32")]
+    [InlineData("Int64")]
+    [InlineData("UInt64")]
+    public void AnImplicitlyConvertibleOrIntegralAllocationSizeIsAdmittedForProof(string size)
+    {
+        Assert.False(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
     }
 
     [Fact]

@@ -25,10 +25,16 @@ internal static class ArraySizes
 
     public static bool Fills(TypeParameter slot, IMistType size)
     {
-        return slot is { IsDependent: true, IsPack: false, DeclaringType.FullyQualifiedName: var declaring, Domain: { } domain }
-            && Sized.Contains(declaring)
-            && DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.Integral
-            && DependentDomains.Primitive(size) is { } own && DependentDomains.KindOf(own) == DependentKind.Integral;
+        return IntegralDomain(slot) is not null && IntegralPrimitive(size) is not null;
+    }
+
+    // Allocation syntax also accepts implicit conversions to the primitive, such as char to int.
+    public static bool Refuses(TypeParameter slot, IMistType size)
+    {
+        return size is not (ErrorType or UnknownType or UnknownValueType)
+            && IntegralDomain(slot) is { } primitive
+            && IntegralPrimitive(size) is null
+            && !ConversionClassifier.IsImplicit(size, primitive, interner: null);
     }
 
     public static Requirement? Owed(TypeParameter slot, IMistType size)
@@ -42,5 +48,20 @@ internal static class ArraySizes
         var range = new Requirement(Admitted.Between((long)BigInteger.Clamp(low, long.MinValue, long.MaxValue), (long)BigInteger.Clamp(high, long.MinValue, long.MaxValue)), []);
 
         return InstanceSlotRead.Contract(slot) is { } contract && Requirement.OfType(contract) is { } own ? own.And(range) : range;
+    }
+
+    private static IMistType? IntegralDomain(TypeParameter slot)
+    {
+        return slot is { IsDependent: true, IsPack: false, DeclaringType.FullyQualifiedName: var declaring, Domain: { } domain }
+            && Sized.Contains(declaring)
+            ? IntegralPrimitive(domain)
+            : null;
+    }
+
+    private static IMistType? IntegralPrimitive(IMistType type)
+    {
+        return DependentDomains.Primitive(type) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.Integral
+            ? primitive
+            : null;
     }
 }

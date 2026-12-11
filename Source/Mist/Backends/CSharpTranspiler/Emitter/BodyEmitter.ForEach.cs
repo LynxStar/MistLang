@@ -1,0 +1,52 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Statements;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var conversion = loop.ElementConversion;
+        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
+        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
+        var copy = conversion is null && based is null && BoxedTuples.CopiesBinding(loop.Variable);
+        var name = LocalNames.Of(loop.Variable);
+        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is not null ? TemporaryName() : name;
+        if(copy)
+        {
+            element = $"ǀ{TemporaryName()}";
+        }
+
+        EvaluateAhead(loop.Captures, writer, diagnostics);
+
+        using(EmitHoisted(loop.Collection, writer, diagnostics))
+        {
+            var elementType = conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!);
+            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(elementType)} {element} in ");
+            EmitExpression(loop.Collection, writer, diagnostics);
+            writer.Append(")");
+            writer.AppendLine();
+        }
+
+        using(writer.Block())
+        {
+            if(conversion is not null)
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {CastLowering.Implicit(conversion, element, diagnostics)};");
+            }
+            else if(based is var (opening, closing))
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {opening}{element}{closing};");
+            }
+            else if(copy)
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {BoxedTuples.Copy(loop.Variable.Type, element, null)};");
+            }
+
+            EmitBlock(loop.Body, writer, diagnostics);
+        }
+    }
+}

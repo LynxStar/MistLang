@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,6 +16,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class BoxedTuples
 {
+    public static bool CopiesBinding(LocalVariable binding)
+    {
+        return !binding.IsDiscard && (Boxed(binding.Type) || Holds(binding.Type));
+    }
+
     public static IMistType? Copied(Expression expression)
     {
         return expression switch

@@ -15,10 +15,20 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class RefinementClosings
 {
-    public static RefinementArgument? Argument(IMistType written, TypeParameter slot, TypeInterner interner)
+    public static RefinementArgument? Argument(
+        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null)
     {
-        if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null, Domain: { } domain }
-            || Requirement.Refined(written) is null
+        if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null } || Requirement.Refined(written) is null)
+        {
+            return null;
+        }
+
+        if(slot.Domain is null)
+        {
+            completeDomain?.Invoke(slot);
+        }
+
+        if(slot.Domain is not { } domain
             || !DependentDomains.Forwards(written, domain)
             || InstanceSlotRead.Contract(slot) is not { } contract)
         {

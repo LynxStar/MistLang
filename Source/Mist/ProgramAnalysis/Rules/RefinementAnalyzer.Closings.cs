@@ -143,22 +143,13 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            solution.ReplaySites(placed.Keys, (site, state) => judgeSite(placed[site], state));
-            foreach(var (site, here) in placed)
+            solution.ReplaySites(placed.Keys, FactFlow.Nothing, (site, state) =>
             {
-                if(!solution.Reaches(site.Block))
-                {
-                    judgeSite(here, FactFlow.Nothing);
-                }
-            }
-
-            void judgeSite(List<LocatedClosing> here, FactState state)
-            {
-                foreach(var (syntax, closing) in here)
+                foreach(var (syntax, closing) in placed[site])
                 {
                     Judge(closing, state, syntax);
                 }
-            }
+            });
         }
 
         public void JudgeRemaining()

@@ -42,7 +42,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         foreach(var (root, graph) in bodies)
         {
-            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, ReturnSite(root.Member as Method)).Judge(
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member as Method)).Judge(
                 graph, FactFlow.Nothing, root.Member switch
                 {
                     Method method => method.ParametersList,
@@ -221,7 +221,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast, meeting: SlotMeeting.Fit with { TargetSite = cast.Node });
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
+                case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression } when graph.Nested.TryGetValue(step.Node, out var nested):
                     JudgeNested(step.Node, nested);
                     break;
             }

@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,17 +13,6 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
-    private static SyntaxNode? ReturnSite(Method? method)
-    {
-        return method?.DeclarationNode switch
-        {
-            MethodDeclarationNode declaration => declaration.ReturnType,
-            LocalFunctionDeclarationNode declaration => declaration.ReturnType,
-            OperatorDeclarationNode declaration => declaration.ReturnType,
-            _ => null,
-        };
-    }
-
     private sealed partial class Proving
     {
         private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
@@ -35,29 +23,31 @@ internal sealed partial class RefinementAnalyzer
 
         public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
         {
-            if(written?.HasSitesIn(graph) != true && !NeedsFacts(graph))
+            var needsReplay = written?.HasSitesIn(graph) == true || NeedsFacts(graph);
+            if(needsReplay)
             {
-                foreach(var (node, nested) in graph.Nested)
+                entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
+                var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
+                var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
+
+                // A hoisted call can need the verdict of a signature written later in this graph.
+                written?.JudgeIn(graph, solution);
+                solution.Replay((state, step) => Replayed(graph, flow, state, step));
+            }
+
+            foreach(var (node, nested) in graph.Nested)
+            {
+                if(!needsReplay || node is LocalFunctionStatement)
                 {
                     JudgeNested(node, nested);
                 }
-
-                return;
             }
-
-            entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
-            var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
-            var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
-
-            // A hoisted call can need the verdict of a signature written later in this graph.
-            written?.JudgeIn(graph, solution);
-            solution.Replay((state, step) => Replayed(graph, flow, state, step));
         }
 
         private void JudgeNested(object node, FlowGraph graph)
         {
             new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written,
-                ReturnSite((node as LocalFunctionStatement)?.Function)).Judge(graph, FactFlow.Nothing);
+                SlotIdentity.ReturnSite((node as LocalFunctionStatement)?.Function)).Judge(graph, FactFlow.Nothing);
         }
 
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)

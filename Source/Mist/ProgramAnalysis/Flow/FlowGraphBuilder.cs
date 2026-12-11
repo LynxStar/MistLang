@@ -59,18 +59,14 @@ internal sealed partial class FlowGraphBuilder
         return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites);
     }
 
-    private FlowBlock Statement(Statement statement, FlowBlock current)
+    private FlowBlock Statement(Statement statement, FlowBlock current, FlowSite? preceding = null)
     {
         switch(statement)
         {
             case Block block:
                 scopes.Push(new FlowStep(FlowStepKind.Leave, block));
 
-                foreach(var inner in block.Statements)
-                {
-                    current = Statement(inner, current);
-                }
-
+                current = StatementList(block, current);
                 current.Steps.Add(scopes.Pop());
                 return current;
 
@@ -202,7 +198,7 @@ internal sealed partial class FlowGraphBuilder
                 return Statement(withBlock.Body, current);
 
             case LocalFunctionStatement function:
-                RecordSignature(function, current);
+                RecordSignature(function, current, preceding);
                 nested[function] = nestedBuilder(function.Body, function, function.Parameters);
                 current.Steps.Add(Evaluate(function));
                 return current;

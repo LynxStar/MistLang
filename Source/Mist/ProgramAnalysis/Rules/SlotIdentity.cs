@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -248,10 +249,12 @@ internal static partial class SlotIdentity
     {
         var meeting = fitting.Meeting;
         var sourceSite = LocalSite(fitting.Written) ?? fitting.Written?.Node;
+        var resultSite = ReturnSite((fitting.Written as InvocationExpression)?.Method);
 
         foreach(var pair in Pairs(reaching, closing, meeting, open))
         {
             if(RefusedAt(meeting, sourceSite, pair.Source, pair.Read ?? pair.Parameter)
+                || RefusedAt(meeting, resultSite, pair.Source, pair.Read ?? pair.Parameter)
                 || RefusedAt(meeting, meeting.TargetSite, pair.Target, pair.Parameter))
             {
                 continue;
@@ -279,6 +282,17 @@ internal static partial class SlotIdentity
     public static SyntaxNode? LocalSite(Expression? value)
     {
         return value is LocalReferenceExpression local ? local.Local.DeclarationNode ?? local.Local.Parameter?.DeclarationNode : null;
+    }
+
+    public static SyntaxNode? ReturnSite(Method? method)
+    {
+        return method?.DeclarationNode switch
+        {
+            MethodDeclarationNode declaration => declaration.ReturnType,
+            LocalFunctionDeclarationNode declaration => declaration.ReturnType,
+            OperatorDeclarationNode declaration => declaration.ReturnType,
+            _ => null,
+        };
     }
 
     private static bool RefusedAt(SlotMeeting meeting, SyntaxNode? site, ConstructedType type, TypeParameter parameter)

@@ -31,7 +31,14 @@ internal sealed class FlowGraph(
         ?? new Dictionary<SyntaxNode, FlowSite>();
 }
 
-internal readonly record struct FlowSite(FlowBlock Block, int BeforeStep);
+internal sealed class FlowSite(FlowBlock block, int beforeStep, FlowSite? preceding = null)
+{
+    public FlowBlock Block { get; } = block;
+
+    public int BeforeStep { get; } = beforeStep;
+
+    public FlowSite? Preceding { get; } = preceding;
+}
 
 internal sealed record FlowLoop(FlowBlock Header, FlowBlock Latch, Block Body);
 

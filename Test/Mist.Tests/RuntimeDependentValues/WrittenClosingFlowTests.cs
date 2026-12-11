@@ -99,13 +99,22 @@ public sealed class WrittenClosingFlowTests
     }
 
     [Theory]
-    [InlineData(-1, false, "MIST0279")]
-    [InlineData(-1, true, "MIST0279")]
-    [InlineData(0, false, "MIST0626")]
-    public void AHoistedCallChecksFitAfterTheWrittenSignature(int floor, bool returnsBeforeDeclaration, string diagnostic)
+    [InlineData(-1, false, false, false, "MIST0279")]
+    [InlineData(-1, true, false, false, "MIST0279")]
+    [InlineData(0, false, false, false, "MIST0626")]
+    [InlineData(0, true, false, false, "MIST0626")]
+    [InlineData(0, true, false, true, null)]
+    [InlineData(0, true, true, true, null)]
+    public void AHoistedCallChecksFitAfterTheWrittenSignature(int floor, bool returnsBeforeDeclaration, bool useRelation, bool matchingArgument, string? diagnostic)
     {
         var caller = HandBuiltModel.Class("Caller<>");
         var length = Slot(caller, "N");
+        var minimum = useRelation ? Slot(caller, "Minimum") : length;
+        if(useRelation)
+        {
+            Where(minimum, Compare(ComparisonKind.LessThanOrEqual, Read(length)));
+        }
+
         var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
         var closed = slots.Closed(target, length);
         var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode(), Parameters = new ParameterListNode() };
@@ -113,21 +122,79 @@ public sealed class WrittenClosingFlowTests
         var written = HandBuiltModel.Node();
         written.Parent = parameter;
         var scope = new MemberScope(new TypeScope(null, caller));
+        var guard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+        var functionBody = HandBuiltModel.Block();
+        if(matchingArgument)
+        {
+            var creation = new NewExpression(HandBuiltModel.Node(8), closed, [], null, [], null);
+            slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], creation.Node, boundIn: scope);
+            var innerGuard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+            functionBody = HandBuiltModel.Block(new IfStatement(innerGuard, HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)), null));
+        }
+
         var function = new Method("Use", slots.Int, [new Parameter("value", closed) { DeclarationNode = parameter }], new MemberModifiers())
+        {
+            DeclarationNode = node,
+            Body = functionBody,
+            Scope = scope,
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: scope);
+        var declaration = new LocalFunctionStatement(function, [new LocalVariable("value", closed)]);
+        var argument = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, matchingArgument ? length : slots.Literal(0)), [], null, [], null);
+        var reference = new MethodReferenceExpression(HandBuiltModel.Node(), function, []);
+        var call = new InvocationExpression(HandBuiltModel.Node(), reference, [argument], slots.Int, function, [closed]);
+        var branch = returnsBeforeDeclaration ? (Statement)new ReturnStatement(call, slots.Int) : HandBuiltRefinements.Evaluate(call);
+
+        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, HandBuiltModel.Block(branch, declaration), null))), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ACallResultRetainsOnlyItsRefusedReturnSlot(bool callBeforeDeclaration, bool otherSlotDiffers)
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var pair = HandBuiltModel.Class("Pair<,>");
+        Where(Slot(pair, "First"), Compare(ComparisonKind.Equal, 0));
+        _ = Slot(pair, "Second");
+        var zero = slots.Literal(0);
+        var closed = slots.Closed(pair, length, otherSlotDiffers ? Slot(caller, "M") : zero);
+        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode() };
+        var written = HandBuiltModel.Node();
+        written.Parent = node.ReturnType;
+        var scope = new MemberScope(new TypeScope(null, caller));
+        var function = new Method("Make", closed, [], new MemberModifiers())
         {
             DeclarationNode = node,
             Body = HandBuiltModel.Block(),
             Scope = scope,
         };
-        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: scope);
-        var declaration = new LocalFunctionStatement(function, [new LocalVariable("value", closed)]);
-        var argument = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, slots.Literal(0)), [], null, [], null);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(pair, closed.TypeArguments, written, boundIn: scope);
+        var declaration = new LocalFunctionStatement(function, []);
         var reference = new MethodReferenceExpression(HandBuiltModel.Node(), function, []);
-        var call = new InvocationExpression(HandBuiltModel.Node(), reference, [argument], slots.Int, function, [closed]);
-        var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
-        var branch = returnsBeforeDeclaration ? new ReturnStatement(call, slots.Int) : (Statement)HandBuiltRefinements.Evaluate(call);
+        var call = new InvocationExpression(HandBuiltModel.Node(4), reference, [], closed, function, []);
+        var local = new LocalVariable("value", slots.Closed(pair, zero, zero));
+        var store = new LocalDeclarationStatement(local, call);
+        var body = callBeforeDeclaration ? HandBuiltModel.Block(store, declaration) : HandBuiltModel.Block(declaration, store);
 
-        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, HandBuiltModel.Block(branch, declaration), null))), diagnostic);
+        var findings = Analyze(body);
+
+        if(otherSlotDiffers)
+        {
+            Assert.Collection(findings,
+                refusal => Assert.Equal("MIST0279", refusal.Number.Value),
+                fit =>
+                {
+                    Assert.Equal("MIST0626", fit.Number.Value);
+                    Assert.Contains("'M' and '0'", fit.Message, StringComparison.Ordinal);
+                });
+        }
+        else
+        {
+            Expect(findings, "MIST0279");
+        }
     }
 
     [Theory]

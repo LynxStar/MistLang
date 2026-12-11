@@ -233,7 +233,8 @@ internal static class UnitHoisting
             or LambdaExpression
             or DefaultExpression
             or RegexLiteralExpression
-            or FunctionReferenceExpression { Receiver: null };
+            or FunctionReferenceExpression { Receiver: null }
+            || ConstantConversion.IntegerConstant(expression) is not null;
     }
 
     private static bool IsLocation(Expression expression)

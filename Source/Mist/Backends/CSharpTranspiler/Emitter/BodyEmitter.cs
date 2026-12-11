@@ -371,9 +371,8 @@ internal static partial class BodyEmitter
 
         switch(statement)
         {
-            case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional }
-                when CompletesPromoted(conditional):
-                ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+            case ExpressionStatement { Expression: InvocationExpression conditional } when NeedsConditionalBranch(conditional):
+                EmitConditionalBranch(conditional, writer, diagnostics);
                 break;
 
             case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } drop }
@@ -398,6 +397,7 @@ internal static partial class BodyEmitter
                         break;
                     }
 
+                    using var bound = BindAtStatement(exprStmt.Expression, writer, diagnostics);
                     writer.Write(StatementLead(exprStmt.Expression));
 
                     if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
@@ -1070,13 +1070,13 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!CompletesPromoted(expression))
+        if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        {
+            EmitConditionalValue(conditional, writer, diagnostics);
+        }
+        else if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
-        }
-        else if(expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional)
-        {
-            ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: false, writer, diagnostics, EmitDirect);
         }
         else if(blockingAwaits)
         {

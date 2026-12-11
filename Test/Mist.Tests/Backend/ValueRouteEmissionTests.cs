@@ -1070,10 +1070,10 @@ public sealed class ValueRouteEmissionTests
             "((Pick(), Say(), (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [Call(say, [], [], []), plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "((Pick(), (new int[n])) switch { (var __e1, var __e2) => __e1.Len(__e2.Length, tag, __e2) })",
+            "((Pick(), tag, (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [tag, plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "((new int[n]) switch { var __e1 => m.Len(__e1.Length, tag, __e1) })",
+            "((m, tag, (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
             Emit(Through(HandBuiltRefinements.Local(meter, "m"), len, [length], [tag, plain], [slots.Int, plain.Type])));
     }
 
@@ -1231,6 +1231,9 @@ public sealed class ValueRouteEmissionTests
         Assert.Equal(
             "(Pick() switch { var __e1 => Probe.ArrayExtensions.Count(__e1, __e1.Length) })",
             Emit(Through(Call(pick, [], [], []), Closed(count, block, UnknownType.Instance), [], [], [])));
+        Assert.Equal(
+            ["var __e1 = Pick();", "Probe.ArrayExtensions.Count(__e1, __e1.Length);"],
+            Statements(new ExpressionStatement(Through(Call(pick, [], [], []), Closed(count, block, UnknownType.Instance), [], [], []))));
         Assert.Equal(
             "Probe.ArrayExtensions.Count(a, a.Length)",
             Emit(Through(HandBuiltRefinements.Local(slots.ArrayOf(capture.Value), "a"), Closed(count, block, capture.Value), [], [], [])));

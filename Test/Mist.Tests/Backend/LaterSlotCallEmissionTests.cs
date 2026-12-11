@@ -1,0 +1,149 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class LaterSlotCallEmissionTests
+{
+    private readonly HandBuiltSlots slots = new();
+
+    [Theory]
+    [InlineData("Int16", -1, false, "-1")]
+    [InlineData("SByte", -1, false, "-1")]
+    [InlineData("Byte", 7, false, "7")]
+    [InlineData("Byte", 7, true, "-(-7)")]
+    public void NarrowingConstantsKeepTheParameterTargetInBothPositions(string targetName, int value, bool nested, string spelling)
+    {
+        var target = slots.Refinements.Built.Type(targetName);
+        Expression constant = HandBuiltModel.Literal(slots.Int, Math.Abs(value));
+        if(value < 0 || nested)
+        {
+            constant = Negate(constant);
+        }
+
+        if(nested)
+        {
+            constant = Negate(constant);
+        }
+
+        var (call, slot) = LaterCall(constant, target, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.Equal($"((new int[m]) switch {{ var __e1 => Use(__e1.Length, {spelling}, __e1) }})", Render(call));
+        Assert.Equal($"var __e1 = (new int[m]);\nUse(__e1.Length, {spelling}, __e1);", Statement(new ExpressionStatement(call)));
+    }
+
+    [Fact]
+    public void LambdaAndNullArgumentsKeepTheirTargetInTheCall()
+    {
+        var model = slots.Refinements.Built;
+        var callback = new FunctionType([], slots.Int);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], HandBuiltModel.Literal(slots.Int, 2L), null, false, callback);
+        var optional = model.Interner.GetOrCreateUnionType([model.Type("String"), model.Type("Void")]);
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var (lambdaCall, lambdaSlot) = LaterCall(lambda, callback, slots.Int);
+        var (nullCall, nullSlot) = LaterCall(absent, optional, slots.Int);
+        using var routes = SlotRoutes.Enter([lambdaSlot, nullSlot]);
+
+        Assert.Contains("Use(__e1.Length, () => 2, __e1)", Render(lambdaCall), StringComparison.Ordinal);
+        Assert.Contains("Use(__e1.Length, () => 2, __e1);", Statement(new ExpressionStatement(lambdaCall)), StringComparison.Ordinal);
+        Assert.Contains("Use(__e1.Length, null, __e1)", Render(nullCall), StringComparison.Ordinal);
+        Assert.Contains("Use(__e1.Length, null, __e1);", Statement(new ExpressionStatement(nullCall)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MethodGroupReceiversAreReadBeforeTheCarrierInBothPositions()
+    {
+        var array = slots.ArrayOf(UnknownType.Instance);
+        var groupType = new FunctionType([array], slots.Int);
+        var owner = HandBuiltModel.Class("Reader");
+        var method = new Method("Read", slots.Int, [new Parameter("items", array)], default) { DeclaringType = owner };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner, "reader"), method, groupType);
+        var (call, slot) = LaterCall(group, groupType, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.StartsWith("((((System.Func<int[], int>)(reader.Read)), (new int[m])) switch", Render(call), StringComparison.Ordinal);
+        Assert.Equal("var __e1 = ((System.Func<int[], int>)(reader.Read));\nvar __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
+            Statement(new ExpressionStatement(call)));
+    }
+
+    [Fact]
+    public void VoidCallsBindTheCarrierBeforeReturnsLambdasAndHoistedUse()
+    {
+        var nothing = slots.Refinements.Built.Type("Void");
+        var (call, slot) = LaterCall(HandBuiltModel.Literal(slots.Int, 1L), slots.Int, nothing);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        const string calls = "var __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);";
+        Assert.Equal(calls + "\nreturn;", Statement(new ReturnStatement(call, nothing)));
+        Assert.Contains(calls, Render(new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, new FunctionType([], nothing))), StringComparison.Ordinal);
+        Assert.Equal(calls + "\nVoid unit = Standard.Void.Instance;", Statement(new LocalDeclarationStatement(new LocalVariable("unit", nothing), call)));
+    }
+
+    [Fact]
+    public void ForInitializerAndIteratorEmitBoundCallsAsStatements()
+    {
+        var (start, startSlot) = LaterCall(HandBuiltModel.Literal(slots.Int, 1L), slots.Int, slots.Int);
+        var (step, stepSlot) = LaterCall(HandBuiltModel.Literal(slots.Int, 2L), slots.Int, slots.Int);
+        var loop = new ForStatement(new ExpressionStatement(start), null, step, HandBuiltModel.Block());
+        using var routes = SlotRoutes.Enter([startSlot, stepSlot]);
+
+        var text = Statement(loop);
+        Assert.Contains("var __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);\nwhile (true)", text, StringComparison.Ordinal);
+        Assert.Contains("var __e2 = (new int[m]);\nUse(__e2.Length, 2, __e2);", text, StringComparison.Ordinal);
+    }
+
+    private UnaryExpression Negate(Expression value)
+    {
+        return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, value, slots.Int);
+    }
+
+    private (InvocationExpression Call, TypeParameter Slot) LaterCall(Expression first, IMistType target, IMistType result)
+    {
+        var n = slots.Dependent("N");
+        var method = new Method("Use", result, [new Parameter("first", target), new Parameter("array", slots.ArrayOf(n))],
+            new MemberModifiers { IsStatic = true })
+        { Scope = new Scope(null) };
+        method.TypeParametersList.Add(n);
+        n.DeclaringMethod = method;
+        var capture = slots.Capture(new LocalVariable("m", slots.Int));
+        var carrier = slots.Create(capture);
+        var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), method, [capture.Value]);
+
+        return (new InvocationExpression(HandBuiltModel.Node(), receiver, [first, carrier], result, method, [target, carrier.Type]), n);
+    }
+
+    private static string Render(Expression expression)
+    {
+        BodyEmitter.ResetTemporaries();
+        var diagnostics = new DiagnosticBag();
+        var text = BodyEmitter.Render(expression, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return Normalize(text);
+    }
+
+    private static string Statement(Statement statement)
+    {
+        BodyEmitter.ResetTemporaries();
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitStatement(statement, writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return Normalize(writer.ToString());
+    }
+
+    private static string Normalize(string text)
+    {
+        return string.Join("\n", text.ReplaceLineEndings("\n").Trim().Split('\n').Select(line => line.Trim()));
+    }
+}

@@ -104,7 +104,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void APromotedUnitCallThroughAConditionalAccessTakenAsAValueEvaluatesItsCaptureOnce(bool inTuple)
+    public void APromotedConditionalUnitCallEvaluatesItsCaptureOnceInsideTheGuard(bool inTuple)
     {
         var built = slots.Refinements.Built;
         var service = HandBuiltModel.Class("Svc");
@@ -123,10 +123,16 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
                     HandBuiltModel.Node(), [call, HandBuiltModel.Literal(slots.Int, 1L)], [], built.Interner.GetOrCreateTupleType([nothing, slots.Int]))))
             : Statements(HandBuiltRefinements.Evaluate(Call(Static("Use", nothing, new Parameter("v", nothing)), [], [call], [nothing])));
 
-        Assert.Equal("_ = p.Count;", lines[0]);
-        Assert.Contains(lines, line => line.Contains("await __e1.Touch<Probe.Ring>();", StringComparison.Ordinal));
-        Assert.Equal(inTuple ? "(Void, int) t = (Standard.Void.Instance, 1);" : "Use(Standard.Void.Instance);", lines[^1]);
-        _ = Assert.Single(lines, line => line.Contains("p.Count", StringComparison.Ordinal));
+        Assert.Equal(
+            [
+                "if (o is { } __e1)",
+                "{",
+                "_ = p.Count;",
+                "await __e1.Touch<Probe.Ring>();",
+                "}",
+                inTuple ? "(Void, int) t = (Standard.Void.Instance, 1);" : "Use(Standard.Void.Instance);",
+            ],
+            lines);
     }
 
     private InvocationExpression Do()

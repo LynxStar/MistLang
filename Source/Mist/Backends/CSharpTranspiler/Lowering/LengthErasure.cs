@@ -1,6 +1,7 @@
 using System.Globalization;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -59,6 +60,20 @@ internal static class LengthErasure
     public static bool IsLengthIndexed(ConstructedType constructed)
     {
         return LengthIndexed.Contains(constructed.Definition.FullyQualifiedName) && constructed.TypeArguments.Count == 2;
+    }
+
+    public static (TypeParameter Slot, IMistType Argument)? RuntimeLength(ConstructedType constructed)
+    {
+        return IsLengthIndexed(constructed)
+            && constructed.Definition is IHasTypeParameters { TypeParametersList: [_, var slot] }
+            && constructed.TypeArguments[1] is CapturedValue or RefinementArgument or TypeParameter { IsDependent: true }
+                ? (slot, constructed.TypeArguments[1])
+                : null;
+    }
+
+    public static bool IsLengthSlot(TypeParameter slot)
+    {
+        return slot is { Ordinal: 1, DeclaringType: { } declaring } && LengthIndexed.Contains(declaring.FullyQualifiedName);
     }
 
     public static long? ErasedLength(ConstructedType constructed)

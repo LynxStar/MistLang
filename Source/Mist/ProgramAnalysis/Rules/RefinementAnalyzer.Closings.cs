@@ -216,9 +216,9 @@ internal sealed partial class RefinementAnalyzer
         {
             RefinementArgument refinement => RefinementClosings.LiesInDomain(refinement, domain) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             ErrorType or UnknownType or UnknownValueType => null,
-            CapturedValue captured => DependentDomains.Forwards(OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
+            CapturedValue captured => Fills(parameter, OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
-            ParameterValue held => DependentDomains.Forwards(OperatorAdmissibility.Underlying(held.Parameter.Type), domain)
+            ParameterValue held => Fills(parameter, OperatorAdmissibility.Underlying(held.Parameter.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             LiftedType lifted => DependentDomains.Holds(domain, lifted.Value) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             TypeParameter { IsDependent: true, IsPack: false, Domain: null } => null,
@@ -226,6 +226,11 @@ internal sealed partial class RefinementAnalyzer
                 => DependentDomains.Forwards(from, domain) ? null : ProgramAnalysisDiagnostics.DependentForwardNotConvertible,
             _ => ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
         };
+    }
+
+    private static bool Fills(TypeParameter parameter, IMistType value, IMistType domain)
+    {
+        return DependentDomains.Forwards(value, domain) || ArraySizes.Fills(parameter, value);
     }
 
     // Only ulong's upper half is boxed as a ulong, and long.MaxValue is the top every interval saturates at.

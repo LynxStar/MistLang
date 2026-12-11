@@ -126,7 +126,15 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             switch(step)
             {
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture, Initializer: { } captured } }:
-                    Need(state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture)));
+                    if(Sized(capture) is { } owed)
+                    {
+                        Need(state, captured, owed, captured, target: DiagnosticSnapshot.Type(capture.Type));
+                    }
+                    else
+                    {
+                        Need(state, captured, capture.Type, captured, reading: Reading.ForClosing(sites.ClosingOf(capture)));
+                    }
+
                     NeedRelations(state, capture);
                     break;
 
@@ -617,7 +625,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void Need(
             FactState state, Expression value, Requirement required, Expression at,
-            string? onConstraint = null, Expression? onIndex = null, Expression? measured = null, Reading? reading = null)
+            string? onConstraint = null, Expression? onIndex = null, Expression? measured = null, Reading? reading = null, SlotValue? target = null)
         {
             if(value.Type is ErrorType)
             {
@@ -632,8 +640,15 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 RefinementFindings.Report(
                     context, known.Values, value, Stated(Read(required, proving: false, reading), Length(state, measured)),
-                    new NameValue(onIndex is { } receiver ? RefinementFindings.Display(receiver) : ""), at, onConstraint, onIndex, proof);
+                    target ?? new NameValue(onIndex is { } receiver ? RefinementFindings.Display(receiver) : ""), at, onConstraint, onIndex, proof);
             }
+        }
+
+        private Requirement? Sized(SlotCapture capture)
+        {
+            return sites.ClosingOf(capture)?.FirstOrDefault(pair => ReferenceEquals(pair.Value, capture.Value)).Key is { } slot
+                ? ArraySizes.Owed(slot, capture.Initializer.Type)
+                : null;
         }
 
         private void Need(Knowledge known, Expression value, Requirement required, Expression onIndex, Requirement alsoSatisfies, Proof? proof)

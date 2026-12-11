@@ -1875,6 +1875,107 @@ Nothing here is a choice visible in a program: the binder has already chosen
 the member, and the emitted names are not the contract. MIST0497 is retired
 as a tombstone.
 
+### Identity by value: a member C# would choose again
+
+Written 2026-12-10 for MIST-2529. Each program was run at 2afd1593, the
+delivery of the section above, and after.
+
+**The failure.** A set whose C# signatures do not coincide can still let C#
+choose another member than the binder did. `Put(Object o, int[3] a)` beside
+`Put(string s, int[4] a)` emits `Put(object, int[])` and `Put(string, int[])`.
+The binder refuses `int[3]` where `int[4]` is required, so
+`Show.Put("x", new int[3])` binds to the first; C# sees two applicable members
+and prefers the `string` one. No set coincides, so the section above renames
+nothing, and the program printed `string four` twice.
+
+**The rule.** A member is renamed, as the section above renames one, when its
+C# signature leaves out a slot its Mist signature holds and another member of
+its family has its name. A slot is left out where its value stands in a length
+C# does not keep (an array or a span), in a value-routed parameter of a type
+(including the type's own `Ring<N>`), or in a value-routed type parameter of
+the member, which travels as a hidden argument. A member that leaves no slot
+out keeps its name, so C# chooses among those members exactly as the binder
+does, and a call to a renamed member names it alone. The sets of the section
+above are renamed as before. A renamed member with no parameters is named
+`Make` followed by U+01C0, so its name always differs from the one it had.
+
+- Constructors and indexers take the marker of the section above on the same
+  terms, within their type.
+- Operators are one family across the program, since C# looks for an operator
+  in the type of each operand: `A + B<4>` chose `A`'s `+(A, B<3>)` over
+  `B<N>`'s `+(Object, B<N>)`. `==` and `!=`, `<` and `>`, and `<=` and `>=`
+  are renamed together, so neither of a pair C# requires is left an operator
+  alone.
+- Conversions keep the rule of the section above only. A cast is chosen by
+  its exact source (MIST0149 otherwise), so only a coinciding set can be
+  chosen differently.
+- A refinement is not a slot here: the binder does not choose between
+  overloads by one (MIST0386 for `Put(int k) where k > 0` beside
+  `Put(long k)`).
+- Members of an intrinsic type, and intrinsic members, keep the CLR's names.
+- Inherited members need nothing: a call to a base member is emitted through a
+  cast to the base, where C# prefers the binder's member, and an extension call
+  names its own block's carrier.
+
+**The shapes checked.**
+
+| Shape | At 2afd1593 | After |
+|---|---|---|
+| t40: `Put(Object, int[3])` beside `Put(string, int[4])` | `string four` twice | `object three`, `string four` |
+| t41: `G<T>.Put(T, int[3])` beside `Put(int, int[4])`, at `G<int>` | `int four` twice | `t three`, `int four` |
+| A narrower parameter beside the slot: `Put(string, int[3])`, `Put(Object, int[4])` | `string three` twice | `string three`, `object four` |
+| `params`: `Put(int[3], params int[])` beside `Put(int[4])` | `four` twice | `params three`, `four` |
+| `params Object[]` beside `Many(string, int[3])` | `string three` twice | `many objects`, `string three` |
+| A generic method `Put<U>(U, int[3])` beside `Put(int, int[4])` | right | right |
+| A type-routed `Len<N>(int[N])` beside `Len(long, int[])` | right | right |
+| A value-routed `Make<N>()` beside `Make(long)`, `Make(5)` | `make n 5` | `make long` |
+| `Ring<N>.Take(Ring<N>)` beside `Take(Object)`, value-routed, at literal closings | `same ring` for `Ring<3>` given a `Ring<4>` | `object` |
+| Static members of a value-routed type, `Tell(Ring<N>, Object)` beside `Tell(Object, string)` | MIST0003 in C# | the binder's member |
+| A value-routed `Ring<3>` beside `Ring<4>` with a wider parameter | `string four` twice | `object three`, `string four` |
+| A slot inside a tuple, a `List<int[3]>` and a `func<int[3], int>` | the `string` member | the binder's member |
+| Constructors, a struct's constructors and a `this(...)` chain | `string four` | the binder's member |
+| Indexers `this[int[3]]` beside `this[Object]`, get, set and `+=` | `three` | the binder's member |
+| Operators in one type, and in two types | `plus three` | the binder's member |
+| Compound assignment through an operator | `plus three` | the binder's member |
+| Extension methods in one block; and in two blocks | `ext three`; right | the binder's member; right |
+| An abstract with both members, called through it and on the class; a generic abstract | `string four` | the binder's member |
+| Receivers: a field, a property, an array element, implicit `this`, a constrained type parameter, an extension's receiver, an optional, a method group | `string four` | `object three` |
+| A value-routed `Ring<N> : IEquatable<Ring<N>>` with `Equals(Ring<N>)` beside `Equals(string)` | `True` | `True`, through an explicit implementation |
+| Inherited overloads, base `Put(Object, int[3])` and derived `Put(string, int[4])` | right | right |
+| An extension beside an instance member of its name | MIST0157 | MIST0157 |
+
+Mist declares no optional parameters, and a CLR member is never renamed, so a
+CLR optional parameter meets only members that leave no slot out.
+
+**What the binder chooses at a capture closing.** A member reached through a
+value takes the receiver's own slot read as a capture (Requirement 7.6), so on
+a receiver `r` of `Ring<x>`, `Take(Ring<N>)` takes a `Ring<r.N>`. The argument
+`Ring<x>` meets it only by proof, which a lone candidate is admitted for and
+Stage 5 gives. Overload resolution admits the same closing: a candidate whose
+parameter differs from the argument's closing in a slot Stage 5 can still
+prove applies, and is then ranked as any applicable candidate is. A closing
+that only erases a value, a sized array for an unsized one, owes no proof and
+is judged as before. So the binder chooses `Take(Ring<N>)`, and a second
+overload no longer changes which member a call reaches; where the proof fails,
+the call is refused with MIST0626, as it is with `Take(Ring<N>)` alone (A
+closing fits by refinement above).
+
+| Program, `Take(Ring<N>)` beside the other member | At e4487b15 | After |
+|---|---|---|
+| `r.Take(s)`, `r.Take(r)` on `Ring<x>`, and `Ring<5>` at a literal, beside `Take(Object)` (MIST-2542) | `same ring` three times, by C# choosing again | `same ring` three times |
+| `r.Take(new Ring<x>())` beside `Take(string)` | MIST0390 | `same ring` |
+| `r.Take(new Ring<x>())`, `Ring<3>` given `Ring<4>`, `Ring<3>` given `Ring<3>`, beside `Take(Object)` | `same ring` three times | `same ring`, `object`, `same ring` |
+| `Buf<x>.Take(int[N])` beside `Take(Object)`, given `new int[x]` | `same length`, by C# | `same length` |
+| A field receiver, `h.R.Take(h.R)`, and `R.Take(R)` in its holder, beside `Take(string)` | MIST0390 | `same ring` |
+| A generic `Pair<N>(Ring<N>, Ring<N>)` beside `Pair(Object, Object)`, given two `Ring<x>` | `objects` | `pair` |
+| A constructor `Box<N>(Ring<N>)` beside `Box(Object)`, `new Box<x>(r)` | `ring`, by C# | `ring` |
+| An indexer `this[Ring<N>]` beside `this[string]`, `r[new Ring<x>()]` | MIST0390 | `ring key` |
+| An extension block's `Take(Ring<N>)` beside `Take(string)` on `Ring<x>` | MIST0390 | `ext ring` |
+| `r.Take(new Ring<y>())` for another value `y`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as with `Take(Ring<N>)` alone |
+| `new Ring<5>().Take(new Ring<x>())` beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
+| `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
+| `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until

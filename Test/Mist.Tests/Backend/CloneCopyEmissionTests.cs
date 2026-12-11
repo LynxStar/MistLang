@@ -81,6 +81,19 @@ public sealed class CloneCopyEmissionTests : ProgramModelProbe
         {
             public type Own = new Pair<U, int>;
         }
+
+        public struct Gauge<N:long>
+        {
+            private long held;
+
+            public long Scaled(long k)
+            {
+                var read = N;
+                return read * k + this.held;
+            }
+        }
+
+        type Meter = new Gauge<5>;
         """;
 
     protected override string Preamble { get; } = "";
@@ -161,6 +174,17 @@ public sealed class CloneCopyEmissionTests : ProgramModelProbe
 
         Assert.Contains("private static extern ref int __Probe_Pair_first(ref Probe.Pair target);", emitted);
         Assert.Contains("private static class __Probe_Pair_Access<A, B>", emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "3")]
+    public void ACloneOfALiteralClosing_ReadsTheSlotInItsDomainAndReachesItsSourceThroughTheCarrier()
+    {
+        var emitted = EmitDeclaration("Meter");
+
+        Assert.Contains("long read = ((long)5);", emitted);
+        Assert.Contains("__Probe_Gauge_Access<Const_5>.__held(ref copy) = __Probe_Meter_held(ref value);", emitted);
+        Assert.Contains("__Probe_Meter_held(ref copy) = __Probe_Gauge_Access<Const_5>.__held(ref value);", emitted);
     }
 
     private string EmitDeclaration(string typeName)

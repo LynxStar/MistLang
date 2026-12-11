@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -71,6 +72,42 @@ public sealed class QualifiedDefaultRestatementTests
         var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
 
         Assert.Same(shape.Slot, restated.Method);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedMemberSuppressesTheDefaultOnlyWhenItsClosedSignatureMatches(bool matches)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var baseType = shape.Fragment.Class("Parent");
+        var parameter = DeclarationFragments.Parameter(baseType, baseType.Scope, "U");
+        _ = DeclarationFragments.Method(baseType, "Pick", parameter);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = new ConstructedType(baseType, [matches ? shape.Integer : shape.Text]);
+        shape.Concrete.BaseType = middle;
+
+        var restated = DefaultMemberDuplication.For(shape.Concrete, shape.Concrete.MethodsList);
+
+        Assert.Equal(matches ? 0 : 1, restated.Count);
+    }
+
+    [Fact]
+    public void ANewClosingKeepsItsDefaultWhenACompetingDefaultWasRestatedOnTheBase()
+    {
+        var shape = new QualifiedFixture();
+        var name = QualifiedFixture.Default(shape.Contract, "Name", shape.Text);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = shape.Concrete;
+        derived.BaseAbstractTypes.Add(shape.OfText);
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
+
+        Assert.True(restated.Explicit);
+        Assert.Equal(shape.OfText.FullyQualifiedName, restated.Closing.FullyQualifiedName);
+        Assert.Same(name, restated.Method);
     }
 
     [Fact]

@@ -158,7 +158,12 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
     public static Finding? Ambiguity(object member, IMistType receiver, Storm.Runtime.SyntaxNode at)
     {
-        if(QualifiedAnswers.Call(receiver, member) is not { Count: > 1 } answers)
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        var closings = QualifiedAnswers.Call(concrete, member) is { Count: > 1 } answers
+            ? answers.Select(answer => answer.Closing).ToList()
+            : DefaultSlots.CompetingClosings(concrete, member);
+
+        if(closings.Count < 2)
         {
             return null;
         }
@@ -167,7 +172,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
             ProgramAnalysisDiagnostics.AmbiguousClosingCall, at,
             [
                 new NameValue(member is Property property ? property.Name : ((Method)member).Name), DiagnosticSnapshot.Type(receiver),
-                new SequenceValue(SlotKind.Type, [.. answers.Select(answer => DiagnosticSnapshot.Type(answer.Closing))], ItemPrefix: "'", ItemSuffix: "'"),
+                new SequenceValue(SlotKind.Type, [.. closings.Select(DiagnosticSnapshot.Type)], ItemPrefix: "'", ItemSuffix: "'"),
             ]);
     }
 

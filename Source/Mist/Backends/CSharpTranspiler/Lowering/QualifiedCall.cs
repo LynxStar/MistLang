@@ -63,7 +63,8 @@ internal static class QualifiedCall
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
 
         if(restating is not { } scope || start is null || !ReferenceEquals(start is ConstructedType constructed ? constructed.Definition : start, scope.Type)
-            || QualifiedAnswers.SlotOwner(selected) is not { } abstractType || !QualifiedAnswers.Splits(scope.Type, abstractType))
+            || QualifiedAnswers.SlotOwner(selected) is not { } abstractType
+            || (!QualifiedAnswers.Splits(scope.Type, abstractType) && DefaultSlots.CompetingClosings(start, selected).Count < 2))
         {
             return null;
         }

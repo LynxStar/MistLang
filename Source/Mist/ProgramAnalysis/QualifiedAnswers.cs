@@ -146,7 +146,13 @@ internal static class QualifiedAnswers
 
     private static List<(IMistType Closing, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Closings(IMistType receiver, AbstractType abstractType)
     {
-        var closings = new List<(IMistType, TypeSubstitution, ConformanceDeclaration?)>();
+        return Reached(receiver).Where(each => ReferenceEquals(each.Abstract, abstractType))
+            .Select(each => (each.Closing, each.Substitution, each.Conformance)).ToList();
+    }
+
+    internal static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Reached(IMistType receiver)
+    {
+        var seen = new List<IMistType>();
 
         foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
         {
@@ -157,15 +163,14 @@ internal static class QualifiedAnswers
             {
                 foreach(var (closing, definition, substitution) in ConformanceAnalyzer.ReachedTypes(roots.Select(root => chain.Apply(root, interner: null)), interner: null, owner, chain))
                 {
-                    if(ReferenceEquals(definition, abstractType) && !closings.Exists(other => ContextKeys.Same(other.Item1, closing)))
+                    if(!seen.Exists(other => ContextKeys.Same(other, closing)))
                     {
-                        closings.Add((closing, substitution, conformance));
+                        seen.Add(closing);
+                        yield return (closing, definition, substitution, conformance);
                     }
                 }
             }
         }
-
-        return closings;
     }
 
     private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConformanceDeclaration? conformance)

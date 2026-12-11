@@ -373,7 +373,7 @@ internal static class TypeEmitter
                 using var through = Substituting(inherited.Path);
                 using var closing = QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 SeparateMember(writer, ref anyEmitted);
-                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
+                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type, explicitClosing: inherited.Explicit ? inherited.Closing : null);
             }
 
             if(concrete is not null)
@@ -384,7 +384,7 @@ internal static class TypeEmitter
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.ConvertAll(entry => entry.Method)], writer, ref anyEmitted);
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit).Select(entry => entry.Method)], writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
@@ -475,7 +475,8 @@ internal static class TypeEmitter
         }
     }
 
-    internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    internal static void EmitRestatedDefault(
+        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, IMistType? explicitClosing = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
@@ -484,7 +485,9 @@ internal static class TypeEmitter
             return;
         }
 
-        writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics)}");
+        var accessibility = explicitClosing is null ? "public " : "";
+        var name = explicitClosing is null ? null : MethodEmitter.ExplicitName(explicitClosing, method.Name);
+        writer.WriteLine($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
         using(writer.Block())
         {
             EmitDefaultBody(method, writer, diagnostics, owner);

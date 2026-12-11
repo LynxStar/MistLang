@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -105,12 +106,48 @@ public sealed class QualifiedCallAmbiguityTests
         Assert.Null(QualifiedMemberAnalyzer.Ambiguity(plain, shape.Concrete, HandBuiltModel.Node(50)));
     }
 
-    [Fact]
-    public void DefaultsAloneAreLeftToTheirOwnRule()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultReachedAtTwoClosings_IsAmbiguousOnConcreteAndConstrainedReceivers(bool constrained)
     {
-        var shape = new QualifiedFixture(withDefault: true);
+        var shape = new QualifiedFixture();
+        var name = QualifiedFixture.Default(shape.Contract, "Name", shape.Text);
+        var parameter = new TypeParameter("T", 0, shape.Concrete.Scope, null);
+        parameter.ConstraintsList.Add(new TypeConstraint(shape.Concrete));
+        var receiver = constrained ? (MistType)parameter : shape.Concrete;
+        var at = HandBuiltModel.Node(50);
 
-        Assert.Null(QualifiedAnswers.Call(shape.Concrete, shape.Slot));
+        var refused = QualifiedMemberAnalyzer.Ambiguity(name, receiver, at);
+
+        Assert.NotNull(refused);
+        Assert.Same(at, refused.At);
+        Assert.Equal("MIST0638", refused.Descriptor.Number.Value);
+        Assert.Equal(["IG<int>", "IG<string>"], ((SequenceValue)refused.Arguments[2]).Items.Select(item => ((TypeValue)item).Spelling));
+        Assert.Null(QualifiedMemberAnalyzer.Ambiguity(name, shape.OfInt, at));
+    }
+
+    [Fact]
+    public void MatchingDefaultsFromDifferentAbstracts_CompeteUntilAnInheritedMemberAnswersBoth()
+    {
+        var shape = new QualifiedFixture();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var name = QualifiedFixture.Default(shape.Contract, "Name", shape.Text);
+        var other = shape.Fragment.Abstract("INamed");
+        _ = QualifiedFixture.Default(other, "Name", shape.Text);
+        shape.Concrete.BaseAbstractTypes.Add(other);
+        var at = HandBuiltModel.Node(50);
+
+        var refused = QualifiedMemberAnalyzer.Ambiguity(name, shape.Concrete, at);
+
+        Assert.NotNull(refused);
+        Assert.Equal(["IG<int>", "INamed"], ((SequenceValue)refused.Arguments[2]).Items.Select(item => ((TypeValue)item).Spelling));
+
+        var parent = shape.Fragment.Class("Parent");
+        _ = DeclarationFragments.Method(parent, "Name", shape.Text);
+        shape.Concrete.BaseType = parent;
+
+        Assert.Null(QualifiedMemberAnalyzer.Ambiguity(name, shape.Concrete, at));
     }
 
     [Fact]

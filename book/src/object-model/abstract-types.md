@@ -145,7 +145,7 @@ A default method is written just like a regular method declaration, but inside a
 
 ### Overriding Defaults
 
-A concrete type can override a default method by providing its own implementation with the same signature:
+A public instance method fills the slot when its signature matches, whether the concrete type declares it or inherits it from a base class.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -164,7 +164,7 @@ A concrete type can override a default method by providing its own implementatio
 
 ### Dispatch Semantics
 
-Default methods follow Rust-style semantics: calling through a concrete type reference or through an abstract type reference produces identical behavior. There is no "lens" or split dispatch — the same implementation runs either way.
+When a slot has one default available on a concrete type, a call through the concrete type and a call through the abstract type run the same default.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -180,6 +180,8 @@ Default methods follow Rust-style semantics: calling through a concrete type ref
 {{#endtabs }}
 
 Both `dog.Greet()` and `greeter.Greet()` (where `greeter` is typed as `IGreetable`) invoke the same default implementation. If the concrete type overrides the default, the override is used through both paths.
+
+When two closings of an abstract supply a default for the same method, a call on the concrete type is ambiguous. The same rule applies to a type parameter constrained to that concrete type and when two different abstracts supply defaults with the same signature. Call through a value typed as one of the closings to select its default. A plain method that matches both slots fills both and is callable on the concrete type.
 
 ### Restrictions
 

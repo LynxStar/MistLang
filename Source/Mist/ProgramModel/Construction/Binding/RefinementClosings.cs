@@ -28,14 +28,12 @@ internal static class RefinementClosings
             completeDomain?.Invoke(slot);
         }
 
-        if(slot.Domain is not { } domain
-            || !DependentDomains.Forwards(written, domain)
-            || InstanceSlotRead.Contract(slot) is not { } contract)
+        if(slot.Domain is not { } domain || !DependentDomains.Forwards(written, domain))
         {
             return null;
         }
 
-        return interner.GetOrCreateRefinement(ConversionRelation.Unrefined(domain), written, contract);
+        return interner.GetOrCreateRefinement(ConversionRelation.Unrefined(domain), written, contract: null, slot: slot);
     }
 
     public static bool LiesInDomain(RefinementArgument argument, IMistType domain)

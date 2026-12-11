@@ -49,17 +49,17 @@ internal static partial class BodyEmitter
 
         var target = SlotBases.Answered(asExpression.TargetType) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
 
-        if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
-        {
-            writer.Append($"{entry}({Render(asExpression.Operand, diagnostics)})");
-            return;
-        }
-
         if(asExpression.Kind is AsConversionKind.Widening && EnteringBase(asExpression.Operand.Type, asExpression.TargetType) is var (opening, closing))
         {
             writer.Append(opening);
             EmitSubExpression(asExpression.Operand, PrefixPrecedence, writer, diagnostics);
             writer.Append(closing);
+            return;
+        }
+
+        if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
+        {
+            writer.Append($"{entry}({Render(asExpression.Operand, diagnostics)})");
             return;
         }
 
@@ -235,7 +235,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory)
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null)
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);

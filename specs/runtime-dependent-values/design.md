@@ -796,7 +796,7 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   and the value of `??=`, which enter the optional's present type. A value
   entering an optional of the base enters the base and then the optional,
   and one entering a union enters the constituent it reaches and then the
-  carrier. A tuple element that enters a value-routed class's
+  carrier, through its named factory where the constituent takes one. A tuple element that enters a value-routed class's
   or abstract's closing is cast through `object`, as an argument is
   (MIST-2608).
 - A closing a reached member yields is spelled as its declaration's base.

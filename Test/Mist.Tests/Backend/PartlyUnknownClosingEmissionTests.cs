@@ -608,6 +608,30 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.StartsWith($"for ({spelled} b = {value}; false; )", Emitted(loop));
     }
 
+    [Fact]
+    public void ADerivedValueEnteringAUnionWhoseAnsweredArmTakesAFactoryReachesTheArmBeforeTheFactory()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        derivedTag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(derivedTag);
+
+        using var bases = SlotBases.Enter([tag, derivedTag], []);
+        var built = slots.Refinements.Built;
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var union = built.Interner.GetOrCreateUnionType([unknownTag, slots.Refinements.String]);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s");
+        var own = HandBuiltRefinements.Local(unknownTag, "t");
+
+        const string factory = "Union_String_Tag_1_unknown.FromTag_1_unknown";
+        const string converted = $"{factory}(((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1))";
+
+        Assert.Equal(converted, Entering(derived, union));
+        Assert.Equal(converted, Emitted(new CastExpression(HandBuiltModel.Node(), derived, union, [], union)));
+        Assert.Equal(converted, Emitted(new AsExpression(HandBuiltModel.Node(), derived, union, AsConversionKind.Widening, unknownTag, union)));
+        Assert.Equal($"{factory}(t.ǀCopy)", Entering(own, union));
+    }
+
     private static string Emitted(Expression expression)
     {
         var writer = new CSharpWriter();

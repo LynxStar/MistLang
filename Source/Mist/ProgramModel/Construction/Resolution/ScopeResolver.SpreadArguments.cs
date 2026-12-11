@@ -62,7 +62,7 @@ internal sealed partial class ScopeResolver
 
             ResolveTypeArgument(nodes[i], scope, arguments);
 
-            if(slot is not null && RefinementClosings.Argument(arguments[^1], slot, context.ProgramModel.TypeInterner) is { } refinement)
+            if(slot is not null && RefinementClosings.Argument(arguments[^1], slot, Interner, DomainCompleter) is { } refinement)
             {
                 arguments[^1] = refinement;
             }

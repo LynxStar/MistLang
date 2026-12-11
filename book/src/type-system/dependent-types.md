@@ -34,6 +34,8 @@ Dependent parameters support all integral types, `bool`, and `char`. These are t
 - `bool`
 - `char`
 
+A slot's value is its identity, so a domain must be readonly and stampable. A readonly stampable struct of integral fields qualifies too, when the value is known only at run time (see [A readonly stampable struct as a domain](#a-readonly-stampable-struct-as-a-domain)). A class, a mutable struct, an enum, a newtype, and `float`, `double` and `decimal` (at any depth) are refused with MIST0407.
+
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
@@ -507,6 +509,23 @@ A closing written with a value known at run time is an ordinary type argument. A
 {{#tab name="Emitted C#" }}
 ```csharp
 {{#include ../../snippets/type-system/dependent-types/runtime-containers.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+### A readonly stampable struct as a domain
+
+A domain may be a readonly stampable struct, or a refinement or alias of one. Such a slot is always closed with a value known at run time, since no literal spells a struct, and its name stands for the types it was written with. A written closing admits any closing whose type is within those types, so `Marker<p> other = new Marker<r>()` is accepted. Where one parameter binds two closings, as `Combine` does, the two must read one value: two closings over the same unchanged `p` do, while closings over two variables, or over one variable across a reassignment, are refused with MIST0626. Static storage is keyed by the struct's value, so `PointCounter<p>` and `PointCounter<q>` share their statics when `p` and `q` are equal.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-domains.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-domains.cs}}
 ```
 {{#endtab }}
 {{#endtabs }}

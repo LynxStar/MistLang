@@ -138,6 +138,8 @@ internal static partial class BodyEmitter
             {
                 TypeReferenceExpression reference => Mentions(reference.ReferencedType),
                 InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, _, _) && arguments.Any(Mentions) => true,
+                ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter
+                    && CallTypeArguments(getter) is var (arguments, _, _) && arguments.Any(Mentions) => true,
                 Expression expression => Mentions(expression.Type),
                 TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
                 PropertyPattern property => Mentions(property.NarrowedType),

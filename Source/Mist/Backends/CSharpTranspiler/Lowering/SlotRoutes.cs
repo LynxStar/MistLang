@@ -431,6 +431,7 @@ internal sealed class SlotRoutes : IDisposable
         {
             InvocationExpression invocation => invocation.Method,
             FunctionReferenceExpression reference => reference.Method,
+            ExtensionPropertyAccessExpression access => ExtensionPropertyCalls.Getter(access)?.Method,
             _ => null,
         });
     }

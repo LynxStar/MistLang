@@ -73,7 +73,7 @@ internal static partial class BodyEmitter
 
     private static void EmitBaseReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local.Local))
+        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local))
         {
             writer.Append(LocalNames.Of(local.Local));
             return;
@@ -131,6 +131,21 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    internal static string LocalRead(LocalReferenceExpression reference)
+    {
+        if(SlotBases.Copies(reference))
+        {
+            return Copied(reference);
+        }
+
+        var name = LocalNames.Of(reference.Local);
+        return reference.IsNarrowed
+            && OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type))
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type))
+                ? $"{name}.Value"
+                : name;
+    }
+
     private static string Copied(LocalReferenceExpression reference)
     {
         var name = LocalNames.Of(reference.Local);
@@ -143,8 +158,9 @@ internal static partial class BodyEmitter
         }
 
         // Cast through object, since a cast from a local spelled dynamic would bind at run time.
-        var based = SlotBases.Answered(reference.Local.Type)!;
-        return TypeNameEmitter.Emit(reference.Local.Type) == SlotBases.Spelled(based)
+        var based = SlotBases.Answered(reference.Type)!;
+        var present = OptionalUnion.InnerType(TypeNameEmitter.Closed(reference.Local.Type)) ?? reference.Local.Type;
+        return TypeNameEmitter.Emit(present) == SlotBases.Spelled(based)
             ? $"{name}.{SlotBases.Copy}"
             : $"(({SlotBases.Spelled(based)})(object){name}).{SlotBases.Copy}";
     }
@@ -164,7 +180,7 @@ internal static partial class BodyEmitter
             return LocatingElement(Unlocated(argument));
         }
 
-        if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || (!SlotBases.Copies(local) && BoxedTuples.Copied(top) is null))
+        if(Unlocated(argument) is not LocalReferenceExpression top || (!SlotBases.Copies(top) && BoxedTuples.Copied(top) is null))
         {
             return null;
         }

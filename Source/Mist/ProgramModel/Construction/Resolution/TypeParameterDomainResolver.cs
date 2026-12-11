@@ -41,31 +41,36 @@ internal sealed class TypeParameterDomainResolver
     {
         foreach(var typeParameter in typeParameters)
         {
-            var annotation = Annotation(typeParameter.Ordinal, location);
+            Resolve(typeParameter, location);
+        }
+    }
 
-            if(Resolve(typeParameter, annotation) is not MistType domain)
-            {
-                continue;
-            }
+    public void Resolve(TypeParameter typeParameter, SyntaxNode? location)
+    {
+        var annotation = Annotation(typeParameter.Ordinal, location);
 
-            typeParameter.Domain = domain;
+        if(ResolveDomain(typeParameter, annotation) is not MistType domain)
+        {
+            return;
+        }
 
-            // A pack is exempt because its domain is Type[] by construction rather than by
-            // annotation, and what carries its identity is the element types it holds.
-            if(annotation is null || !typeParameter.IsDependent || typeParameter.PackKind != TypePackKind.None)
-            {
-                continue;
-            }
+        typeParameter.Domain = domain;
 
-            if(!settled && Underlying(domain) is StructType structType
-                && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
-            {
-                unsettled.Add((domain, annotation));
-            }
-            else
-            {
-                Judge(domain, annotation);
-            }
+        // A pack is exempt because its domain is Type[] by construction rather than by
+        // annotation, and what carries its identity is the element types it holds.
+        if(annotation is null || !typeParameter.IsDependent || typeParameter.PackKind != TypePackKind.None)
+        {
+            return;
+        }
+
+        if(!settled && Underlying(domain) is StructType structType
+            && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
+        {
+            unsettled.Add((domain, annotation));
+        }
+        else
+        {
+            Judge(domain, annotation);
         }
     }
 
@@ -180,7 +185,7 @@ internal sealed class TypeParameterDomainResolver
         };
     }
 
-    private IMistType? Resolve(TypeParameter typeParameter, SyntaxNode? location)
+    private IMistType? ResolveDomain(TypeParameter typeParameter, SyntaxNode? location)
     {
         // A pack ranges over Type[], which is the whole of why `params TArgs` is the dependent
         // parameter `Type[]:TArgs` rather than a kind of its own. A fixed-size domain pins the
@@ -199,14 +204,16 @@ internal sealed class TypeParameterDomainResolver
 
         if(typeParameter.DomainTypeName is { } name)
         {
-            if(location is not null)
+            var named = location is null
+                ? (typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) as TypeResult)?.Type
+                : resolver.ResolveNamedType(name, typeParameter.Scope, location);
+
+            if(named is TypeAlias { AliasedType: null } alias)
             {
-                return NotError(resolver.ResolveNamedType(name, typeParameter.Scope, location));
+                _ = resolver.ExpandAlias(alias, typeArgs: null);
             }
 
-            return typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) is TypeResult found
-                ? NotError(found.Type)
-                : null;
+            return NotError(named);
         }
 
         return NotError(resolver.LookupWellKnown(WellKnownTypes.Type));
@@ -217,7 +224,7 @@ internal sealed class TypeParameterDomainResolver
     /// "this domain could not be resolved" stays the same answer a consumer already handles today
     /// and no caller gains an error type it was not written to expect.
     /// </summary>
-    private static IMistType? NotError(IMistType type)
+    private static IMistType? NotError(IMistType? type)
     {
         return type is ErrorType ? null : type;
     }

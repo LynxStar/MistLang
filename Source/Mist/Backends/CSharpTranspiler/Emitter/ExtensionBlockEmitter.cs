@@ -122,10 +122,12 @@ internal static class ExtensionBlockEmitter
 
         Separate(writer, ref first);
 
+        var typeParameters = CarrierTypeParameters(method: null, block);
         writer.WriteLine(
             $"public static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
-            + $"{TypeParameters(CarrierTypeParameters(method: null, block))}"
-            + $"({Parameters([], property.Modifiers.IsStatic, block, receiver)})");
+            + $"{TypeParameters(typeParameters)}"
+            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver)})");
+        ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
         {

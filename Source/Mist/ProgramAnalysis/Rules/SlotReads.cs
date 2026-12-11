@@ -36,7 +36,7 @@ internal static class SlotReads
     {
         return Parameter(access) switch
         {
-            { DeclaringType: AbstractType definition } parameter => new AbstractSlot(parameter, Closing(Receiving(access.Receiver.Type), definition)?.FullyQualifiedName ?? ""),
+            { DeclaringType: AbstractType definition } parameter => new AbstractSlot(parameter, Reaching(access.Receiver.Type, definition)?.FullyQualifiedName ?? ""),
             { } parameter => parameter,
             null => IsStringLength(access) ? "Length" : null,
         };
@@ -72,9 +72,37 @@ internal static class SlotReads
 
     public static IMistType? Argument(MemberAccessExpression access, TypeParameter parameter)
     {
-        return parameter.DeclaringType is { } definition && Closing(Receiving(access.Receiver.Type), definition) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
+        return parameter.DeclaringType is { } definition && Reaching(access.Receiver.Type, definition) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
             ? closing.TypeArguments[parameter.Ordinal]
             : null;
+    }
+
+    // A value typed by a type parameter is a value of each of its constraints, and a member reached through it is found
+    // through one of them, so that constraint's closing is the one the value holds of the member's type (Requirement 7.6).
+    public static IEnumerable<ConstructedType> Holdings(IMistType type)
+    {
+        return Holdings(Receiving(type), []);
+    }
+
+    private static IEnumerable<ConstructedType> Holdings(IMistType receiving, HashSet<TypeParameter> visited)
+    {
+        return receiving switch
+        {
+            ConstructedType closing => [closing],
+            TypeParameter parameter when visited.Add(parameter) => parameter.ConstraintsList.OfType<TypeConstraint>()
+                .SelectMany(constraint => Holdings(Receiving(constraint.ConstraintType), visited)).ToList(),
+            _ => [],
+        };
+    }
+
+    public static ConstructedType? Holding(IMistType type, IMistType definition)
+    {
+        return Holdings(type).FirstOrDefault(closing => Closing(closing, definition) is not null);
+    }
+
+    public static ConstructedType? Reaching(IMistType type, IMistType definition)
+    {
+        return Closing(Receiving(type), definition) ?? (Holding(type, definition) is { } holding ? Closing(holding, definition) : null);
     }
 
     public static ConstructedType? Closing(IMistType source, IMistType definition)
@@ -286,7 +314,7 @@ internal static class SlotReads
 
     public static bool HasSlots(IMistType type)
     {
-        return Receiving(type) is ConstructedType { Definition: IHasTypeParameters declared } && declared.TypeParametersList.Exists(parameter => parameter.IsDependent);
+        return Holdings(type).Any(closing => closing.Definition is IHasTypeParameters declared && declared.TypeParametersList.Exists(parameter => parameter.IsDependent));
     }
 
     public static FactState Carry(FactState state, Value from, Value to, Expression value, IMistType type)

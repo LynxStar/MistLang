@@ -523,12 +523,16 @@ internal static partial class PostfixBinder
         // would have to be re-read as a call by everything downstream.
         if(found is ExtensionPropertyResult extensionProperty)
         {
+            var propertyType = extensionProperty.BlockClosing is { } blockClosing
+                ? blockClosing.Apply(extensionProperty.Property.Type, interner)
+                : extensionProperty.Property.Type;
+
             return new ExtensionPropertyAccessExpression(
                 node,
                 receiver,
                 extensionProperty.Property,
                 extensionProperty.Block.CarrierName,
-                extensionProperty.Property.Type)
+                propertyType)
             {
                 Block = extensionProperty.Block,
                 BlockClosing = extensionProperty.BlockClosing,

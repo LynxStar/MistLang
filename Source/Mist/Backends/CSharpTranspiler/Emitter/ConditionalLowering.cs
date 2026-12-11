@@ -171,7 +171,7 @@ internal static class ConditionalLowering
         }
 
         writer.Write("switch (");
-        var live = BodyEmitter.EmitSwitchSubject(switchExpression, 0, writer, diagnostics);
+        var storage = BodyEmitter.EmitSwitchSubject(switchExpression, 0, writer, diagnostics, out var live);
         writer.Append(")");
         writer.AppendLine();
 
@@ -180,7 +180,7 @@ internal static class ConditionalLowering
             foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
             {
                 writer.Write("case ");
-                BodyEmitter.EmitArmTest(arm, switchExpression, writer, diagnostics, live);
+                BodyEmitter.EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
                 writer.Append(":");
                 writer.AppendLine();
 

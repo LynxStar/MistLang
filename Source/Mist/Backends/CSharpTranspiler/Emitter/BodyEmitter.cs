@@ -1920,11 +1920,11 @@ internal static partial class BodyEmitter
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var live = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics);
+        var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live);
         writer.Append(" switch { ");
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
         {
-            EmitArmTest(arm, switchExpression, writer, diagnostics, live);
+            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");
             EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
         });

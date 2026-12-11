@@ -1,35 +1,39 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> matched)
+internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> matched, HashSet<MemberType> asked)
 {
-    private readonly HashSet<ConjunctionPattern> visited = new(ReferenceEqualityComparer.Instance);
-
-    public void Record(ConjunctionPattern conjunction)
+    public void Record(Pattern pattern, IMistType held)
     {
-        if(!visited.Contains(conjunction))
-        {
-            _ = Record(conjunction, conjunction.NarrowedType, null);
-        }
+        _ = Record(pattern, held, null);
     }
 
-    // C# uses the type named by the earlier test even when Mist keeps a more specific type.
+    // C# carries narrowing to the next conjunct, while a converted struct is matched in a separate guard.
     private IMistType? Record(Pattern pattern, IMistType held, IMistType? subject)
     {
+        var directCopy = AncestorPatterns.Tested(pattern, held);
+        if(directCopy is not null)
+        {
+            AskForCopy(directCopy);
+            held = directCopy.Closing;
+        }
+
         switch(pattern)
         {
             case ConjunctionPattern conjunction:
-                _ = visited.Add(conjunction);
                 var outsideCopy = subject;
                 var onCopy = false;
 
                 foreach(var operand in conjunction.Operands)
                 {
-                    // A struct conversion tests the remaining operands on a separate value.
                     if(!onCopy && AncestorPatterns.Tested(operand, held) is { } ancestor)
                     {
+                        AskForCopy(ancestor);
                         held = ancestor.Closing;
                         onCopy = true;
                     }
@@ -44,29 +48,105 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
 
                 return outsideCopy;
 
-            case DisjunctionPattern disjunction when subject is not null:
-                foreach(var operand in disjunction.Operands)
-                {
-                    _ = Record(operand, held, subject);
-                }
+            case DisjunctionPattern disjunction:
+                var branches = disjunction.Operands.Select(operand => Record(operand, held, subject) ?? held).ToList();
+                return BooleanPatternConditions.Requires(disjunction, held) ? subject : Common(branches) ?? subject;
 
-                break;
-
-            case NegatedPattern negated when subject is not null:
+            case NegatedPattern negated:
                 _ = Record(negated.Operand, held, subject);
                 break;
 
             case TypeTestPattern { TestsAbsence: false } test:
-                return test.NarrowedType;
+                if(test.Refinement is { } refinement)
+                {
+                    Record(refinement, test.NarrowedType);
+                }
 
-            case PropertyPattern { TypeTest: { TestsAbsence: false } test }:
-                return test.NarrowedType;
+                return directCopy is null ? test.NarrowedType : subject;
 
-            case PropertyPattern { TypeTest: null } property when subject is not null:
-                matched[property] = subject;
+            case PropertyPattern property:
+                foreach(var member in property.Subpatterns)
+                {
+                    Record(member.Pattern, member.MemberType);
+                }
+
+                if(property.TypeTest is { } typeTest)
+                {
+                    _ = Record(typeTest, held, subject);
+                    return !typeTest.TestsAbsence && directCopy is null ? typeTest.NarrowedType : subject;
+                }
+
+                if(subject is not null)
+                {
+                    matched[property] = subject;
+                }
+
+                break;
+
+            case TuplePattern tuple when BodyEmitter.Unaliased(TypeNameEmitter.Closed(tuple.TestedType ?? held)) is ITupleType tupleType
+                && tupleType.ElementTypes.Count == tuple.Elements.Count:
+                for(var i = 0; i < tuple.Elements.Count; i++)
+                {
+                    Record(tuple.Elements[i], tupleType.ElementTypes[i]);
+                }
+
+                break;
+
+            case ListPattern list:
+                foreach(var element in list.Elements)
+                {
+                    if(element is { Subpattern: { } nested, ScrutineeType: { } elementType })
+                    {
+                        Record(nested, elementType);
+                    }
+                }
+
                 break;
         }
 
         return subject;
+    }
+
+    private void AskForCopy(AncestorTest ancestor)
+    {
+        if(Nominal(ancestor.Held) is not null && Nominal(ancestor.Closing) is { Definition: MemberType basis })
+        {
+            _ = asked.Add(basis);
+        }
+    }
+
+    private static IMistType? Common(IReadOnlyList<IMistType> branches)
+    {
+        return branches.FirstOrDefault(candidate => branches.All(branch => Reaches(branch, candidate)));
+    }
+
+    private static bool Reaches(IMistType branch, IMistType candidate)
+    {
+        var target = Nominal(candidate);
+        branch = BodyEmitter.Unaliased(TypeNameEmitter.Closed(branch));
+
+        while(true)
+        {
+            if(ReferenceEquals(branch, candidate) || ConversionRelation.IsIdentity(branch, candidate)
+                || (target is not null && branch is ConstructedType carrier
+                    && ReferenceEquals(carrier.Definition, target.Definition) && SlotBases.Spelled(carrier) == SlotBases.Spelled(target)))
+            {
+                return true;
+            }
+
+            var construction = branch as ConstructedType;
+            if(Nominal(branch) is not null || (construction?.Definition ?? branch) is not ClassType { BaseType: { } parent })
+            {
+                return false;
+            }
+
+            branch = TypeSubstitution.ForReceiver(construction).Apply(parent, interner: null);
+        }
+    }
+
+    private static ConstructedType? Nominal(IMistType type)
+    {
+        return SlotBases.Asked(type) is { Definition: MemberType definition } closing
+            && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted) ? closing : null;
     }
 }

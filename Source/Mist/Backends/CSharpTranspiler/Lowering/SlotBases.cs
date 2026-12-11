@@ -168,7 +168,12 @@ internal sealed class SlotBases : IDisposable
 
     public static IMistType Matched(PropertyPattern pattern)
     {
-        return current?.matched.GetValueOrDefault(pattern) ?? pattern.NarrowedType;
+        return NarrowedSubject(pattern) ?? pattern.NarrowedType;
+    }
+
+    public static IMistType? NarrowedSubject(PropertyPattern pattern)
+    {
+        return current?.matched.GetValueOrDefault(pattern);
     }
 
     public static string Forwarder(MemberType type, object member)
@@ -409,7 +414,7 @@ internal sealed class SlotBases : IDisposable
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
         var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
-        var subjects = new MatchedSubjects(matched);
+        var subjects = new MatchedSubjects(matched, asked);
 
         foreach(var root in SourceBodies.Of(model))
         {
@@ -424,9 +429,16 @@ internal sealed class SlotBases : IDisposable
                 {
                     properties.Add(property);
                 }
-                else if(node is ConjunctionPattern conjunction)
+                else if(node is IsPatternExpression tested)
                 {
-                    subjects.Record(conjunction);
+                    subjects.Record(tested.Pattern, tested.Scrutinee.Type);
+                }
+                else if(node is SwitchExpression switched)
+                {
+                    foreach(var arm in switched.Arms)
+                    {
+                        subjects.Record(arm.Pattern, switched.Scrutinee.Type);
+                    }
                 }
 
                 lent.UnionWith(LentWhole(node));

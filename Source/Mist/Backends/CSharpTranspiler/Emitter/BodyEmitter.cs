@@ -2301,11 +2301,11 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(hoisted is not null && BooleanPatternConditions.Requires(pattern))
+        if(hoisted is not null && BooleanPatternConditions.Requires(pattern, matchedSubject))
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(pattern, bound,
+            hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(pattern, bound, matchedSubject,
                 (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
                 typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
             return;

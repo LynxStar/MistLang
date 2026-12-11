@@ -60,23 +60,49 @@ public sealed class NominalBasePropertyPatternTests
         Assert.Collection(SlotBases.Forwards(root), forward => Assert.Same(id, forward.Member), forward => Assert.Same(count, forward.Member));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Tier", "2")]
-    public void DiscoveryForwardsTheConjunctsReadOnTheTestedAncestor()
+    public void DiscoveryForwardsInheritedFieldsWhenTheNominalBaseFixesTheirDeclaringClosing(bool isStruct)
+    {
+        var ancestor = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Ancestor<>") : HandBuiltModel.Class("Ancestor<>"));
+        var derived = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Derived<>") : HandBuiltModel.Class("Derived<>"));
+        var inherited = slots.Closed(ancestor, slots.Literal(4));
+        derived.BaseType = inherited;
+        var field = new Field("Inherited", slots.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        ancestor.FieldsList.Add(field);
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var read = Read(field.Name, new FieldResult(field, ancestor, [inherited]));
+        var property = new PropertyPattern(HandBuiltModel.Node(), subject, [read]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, property).Model);
+
+        Assert.Same(field, Assert.Single(SlotBases.Forwards(derived)).Member);
+        Assert.Equal("ǀRef_Inherited", BaseMembers.PatternForwarder(property, read));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait("Tier", "2")]
+    public void DiscoveryPreparesTheStructAncestorCopyForPropertyReads(bool literal, bool headed)
     {
         var leaf = (StructType)Generic(HandBuiltModel.Struct("Leaf<>"));
         var inherited = slots.Closed(root, leaf.TypeParametersList[0]);
         leaf.BaseType = inherited;
-        var tested = slots.Closed(root, UnknownType.Instance);
+        var tested = slots.Closed(root, literal ? slots.Literal(4) : UnknownType.Instance);
         var subject = slots.Closed(leaf, UnknownType.Instance);
-        var members = new PropertyPattern(HandBuiltModel.Node(), subject, [ReadId(inherited)]);
-        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), subject,
-            [new TypeTestPattern(HandBuiltModel.Node(), tested, null), members]);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        var members = new PropertyPattern(HandBuiltModel.Node(), headed ? tested : subject, [ReadId(inherited)], null, headed ? test : null);
+        Pattern pattern = headed ? members : new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, members]);
 
-        using var bases = SlotBases.Enter(ModelWithTest(subject, conjunction).Model);
+        using var bases = SlotBases.Enter(ModelWithTest(subject, pattern).Model);
 
         Assert.Same(tested, SlotBases.Matched(members));
-        Assert.Same(id, Assert.Single(SlotBases.Forwards(root)).Member);
+        Assert.True(SlotBases.Has(root));
+        Assert.Equal(literal ? [] : new[] { id }, SlotBases.Forwards(root).Select(forward => forward.Member));
         Assert.Empty(SlotBases.Forwards(leaf));
     }
 
@@ -106,6 +132,76 @@ public sealed class NominalBasePropertyPatternTests
         Assert.Same(isStruct ? subject : tested, SlotBases.Matched(after));
         Assert.Equal(isStruct ? [first] : new[] { first, second }, SlotBases.Forwards(ancestor).Select(forward => forward.Member));
         Assert.Equal(isStruct ? [second] : Array.Empty<Field>(), SlotBases.Forwards(derived).Select(forward => forward.Member));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [Trait("Tier", "2")]
+    public void OnlyInlineDisjunctionsCarryTheirCommonSubjectToTheNextConjunct(bool isStruct, bool hoisted, bool literalAlternative)
+    {
+        var ancestor = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Ancestor<>") : HandBuiltModel.Class("Ancestor<>"));
+        var derived = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Derived<>") : HandBuiltModel.Class("Derived<>"));
+        var inherited = slots.Closed(ancestor, derived.TypeParametersList[0]);
+        derived.BaseType = inherited;
+        var label = new Field("Label", slots.Refinements.String, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        var other = new Field("Other", slots.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        ancestor.FieldsList.AddRange([label, other]);
+        var tested = slots.Closed(ancestor, UnknownType.Instance);
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        var after = new PropertyPattern(HandBuiltModel.Node(), subject, [Read(other.Name, new FieldResult(other, ancestor, [inherited]))]);
+        Pattern first = test;
+        if(hoisted)
+        {
+            var regex = new RegexPattern(HandBuiltModel.Node(), label.Type, "a+");
+            var read = new PropertySubpattern(HandBuiltModel.Node(), label.Name, regex, label.Type, new FieldResult(label, ancestor, [inherited]));
+            first = new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, new PropertyPattern(HandBuiltModel.Node(), subject, [read])]);
+        }
+
+        var alternative = literalAlternative ? slots.Closed(ancestor, slots.Literal(4)) : tested;
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), subject, [first, new TypeTestPattern(HandBuiltModel.Node(), alternative, null)]);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), subject, [either, after]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, conjunction).Model);
+
+        Assert.Same(isStruct || hoisted ? subject : tested, SlotBases.Matched(after));
+        Assert.Contains(SlotBases.Forwards(isStruct || hoisted ? derived : ancestor), forward => ReferenceEquals(other, forward.Member));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void AHoistedPropertyConjunctReadsTheAncestorTestedInItsOwnBranch(bool negated)
+    {
+        var ancestor = (ClassType)Generic(HandBuiltModel.Class("Ancestor<>"));
+        var derived = (ClassType)Generic(HandBuiltModel.Class("Derived<>"));
+        var inherited = slots.Closed(ancestor, derived.TypeParametersList[0]);
+        derived.BaseType = inherited;
+        var label = new Field("Label", slots.Refinements.String, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        ancestor.FieldsList.Add(label);
+        var tested = slots.Closed(ancestor, UnknownType.Instance);
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        var read = new PropertySubpattern(HandBuiltModel.Node(), label.Name, new RegexPattern(HandBuiltModel.Node(), label.Type, "a+"),
+            label.Type, new FieldResult(label, ancestor, [inherited]));
+        var property = new PropertyPattern(HandBuiltModel.Node(), subject, [read]);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, property]);
+        Pattern branch = negated
+            ? new NegatedPattern(HandBuiltModel.Node(), subject, conjunction)
+            : new DisjunctionPattern(HandBuiltModel.Node(), subject, [conjunction, new CatchAllPattern(HandBuiltModel.Node(), subject, null)]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, branch).Model);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), branch, slots.Refinements.Bool);
+
+        var emitted = PropertyPatternEmissionTests.Emit(expression);
+
+        Assert.Contains("is object and Probe.Ancestorǀ1ǀAny) && (((Probe.Ancestorǀ1ǀAny)(object)__e1) is { ǀRef_Label: var __e2 } &&", emitted);
+        Assert.Same(label, Assert.Single(SlotBases.Forwards(ancestor)).Member);
+        Assert.Empty(SlotBases.Forwards(derived));
     }
 
     private MemberType Generic(MemberType type)

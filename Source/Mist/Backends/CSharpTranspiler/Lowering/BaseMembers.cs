@@ -68,19 +68,18 @@ internal static class BaseMembers
     {
         if(ReferenceEquals(DeclaringType(member), closing.Definition))
         {
-            return new Reach(member, closing, null);
+            return new Reach(member, closing, null, InPattern: true);
         }
 
         // Binding can keep the derived type in a conjunction, so its member path may start above the tested base.
         var relative = path.ToList().FindIndex(step => ReferenceEquals(step.Definition, closing.Definition));
-        return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList());
+        return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList(), InPattern: true);
     }
 
     public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
     {
         return PatternRead(SlotBases.Matched(pattern), subpattern) is { } reach
             && SlotBases.Has((MemberType)reach.Closing.Definition)
-            && Owner(reach) is null
                 ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
                 : null;
     }
@@ -90,7 +89,7 @@ internal static class BaseMembers
     {
         var definition = (MemberType)reach.Closing.Definition;
 
-        if(DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
+        if(reach.InPattern || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
         {
             return null;
         }
@@ -195,4 +194,4 @@ internal static class BaseMembers
     }
 }
 
-internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path);
+internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool InPattern = false);

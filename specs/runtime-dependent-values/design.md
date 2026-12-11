@@ -1686,6 +1686,81 @@ marked as above: every reason a parameter is marked, and for each the way its
 witness is built, stored, forwarded and asked. `SlotSensitivity.cs` is past
 700 lines and is split when it is next changed.
 
+### Identity by value: a conversion that borrows by location
+
+Written 2026-12-10 for MIST-2248, before the delivery is judged against it.
+The programs were shown to the owner on 2026-12-08.
+
+Two backend mechanisms meet in one conversion. Ownership v3 lends a `linear`
+or `affine` struct taken as `borrowed` by its storage location (ownership-v3
+Requirement 7.1), so a conversion with such an operand is a static method
+that takes `scoped ref T`, and each use passes the location. *Identity by
+value: conversions and nested types* makes a conversion of a value-routed type
+whose operand does not carry the slot a static method that takes the slot
+values as hidden leading parameters, and each use passes the values of the
+closing it converts to. Before this delivery the by-location method was given
+no values, so its body read an instance field from a static method. MIST0628
+refused it at the operator's declaration, which refused every such
+conversion in a program once one closing anywhere was known only at run time.
+
+**The declaration.** A conversion that borrows by location
+(`CastLowering.ByLocation`) and that `OperatorMethods` makes a method of a
+value-routed type takes the hidden values first and the location last:
+
+```csharp
+public static Ring ǀBorrowCast0(int __Capacity, scoped ref Ticket t)
+```
+
+Its body reads the values by their bare names, as every value-routed
+conversion's body does. The backend adds this member, so its name holds
+U+01C0, which no Mist member can be spelled with (*Identity by value: an
+abstract at more than one value, member by member*). The number is the
+conversion's place among its type's conversions, so two by-location
+conversions into one type have different names and a call never relies on C#
+choosing between members by signature. A conversion whose type has no
+value-routed slot keeps main's `__mistBorrowCastN(scoped ref T t)`, so a
+program that closes the type only with literals is emitted as before.
+
+**The places it touches.**
+
+- **A cast.** `(Ring<n>)t` calls the method on the closing it converts to,
+  found as every value-routed conversion's call finds it
+  (`OperatorMethods.Owner`), with that closing's values and then `ref` and the
+  operand's location: `Ring.ǀBorrowCast0(n, ref t)`. The values are a literal,
+  a capture, a dependent parameter's hidden read, or an instance's field. The
+  cast's own capture is the hidden argument. The operand is still evaluated
+  first: a part of its location that runs code, such as a field's receiver
+  read through a property, is bound before the call when a capture runs code,
+  and any other evaluated capture runs after it. The location is never
+  copied.
+- **An implicit conversion.** `Ring<n> r = t;`, a return, and an argument
+  pass the values of the type they convert to. A capture that type's node
+  wrote is read from the local that node kept, as for any implicit
+  conversion.
+- **Bodies.** A cast inside a lambda or a local function, a generic method
+  over the slot (`Ring<N> Make<N:int>(borrowed Ticket t)`), an instance member
+  of the type itself and a member of the borrowed struct converting `this` are
+  each a cast or an implicit conversion above, with the values their place
+  reads.
+- **Carriers.** A value-routed struct closing (`Cell<n>`) is spelled with its
+  refinement's carrier as any of its closings is, and a type nested in a
+  value-routed type passes the enclosing slots it carries. An implicit
+  conversion into a union or an optional is wrapped as before, but the
+  frontend refuses an owned operand there (MIST0157, MIST0621), so no such
+  program reaches the method, before or after this delivery.
+- **Method groups.** A conversion has no name a method group can take, so
+  none refers to the method.
+- **Extension receivers.** The binder converts no extension receiver through
+  a conversion the program declares (MIST0301), so none reaches the method. A
+  cast whose result is a receiver is a cast above.
+- **Operators.** An operator that borrows by location is already called by
+  name with the values and then `ref` operands (`CarriedOperator`), so it is
+  unchanged.
+
+Nothing here is a choice visible in a program: the conversion runs its body
+at the closing it converts to, and the operand is only borrowed, so the
+caller reads it afterwards.
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until
@@ -1732,14 +1807,9 @@ cannot be answered:
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
 - A union that holds two closings of one value-routed type, MIST0501.
 
-Merging main's ownership v3 (MIST-2239) added one more, MIST0628, a stand-in
-until the two calls are composed:
-
-- A conversion of a value-routed type that borrows a `linear` or `affine`
-  struct by location, where no operand carries the slot. Ownership v3 calls it
-  with the operand's location alone, and the value route passes the slot's
-  values as hidden arguments. Without the refusal the C# reads an instance
-  field from a static method and Roslyn rejects it (MIST0003).
+Merging main's ownership v3 (MIST-2239) added MIST0628, a conversion of a
+value-routed type that borrows a `linear` or `affine` struct by location. It is
+retired by *Identity by value: a conversion that borrows by location*.
 
 ### A closing as a type argument
 
@@ -1826,7 +1896,8 @@ so merging it re-minted `ClosingNotProven` as MIST0626:
   "'{parameter}' is named in the return type, so it must be declared as a
   readonly value parameter."
 - The backend refusals of *Where the C# backend falls short*, MIST0491 to
-  MIST0501 and MIST0628, and one more for *A closing as a type argument*.
+  MIST0501 and MIST0628, now retired, and one more for *A closing as a type
+  argument*.
 
 Stage 8 adds, numbered from the next free one when each lands (MIST0505 is
 main's, and so was MIST0506, which merging main re-minted as MIST0627):

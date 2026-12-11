@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -21,6 +22,9 @@ internal static partial class BodyEmitter
 {
     [ThreadStatic]
     private static HashSet<Expression>? located;
+
+    [ThreadStatic]
+    private static Statement? emitted;
 
     private static Reach? Based(object node)
     {
@@ -139,11 +143,67 @@ internal static partial class BodyEmitter
         }
 
         var name = LocalNames.Of(reference.Local);
+        return HoldsValue(reference) ? $"{name}.Value" : name;
+    }
+
+    /// <summary>
+    /// The place a local read names where it is a location, a member's receiver or an indexer's: the local, or for a
+    /// narrowed optional of a struct a write can change the value its Nullable holds, in place, since Nullable's Value
+    /// is a copy the write would be lost in.
+    /// </summary>
+    internal static string LocalPlace(LocalReferenceExpression reference)
+    {
+        var name = LocalNames.Of(reference.Local);
+
+        if(SlotBases.Copies(reference) || BoxedTuples.Copied(reference) is not null)
+        {
+            return name;
+        }
+
+        return HoldsValue(reference) && IsWritten(TypeNameEmitter.Closed(reference.Type))
+            ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref {name}))"
+            : LocalRead(reference);
+    }
+
+    private static bool HoldsValue(LocalReferenceExpression reference)
+    {
         return reference.IsNarrowed
             && OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type))
-            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type))
-                ? $"{name}.Value"
-                : name;
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type));
+    }
+
+    private static bool IsWritten(IMistType type)
+    {
+        return type switch
+        {
+            StructType structure => !structure.IsReadonly,
+            RefinedType refined => IsWritten(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => IsWritten(aliased),
+            ConstructedType constructed => IsWritten(constructed.Definition),
+            _ => false,
+        };
+    }
+
+    private static IDisposable? LocatingValue(Expression receiver)
+    {
+        return receiver is LocalReferenceExpression reference && HoldsValue(reference) && (emitted is null || !ContainsAwait(emitted))
+            ? Locating(receiver)
+            : null;
+    }
+
+    private static EmittedScope Emitting(Statement statement)
+    {
+        var scope = new EmittedScope(emitted);
+        emitted = statement;
+        return scope;
+    }
+
+    private sealed class EmittedScope(Statement? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            emitted = outer;
+        }
     }
 
     private static string Copied(LocalReferenceExpression reference)

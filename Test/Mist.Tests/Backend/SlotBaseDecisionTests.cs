@@ -315,6 +315,50 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void ANarrowedOptionalOfAStructAWriteCanChangeIsReadInPlaceWhereItIsALocationAndOtherwiseAsItIsRead()
+    {
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownPair = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var point = HandBuiltModel.Struct("Point");
+        var frozen = HandBuiltModel.Struct("Frozen");
+        frozen.Modifiers = new MemberModifiers { IsReadonly = true };
+        var built = slots.Refinements.Built;
+        var o = new LocalVariable("o", built.Interner.GetOrCreateUnionType([unknownTag, built.Type("Void")]));
+        var p = new LocalVariable("p", built.Interner.GetOrCreateUnionType([unknownPair, built.Type("Void")]));
+        var s = new LocalVariable("s", built.Interner.GetOrCreateUnionType([point, built.Type("Void")]));
+        var f = new LocalVariable("f", built.Interner.GetOrCreateUnionType([frozen, built.Type("Void")]));
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), o, unknownTag);
+        var narrowedClass = new LocalReferenceExpression(HandBuiltModel.Node(), p, unknownPair);
+        var narrowedPoint = new LocalReferenceExpression(HandBuiltModel.Node(), s, point);
+        var narrowedFrozen = new LocalReferenceExpression(HandBuiltModel.Node(), f, frozen);
+
+        using(SlotBases.Enter([tag, pair], []))
+        {
+            Assert.Equal("o", BodyEmitter.LocalPlace(narrowed));
+            Assert.Equal("p", BodyEmitter.LocalPlace(narrowedClass));
+            Assert.Equal(inPlace("s"), BodyEmitter.LocalPlace(narrowedPoint));
+            Assert.Equal("s.Value", BodyEmitter.LocalRead(narrowedPoint));
+            Assert.Equal("s", BodyEmitter.LocalPlace(HandBuiltRefinements.Read(s)));
+            Assert.Equal("f.Value", BodyEmitter.LocalPlace(narrowedFrozen));
+        }
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([tag], []))
+            {
+                Assert.Equal(inPlace("o"), BodyEmitter.LocalPlace(narrowed));
+                Assert.Equal("o.Value", BodyEmitter.LocalRead(narrowed));
+                Assert.Equal("o", BodyEmitter.LocalPlace(HandBuiltRefinements.Read(o)));
+            }
+        }
+
+        static string inPlace(string local)
+        {
+            return $"System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref {local}))";
+        }
+    }
+
+    [Fact]
     public void AnArgumentPassedOneByOneToAParamsCollectionEntersItsElementAndACollectionHandedWholeEntersTheCollection()
     {
         var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);

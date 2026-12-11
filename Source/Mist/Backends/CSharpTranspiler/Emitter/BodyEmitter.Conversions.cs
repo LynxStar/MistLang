@@ -154,6 +154,24 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
 
+    [ThreadStatic]
+    private static IReadOnlySet<TypeParameter>? released;
+
+    internal static IDisposable Releasing(IReadOnlySet<TypeParameter> parameters)
+    {
+        var outer = released;
+        released = parameters;
+        return new ReleasingScope(outer);
+    }
+
+    private static string? ReleasedEntering(Expression value, IMistType? slot)
+    {
+        return slot is not null && value.Type is TypeParameter parameter && released?.Contains(parameter) == true
+            && Entered(slot) is { } spelled && spelled != "object" && spelled != TypeNameEmitter.Emit(parameter)
+                ? spelled
+                : null;
+    }
+
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -194,7 +212,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(BaseEntering(value, slot) is { } entering)
+        if((BaseEntering(value, slot) ?? ReleasedEntering(value, slot)) is { } entering)
         {
             writer.Append($"(({entering})(object)");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
@@ -218,6 +236,14 @@ internal static partial class BodyEmitter
         finally
         {
             enteringTuple = enclosing;
+        }
+    }
+
+    private sealed class ReleasingScope(IReadOnlySet<TypeParameter>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            released = outer;
         }
     }
 }

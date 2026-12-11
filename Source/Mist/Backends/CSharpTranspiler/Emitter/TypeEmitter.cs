@@ -508,8 +508,10 @@ internal static class TypeEmitter
     internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, string? name = null)
     {
         name ??= owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null;
-        WriteHeader($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}", MethodEmitter.ConstraintLines(method), writer);
+        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        WriteHeader($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}", MethodEmitter.ConstraintLines(method, released), writer);
         using(writer.Block())
+        using(BodyEmitter.Releasing(released))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }

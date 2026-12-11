@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,7 +42,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// reaches it at several closings or reaches another abstract's default of the same signature, no default is
 /// restated under its own name: each is restated once per closing under a name no Mist member can take, with
 /// <see cref="RestatedDefault.Closing"/> set, and answers only that closing's slot. A restated default calling
-/// one of them on <c>this</c> reaches the copy for the closing it is itself written for.
+/// one of them on <c>this</c> reaches the copy for the closing it is itself written for. A default with a method
+/// constraint C# refuses at its closing (<see cref="ConstraintEmitter.Refused"/>) is restated the same way, since only
+/// an explicit implementation can inherit that constraint and a public member could not implement its slot.
 /// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
@@ -62,7 +65,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!AbstractDispatch.Dispatched(method) && Contested(type, method))
+                if(!AbstractDispatch.Dispatched(method) && (Contested(type, method) || (first && Releases(method, path))))
                 {
                     var closing = ClosingOf(abstractType, path);
 
@@ -154,6 +157,14 @@ internal static class DefaultMemberDuplication
     private static bool Contested(ConcreteType type, Method method)
     {
         return AbstractDefaultCallAnalyzer.Ambiguous(method, type).Count > 0 || AbstractDefaultCallAnalyzer.Rivals(method, type).Count > 0;
+    }
+
+    private static bool Releases(Method method, IReadOnlyList<ConstructedType> path)
+    {
+        var closing = TypeSubstitution.ForPath(receiver: null, path, interner: null);
+
+        return method.TypeParametersList.Exists(parameter => parameter.ConstraintsList.OfType<TypeConstraint>().Any(
+            constraint => ConstraintEmitter.Refused(constraint.ConstraintType, closing.Apply(constraint.ConstraintType, interner: null))));
     }
 
     private static bool Defaults(ConcreteType type, Method method, IMistType closing)

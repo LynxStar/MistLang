@@ -554,7 +554,7 @@ internal static class AbstractDispatch
         return [.. definition.TypeParametersList.Where(named.Contains)];
     }
 
-    private static bool Constrains(IMistType argument)
+    internal static bool Constrains(IMistType argument)
     {
         return argument switch
         {

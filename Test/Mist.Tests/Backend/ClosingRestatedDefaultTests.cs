@@ -142,22 +142,7 @@ public sealed class ClosingRestatedDefaultTests
     [InlineData(true)]
     public void ARestatedGenericDefaultKeepsItsMethodConstraintsAtTheConformersClosingOnEitherRoute(bool valueRouted)
     {
-        var bound = new AbstractType("IB<,>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
-        var a = new TypeParameter("A", 0, bound.Scope, bound);
-        bound.TypeParametersList.Add(a);
-        bound.TypeParametersList.Add(new TypeParameter("N", 1, bound.Scope, bound) { IsDependent = true, Domain = (MistType)slots.Int });
-        TypeParameterDomainResolver.ProjectValues(bound);
-        var t = new TypeParameter("T", 0, bound.Scope, null);
-        t.ConstraintsList.Add(new TypeConstraint(a));
-        var h = new Method("H", slots.Int, [new Parameter("x", t)], new MemberModifiers { Accessibility = Accessibility.Public })
-        {
-            DeclaringType = bound,
-            Scope = bound.Scope,
-            Body = HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), bound.TypeParametersList[1]), slots.Int)),
-        };
-        h.TypeParametersList.Add(t);
-        t.DeclaringMethod = h;
-        bound.MethodsList.Add(h);
+        var bound = Bounded();
         var based = HandBuiltModel.Class("Base");
         var c = HandBuiltModel.Class("C");
         c.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
@@ -184,6 +169,70 @@ public sealed class ClosingRestatedDefaultTests
         }
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstraintClosedWhereCSharpTakesNoneIsReleasedForItsBoundsOwnAndItsDefaultRestatedPerClosing(bool structure)
+    {
+        var shown = new AbstractType("IShown", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var bound = Bounded(shown);
+        var t = bound.MethodsList[0].TypeParametersList[0];
+        var refused = Refusing(structure);
+        var based = HandBuiltModel.Class("Base");
+        var released = new HashSet<TypeParameter>();
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(slots.Closed(bound, refused, slots.Literal(3)))))
+        {
+            Assert.Equal(["where T : IShown"], ConstraintEmitter.Lines([t], liftSlots: true, released: released));
+            Assert.Equal([t], released);
+            Assert.Equal(["where T : Leaf"], ConstraintEmitter.Lines([t], liftSlots: true));
+        }
+
+        released.Clear();
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(slots.Closed(bound, based, slots.Literal(3)))))
+        {
+            Assert.Equal(["where T : Base"], ConstraintEmitter.Lines([t], liftSlots: true, released: released));
+            Assert.Empty(released);
+        }
+
+        var leafy = HandBuiltModel.Class("Leafy");
+        leafy.BaseAbstractTypes.Add(slots.Closed(bound, refused, slots.Literal(3)));
+        var basic = HandBuiltModel.Class("Basic");
+        basic.BaseAbstractTypes.Add(slots.Closed(bound, based, slots.Literal(3)));
+
+        Assert.Equal([("H", "IB<Leaf, 3>")], Restated(leafy));
+        Assert.Equal([("H", null)], Restated(basic));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ARestatedDefaultWhoseConstraintClosesWhereCSharpTakesNoneImplementsItsSlotExplicitlyAndEntersTheClosingThroughObject(bool valueRouted, bool structure)
+    {
+        var shown = new AbstractType("IShown", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var bound = Bounded(shown);
+        var c = HandBuiltModel.Class("C");
+        c.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        c.BaseAbstractTypes.Add(slots.Closed(bound, Refusing(structure), slots.Literal(3)));
+
+        using var routes = SlotRoutes.Enter(valueRouted ? [bound.TypeParametersList[1]] : []);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(c);
+        var copy = lines.FindIndex(line => line.StartsWith($"public Leaf H{Mark}Restated{Mark}", StringComparison.Ordinal));
+
+        Assert.True(copy >= 0, string.Join("\n", lines));
+        Assert.Equal("where T : IShown", lines[copy + 1]);
+        Assert.Contains("return ((Leaf)(object)x);", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("where T : Leaf", StringComparison.Ordinal) || line.StartsWith("public Leaf H<T>", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("Leaf Probe.IB<Leaf", StringComparison.Ordinal) && line.Contains(".H<T>(", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains($"this.H{Mark}Restated{Mark}", StringComparison.Ordinal) && line.Contains("<T>(", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ACallOnTheTypeThatReachesAnotherAbstractsDefaultIsRefusedWithNoSlotHeldByValue()
@@ -201,6 +250,42 @@ public sealed class ClosingRestatedDefaultTests
         Assert.Empty(hand.Analyze(new AbstractDefaultCallAnalyzer(), root: new InvocationExpression(
             HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(Conforming(HandBuiltModel.Class("Alone"), 2), "a"), "Size", slots.Int, []),
             [], slots.Int, size, [])));
+    }
+
+    private static ConcreteType Refusing(bool structure)
+    {
+        ConcreteType leaf = structure ? HandBuiltModel.Struct("Leaf") : HandBuiltModel.Class("Leaf");
+        leaf.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsSealed = !structure };
+        return leaf;
+    }
+
+    private AbstractType Bounded(AbstractType? shown = null)
+    {
+        var bound = new AbstractType("IB<,>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var a = new TypeParameter("A", 0, bound.Scope, bound);
+
+        if(shown is not null)
+        {
+            a.ConstraintsList.Add(new TypeConstraint(shown));
+        }
+
+        bound.TypeParametersList.Add(a);
+        bound.TypeParametersList.Add(new TypeParameter("N", 1, bound.Scope, bound) { IsDependent = true, Domain = (MistType)slots.Int });
+        TypeParameterDomainResolver.ProjectValues(bound);
+        var t = new TypeParameter("T", 0, bound.Scope, null);
+        t.ConstraintsList.Add(new TypeConstraint(a));
+        var h = new Method("H", shown is null ? slots.Int : a, [new Parameter("x", t)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = bound,
+            Scope = bound.Scope,
+            Body = shown is null
+                ? HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), bound.TypeParametersList[1]), slots.Int))
+                : HandBuiltModel.Block(new ReturnStatement(HandBuiltRefinements.Local(t, "x"), a)),
+        };
+        h.TypeParametersList.Add(t);
+        t.DeclaringMethod = h;
+        bound.MethodsList.Add(h);
+        return bound;
     }
 
     private T Conforming<T>(T type, params long[] values)

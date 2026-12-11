@@ -37,7 +37,8 @@ internal static class IndexBinder
         }
 
         var indexers = Indexability.Indexers(receiver.Type);
-        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context);
+        var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type);
+        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, paths);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 }
             || (Indexability.Takes(choice, index.Type, context) && Indexability.Count(receiver.Type) is not null);
         var access = ctx.AccessAt(node);
@@ -132,6 +133,7 @@ internal static class IndexBinder
             node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner, (ctx.Scope, context))[0], type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
+            ReceiverPath = paths?.GetValueOrDefault(selected) ?? [],
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,
             FromEnd = fromEnd,
             Captures = ReceiverSlots.Used(slots, [type, .. parameterTypes]),

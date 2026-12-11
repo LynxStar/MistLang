@@ -20,6 +20,7 @@ internal static class ConditionalAsyncCalls
         var invocation = new InvocationExpression(call.Node, target, call.Arguments,
             OptionalUnion.InnerType(call.Type) ?? call.Type, call.Method, call.ParameterTypes)
         {
+            ReceiverPath = call.ReceiverPath,
             CatchAdapter = call.CatchAdapter,
             ContextTypes = call.ContextTypes,
             InvokeMethod = call.InvokeMethod,

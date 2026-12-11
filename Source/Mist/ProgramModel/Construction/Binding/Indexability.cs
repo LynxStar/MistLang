@@ -145,9 +145,15 @@ internal static class Indexability
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context)
     {
+        return Select(indexers, receiverType, index, context, Paths(receiverType));
+    }
+
+    public static OverloadChoice<Indexer> Select(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context,
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths)
+    {
         var constructed = receiverType as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
-        var paths = Paths(receiverType);
         var choice = OverloadResolution.Select(indexers, [index], constructed, null, interner, null, paths);
 
         return choice.Selected is null && IsIndex(index.Type)
@@ -156,7 +162,7 @@ internal static class Indexability
             ;
     }
 
-    private static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(IMistType receiverType)
+    public static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(IMistType receiverType)
     {
         var paths = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
 

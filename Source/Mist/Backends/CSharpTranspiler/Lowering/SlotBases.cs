@@ -402,8 +402,9 @@ internal sealed class SlotBases : IDisposable
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                if(BaseMembers.Of(node) is { } reach)
+                if(BaseMembers.Of(node) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
                 {
+                    _ = asked.Add(reached);
                     reaches.Add((reach, (node as Expression)?.Type));
                 }
 

@@ -302,6 +302,7 @@ internal static partial class PostfixBinder
 
         var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes)
         {
+            ReceiverPath = group.Paths?.GetValueOrDefault(selected) ?? [],
             CatchAdapter = catchAdapter,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),

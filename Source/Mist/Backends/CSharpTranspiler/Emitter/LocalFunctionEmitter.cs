@@ -18,7 +18,7 @@ internal static class LocalFunctionEmitter
 
         string spell(Parameter parameter)
         {
-            return LocalNames.Of(statement.Parameters[function.ParametersList.IndexOf(parameter)]);
+            return LocalNames.Binding(statement.Parameters[function.ParametersList.IndexOf(parameter)]);
         }
 
         var modifiers = (function.Modifiers.IsStatic && !BodyEmitter.ReadsHiddenValues(statement) ? "static " : "")

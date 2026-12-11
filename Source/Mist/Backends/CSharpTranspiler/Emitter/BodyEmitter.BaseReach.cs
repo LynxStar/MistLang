@@ -199,7 +199,7 @@ internal static partial class BodyEmitter
         return Locating(top);
     }
 
-    private static Expression Unlocated(Expression expression)
+    internal static Expression Unlocated(Expression expression)
     {
         while(true)
         {

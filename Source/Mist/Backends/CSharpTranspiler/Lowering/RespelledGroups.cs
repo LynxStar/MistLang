@@ -52,11 +52,7 @@ internal static class RespelledGroups
         }
 
         var captured = receiver is null ? null : Bound;
-        var packed = PackArguments(reference, arguments);
-        var callArguments = BodyEmitter.GroupSlotArguments(reference, packed, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This)
-            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
-                .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
-            .Concat(packed);
+        var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType);
         var target = captured ?? (method.Modifiers.IsStatic
             ? method.DeclaringType is { } declaring
                 ? TypeNameEmitter.Emit(receiverType is null ? declaring : UnsafeReach.ClosedOwner(declaring, receiverType))
@@ -90,6 +86,17 @@ internal static class RespelledGroups
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"
             : $"((System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
+    }
+
+    internal static IEnumerable<string> Arguments(
+        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IMistType? receiverType)
+    {
+        var method = reference.Method;
+        var packed = PackArguments(reference, arguments);
+        return BodyEmitter.GroupSlotArguments(reference, packed, receiver)
+            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
+                .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
+            .Concat(packed);
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)

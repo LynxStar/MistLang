@@ -549,6 +549,24 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void MethodReferenceSharesStorageForAValueCapableUnknownConstraint()
+    {
+        var closing = slots.Closed(sized, UnknownType.Instance);
+        var method = new Method("Get", slots.Int, [], default) { DeclaringType = sized };
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.Add(new TypeConstraint(closing));
+        var reach = new Reach(method, closing, [], ThroughConstraint: true);
+        using var bases = SlotBases.Enter([sized], []);
+
+        Assert.True(CapturedReceivers.Captures(new LocalVariable("value", type), reach));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("alias", type) { IsRef = true }, reach));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("direct", closing), reach));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("ordinary", type), reach with { ThroughConstraint = false }));
+        type.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("reference", type), reach));
+    }
+
+    [Fact]
     public void ForwardedCallsDisambiguateTheSelectedOrdinaryClosing()
     {
         var owner = Pair();

@@ -73,11 +73,17 @@ internal static partial class BodyEmitter
                 return true;
 
             case FunctionReferenceExpression group when group.Type is IFunctionType function:
+                var unitFunction = UnitResultSlots.Function(function);
+                if(EmitCapturedMethodGroup(group, writer, unitFunction))
+                {
+                    return true;
+                }
+
                 writer.Append(RespelledGroups.Lambda(
                     group,
                     group.Receiver is { } receiver && !group.Method.Modifiers.IsStatic ? Render(receiver, diagnostics) : null,
                     diagnostics,
-                    UnitResultSlots.Function(function)));
+                    unitFunction));
                 return true;
 
             default:

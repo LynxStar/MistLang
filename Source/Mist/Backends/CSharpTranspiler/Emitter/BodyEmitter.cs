@@ -54,6 +54,7 @@ internal static partial class BodyEmitter
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
         using var names = LocalNames.Enter(block, parameterNames);
+        using var capturedReceivers = CapturedReceivers.Enter(block);
         using var lifetimes = LifetimeLowering.Enter(block);
         using var reach = UnitHoisting.Enter(block);
         using var locals = EnterCaptureLocals(block);
@@ -92,10 +93,12 @@ internal static partial class BodyEmitter
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []));
+            using var capturedReceivers = CapturedReceivers.Enter(body);
             var holder = owner is ConcreteType concrete && concrete.MethodsList.Contains(method) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             EmitContextBindings(method, writer);
+            CapturedReceivers.EmitParameters(method, spell, writer);
             EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
         }
         finally
@@ -174,7 +177,8 @@ internal static partial class BodyEmitter
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
-            held.Add((flag, Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
+            var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
+            held.Add((flag, Released(CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type)));
         }
 
         if(owner is not null)
@@ -1419,6 +1423,14 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
+                if(assignment.Target is LocalReferenceExpression { Local: var captured } && CapturedReceivers.Box(captured) is { } box && !assignment.IsCoalescing)
+                {
+                    writer.Append($"new {CapturedReceivers.BoxType(captured)}(");
+                    EmitEntering(assignment.Value, captured.Type, writer, diagnostics);
+                    writer.Append($").Replace(ref {box})");
+                    break;
+                }
+
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {
                     writer.Append(LocalNames.Of(assigned.Local));
@@ -1577,6 +1589,9 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression functionRef
                 when UnsafeReach.Function(functionRef, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedFunction:
                 writer.Append(reachedFunction);
+                break;
+
+            case FunctionReferenceExpression functionRef when EmitCapturedMethodGroup(functionRef, writer):
                 break;
 
             case FunctionReferenceExpression respelledGroup when RespelledGroups.Applies(respelledGroup):

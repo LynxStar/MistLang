@@ -152,7 +152,7 @@ internal static partial class BodyEmitter
         {
             var source = Render(expression, diagnostics);
             var bare = expression is LambdaExpression { UnionCarrierDelegateType: null }
-                || (expression is FunctionReferenceExpression reference && !RespelledGroups.Applies(reference));
+                || (expression is FunctionReferenceExpression reference && (CapturedMethodGroup(reference) is not null || !RespelledGroups.Applies(reference)));
             writer.Append($"new {TypeNameEmitter.Emit(target!)}({(bare ? source : $"({source}).Invoke")})");
             return;
         }

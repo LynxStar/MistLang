@@ -41,6 +41,11 @@ internal static class LocalNames
 
     public static string Of(LocalVariable local)
     {
+        return CapturedReceivers.Read(local) ?? Binding(local);
+    }
+
+    public static string Binding(LocalVariable local)
+    {
         if(active is { } map && map.TryGetValue(local, out var name))
         {
             return name;

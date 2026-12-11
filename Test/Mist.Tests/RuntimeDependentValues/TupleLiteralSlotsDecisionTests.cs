@@ -1,0 +1,71 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+[Trait("Tier", "1")]
+public sealed class TupleLiteralSlotsDecisionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly MemberType ring;
+    private readonly MemberType cell;
+    private readonly LocalVariable n;
+
+    public TupleLiteralSlotsDecisionTests()
+    {
+        ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        n = new LocalVariable("n", slots.Refinements.Between(slots.Int, 11L, 29L, "Range"));
+    }
+
+    private TypeInterner Interner => slots.Refinements.Built.Interner;
+
+    private NewExpression Created(MemberType definition, SlotCapture capture)
+    {
+        return new NewExpression(HandBuiltModel.Node(), slots.Closed(definition, capture.Value), [], null, [], []) { Captures = [capture] };
+    }
+
+    [Fact]
+    public void AnElementThatDiffersFromTheExpectedOneOnlyInARunTimeSlotTakesTheExpectedElement()
+    {
+        var declared = slots.Closed(ring, slots.Capture(n).Value);
+        var wider = slots.Closed(ring, new RefinementArgument(slots.Int, n.Type, null));
+
+        Assert.Same(declared, TupleLiteralSlots.ElementType(Created(ring, slots.Capture(n)), declared, Interner));
+        Assert.Same(wider, TupleLiteralSlots.ElementType(Created(ring, slots.Capture(n)), wider, Interner));
+        Assert.Same(declared, TupleLiteralSlots.ElementType(HandBuiltRefinements.Local(slots.Closed(ring, slots.Literal(15))), declared, Interner));
+    }
+
+    [Fact]
+    public void AnElementThatOwesNoSlotProofKeepsItsOwnType()
+    {
+        var capture = slots.Capture(n);
+        var created = Created(ring, capture);
+        var text = HandBuiltRefinements.Local(slots.Refinements.String);
+
+        Assert.Same(created.Type, TupleLiteralSlots.ElementType(created, null, Interner));
+        Assert.Same(created.Type, TupleLiteralSlots.ElementType(created, slots.Closed(ring, capture.Value), Interner));
+        Assert.Same(created.Type, TupleLiteralSlots.ElementType(created, UnknownType.Instance, Interner));
+        Assert.Same(created.Type, TupleLiteralSlots.ElementType(created, slots.Closed(cell, capture.Value), Interner));
+        Assert.Same(text.Type, TupleLiteralSlots.ElementType(text, slots.Int, Interner));
+    }
+
+    [Fact]
+    public void TheExpectedElementsAreTheTargetTuplesOrThoseOfTheOneTupleOfTheLiteralsArityInAUnion()
+    {
+        var pair = Interner.GetOrCreateTupleType([slots.Closed(ring, slots.Capture(n).Value), slots.Int]);
+        var other = Interner.GetOrCreateTupleType([slots.Refinements.String, slots.Int]);
+        var triple = Interner.GetOrCreateTupleType([slots.Int, slots.Int, slots.Int]);
+
+        Assert.Same(pair.ElementTypes, TupleLiteralSlots.Expected(pair, 2, Interner));
+        Assert.Same(pair.ElementTypes, TupleLiteralSlots.Expected(Interner.GetOrCreateUnionType([pair, triple, slots.Refinements.String]), 2, Interner));
+        Assert.Null(TupleLiteralSlots.Expected(pair, 3, Interner));
+        Assert.Null(TupleLiteralSlots.Expected(Interner.GetOrCreateUnionType([pair, other]), 2, Interner));
+        Assert.Null(TupleLiteralSlots.Expected(null, 2, Interner));
+    }
+}

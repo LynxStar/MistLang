@@ -40,12 +40,18 @@ internal sealed class ConstraintResolver
             return;
         }
 
+        var repeated = RepeatedRefinements(whereClauses);
+
         foreach(var clause in whereClauses)
         {
             switch(clause)
             {
                 case GenericConstraintClauseWhereClauseNode generic:
                     ResolveGenericConstraintClause(generic, typeParameters, scope);
+                    break;
+
+                case AdhocRefinementConstraintWhereClauseNode adhoc when repeated.Contains(adhoc):
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateRefinementConstraint, adhoc, null, new NameValue(adhoc.Name.Lexeme));
                     break;
 
                 case AdhocRefinementConstraintWhereClauseNode adhoc:
@@ -76,6 +82,8 @@ internal sealed class ConstraintResolver
             return;
         }
 
+        var repeated = RepeatedRefinements(whereClauses);
+
         foreach(var clause in whereClauses)
         {
             switch(clause)
@@ -84,7 +92,7 @@ internal sealed class ConstraintResolver
                     ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
                     break;
 
-                case AdhocRefinementConstraintWhereClauseNode adhoc when targets.TryGetValue(adhoc.Name.Lexeme, out var target):
+                case AdhocRefinementConstraintWhereClauseNode adhoc when !repeated.Contains(adhoc) && targets.TryGetValue(adhoc.Name.Lexeme, out var target):
                     target.RefinementNode = adhoc.Predicate;
                     break;
             }
@@ -95,6 +103,28 @@ internal sealed class ConstraintResolver
             ValidateConstraints(target, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
                 .FirstOrDefault(clause => targets.TryGetValue(clause.Name.Lexeme, out var parameter) && ReferenceEquals(parameter, target)) ?? DeclarationOf(target));
         }
+    }
+
+    /// <summary>
+    /// The adhoc refinement clauses after the first on each name, which register nothing: a declaration
+    /// refines a name once (adhoc-refinement-constraints Requirement 4.6). <see cref="Resolve(ImmutableArray{WhereClauseNode}, IReadOnlyList{TypeParameter}, IReadOnlyList{Parameter}?, Scope)"/>
+    /// refuses each one; <see cref="ResolveRenamed"/> skips them silently, as a clone reads its source's
+    /// clauses and the source's own declaration is refused already.
+    /// </summary>
+    internal static IReadOnlySet<WhereClauseNode> RepeatedRefinements(ImmutableArray<WhereClauseNode> whereClauses)
+    {
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        var repeated = new HashSet<WhereClauseNode>(ReferenceEqualityComparer.Instance);
+
+        foreach(var adhoc in whereClauses.OfType<AdhocRefinementConstraintWhereClauseNode>())
+        {
+            if(!named.Add(adhoc.Name.Lexeme))
+            {
+                _ = repeated.Add(adhoc);
+            }
+        }
+
+        return repeated;
     }
 
     private void ResolveGenericConstraintClause(

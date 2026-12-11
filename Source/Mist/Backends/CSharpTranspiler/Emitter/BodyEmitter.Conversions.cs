@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -154,6 +155,55 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
 
+    [ThreadStatic]
+    private static IReadOnlySet<TypeParameter>? released;
+
+    internal static IDisposable Releasing(IReadOnlySet<TypeParameter> parameters)
+    {
+        var outer = released;
+        released = parameters;
+        return new ReleasingScope(outer);
+    }
+
+    private static string? ReleasedEntering(Expression value, IMistType? slot)
+    {
+        return slot is not null && value.Type is TypeParameter parameter && released is { Count: > 0 } set
+            && Bounds(parameter, set) is var bounds && bounds.Overlaps(set) && !(slot is TypeParameter bound && bounds.Contains(bound))
+            && Entered(slot) is { } spelled && spelled != "object" && spelled != TypeNameEmitter.Emit(parameter)
+                ? spelled
+                : null;
+    }
+
+    /// <summary>
+    /// A type parameter and every type parameter its stated constraints reach, which C# converts it to without a cast.
+    /// A released parameter's constraints are not followed, since its copy does not state the refused one. A parameter
+    /// bounded by a released one (<c>where U : T</c>, with <c>T</c>'s refused constraint dropped) reaches the closed
+    /// type no better than that parameter does, so it enters it through <c>object</c> too.
+    /// </summary>
+    private static HashSet<TypeParameter> Bounds(TypeParameter parameter, IReadOnlySet<TypeParameter> released)
+    {
+        var reached = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<TypeParameter>([parameter]);
+
+        while(pending.TryPop(out var each))
+        {
+            if(!reached.Add(each) || released.Contains(each))
+            {
+                continue;
+            }
+
+            foreach(var constraint in each.ConstraintsList.OfType<TypeConstraint>())
+            {
+                if(constraint.ConstraintType is TypeParameter bound)
+                {
+                    pending.Push(bound);
+                }
+            }
+        }
+
+        return reached;
+    }
+
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -209,7 +259,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(BaseEntering(value, slot) is { } entering)
+        if((BaseEntering(value, slot) ?? ReleasedEntering(value, slot)) is { } entering)
         {
             writer.Append($"(({entering})(object)");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
@@ -233,6 +283,14 @@ internal static partial class BodyEmitter
         finally
         {
             enteringTuple = enclosing;
+        }
+    }
+
+    private sealed class ReleasingScope(IReadOnlySet<TypeParameter>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            released = outer;
         }
     }
 }

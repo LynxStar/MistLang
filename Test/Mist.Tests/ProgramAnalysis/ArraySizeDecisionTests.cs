@@ -103,6 +103,24 @@ public sealed class ArraySizeDecisionTests
         Assert.False(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
     }
 
+    [Theory]
+    [InlineData("IntPtr")]
+    [InlineData("UIntPtr")]
+    public void ANativeIntegerIsAdmittedForArrayAllocationOnly(string size)
+    {
+        var type = new StructType(size, "System", null, null, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            ClrMetadataName = $"System.{size}",
+        };
+        var nullable = new UnionType([type, slots.Refinements.Built.Type("Void")]);
+
+        Assert.False(ArraySizes.Refuses(length, type));
+        Assert.True(ArraySizes.Refuses(SpanLength("Span"), type));
+        Assert.True(ArraySizes.Refuses(SpanLength("ReadOnlySpan"), type));
+        Assert.True(ArraySizes.Refuses(length, nullable));
+    }
+
     [Fact]
     public void ARefinedLongOwesTheSameAsItsBase()
     {

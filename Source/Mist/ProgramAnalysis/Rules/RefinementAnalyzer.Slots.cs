@@ -13,9 +13,19 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
+        private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
+
+        private HashSet<Expression>? parts;
+
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
         {
             Judge(graph, state, step);
+            parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
+            {
+                evaluated[part] = flow.Transfer(state, step);
+            }
+
             if(step is { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: SlotCapture capture } }
                 && SlotReads.Handed(flow.Transfer(state, step), capture) is { } kept)
             {
@@ -62,7 +72,7 @@ internal sealed partial class RefinementAnalyzer
 
         private SlotMeeting Met(SlotMeeting? meeting)
         {
-            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values };
+            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated };
         }
 
         private void ReportClosing(UnprovenSlot unproven, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about)

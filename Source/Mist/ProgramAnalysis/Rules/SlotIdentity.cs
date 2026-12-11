@@ -49,6 +49,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     private static readonly Dictionary<SlotCapture, TypeParameter> NoneOwned = new(ReferenceEqualityComparer.Instance);
 
+    private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
+
     public static readonly SlotMeeting Fit = new([]);
 
     public static readonly SlotMeeting Equal = new([], Alike: true);
@@ -62,6 +64,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Owned { get; init; } = NoneOwned;
 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
+
+    public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
 
     public bool OneValue(IMistType argument)
     {
@@ -120,7 +124,64 @@ internal static partial class SlotIdentity
 {
     public static UnprovenSlot? Judge(FactState state, Expression value, IMistType target, FactReading? reading = null, Budget? budget = null, SlotMeeting? meeting = null)
     {
-        return Judge(state, SlotReads.Written(value).Type, target, value, reading, budget, meeting);
+        if(Operands(value, held: false) is not { } operands)
+        {
+            return Judge(state, SlotReads.Written(value).Type, target, value, reading, budget, meeting);
+        }
+
+        foreach(var (operand, source) in operands)
+        {
+            if(Judge(meeting?.Evaluated.GetValueOrDefault(operand) ?? state, source, target, operand, reading, budget, meeting) is { } unproven)
+            {
+                return unproven;
+            }
+        }
+
+        return null;
+    }
+
+    public static bool OwesThroughOperands(Expression? value, IMistType? target)
+    {
+        return Owes(value, target)
+            || (value is not null && Operands(value, held: false) is { } operands
+                && operands.Exists(operand => Owes(operand.Source, target, SlotReads.Written(operand.Value) is NewExpression)));
+    }
+
+    public static IEnumerable<Expression> Parts(object node)
+    {
+        return node switch
+        {
+            CoalesceExpression coalesce => [coalesce.Left, coalesce.Right],
+            SwitchExpression switched => switched.Arms.Select(arm => arm.Result),
+            _ => [],
+        };
+    }
+
+    // A ?? or a switch holds whichever operand or arm produced it, so its slot is that value's own, met as that value would be where it
+    // was evaluated (SlotMeeting.Evaluated), and the left of ?? by the value it holds when present.
+    private static List<(Expression Value, IMistType Source)>? Operands(Expression value, bool held)
+    {
+        IEnumerable<(Expression Part, bool Held)>? parts = SlotReads.Written(value) switch
+        {
+            CoalesceExpression coalesce => [(coalesce.Left, true), (coalesce.Right, held)],
+            SwitchExpression switched => switched.Arms.Select(arm => (arm.Result, held)),
+            _ => null,
+        };
+
+        if(parts is null)
+        {
+            return null;
+        }
+
+        var operands = new List<(Expression Value, IMistType Source)>();
+
+        foreach(var (part, present) in parts)
+        {
+            var type = SlotReads.Written(part).Type;
+            operands.AddRange(Operands(part, present) ?? [(part, present && OptionalUnion.InnerType(SlotReads.Plain(type)) is { } inner ? inner : type)]);
+        }
+
+        return operands;
     }
 
     public static UnprovenSlot? Judge(

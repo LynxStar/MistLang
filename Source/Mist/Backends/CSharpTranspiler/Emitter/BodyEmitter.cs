@@ -2,7 +2,6 @@ using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -45,10 +44,6 @@ internal static partial class BodyEmitter
     [field: ThreadStatic]
     internal static IMistType? EnclosingType { get; private set; }
 
-    // The type whose source the body is: a default restated into a class still calls through its abstract.
-    [ThreadStatic]
-    private static IMistType? writtenIn;
-
     public static void EmitBlock(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitBlock(block, [], writer, diagnostics);
@@ -88,9 +83,8 @@ internal static partial class BodyEmitter
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
     {
-        var (previous, previousWritten) = (EnclosingType, writtenIn);
+        var previous = EnclosingType;
         EnclosingType = owner ?? method.DeclaringType ?? previous;
-        writtenIn = method.DeclaringType ?? EnclosingType;
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -106,7 +100,7 @@ internal static partial class BodyEmitter
         }
         finally
         {
-            (EnclosingType, writtenIn) = (previous, previousWritten);
+            EnclosingType = previous;
         }
     }
 
@@ -1718,12 +1712,6 @@ internal static partial class BodyEmitter
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.Capture(invocation);
-        RefuseRivalDefaults(invocation.Method, invocation.Receiver switch
-        {
-            MemberAccessExpression access => access.Receiver,
-            MethodGroupExpression group => group.Receiver,
-            _ => null,
-        });
 
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
@@ -2863,22 +2851,6 @@ internal static partial class BodyEmitter
         writer.Append(" }");
     }
 
-    private static void RefuseRivalDefaults(Method? method, Expression? receiver)
-    {
-        var held = receiver is null or ThisExpression ? writtenIn ?? receiver?.Type : receiver.Type;
-
-        if(method is not { Modifiers.IsStatic: false } || AbstractDefaultCallAnalyzer.Rivals(method, held) is not { Count: > 0 } closings
-            || !closings.Any(closing => AbstractClosingEmitter.Slots(closing is ConstructedType constructed ? constructed.Definition : closing).Count > 0))
-        {
-            return;
-        }
-
-        var definition = (AbstractType)(method.SourceDeclaration ?? method).DeclaringType!;
-        EmissionDiagnostics.Refuse(
-            ProgramModelDiagnostics.AbstractClosingAmbiguous, DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(new ConstructedType(definition, definition.TypeParametersList)),
-            new SequenceValue(SlotKind.Type, [.. closings.Select(closing => (SlotValue)DiagnosticSnapshot.Type(closing))], ItemPrefix: "'", ItemSuffix: "'"));
-    }
-
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)
     {
         var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
@@ -2896,6 +2868,11 @@ internal static partial class BodyEmitter
         if(AbstractDispatch.RestatedCallName(method, receiverExpression is ThisExpression ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)
         {
             return restated;
+        }
+
+        if(DefaultMemberDuplication.ClosingCallName(method, receiverExpression is ThisExpression ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } copied)
+        {
+            return copied;
         }
 
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
@@ -3228,7 +3205,6 @@ internal static partial class BodyEmitter
 
     internal static string FunctionName(FunctionReferenceExpression reference)
     {
-        RefuseRivalDefaults(reference.Method, reference.Receiver);
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var name = CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));

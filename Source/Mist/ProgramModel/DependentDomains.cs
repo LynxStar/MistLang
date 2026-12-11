@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -6,24 +7,22 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel;
 
 /// <summary>
-/// What a dependent parameter's domain admits, read through any refinement or alias to the primitive
-/// that carries the value. Three kinds never mix -- integral, bool and char -- so a value fills a slot
-/// only of its own kind, and a parameter forwards only into a slot whose primitive its own widens to.
-/// A char's numeric widening is left out: a char filling an integral slot would need <c>'A'</c> and
-/// <c>65</c> to intern as one type argument, and they are two.
+/// What a dependent parameter's domain admits, read through any refinement or alias to the type that
+/// carries the value (runtime-dependent-values Requirement 6). Four kinds never mix -- integral, bool,
+/// char, and a readonly stampable type, whose value is its identity -- so a value fills a slot only of
+/// its own kind, and a parameter forwards only into a slot whose primitive its own widens to. A char's
+/// numeric widening is left out: a char filling an integral slot would need <c>'A'</c> and <c>65</c> to
+/// intern as one type argument, and they are two. The floating-point types are readonly and stampable
+/// and stay out, at any depth of a struct's storage, because their equality is not identity, and so does
+/// a newtype, whose clone of its source is readonly and stampable as the source is.
 /// </summary>
 internal static class DependentDomains
 {
     public static IMistType? Primitive(IMistType domain)
     {
-        var underlying = domain switch
-        {
-            RefinedType refined => Primitive(refined.BaseType),
-            TypeAlias { AliasedType: { } aliased } => Primitive(aliased),
-            _ => domain,
-        };
+        var underlying = Unwrapped(domain);
 
-        return underlying is not null && KindOf(underlying) is not null ? underlying : null;
+        return KindOf(underlying) is not null ? underlying : null;
     }
 
     public static DependentKind? KindOf(IMistType primitive)
@@ -37,7 +36,41 @@ internal static class DependentDomains
         {
             var name when name == WellKnownTypes.Boolean.FullyQualifiedName => DependentKind.Bool,
             var name when name == WellKnownTypes.Char.FullyQualifiedName => DependentKind.Char,
+            _ when primitive is MemberType { IsReadonly: true } and not ConcreteType { CloneSource: not null }
+                && Stampability.IsStampable(primitive) && !HoldsInexact(primitive)
+                => DependentKind.ReadonlyStampable,
             _ => null,
+        };
+    }
+
+    private static bool HoldsInexact(IMistType type)
+    {
+        var plain = Unwrapped(type);
+
+        if(plain.FullyQualifiedName == WellKnownTypes.Single.FullyQualifiedName
+            || plain.FullyQualifiedName == WellKnownTypes.Double.FullyQualifiedName
+            || plain.FullyQualifiedName == WellKnownTypes.Decimal.FullyQualifiedName)
+        {
+            return true;
+        }
+
+        if(plain is not (StructType or ConstructedType { Definition: StructType } or ITupleType))
+        {
+            return false;
+        }
+
+        var layout = ValueStorage.Describe(plain);
+
+        return (layout.BaseType is { } inherited && HoldsInexact(inherited)) || layout.Fields.Any(field => HoldsInexact(field.Type));
+    }
+
+    private static IMistType Unwrapped(IMistType type)
+    {
+        return type switch
+        {
+            RefinedType refined => Unwrapped(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => Unwrapped(aliased),
+            _ => type,
         };
     }
 
@@ -110,4 +143,5 @@ internal enum DependentKind
     Integral,
     Bool,
     Char,
+    ReadonlyStampable,
 }

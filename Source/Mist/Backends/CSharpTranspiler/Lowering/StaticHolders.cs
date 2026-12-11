@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -62,6 +63,16 @@ internal static class StaticHolders
         return type is ConcreteType && SlotRoutes.Carried(type).Count > 0;
     }
 
+    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Field field)
+    {
+        return flattened?.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.Path;
+    }
+
+    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Property property)
+    {
+        return flattened?.PropertyPaths.GetValueOrDefault(property);
+    }
+
     public static bool HasStaticConstructor(MemberType? type)
     {
         return type is ConcreteType concrete && Keeps(concrete) && concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);
@@ -99,17 +110,42 @@ internal static class StaticHolders
 
     public static string KeyType(IReadOnlyList<TypeParameter> slots)
     {
-        return slots.Count == 1 ? SlotRoutes.Keyword(slots[0]) : $"({string.Join(", ", slots.Select(SlotRoutes.Keyword))})";
+        return slots.Count == 1 ? KeyPart(slots[0]) : $"({string.Join(", ", slots.Select(KeyPart))})";
     }
 
     public static string Key(IReadOnlyList<TypeParameter> slots)
     {
-        return slots.Count == 1 ? SlotRoutes.Hidden(slots[0]) : $"({string.Join(", ", slots.Select(SlotRoutes.Hidden))})";
+        return slots.Count == 1 ? Keyed(slots[0]) : $"({string.Join(", ", slots.Select(Keyed))})";
     }
 
     public static string Unpacked(IReadOnlyList<TypeParameter> slots, string key)
     {
-        return slots.Count == 1 ? key : string.Join(", ", slots.Select((_, i) => $"{key}.Item{i + 1}"));
+        return slots.Count == 1 ? Opened(slots[0], key) : string.Join(", ", slots.Select((slot, i) => Opened(slot, $"{key}.Item{i + 1}")));
+    }
+
+    /// <summary>
+    /// A slot whose domain is a readonly stampable struct is keyed by its value, field by field, whatever
+    /// <c>IEquatable</c> the struct declares (runtime-dependent-values Requirement 6): <c>Value</c> compares
+    /// through <c>object.Equals</c>, which a Mist struct cannot override, so it is the runtime's own field equality.
+    /// </summary>
+    public static bool ByValue(TypeParameter slot)
+    {
+        return slot.IsDependent && SlotReads.IsStamped(slot);
+    }
+
+    private static string KeyPart(TypeParameter slot)
+    {
+        return ByValue(slot) ? $"{Runtime()}.Value<{SlotRoutes.Keyword(slot)}>" : SlotRoutes.Keyword(slot);
+    }
+
+    private static string Keyed(TypeParameter slot)
+    {
+        return ByValue(slot) ? $"new {Runtime()}.Value<{SlotRoutes.Keyword(slot)}>({SlotRoutes.Hidden(slot)})" : SlotRoutes.Hidden(slot);
+    }
+
+    private static string Opened(TypeParameter slot, string read)
+    {
+        return ByValue(slot) ? $"{read}.Of" : read;
     }
 
     public static Accessibility Reach(Accessibility declared)
@@ -125,6 +161,26 @@ internal static class StaticHolders
         using(writer.Block())
         {
             writer.WriteLine("private static readonly object gate = new object();");
+            writer.WriteBlankLine();
+            writer.WriteLine("internal readonly struct Value<T> : System.IEquatable<Value<T>> where T : struct");
+
+            using(writer.Block())
+            {
+                writer.WriteLine("public readonly T Of;");
+                writer.WriteBlankLine();
+                writer.WriteLine("public Value(T of)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("this.Of = of;");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("public bool Equals(Value<T> other) => ((object)this.Of).Equals(other.Of);");
+                writer.WriteLine("public override bool Equals(object other) => other is Value<T> value && this.Equals(value);");
+                writer.WriteLine("public override int GetHashCode() => ((object)this.Of).GetHashCode();");
+            }
+
             writer.WriteBlankLine();
             writer.WriteLine("internal sealed class Table<TKey, THolder> where TKey : notnull where THolder : class");
 

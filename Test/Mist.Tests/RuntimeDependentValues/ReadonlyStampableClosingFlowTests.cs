@@ -1,0 +1,128 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+/// <summary>
+/// Closings over a readonly stampable struct, judged by the refinement analyzer over hand-built bodies
+/// (runtime-dependent-values Requirement 6, last paragraph). The flow records no facts for the struct, so a name
+/// stands for the types it was written with, and only the same value relates two slots where Requirement 8.4
+/// needs them equal.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class ReadonlyStampableClosingFlowTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly StructType point;
+    private readonly MemberType marker;
+    private readonly LocalVariable p;
+    private readonly LocalVariable q;
+    private int position = 100;
+
+    public ReadonlyStampableClosingFlowTests()
+    {
+        var int32 = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true } };
+        point = new StructType("Point", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = true } };
+        point.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = point });
+        point.FieldsList.Add(new Field("Y", int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = point });
+        marker = HandBuiltSlots.Generic(HandBuiltModel.Class("Marker<>"), "P", point);
+        p = new LocalVariable("p", point);
+        q = new LocalVariable("q", point);
+    }
+
+    private IReadOnlyList<Diagnostic> Analyze(params Statement[] statements)
+    {
+        return slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(statements));
+    }
+
+    private SlotCapture Capture(LocalVariable value)
+    {
+        position++;
+        return new SlotCapture(value.Name, point, point, HandBuiltRefinements.Read(value, position), position);
+    }
+
+    private NewExpression Create(LocalVariable value)
+    {
+        var capture = Capture(value);
+        return new NewExpression(HandBuiltModel.Node(), slots.Closed(marker, capture.Value), [], null, [], []) { Captures = [capture] };
+    }
+
+    private (LocalVariable Local, LocalDeclarationStatement Declaration) Created(LocalVariable value, string name)
+    {
+        var creation = Create(value);
+        var local = new LocalVariable(name, creation.Type);
+        return (local, new LocalDeclarationStatement(local, creation));
+    }
+
+    private ExpressionStatement Combine(LocalVariable first, LocalVariable second)
+    {
+        position++;
+        var slot = marker.TypeParametersList[0];
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(first), slot.Name, point, member: new TypeResult(slot));
+        var capture = new SlotCapture("a.P", point, point, read, position);
+        var inferred = slots.Closed(marker, capture.Value);
+        var method = new Method("Combine", slots.Int, [new Parameter("a", inferred), new Parameter("b", inferred)], new MemberModifiers());
+
+        return HandBuiltRefinements.Evaluate(new InvocationExpression(
+            HandBuiltModel.Node(), slots.Refinements.Literal(0L), [HandBuiltRefinements.Read(first), HandBuiltRefinements.Read(second)], slots.Int, method, [inferred, inferred])
+        {
+            Captures = [capture],
+        });
+    }
+
+    [Fact]
+    public void TwoClosingsOverOneUnchangedVariableAreProvenEqualWhereOneParameterBindsBoth()
+    {
+        var (a, declaredA) = Created(p, "a");
+        var (b, declaredB) = Created(p, "b");
+
+        Assert.Empty(Analyze(declaredA, declaredB, Combine(a, b)));
+    }
+
+    [Fact]
+    public void TwoClosingsOverTwoVariablesAreRefusedWithNoOrderingInTheirCase()
+    {
+        var (a, declaredA) = Created(p, "a");
+        var (b, declaredB) = Created(q, "b");
+
+        var refused = Assert.Single(Analyze(declaredA, declaredB, Combine(a, b)));
+
+        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.EndsWith("'q' and 'a.P' are not proven identical.", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TwoClosingsAcrossAReassignmentOfTheirVariableAreRefused()
+    {
+        var (a, declaredA) = Created(p, "a");
+        var (b, declaredB) = Created(p, "b");
+        var reassigned = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(p), HandBuiltRefinements.Read(q)));
+
+        var refused = Assert.Single(Analyze(declaredA, reassigned, declaredB, Combine(a, b)));
+
+        Assert.Equal("MIST0626", refused.Number.Value);
+    }
+
+    [Fact]
+    public void AClosingOfAnotherVariableFitsAWrittenClosingByTheTypesEachWasWrittenWith()
+    {
+        var right = new LocalVariable("r", HandBuiltModel.Refined(point, "Right"));
+        LocalDeclarationStatement declare(LocalVariable written, LocalVariable created)
+        {
+            var capture = Capture(written);
+            return HandBuiltSlots.Declare(new LocalVariable("x", slots.Closed(marker, capture.Value)), Create(created), capture);
+        }
+
+        Assert.Empty(Analyze(declare(p, q)));
+        Assert.Empty(Analyze(declare(p, right)));
+        Assert.Equal("MIST0626", Assert.Single(Analyze(declare(right, p))).Number.Value);
+    }
+}

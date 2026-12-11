@@ -16,6 +16,8 @@ internal static class EmissionDiagnostics
         return scope;
     }
 
+    public static DiagnosticBag Ambient => current?.Diagnostics ?? new DiagnosticBag();
+
     public static string Fallback(string kind, string detail, string comment)
     {
         if(current is { } scope)

@@ -9,8 +9,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <summary>
 /// The element types of a tuple literal written where a tuple is expected. An element that converts to the
 /// expected element only up to its dependent slots is typed with the expected element, so the literal is a
-/// value of the tuple it initializes, and Stage 5 proves that element against it as it proves an initializer
-/// (runtime-dependent-values Requirement 2.1). Every other element keeps its own type. Only a literal does
+/// value of the tuple it initializes. Stage 5 proves each changed slot as it proves an initializer,
+/// skipping slots the target leaves unknown (runtime-dependent-values Requirement 2). Only a literal does
 /// this: its elements are copied into a new tuple, so no alias holds the element at its own closing, while a
 /// tuple value's elements are left to the tuple conversion.
 /// </summary>
@@ -57,7 +57,10 @@ internal static class TupleLiteralSlots
             && !ConversionRelation.IsIdentity(element.Type, expected)
             && !ConversionRelation.IsWithin(element.Type, expected)
             && ConversionClassifier.IsImplicit(element.Type, expected, interner)
-            && SlotIdentity.Owes(element, expected)
+            && (SlotIdentity.Owes(element, expected)
+                || ConversionClassifier.AgreesUpToUnknownValues(
+                    ConversionClassifier.Normalized(element.Type, interner),
+                    ConversionClassifier.Normalized(expected, interner)))
                 ? expected
                 : element.Type;
     }

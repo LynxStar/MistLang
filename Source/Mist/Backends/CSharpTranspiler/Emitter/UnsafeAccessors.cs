@@ -82,7 +82,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
             string[] lines =
             [
-                $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? method.Name}\")]",
+                $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
                 $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, method.Modifiers.IsStatic)}{parameters})",
                 .. constraints.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd()),
             ];
@@ -97,7 +97,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
         [
             $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({ParameterEmitter.Emit(constructor.ParametersList, diagnostics)});",
+            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics) }.Where(part => part.Length > 0))});",
         ]);
     }
 

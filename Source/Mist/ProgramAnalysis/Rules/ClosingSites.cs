@@ -19,7 +19,10 @@ namespace Mist.ProgramAnalysis.Rules;
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
 /// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
 /// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
-/// except one written inside a type the call states.
+/// except one written inside a type the call states, and which call each of a call's own belongs to (<see cref="CallOf"/>).
+/// A capture a method's call closes with also reads the slots of the call's owner -- the receiver's type, an enclosing type,
+/// an extension block -- from the substitution the binder recorded for the call. A receiver's slot the binder captured but
+/// no node declares is read through its initializer once the receiver is evaluated (<see cref="ReceivedBy"/>).
 /// </summary>
 internal sealed class ClosingSites
 {
@@ -29,7 +32,10 @@ internal sealed class ClosingSites
     private readonly Dictionary<SlotCapture, IReadOnlyDictionary<TypeParameter, IMistType>> closings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, InvocationExpression> calls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, Storm.Runtime.SyntaxNode> at = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SlotCapture> declared = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
 
     public IReadOnlySet<SlotCapture> Values => values;
 
@@ -90,17 +96,29 @@ internal sealed class ClosingSites
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
                     var owned = SlotCapture.Of(node);
-                    sites.values.UnionWith(owned.Except(SlotMeeting.Inside(owned, node switch
+                    var held = owned.Except(SlotMeeting.Inside(owned, node switch
                     {
                         InvocationExpression call => Stated(call),
                         FunctionReferenceExpression reference => reference.TypeArguments,
                         _ => null,
-                    })));
+                    })).ToList();
+                    sites.values.UnionWith(held);
+
+                    if(node is InvocationExpression invocation)
+                    {
+                        foreach(var capture in held)
+                        {
+                            sites.calls[capture] = invocation;
+                        }
+                    }
+
                     break;
             }
 
             foreach(var capture in SlotCapture.Of(node))
             {
+                _ = sites.declared.Add(capture);
+
                 if(ClosingOf(node, capture) is { } closing)
                 {
                     sites.closings[capture] = closing;
@@ -111,6 +129,29 @@ internal sealed class ClosingSites
                         _ => capture.Initializer.Node,
                     };
                 }
+            }
+        }
+
+        var registry = context.Model.ConstructorConstraintClosures;
+        var calls = registry.Closings.Concat(registry.OpenClosings).Where(closing => closing.Parameter.DeclaringMethod is not null)
+            .DistinctBy(closing => closing.Closing.Bindings, ReferenceEqualityComparer.Instance);
+        foreach(var (call, node) in calls.Select(closing => (closing.Closing.Bindings, closing.Node)))
+        {
+            var captures = call.Values.OfType<CapturedValue>().Select(value => value.Capture).ToList();
+            foreach(var captured in captures.Where(sites.declared.Contains))
+            {
+                sites.closings[captured] = Owned(sites.closings.GetValueOrDefault(captured), call);
+            }
+
+            foreach(var receiver in captures.Where(captured => !sites.declared.Contains(captured)).Select(captured => captured.Initializer)
+                .OfType<MemberAccessExpression>().Select(read => read.Receiver).Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>())
+            {
+                if(!sites.received.TryGetValue(receiver, out var held))
+                {
+                    sites.received[receiver] = held = [];
+                }
+
+                held.Add((Owned(null, call), node));
             }
         }
 
@@ -150,9 +191,24 @@ internal sealed class ClosingSites
         return (SlotReads.Plain(creation.Type) as ConstructedType)?.TypeArguments;
     }
 
+    public InvocationExpression? CallOf(SlotCapture capture)
+    {
+        return calls.GetValueOrDefault(capture);
+    }
+
     public IReadOnlyDictionary<TypeParameter, IMistType>? ClosingOf(SlotCapture capture)
     {
         return closings.GetValueOrDefault(capture);
+    }
+
+    public bool Declares(SlotCapture capture)
+    {
+        return declared.Contains(capture);
+    }
+
+    public IReadOnlyList<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)> ReceivedBy(Expression receiver)
+    {
+        return received.GetValueOrDefault(receiver) ?? [];
     }
 
     public Storm.Runtime.SyntaxNode? SiteOf(SlotCapture capture)
@@ -181,6 +237,17 @@ internal sealed class ClosingSites
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => indexer.Type,
             _ => null,
         };
+    }
+
+    private static Dictionary<TypeParameter, IMistType> Owned(IReadOnlyDictionary<TypeParameter, IMistType>? own, IReadOnlyDictionary<TypeParameter, IMistType> call)
+    {
+        var closing = new Dictionary<TypeParameter, IMistType>(own ?? new Dictionary<TypeParameter, IMistType>(), ReferenceEqualityComparer.Instance);
+        foreach(var (parameter, argument) in call)
+        {
+            _ = closing.TryAdd(parameter, argument);
+        }
+
+        return closing;
     }
 
     private static IReadOnlyDictionary<TypeParameter, IMistType>? ClosingOf(object node, SlotCapture capture)

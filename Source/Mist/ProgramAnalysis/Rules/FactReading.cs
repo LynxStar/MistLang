@@ -189,7 +189,8 @@ internal sealed class FactReading(LiftedReturns lifted)
         state = state with
         {
             Bindings = state.Bindings.Set(new MemberHolder(sequence, LengthMember(type)), length),
-            Bag = state.Bag.Add(new Fact(new Term(length).Subtract(size), Relation.Equal)).Add(new Fact(new Term(length).Scale(-1))),
+            Bag = state.Bag.Add(new Fact(new Term(length).Subtract(size), Relation.Equal)).Add(new Fact(new Term(length).Scale(-1)))
+                .Add(new Fact(new Term(length).Subtract(new Term(int.MaxValue)))),
         };
     }
 

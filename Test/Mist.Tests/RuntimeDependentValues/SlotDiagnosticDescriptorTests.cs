@@ -15,7 +15,7 @@ public sealed class SlotDiagnosticDescriptorTests
             null!, BackendDiagnostics.TypeValueOfValueRoutedClosing,
             null!, null!,
             BackendDiagnostics.ValueRoutedConstructorConstraintClosure, null!,
-            BackendDiagnostics.CoincidingOverloads, BackendDiagnostics.InferredSlotNestedInArgument,
+            null!, BackendDiagnostics.InferredSlotNestedInArgument,
             BackendDiagnostics.ValueRoutedSlotOutOfReach, BackendDiagnostics.ValueRoutedParameterAsType,
             BackendDiagnostics.CoincidingUnionConstituents, BackendDiagnostics.SlotSensitiveClosingArgument,
             null!,
@@ -26,7 +26,7 @@ public sealed class SlotDiagnosticDescriptorTests
             .Where(number => string.CompareOrdinal(number, minted[0].Number.Value) < 0)
             .Max(number => int.Parse(number[4..], System.Globalization.CultureInfo.InvariantCulture));
 
-        Assert.Equal(["MIST0488", "MIST0489", "MIST0491", "MIST0493", "MIST0494", "MIST0496", "MIST0503", "MIST0628"], retired);
+        Assert.Equal(["MIST0488", "MIST0489", "MIST0491", "MIST0493", "MIST0494", "MIST0496", "MIST0497", "MIST0503", "MIST0628"], retired);
         Assert.Equal(
             Enumerable.Range(1, minted.Length).Select(offset => $"MIST{issued + offset:D4}"),
             minted.Select((descriptor, i) => descriptor?.Number.Value ?? retired.Single(number => number == $"MIST{issued + i + 1:D4}")));
@@ -70,7 +70,7 @@ public sealed class SlotDiagnosticDescriptorTests
     {
         var text = DiagnosticRenderer.Render(
             ProgramAnalysisDiagnostics.ClosingNotProven,
-            [new TypeValue("Standard.Array<Int32, m@1>", "int[m]"), new TypeValue("Standard.Array<Int32, n@2>", "int[n]"), new NameValue("m"), new NameValue("n"), new OptionalValue(SlotKind.Name, null)]);
+            [new TypeValue("Standard.Array<Int32, m@1>", "int[m]"), new TypeValue("Standard.Array<Int32, n@2>", "int[n]"), new NameValue("m"), new NameValue("n"), new OptionalValue(SlotKind.Name, null), new OptionalValue(SlotKind.Name, null)]);
 
         Assert.Equal("'int[m]' is not proven to be 'int[n]': 'm' and 'n' are not proven identical.", text);
     }

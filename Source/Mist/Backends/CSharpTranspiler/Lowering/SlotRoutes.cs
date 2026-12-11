@@ -54,7 +54,7 @@ internal sealed class SlotRoutes : IDisposable
 
         foreach(var signature in Signatures(model))
         {
-            routes.unanchored.UnionWith(Contained(signature, nested: false, routes.valueRouted));
+            routes.unanchored.UnionWith(Contained(signature, nested: false, routes.valueRouted, routes.valueRouted.Contains));
         }
 
         foreach(var argument in MistGenericArguments(model))
@@ -174,31 +174,44 @@ internal sealed class SlotRoutes : IDisposable
         }
     }
 
-    private static IEnumerable<StructType> Contained(IMistType type, bool nested, HashSet<TypeParameter> routed)
+    public static void Unanchor(IEnumerable<IMistType> signatures, Func<TypeParameter, bool> crossing)
+    {
+        if(current is null)
+        {
+            return;
+        }
+
+        foreach(var signature in signatures)
+        {
+            current.unanchored.UnionWith(Contained(signature, nested: false, current.valueRouted, crossing));
+        }
+    }
+
+    private static IEnumerable<StructType> Contained(IMistType type, bool nested, HashSet<TypeParameter> routed, Func<TypeParameter, bool> crossing)
     {
         switch(type)
         {
             case TypeAlias { AliasedType: { } aliased }:
-                return Contained(aliased, nested, routed);
+                return Contained(aliased, nested, routed, crossing);
 
             case RefinedType refined:
-                return Contained(refined.BaseType, nested, routed);
+                return Contained(refined.BaseType, nested, routed, crossing);
 
             case UnionType union:
-                return union.Constituents.SelectMany(constituent => Contained(constituent, nested: true, routed));
+                return union.Constituents.SelectMany(constituent => Contained(constituent, nested: true, routed, crossing));
 
             case ITupleType tuple:
-                return tuple.ElementTypes.SelectMany(element => Contained(element, nested: true, routed));
+                return tuple.ElementTypes.SelectMany(element => Contained(element, nested: true, routed, crossing));
 
             case FunctionType function:
-                return function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Contained(each, nested: true, routed));
+                return function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Contained(each, nested: true, routed, crossing));
 
             case ConstructedType constructed:
-                var inner = constructed.TypeArguments.SelectMany(argument => Contained(argument, nested: true, routed));
+                var inner = constructed.TypeArguments.SelectMany(argument => Contained(argument, nested: true, routed, crossing));
 
                 return nested && constructed.Definition is StructType definition
                     && definition.TypeParametersList.Where((slot, ordinal) => ordinal < constructed.TypeArguments.Count && routed.Contains(slot)
-                        && constructed.TypeArguments[ordinal] is TypeParameter argument && routed.Contains(argument)).Any()
+                        && constructed.TypeArguments[ordinal] is TypeParameter argument && crossing(argument)).Any()
                         ? inner.Append(definition)
                         : inner;
 

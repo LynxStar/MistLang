@@ -443,7 +443,7 @@ internal sealed partial class FlowGraphBuilder
         switch(expression)
         {
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
-                current = Expression(access.Receiver, current, isStorageReceiver: true);
+                current = Expression(access.Receiver, Captured(access, current), isStorageReceiver: true);
                 break;
 
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }
@@ -546,13 +546,21 @@ internal sealed partial class FlowGraphBuilder
             default:
                 var captures = SlotCapture.Of(expression);
                 var operands = expression is InvocationExpression call ? call.Arguments : [];
+
+                // The receiver runs before the call's own captures, as the emitted call evaluates it, so a slot of the method that names the receiver's reads it.
+                var receiver = (expression as InvocationExpression)?.Receiver;
+                if(receiver is not null)
+                {
+                    current = Child(receiver, current);
+                }
+
                 current = Captured(expression, current, operands);
 
                 foreach(var child in BodyWalker.ChildrenOf(expression))
                 {
                     var operand = operands.Any(argument => ReferenceEquals(argument, child));
 
-                    if(operand || !captures.Any(capture => ReferenceEquals(capture.Initializer, child)))
+                    if(!ReferenceEquals(child, receiver) && (operand || !captures.Any(capture => ReferenceEquals(capture.Initializer, child))))
                     {
                         current = Child(child, current);
                     }

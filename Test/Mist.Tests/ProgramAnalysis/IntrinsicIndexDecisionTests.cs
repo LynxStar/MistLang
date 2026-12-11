@@ -110,11 +110,7 @@ public sealed class IntrinsicIndexDecisionTests
 
     private static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)
     {
-        var standardUnits = StdlibTestHelper.LoadStdlib()
-            .Where(unit => Path.GetFileNameWithoutExtension(unit.Source.Path) is not ("Task" or "Console" or "Math" or "Convert" or "List"))
-            .ToImmutableArray();
-
-        return StandardModelProbe.Build(Receivers + statement, out diagnostics, Types, standardUnits: standardUnits);
+        return StandardModelProbe.Build(Receivers + statement, out diagnostics, Types);
     }
 
     private static LocalDeclarationStatement LastLocal(ProgramModelClass model)

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "format": {
+    "command": [
+      "dotnet",
+      "format",
+      "Mist.slnx",
+      "--verify-no-changes"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": "",
+    "scope": "Restored Source/Test identical to e9098e4e; no Source/Test edits after this check"
+  },
+  "source_test_restoration": "git diff --exit-code e9098e4e -- Source Test: exit 0",
+  "diff_check": "git diff --check: exit 0",
+  "restored_build": {
+    "command": [
+      "dotnet",
+      "build",
+      "Mist.slnx"
+    ],
+    "source": "owner3 commands[0]",
+    "exit": 0,
+    "warnings": 0,
+    "errors": 0
+  },
+  "unfiltered_regression": {
+    "source": "All 24 measured full-suite ledgers; final A TO-p3-A and B TO-p3-B",
+    "executions_per_capture": 21133,
+    "failures": 0,
+    "skips": 0
+  },
+  "capture_exit_inspection": "Every full/affected summary, failures file and final wrapper exit inspected; owner/preservation outputs and final exits inspected",
+  "extraction": {
+    "command": "python3 extract.py",
+    "exit": 0,
+    "attempts": 32,
+    "assemblies": 98,
+    "bytes": 7260211,
+    "relational_dictionary_gzip_roundtrip_assertions_passed": true
+  },
+  "preservation": {
+    "decisive": "preservation2",
+    "original": "preservation1",
+    "complete_output_equal": true,
+    "cases": 20,
+    "controls": 5,
+    "fresh_identities": 141
+  },
+  "owner": {
+    "decisive": "owner3",
+    "outside_activity": [],
+    "excluded": [
+      "owner1: missing binary hashes",
+      "owner2: possible own format overlap"
+    ]
+  },
+  "limitations": [
+    "Git-readback and cumulative size are assessed after commit; their actual result is in the Session completion evidence.",
+    "No publication or native lifecycle mutation in implementation."
+  ]
+}

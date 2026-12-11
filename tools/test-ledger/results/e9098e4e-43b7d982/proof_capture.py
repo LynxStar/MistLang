@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import threading
 BUNDLE = Path(__file__).resolve().parent
 REPO = BUNDLE.parents[3]
 os.chdir(REPO)
@@ -43,9 +44,34 @@ with open('/tmp/mist-performance-runner.lock', 'a') as lock:
             record.update(exit=1, exclusion='probe preparation failed')
             save()
             sys.exit(1)
+    record['source'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    record['source_diff'] = subprocess.check_output(['git', 'diff', 'HEAD', '--', 'Source', 'Test'], text=True)
+    record['environment'] = {k: env.get(k) for k in ('DOTNET_USE_POLLING_FILE_WATCHER', 'MSBUILDDISABLENODEREUSE', 'DOTNET_TieredCompilation', 'DOTNET_GCServer')}
+    record['binaries'] = {str(p.relative_to(REPO)): sha(p) for p in sorted((BUNDLE / 'probe/bin/Debug/net10.0').glob('*')) if p.suffix in ('.dll', '.json')}
+    paths = [BUNDLE / 'probe/Program.cs', BUNDLE / 'probe/StandardModelProbe.cs', BUNDLE / 'probe/Probe.csproj', REPO / 'Test/Mist.Tests/Helpers/StdlibTestHelper.cs', REPO / 'Test/Mist.Tests/Helpers/StandardInteropAmbient.cs', REPO / 'Test/Mist.Tests/ProgramAnalysis/IntrinsicIndexDecisionTests.cs', *sorted((REPO / 'Source/Standard').rglob('*.mist'))]
+    record['inputs'] = {str(p.relative_to(REPO)): sha(p) for p in paths}
+    record['limitation'] = 'Count/equivalence or bounded owner diagnostic only; no whole-suite elapsed inference'
     raw = scratch / 'proof.json'
-    cmd = ['dotnet', str(BUNDLE / 'probe/bin/Debug/net10.0/Mist.Tests.dll'), str(raw)]
-    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    cmd = ['dotnet', str(BUNDLE / 'probe/bin/Debug/net10.0/Mist.Tests.dll'), str(raw)] + (['owner'] if len(sys.argv) > 2 and sys.argv[2] == 'owner' else [])
+    qualify_services('before-probe')
+    record['before_probe'] = processes()
+    assert not record['before_probe'], 'Outside job before diagnostic; retain and retry'
+    record['outside_samples'] = []
+    stop = threading.Event()
+    def monitor():
+        while not stop.wait(0.1):
+            outside = processes()
+            if outside:
+                record['outside_samples'].append(dict(utc=now(), processes=outside))
+    watcher = threading.Thread(target=monitor)
+    watcher.start()
+    try:
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    finally:
+        stop.set()
+        watcher.join()
+    if record['outside_samples']:
+        record['exclusion'] = 'Outside activity during diagnostic; no measurement inference'
     record.update(command=cmd, exit=result.returncode, transcript=result.stdout + result.stderr)
     print(record['transcript'], flush=True)
     if raw.exists():

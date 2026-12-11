@@ -17,3 +17,8 @@ Falsifiers: unresolved/missing/error types or changed relevant signatures/bodies
 ## Operator clarification during baseline setup
 
 Native `request_user_input`, request `mist2527_prerequisites`, returned: “Use the coordinator’s reconciled scope history already supplied in the task packet. Virtue is reserved for MIST-2527 and Carbonek shows this worker is its only occupant. Resume the paired full-suite measurements in this session.” The direct history tool returned coordinator-only 403; no lifecycle mutation or expanded permission is inferred. Existing foreign jobs are allowed to finish; the contaminated warmup and all busy observations remain preserved.
+
+
+## Named missing owner observation
+
+After the full-suite paired campaign ends, a separate owner-mode probe may compare one unchanged intrinsic-index input (`Receivers + "var e = array[1];"`, original Types) with 38/33 actual Standard units. Two discarded warmups, then six fresh builds in AB/BA/AB order record all allocation bytes, stopwatch ticks/frequency, GC counts and model type/method counts. No forced collection, tiering override or retained model cache. This fills the accepted lead's missing per-call preparation/allocation observation, without another full-suite instrumentation profile. It cannot determine retention or be extrapolated to elapsed saving. It runs under the campaign lock after all timing arms; complete inputs/observations are retained. Whole-suite retention remains exclusively the frozen NOISE.md rule.

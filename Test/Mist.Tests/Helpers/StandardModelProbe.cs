@@ -24,8 +24,7 @@ internal static class StandardModelProbe
     /// callers judging CLR declarations supply their own provider.
     /// </summary>
     public static ProgramModelClass Build(
-        string statements, out ImmutableArray<Diagnostic> diagnostics, string extraTypes = "", IAmbientTypeProvider? ambient = null,
-        ImmutableArray<CompilationUnit> standardUnits = default)
+        string statements, out ImmutableArray<Diagnostic> diagnostics, string extraTypes = "", IAmbientTypeProvider? ambient = null)
     {
         var source = $$"""
             using Standard;
@@ -43,7 +42,7 @@ internal static class StandardModelProbe
             }
             """;
 
-        var stdlibUnits = standardUnits.IsDefault ? StdlibTestHelper.LoadStdlib() : standardUnits;
+        var stdlibUnits = StdlibTestHelper.LoadStdlib();
 
         var parseDiagnostics = new DiagnosticBag();
         var sourceText = new SourceText("Probe.mist", source);

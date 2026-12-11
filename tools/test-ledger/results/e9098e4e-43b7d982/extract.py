@@ -6,6 +6,7 @@ import base64
 import gzip
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import uuid
@@ -107,6 +108,11 @@ def main():
             projected, checks = extract(REPO / attempt['ledger'], REPO)
             identities = [canonicalize(a) for a in projected['assemblies']]
             attempt.update(projected)
+            build_log = REPO / attempt['ledger'] / 'build.log'
+            attempt['ledger_build_zero_warnings'] = '0 Warning(s)' in build_log.read_text() if build_log.exists() else None
+            if attempt.get('no_build') != '1':
+                assert attempt['ledger_build_zero_warnings'], 'Timed build did not report zero warnings'
+            attempt['ledger_test_elapsed_reported'] = re.findall(r'test exit \d+ after (\d+)s', attempt.get('summary', ''))
             expected_missing = [] if attempt['command'][1] == 'Mist.slnx' else sorted(set(projected['missing_assemblies']))
             assert projected['missing_assemblies'] == expected_missing
             assert all(c[k] for c in checks for k in ('counter_matches', 'all_definitions_resolve', 'exact_result_attributes', 'exact_definition_nodes', 'outcomes_match'))

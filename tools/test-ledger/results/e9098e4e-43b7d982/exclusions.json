@@ -1,3 +1,5 @@
 {
-  "A-control1": "Own preliminary normalized extraction overlapped this timing arm; conservatively exclude and replace before fixing the noise threshold."
+  "A-control1": "Own preliminary normalized extraction overlapped this timing arm; conservatively exclude and replace before fixing the noise threshold.",
+  "owner1": "Initial owner diagnostic lacks actual binary hashes; retained inputs only, superseded by owner3",
+  "owner2": "Own final formatting was launched concurrently; conservatively exclude timing/allocation inference and replace with serialized owner3"
 }

@@ -1,0 +1,1746 @@
+{
+  "schema": 1,
+  "attempts": [
+    {
+      "label": "A-warm-build",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T04:32:29.224610+00:00",
+      "elapsed_seconds": null,
+      "exit": 143,
+      "exclusion": "prelaunch busy deferral; wrapper stopped before build to qualify idle orphan services",
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    },
+    {
+      "label": "A-warm-build2",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T04:33:18.012135+00:00",
+      "elapsed_seconds": 176.71495133265853,
+      "exit": 0,
+      "exclusion": "competing job during measurement",
+      "ledger": "TestResults/ledger/20261210-233451",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 3.2014918,
+          "test_interval_union_seconds": 2.256762,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 2.256762,
+          "assembly_wall_seconds": 2.690864
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 11.611988,
+          "test_interval_union_seconds": 8.537356,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 8.537356,
+          "assembly_wall_seconds": 9.002201
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 38.5788481,
+          "test_interval_union_seconds": 9.215804,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 9.219694,
+          "assembly_wall_seconds": 9.878854
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 2372.9833221,
+          "test_interval_union_seconds": 165.069878,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 165.071408,
+          "assembly_wall_seconds": 170.302462
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 81.0431787,
+          "test_interval_union_seconds": 81.041069,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 81.044997,
+          "assembly_wall_seconds": 170.302462
+        }
+      ]
+    },
+    {
+      "label": "preservation1",
+      "variant": null,
+      "stratum": null,
+      "utc": "2026-12-11T04:38:49.466501+00:00",
+      "elapsed_seconds": null,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    },
+    {
+      "label": "A-warm-build3",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T05:56:16.081999+00:00",
+      "elapsed_seconds": 109.66699174977839,
+      "exit": 0,
+      "exclusion": "warmup",
+      "ledger": "TestResults/ledger/20261211-005619",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.1807588,
+          "test_interval_union_seconds": 1.543589,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.543589,
+          "assembly_wall_seconds": 1.823673
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.6822238,
+          "test_interval_union_seconds": 5.728127,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 5.728127,
+          "assembly_wall_seconds": 6.048692
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 23.1122885,
+          "test_interval_union_seconds": 6.581989,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.586036,
+          "assembly_wall_seconds": 6.983429
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1473.4843375,
+          "test_interval_union_seconds": 102.181264,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 102.182195,
+          "assembly_wall_seconds": 105.616997
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 37.6580137,
+          "test_interval_union_seconds": 37.657295,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 37.658498,
+          "assembly_wall_seconds": 105.616997
+        }
+      ]
+    },
+    {
+      "label": "A-control1",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T05:58:09.581876+00:00",
+      "elapsed_seconds": 117.29217745736241,
+      "exit": 0,
+      "exclusion": "Own preliminary normalized extraction overlapped this timing arm; conservatively exclude and replace before fixing the noise threshold.",
+      "ledger": "TestResults/ledger/20261211-005835",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.310747,
+          "test_interval_union_seconds": 1.655351,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.655351,
+          "assembly_wall_seconds": 1.955791
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.8945047,
+          "test_interval_union_seconds": 6.152854,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 6.152854,
+          "assembly_wall_seconds": 6.485894
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 27.1988301,
+          "test_interval_union_seconds": 9.171687,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 9.176731,
+          "assembly_wall_seconds": 9.564756
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1614.2840295,
+          "test_interval_union_seconds": 109.724442,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 109.725443,
+          "assembly_wall_seconds": 113.42091
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 68.1455646,
+          "test_interval_union_seconds": 68.133606,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 68.146092,
+          "assembly_wall_seconds": 113.42091
+        }
+      ]
+    },
+    {
+      "label": "A-control2",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:00:33.007606+00:00",
+      "elapsed_seconds": 110.26012337487191,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-010036",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.290431,
+          "test_interval_union_seconds": 1.630835,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.630835,
+          "assembly_wall_seconds": 1.91933
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.6476167,
+          "test_interval_union_seconds": 5.872522,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.872522,
+          "assembly_wall_seconds": 6.184243
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.9833709,
+          "test_interval_union_seconds": 8.896139,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.899889,
+          "assembly_wall_seconds": 9.28186
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1470.2476993,
+          "test_interval_union_seconds": 102.49252,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 102.493339,
+          "assembly_wall_seconds": 106.179301
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 28.9356057,
+          "test_interval_union_seconds": 28.925437,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 28.930959,
+          "assembly_wall_seconds": 106.179301
+        }
+      ]
+    },
+    {
+      "label": "A-control3",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:02:27.223906+00:00",
+      "elapsed_seconds": 111.95493195857853,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-010230",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.2807678,
+          "test_interval_union_seconds": 1.63558,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.63558,
+          "assembly_wall_seconds": 1.907676
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.9967555,
+          "test_interval_union_seconds": 5.830335,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 5.830335,
+          "assembly_wall_seconds": 6.154655
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.0827042,
+          "test_interval_union_seconds": 7.736059,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.739656,
+          "assembly_wall_seconds": 8.124839
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1617.660556,
+          "test_interval_union_seconds": 104.443337,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 104.444081,
+          "assembly_wall_seconds": 108.075544
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 94.9988057,
+          "test_interval_union_seconds": 94.98571,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 95.001013,
+          "assembly_wall_seconds": 108.075544
+        }
+      ]
+    },
+    {
+      "label": "A-control1-replacement",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:04:23.250269+00:00",
+      "elapsed_seconds": 115.48854374978691,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-010427",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3548071,
+          "test_interval_union_seconds": 1.684463,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.684463,
+          "assembly_wall_seconds": 1.992523
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.1704675,
+          "test_interval_union_seconds": 5.967006,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 5.967006,
+          "assembly_wall_seconds": 6.308317
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.3387296,
+          "test_interval_union_seconds": 8.742119,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.745885,
+          "assembly_wall_seconds": 9.147929
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1636.6724742,
+          "test_interval_union_seconds": 107.457987,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 107.458675,
+          "assembly_wall_seconds": 111.192736
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 84.1218882,
+          "test_interval_union_seconds": 84.116338,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 84.119923,
+          "assembly_wall_seconds": 111.192736
+        }
+      ]
+    },
+    {
+      "label": "A-warm-test",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:06:22.638819+00:00",
+      "elapsed_seconds": 123.11590175051242,
+      "exit": 0,
+      "exclusion": "warmup",
+      "ledger": "TestResults/ledger/20261211-010638",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3035254,
+          "test_interval_union_seconds": 1.635679,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.635679,
+          "assembly_wall_seconds": 1.913969
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.6665882,
+          "test_interval_union_seconds": 6.228543,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.228543,
+          "assembly_wall_seconds": 6.533157
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.4196847,
+          "test_interval_union_seconds": 7.524618,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.53548,
+          "assembly_wall_seconds": 7.918085
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1665.1453544,
+          "test_interval_union_seconds": 116.657689,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 116.658436,
+          "assembly_wall_seconds": 120.435052
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 85.7911618,
+          "test_interval_union_seconds": 85.784077,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 85.785742,
+          "assembly_wall_seconds": 120.435052
+        }
+      ]
+    },
+    {
+      "label": "A-test-control1",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:08:41.394503+00:00",
+      "elapsed_seconds": 112.57723620906472,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-010856",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3427267,
+          "test_interval_union_seconds": 1.682351,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.682351,
+          "assembly_wall_seconds": 1.948673
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.3252866,
+          "test_interval_union_seconds": 6.019084,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.019084,
+          "assembly_wall_seconds": 6.350958
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.5394824,
+          "test_interval_union_seconds": 8.544664,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.54844,
+          "assembly_wall_seconds": 8.934007
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1566.9625603,
+          "test_interval_union_seconds": 106.120417,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 106.121204,
+          "assembly_wall_seconds": 109.836192
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 96.0652649,
+          "test_interval_union_seconds": 95.936548,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 95.943535,
+          "assembly_wall_seconds": 109.836192
+        }
+      ]
+    },
+    {
+      "label": "A-test-control2",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:10:49.473726+00:00",
+      "elapsed_seconds": 113.5410741660744,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-011105",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.2984158,
+          "test_interval_union_seconds": 1.642909,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.642909,
+          "assembly_wall_seconds": 1.947307
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.1090005,
+          "test_interval_union_seconds": 6.351832,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 6.351832,
+          "assembly_wall_seconds": 6.710071
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.6431054,
+          "test_interval_union_seconds": 7.819228,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.838275,
+          "assembly_wall_seconds": 8.269828
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1633.7945188,
+          "test_interval_union_seconds": 107.174285,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 107.175251,
+          "assembly_wall_seconds": 110.950876
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 49.1180868,
+          "test_interval_union_seconds": 49.113001,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 49.118037,
+          "assembly_wall_seconds": 110.950876
+        }
+      ]
+    },
+    {
+      "label": "A-test-control3",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:12:58.613483+00:00",
+      "elapsed_seconds": 113.69649370759726,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-011314",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3249918,
+          "test_interval_union_seconds": 1.662356,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.662356,
+          "assembly_wall_seconds": 1.968992
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.144352,
+          "test_interval_union_seconds": 5.988551,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.988551,
+          "assembly_wall_seconds": 6.312523
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.8933666,
+          "test_interval_union_seconds": 7.900695,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.907059,
+          "assembly_wall_seconds": 8.317248
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1606.4445874,
+          "test_interval_union_seconds": 107.271841,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 107.272651,
+          "assembly_wall_seconds": 111.060941
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 58.0965951,
+          "test_interval_union_seconds": 58.087645,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 58.09712,
+          "assembly_wall_seconds": 111.060941
+        }
+      ]
+    },
+    {
+      "label": "affected-A",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:19:35.792148+00:00",
+      "elapsed_seconds": 14.980671250261366,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012001",
+      "outcomes": {
+        "Passed": 20
+      },
+      "assembly_metrics": {
+        "mist.tests.dll": {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 12.3978624,
+          "test_interval_union_seconds": 12.393067,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 12.40122,
+          "assembly_wall_seconds": 13.939416
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 12.3978624,
+          "test_interval_union_seconds": 12.393067,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 12.40122,
+          "assembly_wall_seconds": 13.939416
+        }
+      ]
+    },
+    {
+      "label": "affected-B",
+      "variant": "B",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:20:16.541797+00:00",
+      "elapsed_seconds": 14.981199707835913,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012031",
+      "outcomes": {
+        "Passed": 20
+      },
+      "assembly_metrics": {
+        "mist.tests.dll": {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 12.3263544,
+          "test_interval_union_seconds": 12.321539,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 12.329627,
+          "assembly_wall_seconds": 13.876494
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 12.3263544,
+          "test_interval_union_seconds": 12.321539,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 12.329627,
+          "assembly_wall_seconds": 13.876494
+        }
+      ]
+    },
+    {
+      "label": "BI-B-warm",
+      "variant": "B",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:20:47.009865+00:00",
+      "elapsed_seconds": 113.24447691719979,
+      "exit": 0,
+      "exclusion": "warmup",
+      "ledger": "TestResults/ledger/20261211-012102",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3216307,
+          "test_interval_union_seconds": 1.649238,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.649238,
+          "assembly_wall_seconds": 1.923545
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.7362965,
+          "test_interval_union_seconds": 6.366279,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 6.366279,
+          "assembly_wall_seconds": 6.694403
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.8022411,
+          "test_interval_union_seconds": 6.981863,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.985154,
+          "assembly_wall_seconds": 7.387931
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1527.6438782,
+          "test_interval_union_seconds": 105.387569,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 105.388306,
+          "assembly_wall_seconds": 109.326776
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 75.7545694,
+          "test_interval_union_seconds": 75.753622,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 75.75508,
+          "assembly_wall_seconds": 109.326776
+        }
+      ]
+    },
+    {
+      "label": "BI-p1-A",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:22:56.022296+00:00",
+      "elapsed_seconds": 110.36687516700476,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012311",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.320332,
+          "test_interval_union_seconds": 1.650761,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.650761,
+          "assembly_wall_seconds": 1.965934
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.9045251,
+          "test_interval_union_seconds": 5.834895,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.834895,
+          "assembly_wall_seconds": 6.163213
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 24.2616705,
+          "test_interval_union_seconds": 7.11276,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.116229,
+          "assembly_wall_seconds": 7.523703
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1499.8646889,
+          "test_interval_union_seconds": 102.299566,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 102.300282,
+          "assembly_wall_seconds": 106.047006
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 68.4767645,
+          "test_interval_union_seconds": 68.462256,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 68.47368,
+          "assembly_wall_seconds": 106.047006
+        }
+      ]
+    },
+    {
+      "label": "BI-p1-B",
+      "variant": "B",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:25:02.082792+00:00",
+      "elapsed_seconds": 111.44718029070646,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012517",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3044345,
+          "test_interval_union_seconds": 1.645742,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.645742,
+          "assembly_wall_seconds": 1.914106
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.7357687,
+          "test_interval_union_seconds": 5.884615,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.884615,
+          "assembly_wall_seconds": 6.191503
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.4363464,
+          "test_interval_union_seconds": 8.152494,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.163274,
+          "assembly_wall_seconds": 8.567842
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1504.2817693,
+          "test_interval_union_seconds": 103.872879,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 103.873643,
+          "assembly_wall_seconds": 107.511269
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 61.7486912,
+          "test_interval_union_seconds": 61.744484,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 61.749326,
+          "assembly_wall_seconds": 107.511269
+        }
+      ]
+    },
+    {
+      "label": "BI-p2-B",
+      "variant": "B",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:27:08.705667+00:00",
+      "elapsed_seconds": 114.34936937503517,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012723",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3117981,
+          "test_interval_union_seconds": 1.641705,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.641705,
+          "assembly_wall_seconds": 1.917823
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.3464758,
+          "test_interval_union_seconds": 6.177131,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.177131,
+          "assembly_wall_seconds": 6.485308
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 24.8460155,
+          "test_interval_union_seconds": 7.121679,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.127042,
+          "assembly_wall_seconds": 7.532308
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1537.4023827,
+          "test_interval_union_seconds": 106.668868,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 106.669667,
+          "assembly_wall_seconds": 110.3636
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 30.5388564,
+          "test_interval_union_seconds": 30.535944,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 30.537205,
+          "assembly_wall_seconds": 110.3636
+        }
+      ]
+    },
+    {
+      "label": "BI-p2-A",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:29:18.245696+00:00",
+      "elapsed_seconds": 124.80281624943018,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-012933",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.2321404,
+          "test_interval_union_seconds": 1.557803,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.557803,
+          "assembly_wall_seconds": 1.848948
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.0499182,
+          "test_interval_union_seconds": 6.045183,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.045183,
+          "assembly_wall_seconds": 6.36421
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.1183126,
+          "test_interval_union_seconds": 8.070286,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.075746,
+          "assembly_wall_seconds": 8.480396
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1673.8166023,
+          "test_interval_union_seconds": 116.863691,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 116.864331,
+          "assembly_wall_seconds": 120.570318
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 101.5869352,
+          "test_interval_union_seconds": 101.57394,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 101.580057,
+          "assembly_wall_seconds": 120.570318
+        }
+      ]
+    },
+    {
+      "label": "BI-p3-A",
+      "variant": "A",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:31:37.902724+00:00",
+      "elapsed_seconds": 117.2239182498306,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-013152",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3857238,
+          "test_interval_union_seconds": 1.697432,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.697432,
+          "assembly_wall_seconds": 2.051104
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.3308121,
+          "test_interval_union_seconds": 6.097745,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.097745,
+          "assembly_wall_seconds": 6.472681
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.251077,
+          "test_interval_union_seconds": 7.430441,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.433923,
+          "assembly_wall_seconds": 7.85374
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1656.8266602,
+          "test_interval_union_seconds": 108.732995,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 108.733835,
+          "assembly_wall_seconds": 112.738158
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 104.6266355,
+          "test_interval_union_seconds": 104.579636,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 104.591355,
+          "assembly_wall_seconds": 112.738158
+        }
+      ]
+    },
+    {
+      "label": "BI-p3-B",
+      "variant": "B",
+      "stratum": "build-inclusive",
+      "utc": "2026-12-11T06:33:50.120777+00:00",
+      "elapsed_seconds": 116.55327729228884,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-013405",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3014235,
+          "test_interval_union_seconds": 1.63368,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.63368,
+          "assembly_wall_seconds": 1.942423
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.0887398,
+          "test_interval_union_seconds": 6.080125,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.080125,
+          "assembly_wall_seconds": 6.421451
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.5290705,
+          "test_interval_union_seconds": 8.234746,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.238248,
+          "assembly_wall_seconds": 8.635439
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1579.258101,
+          "test_interval_union_seconds": 108.655673,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 108.656536,
+          "assembly_wall_seconds": 112.460643
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 99.148969,
+          "test_interval_union_seconds": 99.035827,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 99.0445,
+          "assembly_wall_seconds": 112.460643
+        }
+      ]
+    },
+    {
+      "label": "TO-B-warm",
+      "variant": "B",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:36:02.341344+00:00",
+      "elapsed_seconds": 114.88945324998349,
+      "exit": 0,
+      "exclusion": "warmup",
+      "ledger": "TestResults/ledger/20261211-013617",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.2419673,
+          "test_interval_union_seconds": 1.571277,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.571277,
+          "assembly_wall_seconds": 1.852296
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.2331575,
+          "test_interval_union_seconds": 6.058234,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 6.058234,
+          "assembly_wall_seconds": 6.372517
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.9732407,
+          "test_interval_union_seconds": 8.076697,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 8.080941,
+          "assembly_wall_seconds": 8.475303
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1614.7188193,
+          "test_interval_union_seconds": 108.593065,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 108.594805,
+          "assembly_wall_seconds": 112.225552
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 86.5119332,
+          "test_interval_union_seconds": 86.505262,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 86.509542,
+          "assembly_wall_seconds": 112.225552
+        }
+      ]
+    },
+    {
+      "label": "TO-p1-A",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:38:12.238209+00:00",
+      "elapsed_seconds": 112.62821329105645,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-013827",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.1955941,
+          "test_interval_union_seconds": 1.535282,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.535282,
+          "assembly_wall_seconds": 1.847358
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.0858087,
+          "test_interval_union_seconds": 5.861618,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.861618,
+          "assembly_wall_seconds": 6.209424
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 24.3813906,
+          "test_interval_union_seconds": 6.649446,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 6.653136,
+          "assembly_wall_seconds": 7.072379
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1614.7375591,
+          "test_interval_union_seconds": 106.359336,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 106.360016,
+          "assembly_wall_seconds": 110.169229
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 80.1369018,
+          "test_interval_union_seconds": 80.130078,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 80.139107,
+          "assembly_wall_seconds": 110.169229
+        }
+      ]
+    },
+    {
+      "label": "TO-p1-B",
+      "variant": "B",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:40:20.092874+00:00",
+      "elapsed_seconds": 110.95155483298004,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-014035",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3466184,
+          "test_interval_union_seconds": 1.650722,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.650722,
+          "assembly_wall_seconds": 1.955007
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 7.9421405,
+          "test_interval_union_seconds": 5.853748,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 5.853748,
+          "assembly_wall_seconds": 6.223415
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 25.2559061,
+          "test_interval_union_seconds": 7.197698,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.20529,
+          "assembly_wall_seconds": 7.57136
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1534.6536838,
+          "test_interval_union_seconds": 104.621035,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 104.621801,
+          "assembly_wall_seconds": 108.332448
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 84.2076741,
+          "test_interval_union_seconds": 84.204718,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 84.209736,
+          "assembly_wall_seconds": 108.332448
+        }
+      ]
+    },
+    {
+      "label": "TO-p2-B",
+      "variant": "B",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:42:26.427370+00:00",
+      "elapsed_seconds": 112.07230216637254,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-014241",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.2289395,
+          "test_interval_union_seconds": 1.556831,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.556831,
+          "assembly_wall_seconds": 1.858537
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.1208385,
+          "test_interval_union_seconds": 5.895671,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.895671,
+          "assembly_wall_seconds": 6.231907
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 26.0635322,
+          "test_interval_union_seconds": 7.311807,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.315578,
+          "assembly_wall_seconds": 7.718628
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1633.2404856,
+          "test_interval_union_seconds": 105.770028,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 105.770792,
+          "assembly_wall_seconds": 109.528222
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 78.9871998,
+          "test_interval_union_seconds": 78.985101,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 78.990777,
+          "assembly_wall_seconds": 109.528222
+        }
+      ]
+    },
+    {
+      "label": "TO-p2-A",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:44:33.468801+00:00",
+      "elapsed_seconds": 114.2861090414226,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-014448",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3624116,
+          "test_interval_union_seconds": 1.673921,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.673921,
+          "assembly_wall_seconds": 2.015088
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.4487316,
+          "test_interval_union_seconds": 6.301896,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 6.301896,
+          "assembly_wall_seconds": 6.676108
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 28.8260041,
+          "test_interval_union_seconds": 9.318127,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 9.322149,
+          "assembly_wall_seconds": 9.743067
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1594.3263836,
+          "test_interval_union_seconds": 107.722755,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 107.723598,
+          "assembly_wall_seconds": 111.421711
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 43.5700542,
+          "test_interval_union_seconds": 43.56654,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 43.573094,
+          "assembly_wall_seconds": 111.421711
+        }
+      ]
+    },
+    {
+      "label": "TO-p3-A",
+      "variant": "A",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:46:42.656983+00:00",
+      "elapsed_seconds": 111.99616295751184,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-014657",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.3004168,
+          "test_interval_union_seconds": 1.634971,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.634971,
+          "assembly_wall_seconds": 1.909318
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.1909954,
+          "test_interval_union_seconds": 5.883956,
+          "maximum_concurrent_intervals": 16,
+          "test_envelope_seconds": 5.883956,
+          "assembly_wall_seconds": 6.197162
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 24.2431735,
+          "test_interval_union_seconds": 7.009106,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 7.012805,
+          "assembly_wall_seconds": 7.383607
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1502.9223338,
+          "test_interval_union_seconds": 105.413601,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 105.41453,
+          "assembly_wall_seconds": 109.069574
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 51.0796854,
+          "test_interval_union_seconds": 51.076455,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 51.078076,
+          "assembly_wall_seconds": 109.069574
+        }
+      ]
+    },
+    {
+      "label": "TO-p3-B",
+      "variant": "B",
+      "stratum": "test-only",
+      "utc": "2026-12-11T06:48:49.668655+00:00",
+      "elapsed_seconds": 111.40061258338392,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": "TestResults/ledger/20261211-014904",
+      "outcomes": {
+        "Passed": 21133
+      },
+      "assembly_metrics": {
+        "storm.consumerintegration.tests.dll": {
+          "executions": 46,
+          "clocks": 46,
+          "test_duration_work_seconds": 2.1700042,
+          "test_interval_union_seconds": 1.518181,
+          "maximum_concurrent_intervals": 4,
+          "test_envelope_seconds": 1.518181,
+          "assembly_wall_seconds": 1.790542
+        },
+        "mist.cli.tests.dll": {
+          "executions": 301,
+          "clocks": 301,
+          "test_duration_work_seconds": 8.017606,
+          "test_interval_union_seconds": 5.84117,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 5.84117,
+          "assembly_wall_seconds": 6.160113
+        },
+        "storm.sourcegenerator.tests.dll": {
+          "executions": 935,
+          "clocks": 935,
+          "test_duration_work_seconds": 29.2674737,
+          "test_interval_union_seconds": 9.591253,
+          "maximum_concurrent_intervals": 17,
+          "test_envelope_seconds": 9.596458,
+          "assembly_wall_seconds": 9.992966
+        },
+        "mist.tests.dll": {
+          "executions": 19851,
+          "clocks": 19851,
+          "test_duration_work_seconds": 1575.5855489,
+          "test_interval_union_seconds": 104.891575,
+          "maximum_concurrent_intervals": 18,
+          "test_envelope_seconds": 104.892352,
+          "assembly_wall_seconds": 108.578143
+        }
+      },
+      "affected": [
+        {
+          "executions": 20,
+          "clocks": 20,
+          "test_duration_work_seconds": 65.7730856,
+          "test_interval_union_seconds": 65.768362,
+          "maximum_concurrent_intervals": 1,
+          "test_envelope_seconds": 65.770859,
+          "assembly_wall_seconds": 108.578143
+        }
+      ]
+    },
+    {
+      "label": "owner1",
+      "variant": null,
+      "stratum": null,
+      "utc": "2026-12-11T06:51:40.976273+00:00",
+      "elapsed_seconds": null,
+      "exit": 0,
+      "exclusion": "Initial owner diagnostic lacks actual binary hashes; retained inputs only, superseded by owner3",
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    },
+    {
+      "label": "owner2",
+      "variant": null,
+      "stratum": null,
+      "utc": "2026-12-11T06:52:55.444550+00:00",
+      "elapsed_seconds": null,
+      "exit": 0,
+      "exclusion": "Own final formatting was launched concurrently; conservatively exclude timing/allocation inference and replace with serialized owner3",
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    },
+    {
+      "label": "preservation2",
+      "variant": null,
+      "stratum": null,
+      "utc": "2026-12-11T06:53:00.016165+00:00",
+      "elapsed_seconds": null,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    },
+    {
+      "label": "owner3",
+      "variant": null,
+      "stratum": null,
+      "utc": "2026-12-11T06:54:40.045760+00:00",
+      "elapsed_seconds": null,
+      "exit": 0,
+      "exclusion": null,
+      "ledger": null,
+      "outcomes": {},
+      "assembly_metrics": {},
+      "affected": []
+    }
+  ],
+  "full_population_executions": 21133,
+  "full_population_definitions": 21097,
+  "full_population_execution_identities": 21133,
+  "pairs": [
+    {
+      "stratum": "build-inclusive",
+      "pair": 1,
+      "baseline": 110.36687516700476,
+      "candidate": 111.44718029070646,
+      "saving_seconds": -1.0803051237016916,
+      "saving_percent": -0.9788309418627621
+    },
+    {
+      "stratum": "build-inclusive",
+      "pair": 2,
+      "baseline": 124.80281624943018,
+      "candidate": 114.34936937503517,
+      "saving_seconds": 10.453446874395013,
+      "saving_percent": 8.375970341488781
+    },
+    {
+      "stratum": "build-inclusive",
+      "pair": 3,
+      "baseline": 117.2239182498306,
+      "candidate": 116.55327729228884,
+      "saving_seconds": 0.6706409575417638,
+      "saving_percent": 0.5721024920123184
+    },
+    {
+      "stratum": "test-only",
+      "pair": 1,
+      "baseline": 112.62821329105645,
+      "candidate": 110.95155483298004,
+      "saving_seconds": 1.6766584580764174,
+      "saving_percent": 1.4886664798131508
+    },
+    {
+      "stratum": "test-only",
+      "pair": 2,
+      "baseline": 114.2861090414226,
+      "candidate": 112.07230216637254,
+      "saving_seconds": 2.213806875050068,
+      "saving_percent": 1.9370743247962718
+    },
+    {
+      "stratum": "test-only",
+      "pair": 3,
+      "baseline": 111.99616295751184,
+      "candidate": 111.40061258338392,
+      "saving_seconds": 0.5955503741279244,
+      "saving_percent": 0.5317596231880366
+    }
+  ],
+  "summary": {
+    "build-inclusive": {
+      "baseline": {
+        "median": 117.2239182498306,
+        "minimum": 110.36687516700476,
+        "maximum": 124.80281624943018
+      },
+      "candidate": {
+        "median": 114.34936937503517,
+        "minimum": 111.44718029070646,
+        "maximum": 116.55327729228884
+      },
+      "saving_seconds": {
+        "median": 0.6706409575417638,
+        "minimum": -1.0803051237016916,
+        "maximum": 10.453446874395013
+      },
+      "saving_percent": {
+        "median": 0.5721024920123184,
+        "minimum": -0.9788309418627621,
+        "maximum": 8.375970341488781
+      },
+      "pairs": 3
+    },
+    "test-only": {
+      "baseline": {
+        "median": 112.62821329105645,
+        "minimum": 111.99616295751184,
+        "maximum": 114.2861090414226
+      },
+      "candidate": {
+        "median": 111.40061258338392,
+        "minimum": 110.95155483298004,
+        "maximum": 112.07230216637254
+      },
+      "saving_seconds": {
+        "median": 1.6766584580764174,
+        "minimum": 0.5955503741279244,
+        "maximum": 2.213806875050068
+      },
+      "saving_percent": {
+        "median": 1.4886664798131508,
+        "minimum": 0.5317596231880366,
+        "maximum": 1.9370743247962718
+      },
+      "pairs": 3
+    }
+  },
+  "extractor_sha256": {
+    "profile_extract": "62137dfea02014b4087cf0b8cdf9092b5c3ce46f31053f4925b348f2f469f28b",
+    "profile_codec": "c5e01cc536678ad2350ed6706c5d6081af964e39a4e980ef0c263bdcaa47d98d"
+  }
+}

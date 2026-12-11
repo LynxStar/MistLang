@@ -21,6 +21,43 @@ var subset = all.Where(unit => Path.GetFileNameWithoutExtension(unit.Source.Path
 var rows = new List<object>();
 var identityObjects = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
+if(args.Length > 1 && args[1] == "owner")
+{
+    const string statement = "var e = array[1];";
+    _ = StandardModelProbe.Build(receivers + statement, out _, types, standardUnits: all);
+    _ = StandardModelProbe.Build(receivers + statement, out _, types, standardUnits: subset);
+    var observations = new List<object>();
+    foreach(var order in new[] { "AB", "BA", "AB" })
+    {
+        foreach(var variant in order)
+        {
+            var units = variant == 'A' ? all : subset;
+            var gcBefore = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
+            var allocatedBefore = GC.GetTotalAllocatedBytes(true);
+            var threadBefore = GC.GetAllocatedBytesForCurrentThread();
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            var model = StandardModelProbe.Build(receivers + statement, out var diagnostics, types, standardUnits: units);
+            var ticks = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+            var threadBytes = GC.GetAllocatedBytesForCurrentThread() - threadBefore;
+            var allocatedBytes = GC.GetTotalAllocatedBytes(true) - allocatedBefore;
+            var gcAfter = Enumerable.Range(0, 3).Select(GC.CollectionCount).ToArray();
+            Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+            observations.Add(new
+            {
+                variant = variant.ToString(), order, ticks, frequency = System.Diagnostics.Stopwatch.Frequency,
+                allocatedBytes, threadBytes, gcBefore, gcAfter, unitCount = units.Length,
+                typeNames = model.TypesByFQN.Keys.Order().ToArray(),
+                methodCount = model.TypesByFQN.Values.OfType<MemberType>().Sum(t => t.MethodsList.Count + t.OperatorsList.Count),
+            });
+            GC.KeepAlive(model);
+        }
+    }
+
+    File.WriteAllText(args[0], JsonSerializer.Serialize(new { schema = 1, mode = "owner", statement = receivers + statement, types, observations }));
+    Console.WriteLine("Owner diagnostic: six fresh builds in AB/BA/AB order; two discarded warmups; no forced GC, no model retention, no whole-suite saving inference.");
+    return;
+}
+
 foreach(var method in fixture.GetMethods().Where(m => m.GetCustomAttribute<FactAttribute>() is not null))
 {
     var inline = method.GetCustomAttributes<InlineDataAttribute>().ToArray();

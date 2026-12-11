@@ -15,7 +15,10 @@ internal sealed record InheritedSlot(TypeParameter Slot, string Name, string Val
 /// ancestor's slot by its hidden name, so a struct carries one member per name: a slot whose name the struct already
 /// declares with the same value (a derived <c>Outer&lt;N&gt; : Base&lt;N&gt;</c>, or every link of a chain passing
 /// one slot down) is that member, and one whose name is taken by another value takes a fresh name the absorbed
-/// members read through <see cref="SlotReach.OfInherited"/>.
+/// members read through <see cref="SlotReach.OfInherited"/>. Those members are the instance's, so a static has
+/// neither: an absorbed static method reads the hidden parameters it is given, which also hold the struct's slots
+/// its declaring type is closed with (<see cref="SlotReach.OfAbsorbedStatic"/>), and the struct's static storage
+/// reads each slot's value over the struct's own (<see cref="SlotReach.OfInheritedStatics"/>).
 /// </summary>
 internal static class InheritedSlots
 {

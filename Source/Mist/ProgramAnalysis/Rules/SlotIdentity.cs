@@ -420,7 +420,8 @@ internal static partial class SlotIdentity
         return argument switch
         {
             CapturedValue captured => captured.Domain,
-            UnknownValueType unknown => unknown.Domain,
+            RefinementArgument refined => refined.Domain,
+            UnknownValueType unknown => parameter.Domain ?? unknown.Domain,
             _ => parameter.Domain ?? argument,
         };
     }

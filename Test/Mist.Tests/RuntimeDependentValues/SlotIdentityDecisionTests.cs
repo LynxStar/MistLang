@@ -378,4 +378,22 @@ public sealed class SlotIdentityDecisionTests
         Assert.Null(Judge(FactState.Empty, slots.Closed(box, four), slots.Closed(box, UnknownType.Instance)));
         Assert.False(SlotIdentity.Owes(slots.Closed(box, four), slots.Closed(box, UnknownType.Instance)));
     }
+
+    [Fact]
+    public void ANestedSlotWrittenUnknownIsItsParametersDeclaredDomainSoThatDomainFitsItAndANarrowerOneDoesNot()
+    {
+        var box = Box();
+        var sized = HandBuiltModel.Class("Sized<,>");
+        sized.TypeParametersList.Add(new TypeParameter("Element", 0, sized.Scope, sized));
+        sized.TypeParametersList.Add(new TypeParameter("Length", 1, sized.Scope, sized) { IsDependent = true, Domain = slots.ZeroOrPositive });
+        var any = slots.Closed(sized, slots.Int, slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int));
+        var whole = slots.Closed(sized, slots.Int, new RefinementArgument(slots.Int, slots.ZeroOrPositive, null));
+        var three = slots.Closed(sized, slots.Int, slots.Literal(3));
+
+        Assert.Null(Judge(FactState.Empty, slots.Closed(box, whole), slots.Closed(box, any)));
+        Assert.Null(Judge(FactState.Empty, slots.Closed(box, any), slots.Closed(box, whole)));
+        Assert.Null(SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(whole, "ring"), any, reading, meeting: SlotMeeting.Equal));
+        Assert.Equal(("3", "unknown"), Judge(FactState.Empty, slots.Closed(box, three), slots.Closed(box, any)) is { } narrower ? (narrower.Left, narrower.Right) : (null, null));
+        Assert.NotNull(SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(three, "ring"), any, reading, meeting: SlotMeeting.Equal));
+    }
 }

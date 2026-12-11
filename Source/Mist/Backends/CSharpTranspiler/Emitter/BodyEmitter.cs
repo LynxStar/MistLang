@@ -3241,7 +3241,7 @@ internal static partial class BodyEmitter
             : IdentifierSpelling.Of(declaredName);
     }
 
-    private static string EmitTypeArguments(
+    internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
         if(typeArguments.Count == 0 || TypeNameEmitter.SpecializedCallName(typeArguments, parameters) is not null)
@@ -3259,10 +3259,10 @@ internal static partial class BodyEmitter
         }
 
         var spelled = typeArguments
-            .Select((argument, ordinal) => (Argument: argument, Parameter: parameters is not null && ordinal < parameters.Count ? parameters[ordinal] : null))
+            .Select((argument, ordinal) => (Argument: argument, Closed: closed[ordinal], Parameter: parameters is not null && ordinal < parameters.Count ? parameters[ordinal] : null))
             .Where(slot => slot.Parameter is null || !SlotRoutes.IsValueRouted(slot.Parameter))
             .Select(slot =>
-            slot.Argument is LiftedType lifted
+            slot.Closed is LiftedType lifted
                 && slot.Parameter?.Domain is { } domain
                 && DependentCarrierNames.Carrier(domain, lifted) is { } carrier
                     ? carrier

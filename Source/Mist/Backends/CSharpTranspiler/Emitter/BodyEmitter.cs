@@ -1249,6 +1249,10 @@ internal static partial class BodyEmitter
                 EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
                 break;
 
+            case ExtensionPropertyAccessExpression closedProperty when ExtensionPropertyCalls.Getter(closedProperty) is { } getter:
+                EmitExpression(getter, writer, diagnostics);
+                break;
+
             // Named on the carrier rather than written as dot-notation, which is what the extension
             // METHOD case relies on. That is not available here: `get_IsEmpty` is a name the user
             // never wrote, so C#'s own extension lookup has nothing to find.
@@ -1625,20 +1629,8 @@ internal static partial class BodyEmitter
                 writer.Append(LocalNames.Of(localRef.Local));
                 break;
 
-            case LocalReferenceExpression localRef when SlotBases.Copies(localRef.Local):
-                writer.Append(Copied(localRef));
-                break;
-
             case LocalReferenceExpression localRef:
-                writer.Append(LocalNames.Of(localRef.Local));
-
-                if(localRef.IsNarrowed
-                    && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
-                    && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(localRef.Type)))
-                {
-                    writer.Append(".Value");
-                }
-
+                writer.Append(LocalRead(localRef));
                 break;
 
             case ThisExpression:

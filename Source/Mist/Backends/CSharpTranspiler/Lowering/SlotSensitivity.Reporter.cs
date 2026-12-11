@@ -216,6 +216,10 @@ internal sealed partial class SlotSensitivity
                 case FunctionReferenceExpression group:
                     Call(group.Method, group.TypeArguments, group.Node);
                     break;
+
+                case ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { Method: { } getter }:
+                    Call(getter, [], property.Node);
+                    break;
             }
         }
 

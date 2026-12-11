@@ -708,7 +708,13 @@ the slot and the CLR object holds the value.
 
 Every other dependent parameter is carrier-routed and emitted as stages 1 to
 4 emit it. A closing that holds `unknown` and is only passed, stored or
-returned leaves its declaration there, still spelled `dynamic`.
+returned leaves its declaration there. The place that holds it, a local, a
+parameter, an array's element, a test binding or a call's result, is spelled
+as the declaration's nominal base below, so it keeps a struct's value
+semantics and calls statically (MIST-2254). A field, a property or an indexer
+cannot be typed with such a closing (MIST0394). A generic type given such a
+closing as a type argument is still spelled `dynamic`, as one given `unknown`
+is.
 
 **A test against a closing holding `unknown`** (`is`, a switch arm, `as`),
 and a read through one, route nothing (Requirement 9.7, ruled 2026-12-05).
@@ -719,11 +725,16 @@ beside `o is R<unknown>`, which coincided in C#. Instead every carrier type of
 the declaration shares a nominal base, the first piece of *A type for every
 literal closing*'s `Ring__Any`. It is an interface for every kind, which a
 class with its own base class can also take, and each carrier answers it
-explicitly (MIST-2253).
+explicitly (MIST-2253). The backend adds the base and every member it
+declares, so each name holds U+01C0, which no Mist declaration can be spelled
+with: `Pǀ2ǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits`, each forwarder and each
+struct conversion `ǀTo_NǀBaseǀ1`. The base's name carries the declaration's
+arity, here `P<A, B>`'s 2, so declarations of one name and different
+arities, `S<N>` and `S<N, M>`, take distinct bases.
 
 - The test is a test against the base. A slot holding a literal or a
   refinement is checked through the base's getter for it, so
-  `o is P<unknown, 3>` is `o is P__Any { __B: 3 }`. A value with no nominal
+  `o is P<unknown, 3>` is `o is Pǀ2ǀAny { ǀB: 3 }`. A value with no nominal
   relation to the declaration fails it.
 - For an abstract the base also answers how many of the object's closings
   fit, and the test passes on exactly one (Requirement 11.6).
@@ -732,13 +743,33 @@ explicitly (MIST-2253).
   reference (`ref readonly` for a readonly field), a property, an indexer.
   An inherited member is reached on the type the closing fixes, and an
   extension over the closing takes the base. Nothing goes through `dynamic`.
-- A struct binding, and a local or parameter typed with a struct closing the
-  base answers, is read as a copy.
+- A struct binding, a local or parameter typed with a struct closing the base
+  answers, and an array element typed with one hold the struct boxed as the
+  base, and each is read as a copy wherever it is not a location: the
+  receiver of its own members, an assignment's target, and an argument lent
+  by reference. Copying such a place gives an independent struct, and a
+  class's place shares its object as any class place does.
+- A value entering a place typed with an answered closing of a declaration
+  it inherits or implements, such as a `Derived<unknown>` passed as a
+  `Base<unknown>`, is converted there, since the two bases are unrelated
+  interfaces. A class's or an abstract's value is cast through `object` to
+  the target's base, which its object implements. A struct, unrelated in C#
+  to the struct it inherits, is converted by `ǀTo_NǀBaseǀ1`, which the derived
+  struct's base declares for each ancestor whose base is answered, and which
+  copies as Mist's struct conversion does. The name joins the ancestor's
+  namespace, here `N`, its name and its arity with U+01C0, so two ancestors
+  of one name in different namespaces or of different arities take distinct
+  conversions. A struct of a known closing is
+  first converted to its ancestor's closing by its own operator, since C#
+  applies no user-defined conversion on the way to an interface (MIST-2254).
 - A closing a reached member yields is spelled as its declaration's base.
-- A closing holding an unknown value that sits where a base cannot stand,
-  an array element, a type argument, a tuple element, a union member or a
-  function's parameter or result, routes its declaration by value as before,
-  since CLR generics are invariant and struct arrays do not convert.
+- A closing holding an unknown value, the slot a member's type carries when
+  it is reached through a closing holding `unknown`, routes its declaration
+  by value as before where it is nested in another type: an array's element
+  type, a type argument, a tuple element, a union member or a function's
+  parameter or result. No base can stand there, since CLR generics are
+  invariant and struct arrays do not convert. An array element typed with a
+  closing written with `unknown` is a place, as the bullet above says.
   Overloads that differ only in that declaration's slot take distinct C#
   names (*Identity by value: overloads that differ only in a slot*).
 
@@ -780,8 +811,8 @@ A value-routed slot leaves the C# type parameter list. What is left:
   append `== n`. A switch arm takes it as a `when`. `as` already lowers to a test when a shape has
   members to check (`BodyEmitter.Conversions.cs:88-98`).
 - A closing with `unknown` in the slot is spelled as the type itself. On the
-  carrier route it is `dynamic` (`TypeNameEmitter.cs:432-435`), and member
-  calls on it dispatch dynamically.
+  carrier route it is the declaration's nominal base (*Two routes*), and a
+  generic type given it as a type argument is `dynamic`.
 
 A capture's value is consumed once, at the node that owns it, so its
 initializer is emitted in place there and needs no C# local. A capture nothing
@@ -1864,7 +1895,7 @@ back to one C# type when one of its closings, written with a dependent
 parameter of a value-routed declaration, sits nested in a member's signature,
 since CLR generics are invariant and struct arrays do not convert. `Rr` is
 carrier-routed, so `Tag<N>[]` did not trigger the fallback, but the test
-`o is Rr<unknown>` reaches `Ts` through `Rr__Any`, whose forwarder is spelled
+`o is Rr<unknown>` reaches `Ts` through `Rrǀ1ǀAny`, whose forwarder is spelled
 with the struct's general form. The fallback now also counts a closing nested
 in the signature of a member the nominal base forwards, written with the
 forwarded declaration's own dependent parameter. Making the crossing convert

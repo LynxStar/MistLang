@@ -79,6 +79,12 @@ internal static class SlotBaseEmitter
             anyEmitted = true;
         }
 
+        foreach(var ancestor in SlotBases.Sliced(type))
+        {
+            using var inherited = TypeEmitter.Substituting(ancestor.Path);
+            writer.WriteLine($"object {SlotBases.Declared(type)}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
+        }
+
         if(SlotBases.Forwards(type).Count > 0)
         {
             EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
@@ -124,6 +130,11 @@ internal static class SlotBaseEmitter
                 writer.WriteLine($"{SlotBases.Declared(type)} {SlotBases.Copy} {{ get; }}");
             }
 
+            foreach(var ancestor in SlotBases.Sliced(type))
+            {
+                writer.WriteLine($"object {SlotBases.Slicer(ancestor.Definition)} {{ get; }}");
+            }
+
             foreach(var forward in SlotBases.Forwards(type))
             {
                 using(Reading(type, forward.Path))
@@ -161,7 +172,7 @@ internal static class SlotBaseEmitter
 
         return forward.Member switch
         {
-            Field field when name.StartsWith("__Field_", StringComparison.Ordinal) =>
+            Field field when name.StartsWith("ǀField_", StringComparison.Ordinal) =>
                 $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
             Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name}();",
             Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
@@ -189,7 +200,7 @@ internal static class SlotBaseEmitter
 
         switch(forward.Member)
         {
-            case Field field when name.EndsWith($".__Field_{field.Name}", StringComparison.Ordinal):
+            case Field field when name.EndsWith($".ǀField_{field.Name}", StringComparison.Ordinal):
                 var stored = $"{reached}.{IdentifierSpelling.Of(field.Name)}";
                 var written = BaseMembers.IsWritable(field) ? $" set => {stored} = {Cast(type, forward, field.Type)}value;" : "";
                 return $"{Read(type, forward, field.Type)} {name} {{ get => {stored};{written} }}";

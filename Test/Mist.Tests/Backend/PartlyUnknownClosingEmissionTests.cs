@@ -22,7 +22,8 @@ namespace Mist.Tests.Backend;
 /// object's fitting closings, a read through it is that getter, the class and the abstract declare and answer
 /// the base, a member reached through it is reached statically on the base or on the type it is inherited from, a
 /// struct's binding is a copy, a field reached through it and the binding itself are lent by location, and a closing
-/// that is only passed leaves the declaration on the carrier route.
+/// that is only passed leaves the declaration on the carrier route, spelled as the base, where a struct element is read
+/// as a copy.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PartlyUnknownClosingEmissionTests
@@ -74,7 +75,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([pair], []);
 
         Assert.False(SlotRoutes.IsValueRouted(pair.TypeParametersList[0]));
-        Assert.Equal("x is object and Probe.P__Any", Is(slots, unknowns, null));
+        Assert.Equal("x is object and Probe.Pǀ2ǀAny", Is(slots, unknowns, null));
     }
 
     [Fact]
@@ -84,8 +85,8 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([(pair, three.TypeArguments)], SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), three, null)));
         using var bases = SlotBases.Enter([pair], [pair]);
 
-        Assert.Equal("x is object and Probe.P__Any { __B: 3 }", Is(slots, three, null));
-        Assert.Equal("x is object and Probe.P__Any { __B: 3 } p", Is(slots, three, "p"));
+        Assert.Equal("x is object and Probe.Pǀ2ǀAny { ǀB: 3 }", Is(slots, three, null));
+        Assert.Equal("x is object and Probe.Pǀ2ǀAny { ǀB: 3 } p", Is(slots, three, "p"));
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([pair], [pair]);
 
         Assert.False(SlotRoutes.IsValueRouted(b));
-        Assert.Equal("((Probe.P__Any)p).__B", PropertyPatternEmissionTests.Emit(read));
+        Assert.Equal("((Probe.Pǀ2ǀAny)p).ǀB", PropertyPatternEmissionTests.Emit(read));
     }
 
     [Fact]
@@ -109,10 +110,10 @@ public sealed class PartlyUnknownClosingEmissionTests
 
         var body = TypeBody(ring);
 
-        Assert.Contains("public class R<TCapacity> : R__Any", body);
-        Assert.Contains("int R__Any.__Capacity => ((int)TCapacity.Value);", body);
-        Assert.Contains("public interface R__Any", body);
-        Assert.Contains("int __Capacity { get; }", body);
+        Assert.Contains("public class R<TCapacity> : Rǀ1ǀAny", body);
+        Assert.Contains("int Rǀ1ǀAny.ǀCapacity => ((int)TCapacity.Value);", body);
+        Assert.Contains("public interface Rǀ1ǀAny", body);
+        Assert.Contains("int ǀCapacity { get; }", body);
     }
 
     [Fact]
@@ -123,11 +124,11 @@ public sealed class PartlyUnknownClosingEmissionTests
 
         var body = TypeBody(sized);
 
-        Assert.Contains("public interface ISized<TN> : ISized__Any", body);
-        Assert.Contains("int ISized__Any.__Fits(int? __N) => ((__N is null || __N == ((int)TN.Value)) ? 1 : 0);", body);
-        Assert.Contains("public interface ISized__Any", body);
-        Assert.Contains("int __Fits(int? __N);", body);
-        Assert.DoesNotContain("int __N { get; }", body);
+        Assert.Contains("public interface ISized<TN> : ISizedǀ1ǀAny", body);
+        Assert.Contains("int ISizedǀ1ǀAny.ǀFits(int? __N) => ((__N is null || __N == ((int)TN.Value)) ? 1 : 0);", body);
+        Assert.Contains("public interface ISizedǀ1ǀAny", body);
+        Assert.Contains("int ǀFits(int? __N);", body);
+        Assert.DoesNotContain("int ǀN { get; }", body);
     }
 
     [Fact]
@@ -138,10 +139,10 @@ public sealed class PartlyUnknownClosingEmissionTests
 
         var body = TypeBody(ring);
 
-        Assert.Contains("public class R<TCapacity> : R__Any", body);
-        Assert.Contains("public interface R__Any", body);
-        Assert.DoesNotContain("int R__Any.__Capacity => ((int)TCapacity.Value);", body);
-        Assert.DoesNotContain("int __Capacity { get; }", body);
+        Assert.Contains("public class R<TCapacity> : Rǀ1ǀAny", body);
+        Assert.Contains("public interface Rǀ1ǀAny", body);
+        Assert.DoesNotContain("int Rǀ1ǀAny.ǀCapacity => ((int)TCapacity.Value);", body);
+        Assert.DoesNotContain("int ǀCapacity { get; }", body);
     }
 
     [Fact]
@@ -153,8 +154,8 @@ public sealed class PartlyUnknownClosingEmissionTests
         var two = HandBuiltModel.Class("Two");
         using var bases = SlotBases.Enter([twoSlots], [], Aggregated(two, slots.Closed(twoSlots, slots.Literal(1), slots.Literal(3)), slots.Closed(twoSlots, slots.Literal(2), slots.Literal(4))));
 
-        Assert.Matches(@"^\(x is object and Probe\.IP__Any (__\w+) && \1\.__Fits\(null, 3\) == 1\)$", Is(slots, three, null));
-        Assert.Matches(@"^\(x is object and Probe\.IP__Any (__\w+) && \1\.__Fits\(null, null\) == 1\)$", Is(slots, unknowns, null));
+        Assert.Matches(@"^\(x is object and Probe\.IPǀ2ǀAny (__\w+) && \1\.ǀFits\(null, 3\) == 1\)$", Is(slots, three, null));
+        Assert.Matches(@"^\(x is object and Probe\.IPǀ2ǀAny (__\w+) && \1\.ǀFits\(null, null\) == 1\)$", Is(slots, unknowns, null));
     }
 
     [Fact]
@@ -163,7 +164,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([sized], []);
 
-        Assert.Equal("x is object and Probe.ISized__Any", Is(slots, slots.Closed(sized, UnknownType.Instance), null));
+        Assert.Equal("x is object and Probe.ISizedǀ1ǀAny", Is(slots, slots.Closed(sized, UnknownType.Instance), null));
     }
 
     [Fact]
@@ -175,7 +176,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([twoSlots], [], Aggregated(two, slots.Closed(twoSlots, slots.Literal(1), slots.Literal(3)), slots.Closed(twoSlots, slots.Literal(2), slots.Literal(4))));
 
         Assert.Contains(
-            "int Probe.IP__Any.__Fits(int? __A, int? __B) => ((__A is null || __A == ((int)1)) && (__B is null || __B == ((int)3)) ? 1 : 0) + ((__A is null || __A == ((int)2)) && (__B is null || __B == ((int)4)) ? 1 : 0);",
+            "int Probe.IPǀ2ǀAny.ǀFits(int? __A, int? __B) => ((__A is null || __A == ((int)1)) && (__B is null || __B == ((int)3)) ? 1 : 0) + ((__A is null || __A == ((int)2)) && (__B is null || __B == ((int)4)) ? 1 : 0);",
             TypeBody(two));
     }
 
@@ -192,16 +193,16 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([tag], [], copied: [t], forwarded: Forwarding(tag, id));
 
         Assert.Equal(
-            "x is object and Probe.Tag__Any and Probe.Tag__Any { __Copy: var t }",
+            "x is object and Probe.Tagǀ1ǀAny and Probe.Tagǀ1ǀAny { ǀCopy: var t }",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
-        Assert.Equal("t.__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), t)));
-        Assert.Equal("t.__Ref_Id()", PropertyPatternEmissionTests.Emit(read));
-        Assert.Equal("t.__Ref_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        Assert.Equal("t.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), t)));
+        Assert.Equal("t.ǀRef_Id()", PropertyPatternEmissionTests.Emit(read));
+        Assert.Equal("t.ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(write));
         var body = TypeBody(tag);
-        Assert.Contains("Tag__Any Tag__Any.__Copy => this;", body);
-        Assert.Contains("Tag__Any __Copy { get; }", body);
-        Assert.Contains("ref int Tag__Any.__Ref_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
-        Assert.Contains("ref int __Ref_Id();", body);
+        Assert.Contains("Tagǀ1ǀAny Tagǀ1ǀAny.ǀCopy => this;", body);
+        Assert.Contains("Tagǀ1ǀAny ǀCopy { get; }", body);
+        Assert.Contains("ref int Tagǀ1ǀAny.ǀRef_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
+        Assert.Contains("ref int ǀRef_Id();", body);
     }
 
     [Fact]
@@ -216,10 +217,10 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, apply));
 
-        Assert.Equal("((Probe.R__Any)(object)r).__Call_Apply((int n) => 1)", PropertyPatternEmissionTests.Emit(call));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀCall_Apply((int n) => 1)", PropertyPatternEmissionTests.Emit(call));
         var body = TypeBody(ring);
-        Assert.Contains("int R__Any.__Call_Apply(System.Func<int, int> f) => this.Apply(f);", body);
-        Assert.Contains("int __Call_Apply(System.Func<int, int> f);", body);
+        Assert.Contains("int Rǀ1ǀAny.ǀCall_Apply(System.Func<int, int> f) => this.Apply(f);", body);
+        Assert.Contains("int ǀCall_Apply(System.Func<int, int> f);", body);
     }
 
     [Fact]
@@ -234,12 +235,12 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, same, held));
 
-        Assert.Equal("((Probe.R__Any)(object)r).__Field_Held", PropertyPatternEmissionTests.Emit(read));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀField_Held", PropertyPatternEmissionTests.Emit(read));
         var body = TypeBody(ring);
-        Assert.Contains("Probe.R__Any R__Any.__Call_Same(Probe.R__Any other) => this.Same((Probe.R<TCapacity>)other);", body);
-        Assert.Contains("Probe.R__Any __Call_Same(Probe.R__Any other);", body);
-        Assert.Contains("Probe.R__Any R__Any.__Field_Held { get => this.Held; set => this.Held = (Probe.R<TCapacity>)value; }", body);
-        Assert.Contains("Probe.R__Any __Field_Held { get; set; }", body);
+        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀCall_Same(Probe.Rǀ1ǀAny other) => this.Same((Probe.R<TCapacity>)other);", body);
+        Assert.Contains("Probe.Rǀ1ǀAny ǀCall_Same(Probe.Rǀ1ǀAny other);", body);
+        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀField_Held { get => this.Held; set => this.Held = (Probe.R<TCapacity>)value; }", body);
+        Assert.Contains("Probe.Rǀ1ǀAny ǀField_Held { get; set; }", body);
     }
 
     [Fact]
@@ -279,10 +280,10 @@ public sealed class PartlyUnknownClosingEmissionTests
         BodyEmitter.EmitEntering(r, foo, writer, new DiagnosticBag());
 
         Assert.Equal("((IFoo)(object)r)", writer.ToString());
-        Assert.Equal("((Probe.R__Any)(object)r)[2]", PropertyPatternEmissionTests.Emit(index));
-        Assert.Equal("((Probe.R__Any)(object)r)[2] = 4", PropertyPatternEmissionTests.Emit(written));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r)[2]", PropertyPatternEmissionTests.Emit(index));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r)[2] = 4", PropertyPatternEmissionTests.Emit(written));
         var body = TypeBody(ring);
-        Assert.Contains("int R__Any.this[int i] { get => this[i]; set => this[i] = value; }", body);
+        Assert.Contains("int Rǀ1ǀAny.this[int i] { get => this[i]; set => this[i] = value; }", body);
         Assert.Contains("int this[int i] { get; set; }", body);
     }
 
@@ -297,14 +298,14 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, count, kept));
 
-        Assert.Equal("ref ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.Ref));
-        Assert.Equal("in ((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.In));
-        Assert.Equal("((Probe.R__Any)(object)r).__Ref_Count()", Lent(access, ByRefDirection.None));
+        Assert.Equal("ref ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.Ref));
+        Assert.Equal("in ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.In));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.None));
         var body = TypeBody(ring);
-        Assert.Contains("ref int R__Any.__Ref_Count() => ref this.Count;", body);
-        Assert.Contains("ref int __Ref_Count();", body);
-        Assert.Contains("ref readonly int R__Any.__Ref_Kept() => ref this.Kept;", body);
-        Assert.Contains("ref readonly int __Ref_Kept();", body);
+        Assert.Contains("ref int Rǀ1ǀAny.ǀRef_Count() => ref this.Count;", body);
+        Assert.Contains("ref int ǀRef_Count();", body);
+        Assert.Contains("ref readonly int Rǀ1ǀAny.ǀRef_Kept() => ref this.Kept;", body);
+        Assert.Contains("ref readonly int ǀRef_Kept();", body);
     }
 
     [Fact]
@@ -318,10 +319,10 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([tag], [], copied: [t], held: [t]);
 
         Assert.Equal(
-            "x is object and Probe.Tag__Any and Probe.Tag__Any { __Copy: object t }",
+            "x is object and Probe.Tagǀ1ǀAny and Probe.Tagǀ1ǀAny { ǀCopy: object t }",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
         Assert.Equal("ref t", Lent(binding, ByRefDirection.Ref));
-        Assert.Equal("((Probe.Tag__Any)t).__Copy", Lent(binding, ByRefDirection.None));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)t).ǀCopy", Lent(binding, ByRefDirection.None));
     }
 
     [Fact]
@@ -336,9 +337,8 @@ public sealed class PartlyUnknownClosingEmissionTests
 
         using(SlotBases.Enter([ring], []))
         {
-            Assert.Equal("Probe.R__Any", TypeNameEmitter.Emit(yielded));
+            Assert.Equal("Probe.Rǀ1ǀAny", TypeNameEmitter.Emit(yielded));
             Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(box, yielded)));
-            Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(ring, UnknownType.Instance)));
         }
 
         using(SlotBases.Enter([], []))
@@ -381,10 +381,57 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([tag], [], forwarded: Forwarding(tag, id));
 
-        Assert.Equal("s.__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), s)));
-        Assert.Equal("((Probe.Tag__Any)(object)u).__Copy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), u)));
-        Assert.Equal("((Probe.Tag__Any)(object)s).__Ref_Id() = 5", PropertyPatternEmissionTests.Emit(write));
-        Assert.Equal("s = ((Probe.Tag__Any)(object)u).__Copy", PropertyPatternEmissionTests.Emit(copied));
+        Assert.Equal("s.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), s)));
+        Assert.Equal("u.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), u)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)s).ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        Assert.Equal("s = u.ǀCopy", PropertyPatternEmissionTests.Emit(copied));
+    }
+
+    [Fact]
+    public void AWrittenClosingHoldingUnknownIsSpelledAsTheBaseWhereItsDeclarationHasOneAndAsDynamicInsideATypeArgument()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var box = HandBuiltModel.Class("Box<>");
+        box.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        using var routes = Routed([], []);
+
+        using(SlotBases.Enter([tag, ring], []))
+        {
+            Assert.Equal("Probe.Tagǀ1ǀAny", TypeNameEmitter.Emit(unknown));
+            Assert.Equal("Probe.Rǀ1ǀAny", TypeNameEmitter.Emit(slots.Closed(ring, UnknownType.Instance)));
+            Assert.Equal("Probe.Tagǀ1ǀAny[]", TypeNameEmitter.Emit(slots.Closed(slots.Array, unknown, unknownValue)));
+            Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(box, unknown)));
+        }
+
+        using(SlotBases.Enter([], []))
+        {
+            Assert.Equal("dynamic", TypeNameEmitter.Emit(unknown));
+        }
+    }
+
+    [Fact]
+    public void AStructElementHeldAsTheBaseIsReadAsACopyAndWrittenLentOrReachedInItsOwnBox()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var a = HandBuiltRefinements.Local(slots.Closed(slots.Array, unknown, unknownValue), "a");
+        var rs = HandBuiltRefinements.Local(slots.Closed(slots.Array, slots.Closed(ring, UnknownType.Instance), unknownValue), "rs");
+        var u = new LocalVariable("u", unknown);
+        var first = new IndexExpression(HandBuiltModel.Node(), a, HandBuiltModel.Literal(slots.Int, 0), unknown);
+        var second = new IndexExpression(HandBuiltModel.Node(), a, HandBuiltModel.Literal(slots.Int, 1), unknown);
+        var stored = new AssignmentExpression(HandBuiltModel.Node(), first, new LocalReferenceExpression(HandBuiltModel.Node(), u), unknown);
+        var field = new MemberAccessExpression(HandBuiltModel.Node(), second, "Id", slots.Int, member: new FieldResult(id, tag, []));
+        var written = new AssignmentExpression(HandBuiltModel.Node(), field, HandBuiltModel.Literal(slots.Int, 6), slots.Int);
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([tag, ring], [], forwarded: Forwarding(tag, id));
+
+        Assert.Equal("a[0].ǀCopy", PropertyPatternEmissionTests.Emit(first));
+        Assert.Equal("a[0] = u.ǀCopy", PropertyPatternEmissionTests.Emit(stored));
+        Assert.Equal("ref a[1]", Lent(second, ByRefDirection.Ref));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)a[1]).ǀRef_Id() = 6", PropertyPatternEmissionTests.Emit(written));
+        Assert.Equal("rs[0]", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), rs, HandBuiltModel.Literal(slots.Int, 0), slots.Closed(ring, UnknownType.Instance))));
     }
 
     private static Dictionary<MemberType, IReadOnlyList<Forwarded>> Forwarding(MemberType type, params object[] members)
@@ -399,6 +446,39 @@ public sealed class PartlyUnknownClosingEmissionTests
             : new ParameterModifier(direction == ByRefDirection.In, true, OwnershipKind.Unrestricted, direction);
         var writer = new CSharpWriter();
         BodyEmitter.EmitArguments([argument], [new Parameter("slot", argument.Type, modifier)], null, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    [Fact]
+    public void AValueEnteringItsAncestorsClosingOfUnknownIsCastThroughObjectOrConvertedToTheAncestorIfAStruct()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        var derivedRing = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<>"), "M", slots.Int);
+        derivedRing.BaseType = slots.Closed(ring, derivedRing.TypeParametersList[0]);
+
+        foreach(var type in new MemberType[] { derivedTag, derivedRing })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter(SlotRoutes.Discover([], [], [ring, tag, derivedTag, derivedRing]));
+        using var bases = SlotBases.Enter([ring, tag, derivedTag, derivedRing], []);
+
+        Assert.Equal("((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)w)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w"), slots.Closed(ring, UnknownType.Instance)));
+        Assert.Equal("v", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, slots.Literal(4)), "v"), slots.Closed(ring, UnknownType.Instance)));
+        var body = TypeBody(derivedTag);
+        Assert.Contains("object Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("object ǀTo_ProbeǀTagǀ1 { get; }", body);
+    }
+
+    private static string Entering(Expression value, IMistType slot)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(value, slot, writer, new DiagnosticBag());
         return writer.ToString();
     }
 

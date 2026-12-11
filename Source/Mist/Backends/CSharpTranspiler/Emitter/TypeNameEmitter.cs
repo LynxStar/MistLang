@@ -457,10 +457,9 @@ internal static class TypeNameEmitter
         // conversion allowed and dispatches members against the runtime type instead -- which is why
         // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
         // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
-        // A dependent slot holding an unknown value, as a member's type reached through a closing holding unknown
-        // carries it, has no carrier type to name; spelling its domain would be a type argument its carrier
-        // parameter refuses. The closing is spelled as the nominal base when it has one, as a forwarder's type is.
-        if((readingBase || HoldsUnknownValue(constructed)) && SlotBases.Answered(constructed) is { } based)
+        // A closing whose dependent slot holds unknown is spelled as the nominal base when it has one, written so
+        // or as a member's type reached through such a closing carries it, whose slot has no carrier type to name.
+        if(SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }

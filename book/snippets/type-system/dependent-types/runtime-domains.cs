@@ -60,15 +60,15 @@ public class PointCounter
         public __Statics(Snippet.Point __P)
         {
             this.__P = __P;
-            __statics.Enter(__P, this);
+            __statics.Enter(new MistStatics.Value<Snippet.Point>(__P), this);
         }
     }
 
-    private static readonly MistStatics.Table<Snippet.Point, __Statics> __statics = new MistStatics.Table<Snippet.Point, __Statics>(static key => new __Statics(key));
+    private static readonly MistStatics.Table<MistStatics.Value<Snippet.Point>, __Statics> __statics = new MistStatics.Table<MistStatics.Value<Snippet.Point>, __Statics>(static key => new __Statics(key.Of));
 
     public static __Statics __StaticsOf(Snippet.Point __P)
     {
-        return __statics.Of(__P);
+        return __statics.Of(new MistStatics.Value<Snippet.Point>(__P));
     }
 
     public PointCounter(Snippet.Point __P)

@@ -1141,7 +1141,10 @@ internal static partial class BodyEmitter
                 blockingAwaits = false;
                 try
                 {
-                    EmitExpression(lift.Operand, writer, diagnostics);
+                    using(Emitting(lift.Operand))
+                    {
+                        EmitExpression(lift.Operand, writer, diagnostics);
+                    }
                 }
                 finally
                 {

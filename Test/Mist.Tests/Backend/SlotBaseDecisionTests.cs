@@ -354,7 +354,7 @@ public sealed class SlotBaseDecisionTests
 
         static string inPlace(string local)
         {
-            return $"System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref {local}))";
+            return $"(global::MistNullable.Value(ref {local}))";
         }
     }
 

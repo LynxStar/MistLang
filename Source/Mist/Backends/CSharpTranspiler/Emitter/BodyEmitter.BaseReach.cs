@@ -5,7 +5,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -24,7 +23,7 @@ internal static partial class BodyEmitter
     private static HashSet<Expression>? located;
 
     [ThreadStatic]
-    private static Statement? emitted;
+    private static object? emitted;
 
     private static Reach? Based(object node)
     {
@@ -161,7 +160,7 @@ internal static partial class BodyEmitter
         }
 
         return HoldsValue(reference) && IsWritten(TypeNameEmitter.Closed(reference.Type))
-            ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref {name}))"
+            ? NullableLocations.Value(name)
             : LocalRead(reference);
     }
 
@@ -186,19 +185,19 @@ internal static partial class BodyEmitter
 
     private static IDisposable? LocatingValue(Expression receiver)
     {
-        return receiver is LocalReferenceExpression reference && HoldsValue(reference) && (emitted is null || !ContainsAwait(emitted))
+        return receiver is LocalReferenceExpression reference && HoldsValue(reference) && (blockingAwaits || emitted is null || !ContainsAwait(emitted))
             ? Locating(receiver)
             : null;
     }
 
-    private static EmittedScope Emitting(Statement statement)
+    private static EmittedScope Emitting(object? node)
     {
         var scope = new EmittedScope(emitted);
-        emitted = statement;
+        emitted = node;
         return scope;
     }
 
-    private sealed class EmittedScope(Statement? outer) : IDisposable
+    private sealed class EmittedScope(object? outer) : IDisposable
     {
         public void Dispose()
         {

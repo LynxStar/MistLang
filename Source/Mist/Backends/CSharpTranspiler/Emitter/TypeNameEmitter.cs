@@ -673,17 +673,13 @@ internal static class TypeNameEmitter
     /// value is what the construction is identified BY, so erasing it would make two fixed buffers of
     /// different lengths one C# type. Array is handled before this and never reaches it.
     /// </summary>
-    private static string EmitArgument(IMistType definition, int ordinal, IMistType argument)
+    internal static string EmitArgument(IMistType definition, int ordinal, IMistType argument)
     {
-        if(argument is not LiftedType lifted
-            || definition is not IHasTypeParameters generic
-            || ordinal >= generic.TypeParametersList.Count
-            || generic.TypeParametersList[ordinal].Domain is not { } domain)
-        {
-            return Emit(argument);
-        }
-
-        return DependentCarrierNames.Carrier(domain, lifted) ?? Emit(argument);
+        return definition is IHasTypeParameters generic
+            && ordinal < generic.TypeParametersList.Count
+            && DependentCarrierNames.SlotCarrier(generic.TypeParametersList[ordinal], argument) is { } carrier
+                ? carrier
+                : Emit(argument);
     }
 
     internal static bool ContainsUnknown(IMistType type)

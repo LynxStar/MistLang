@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
 /// call is that closing's. Rivals finds the same where another abstract the class reaches defaults a member of the
 /// same signature that the class does not answer either, and one of the two has a dependent slot (14.10): the two
-/// defaults are two answers. The emitter refuses that call where it holds one of the two abstracts by value.
+/// defaults are two answers, whichever route either abstract takes.
 /// </summary>
 internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 {
@@ -39,7 +39,7 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
             var held = receiver is null or ThisExpression ? context.OwnerOf(node) ?? receiver?.Type : receiver.Type;
 
-            if(Ambiguous(method, held) is { Count: > 1 } closings)
+            if((Ambiguous(method, held) is { Count: > 1 } ambiguous ? ambiguous : Rivals(method, held)) is { Count: > 1 } closings)
             {
                 var definition = (AbstractType)(method.SourceDeclaration ?? method).DeclaringType!;
                 context.Report(
@@ -105,9 +105,10 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
     private static bool Coincide(Method member, IMistType closing, Method rival, IMistType rivalClosing)
     {
-        var (own, other) = (TypeSubstitution.ForReceiver(closing as ConstructedType), TypeSubstitution.ForReceiver(rivalClosing as ConstructedType));
+        var own = TypeSubstitution.ForReceiver(closing as ConstructedType);
+        var other = TypeSubstitution.ForReceiver(rivalClosing as ConstructedType).Extend(TypeSubstitution.ForMethod(rival, [.. member.TypeParametersList]));
 
-        return member.ParametersList.Count == rival.ParametersList.Count
+        return member.ParametersList.Count == rival.ParametersList.Count && member.TypeParametersList.Count == rival.TypeParametersList.Count
             && member.ParametersList.Zip(rival.ParametersList).All(pair => own.Apply(pair.First.Type, interner: null).FullyQualifiedName == other.Apply(pair.Second.Type, interner: null).FullyQualifiedName);
     }
 

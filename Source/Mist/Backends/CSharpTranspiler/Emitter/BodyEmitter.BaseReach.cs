@@ -94,13 +94,41 @@ internal static partial class BodyEmitter
 
     private static IDisposable? LocatingElement(Expression target)
     {
-        if(target is not IndexExpression element || !CopiesElement(element))
+        if((target is not IndexExpression element || !CopiesElement(element)) && BoxedTuples.Copied(target) is null)
         {
             return null;
         }
 
+        return Locating(target);
+    }
+
+    private static IDisposable? LocatingTupleReceiver(MemberAccessExpression access)
+    {
+        return BoxedTuples.IsElement(access) && BoxedTuples.Copied(access.Receiver) is not null ? Locating(access.Receiver) : null;
+    }
+
+    private static IDisposable? Locating(Expression place)
+    {
         located ??= new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        return located.Add(element) ? new LocatedScope(element) : null;
+        return located.Add(place) ? new LocatedScope(place) : null;
+    }
+
+    private static bool EmitTupleCopy(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(IsLocated(expression) || BoxedTuples.Copied(expression) is not { } type)
+        {
+            return false;
+        }
+
+        var read = new CSharpWriter();
+
+        using(Locating(expression))
+        {
+            EmitDirect(expression, read, diagnostics);
+        }
+
+        writer.Append(BoxedTuples.Copy(type, read.ToString(), expression is LocalReferenceExpression ? null : $"ǀt{expression.Node.Span.Start}"));
+        return true;
     }
 
     private static string Copied(LocalReferenceExpression reference)
@@ -131,18 +159,17 @@ internal static partial class BodyEmitter
 
     private static IDisposable? LocatingThroughBase(Expression argument)
     {
-        if(Unlocated(argument) is IndexExpression element)
+        if(Unlocated(argument) is IndexExpression or MemberAccessExpression)
         {
-            return LocatingElement(element);
+            return LocatingElement(Unlocated(argument));
         }
 
-        if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || !SlotBases.Copies(local))
+        if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || (!SlotBases.Copies(local) && BoxedTuples.Copied(top) is null))
         {
             return null;
         }
 
-        located ??= new HashSet<Expression>(ReferenceEqualityComparer.Instance);
-        return located.Add(top) ? new LocatedScope(top) : null;
+        return Locating(top);
     }
 
     private static Expression Unlocated(Expression expression)
@@ -177,9 +204,37 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
-    private static string? BaseEntering(Expression value, IMistType? slot)
+    /// <summary>
+    /// How a value of a based place, or a derived struct's closing, enters a place of its base: by the
+    /// conversion <see cref="SlotBases"/> decides, through object to a type the base converts to nothing else,
+    /// or, entering an optional or a union, to the type present or the constituent it reaches, which C#
+    /// converts into the optional or the carrier.
+    /// </summary>
+    internal static (string Opening, string Closing)? EnteringBase(IMistType? from, IMistType? slot)
     {
-        return slot is not null && SlotBases.Answered(value.Type) is not null && SlotBases.Answered(slot) is null
+        if(SlotBases.Converting(from, slot) is { } converted)
+        {
+            return SlotBases.Entering(converted);
+        }
+
+        if(from is not null && slot is not null && OptionalUnion.InnerType(from) is null && OptionalUnion.InnerType(slot) is { } present)
+        {
+            return EnteringBase(from, present) is var (opening, closing)
+                ? Entered(slot) is { } optional ? ($"(({optional})({opening}", $"{closing}))") : (opening, closing)
+                : null;
+        }
+
+        if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
+        {
+            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
+        }
+
+        return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : null;
+    }
+
+    internal static string? BaseEntering(IMistType? from, IMistType? slot)
+    {
+        return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null
             && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;

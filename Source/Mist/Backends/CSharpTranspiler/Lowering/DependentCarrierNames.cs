@@ -52,6 +52,13 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string? ValueRead(IMistType type)
     {
+        if(type is LiftedType closing)
+        {
+            return Keyword(closing.Type) is { } closingKeyword && DependentDomains.KindOfValue(closing.Value) is not null
+                ? $"(({closingKeyword}){Literal(closing.Value)})"
+                : null;
+        }
+
         if(type is not TypeParameter { IsDependent: true, IsPack: false, Domain: { } domain } parameter)
         {
             return null;
@@ -62,6 +69,17 @@ internal static class DependentCarrierNames
             return SlotReach.Read(parameter);
         }
 
+        return TypeNameEmitter.Closed(parameter) switch
+        {
+            LiftedType lifted => ValueOf(lifted, domain),
+            TypeParameter { IsDependent: true, IsPack: false, Domain: { } closedDomain } closed when !ReferenceEquals(closed, parameter)
+                => SlotRoutes.IsValueRouted(closed) ? SlotReach.Read(closed) : CarrierRead(closed, closedDomain),
+            _ => CarrierRead(parameter, domain),
+        };
+    }
+
+    private static string CarrierRead(TypeParameter parameter, IMistType domain)
+    {
         return DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.Integral
             ? $"(({Keyword(domain)}){Parameter(parameter)}.Value)"
             : $"{Parameter(parameter)}.Value";
@@ -107,6 +125,11 @@ internal static class DependentCarrierNames
     public static string? Carrier(object value)
     {
         return DependentDomains.KindOfValue(value) is null ? null : $"Const_{ValuePart(value)}";
+    }
+
+    public static string? SlotCarrier(TypeParameter parameter, IMistType argument)
+    {
+        return argument is LiftedType lifted && parameter.Domain is { } domain ? Carrier(domain, lifted) : null;
     }
 
     public static string? Carrier(IMistType domain, LiftedType lifted)

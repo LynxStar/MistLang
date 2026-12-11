@@ -62,6 +62,16 @@ internal static class StaticHolders
         return type is ConcreteType && SlotRoutes.Carried(type).Count > 0;
     }
 
+    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Field field)
+    {
+        return flattened?.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.Path;
+    }
+
+    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Property property)
+    {
+        return flattened?.PropertyPaths.GetValueOrDefault(property);
+    }
+
     public static bool HasStaticConstructor(MemberType? type)
     {
         return type is ConcreteType concrete && Keeps(concrete) && concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);

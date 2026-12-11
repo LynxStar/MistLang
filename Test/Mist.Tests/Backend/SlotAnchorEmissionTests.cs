@@ -139,6 +139,31 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
+    public void ATupleLiteralsElementTypedByTheTupleItInitializesIsReEncodedAndOneOfItsOwnTypeIsNot()
+    {
+        var refinements = new SlotRefinements();
+        var range = slots.Closed(cell, Argument("11 to 29", refinements));
+        var fifteen = slots.Closed(cell, slots.Literal(15));
+        var interner = slots.Refinements.Built.Interner;
+        var retyped = interner.GetOrCreateTupleType([range, slots.Int]);
+        var own = interner.GetOrCreateTupleType([fifteen, slots.Int]);
+        using var routes = SlotRoutes.Enter([n]);
+        using var store = SlotPredicates.Enter(refinements);
+
+        TupleLiteralExpression literal(IMistType type)
+        {
+            return new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltRefinements.Local(fifteen, "c"), slots.Refinements.Literal(1L)], [null, null], type);
+        }
+
+        Assert.Equal(
+            ["(Probe.Cell<Anchor_Integral_11_29>, int) t = (c.ǀAs<Anchor_Integral_11_29>(), 1);"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("t", retyped), literal(retyped))));
+        Assert.Equal(
+            ["(Probe.Cell<Const_15>, int) u = (c, 1);"],
+            Statements(HandBuiltSlots.Declare(new LocalVariable("u", own), literal(own))));
+    }
+
+    [Fact]
     public void AStructsStaticsAreOneTableWhicheverCarrierReachesThem()
     {
         var counter = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Counter<>"), "N", slots.Int);

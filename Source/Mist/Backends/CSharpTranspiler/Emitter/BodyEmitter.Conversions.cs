@@ -49,6 +49,14 @@ internal static partial class BodyEmitter
 
         var target = SlotBases.Answered(asExpression.TargetType) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
 
+        if(asExpression.Kind is AsConversionKind.Widening && EnteringBase(asExpression.Operand.Type, asExpression.TargetType) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(asExpression.Operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
         if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
         {
             writer.Append($"{entry}({Render(asExpression.Operand, diagnostics)})");
@@ -227,7 +235,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory)
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null)
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);
@@ -244,22 +252,15 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(SlotBases.Converting(value.Type, slot) is { } converted)
+        if(EnteringBase(value.Type, slot) is var (opening, closing))
         {
-            var (opening, closing) = converted switch
-            {
-                { Slicer: { } slicer, Source: { } source } => ($"(({SlotBases.Spelled(source)})(object)", $").{slicer})"),
-                { Ancestor: { } ancestor } => ($"(object)({TypeNameEmitter.Emit(ancestor)})(", "))"),
-                _ => ("(object)", ")"),
-            };
-
-            writer.Append($"(({SlotBases.Spelled(converted.Target)}){opening}");
+            writer.Append(opening);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(closing);
             return;
         }
 
-        if((BaseEntering(value, slot) ?? ReleasedEntering(value, slot)) is { } entering)
+        if(ReleasedEntering(value, slot) is { } entering)
         {
             writer.Append($"(({entering})(object)");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);

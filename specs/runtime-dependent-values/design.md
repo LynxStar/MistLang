@@ -774,6 +774,31 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   conversions. A struct of a known closing is
   first converted to its ancestor's closing by its own operator, since C#
   applies no user-defined conversion on the way to an interface (MIST-2254).
+  An ancestor whose declaration is value-routed, as one named in a creation
+  such as `new List<Base<unknown>>()` is, has no base: its closing holding
+  `unknown` is the struct at its anchor closing, for an `int` slot
+  `Base<Anchor_Integral_Min_Max>`. The derived struct's base declares
+  `ǀTo_NǀBaseǀ1` for that ancestor too, typed with that struct and answered by
+  the struct's own operator to the ancestor's closing and the ancestor's
+  operator to its anchor closing, a copy. A struct of a known closing takes
+  the same two operators in place, since C# chains no two user-defined
+  conversions. The conversion is decided where the value enters, whatever
+  place it enters: a local, a parameter, a return, an argument to a CLR
+  generic member (`List<T>.Add`, `Insert`, an indexer set, `Dictionary<K, V>`
+  values), an indexer's key, an array element store or literal, a lambda's
+  return, each element of a tuple, written as a literal or converted from a
+  tuple value, each target of a typed deconstruction, an explicit cast, a
+  widening `as`, a `foreach` variable or a `for` loop's variable declared
+  with the base, each argument a `params` collection gathers, which enters
+  the collection's element, a collection initializer's element, which enters
+  its `Add`'s parameter, an object initializer's member, the receiver of an
+  extension method or property declared for the base, the fallback of `??`
+  and the value of `??=`, which enter the optional's present type. A value
+  entering an optional of the base enters the base and then the optional,
+  and one entering a union enters the constituent it reaches and then the
+  carrier, through its named factory where the constituent takes one. A tuple element that enters a value-routed class's
+  or abstract's closing is cast through `object`, as an argument is
+  (MIST-2608).
 - A closing a reached member yields is spelled as its declaration's base.
 - A closing holding an unknown value, the slot a member's type carries when
   it is reached through a closing holding `unknown`, routes its declaration

@@ -57,17 +57,17 @@ internal static class UnionDropEmitter
 
         using(writer.Block())
         {
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in UnionStorage.Members(union))
             {
-                var member = union.Constituents[i];
+                var member = entry.Member;
                 var task = TaskResult.IsTask(member);
                 if((DropInsertion.ExitAction(member) is null && !task) || !releases(member))
                 {
                     continue;
                 }
 
-                var value = $"(({TypeNameEmitter.Emit(member)})_value)";
-                writer.WriteLine($"if (_tag == {i + 1})");
+                var value = $"(({TypeNameEmitter.EmitErased(member)})_value)";
+                writer.WriteLine($"if (_tag == {entry.Tag})");
                 using(writer.Block())
                 {
                     writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member)};");

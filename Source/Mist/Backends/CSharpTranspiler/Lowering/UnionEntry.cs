@@ -139,22 +139,24 @@ internal static class UnionEntry
     public static bool SharesSpelling(UnionType union, IMistType constituent)
     {
         using var unannotated = TypeNameEmitter.Oblivious();
-        var spelled = TypeNameEmitter.Emit(constituent);
+        var spelled = TypeNameEmitter.EmitErased(constituent);
 
-        return union.Constituents.Count(other => TypeNameEmitter.Emit(other) == spelled) > 1;
+        return UnionStorage.Members(union).Count(entry => TypeNameEmitter.EmitErased(entry.Member) == spelled) > 1;
     }
 
     public static IMistType? Entered(IMistType from, UnionType union)
     {
         var normalized = ConversionClassifier.Normalized(from, interner: null);
 
-        if(union.Constituents.Where(constituent => ReferenceEquals(normalized, Unaliased(constituent)) || ConversionRelation.IsIdentity(normalized, Unaliased(constituent))).ToList() is [var identical])
+        var key = UnionTypeKey.Of(normalized, keepsRoutedSlots: true);
+        if(union.Constituents.Where(constituent => UnionTypeKey.Of(constituent, keepsRoutedSlots: true) == key).ToList() is [var identical])
         {
             return identical;
         }
 
-        return union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null)).ToList() is [var reached]
-            ? reached
+        return union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null))
+            .GroupBy(constituent => UnionTypeKey.Of(constituent), StringComparer.Ordinal).ToList() is [var reached]
+            ? reached.First()
             : null
             ;
     }

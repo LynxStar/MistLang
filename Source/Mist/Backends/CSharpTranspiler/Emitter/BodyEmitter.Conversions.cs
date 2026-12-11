@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
     private static string? Accessor(AsExpression asExpression)
     {
         return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
+            ? $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
             : null
             ;
     }
@@ -140,6 +140,8 @@ internal static partial class BodyEmitter
         }
 
         return Accessor(asExpression) is null
+            || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+                && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
             || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)
                 != TypeNameEmitter.Closed(asExpression.TargetType).FullyQualifiedName
             ;

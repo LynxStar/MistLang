@@ -10,6 +10,7 @@ internal static class UnionCarrierEmitter
     public static void Emit(
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
     {
+        var entries = UnionStorage.Members(union);
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} readonly struct {name}");
 
@@ -38,14 +39,14 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"public {name} Clone() => {DerivedCloneEmitter.Copy("this", union, clones, ref counter) ?? "this"};");
             }
 
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in entries)
             {
-                EmitAccessors(union, union.Constituents[i], i + 1, writer);
+                EmitAccessors(union, entry.Member, entry.Tag, writer);
             }
 
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in entries)
             {
-                EmitEntry(name, union, union.Constituents[i], i + 1, writer);
+                EmitEntry(name, union, entry.Member, entry.Tag, writer);
             }
 
             // A union widens into any union holding every constituent of it, as the binder already
@@ -57,11 +58,12 @@ internal static class UnionCarrierEmitter
                     continue;
                 }
 
-                var arms = narrow.Constituents.Select((constituent, i) =>
+                var source = UnionStorage.Members(narrow);
+                var arms = source.Select(entry =>
                 {
-                    var constituentName = UnionCarrierNames.ConstituentName(constituent, narrow);
-                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.As{constituentName})";
-                    return i == narrow.Constituents.Count - 1 ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
+                    var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
+                    var rewrapped = $"new {name}({TagOf(union, entry.Member)}, value.As{constituentName})";
+                    return entry.Tag == source.Count ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
                 });
 
                 writer.WriteBlankLine();
@@ -88,6 +90,16 @@ internal static class UnionCarrierEmitter
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
             + $"=> _tag == {tag} ? ({typeName})_value : null;");
+
+        var admitted = UnionStorage.AdmittedPurityVariants(union, constituent);
+        if(admitted.Count > 0)
+        {
+            var tags = string.Join(" or ", admitted.Select(entry => entry.Tag).Prepend(tag));
+            writer.WriteBlankLine();
+            writer.WriteLine(
+                $"public {Optional(constituent, typeName)} {UnionCarrierNames.TestAccessor(constituent, union)} "
+                + $"=> _tag is {tags} ? ({typeName})_value : null;");
+        }
     }
 
     /// <summary>
@@ -118,17 +130,17 @@ internal static class UnionCarrierEmitter
 
     private static int TagOf(UnionType union, IMistType constituent)
     {
-        var name = UnionCarrierNames.ConstituentName(constituent, union);
-
-        for(var i = 0; i < union.Constituents.Count; i++)
+        var key = UnionTypeKey.Of(constituent, keepsRoutedSlots: true);
+        var entries = UnionStorage.Members(union);
+        var exact = entries.FirstOrDefault(entry =>
+            entry.Constituents.Any(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key));
+        if(exact is not null)
         {
-            if(union.Constituents[i].FullyQualifiedName == constituent.FullyQualifiedName
-                && UnionCarrierNames.ConstituentName(union.Constituents[i], union) == name)
-            {
-                return i + 1;
-            }
+            return exact.Tag;
         }
 
-        return 0;
+        // A source carrier can serve several Mist unions that agree on layout, so its representative may name a different closing.
+        var storage = UnionTypeKey.Of(constituent);
+        return entries.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage)?.Tag ?? 0;
     }
 }

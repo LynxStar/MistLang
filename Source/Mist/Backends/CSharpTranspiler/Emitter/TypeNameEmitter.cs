@@ -281,12 +281,6 @@ internal static class TypeNameEmitter
             return EmitOptional(inner);
         }
 
-        if(UnionCarrierNames.Coinciding(union) is var (first, second))
-        {
-            EmissionDiagnostics.Refuse(
-                BackendDiagnostics.CoincidingUnionConstituents, DiagnosticSnapshot.Type(union), DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(second));
-        }
-
         return UnionCarrierNames.CarrierName(union);
     }
 

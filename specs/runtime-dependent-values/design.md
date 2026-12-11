@@ -1359,12 +1359,13 @@ value, since C# lets it capture none.
 
 ### Identity by value: unions and abstracts
 
-Item 6. Each program below runs at afd43acab while its types are closed only
-with literals, and prints what its comments say. Each is refused once the type
-is closed at run time anywhere in the program.
+Item 6. At afd43acab each program below ran while its types were closed only
+with literals and printed what its comments say. Closing a type at run time
+anywhere in the program triggered the refusals documented below.
 
-**A union that holds two closings of one type.** Add `var x = new Ring<n>();`
-anywhere and `Which` is MIST0501.
+**A union that holds two closings of one type.** Adding `var x = new Ring<n>();`
+anywhere made `Which` report MIST0501. *Identity by value: a union of two
+closings of one type* replaces that refusal.
 
 ```mist
 static string Which(Ring<5> | Ring<7> u)
@@ -2050,8 +2051,9 @@ A carrier groups constituents when they close the same declaration and
 their C# representations coincide after removing value-routed slots. An
 entry stores the value once and has one storage tag, one set of accessors
 and one entry conversion. The value itself carries its slots. Closings
-with different C# carriers, including struct closings with different
-anchors, keep their own entries.
+with different C# storage types keep their own entries. When the carrier
+holds a struct at its whole-domain anchor, conversion into the entry
+and narrowing from it re-encode the struct at the corresponding anchor.
 
 The representation key records the full declaration name and the structure
 of its arguments, including nested tuples, functions and type arguments. Its
@@ -2059,7 +2061,9 @@ delimiters distinguish a name from adjacent names and from enclosing type
 constructors. The usual entry name is retained where unique. Colliding
 names first qualify the declarations by namespace, then use an escaped
 structural key where qualification still leaves a collision. Separate
-declarations have separate entries and tests.
+declarations have separate entries and tests. Carriers with the same
+short name and different layouts also receive a structural suffix so
+both may provide an input to a widening conversion.
 
 | Site | Lowering |
 |---|---|
@@ -2077,8 +2081,10 @@ admitting function type in its tag. The owner's December 11 ruling was
 “Pure by tag”. A pure test accepts an entry whose type converts to the
 tested pure type. An impure test can also accept a pure entry when the
 binder admits that conversion under the function type rules, including
-parameter and return positions through nested functions. Union widening
-preserves the admission tag.
+parameter and return positions through nested functions. The same type
+conversion decides tests when purity is nested in a constituent, for
+example in one element of a tuple. A function constituent's name carries
+its purity, and union widening preserves the admission tag.
 
 ### Where the C# backend falls short
 

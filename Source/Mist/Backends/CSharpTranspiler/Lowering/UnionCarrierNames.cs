@@ -1,4 +1,5 @@
 using System.Globalization;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -7,20 +8,37 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Names for the synthesized union carrier structs, shared by the generator and every
-/// use-site spelling so the two agree by construction. A function type is named by its
-/// shape alone, without its purity, because the carrier exists at the CLR level where purity
-/// does not survive. A lifted value does not erase, an array's length among them: <c>int[3]</c>
+/// use-site spelling so the two agree by construction. A lifted value does not erase, an array's length among them: <c>int[3]</c>
 /// and <c>int[5]</c> are distinct constituents that one carrier may hold side by side, and two
 /// unions differing only in a length are distinct carriers. A refinement keeps its identity only
 /// where erasing it would give two constituents one name, because a union's printed text is still
 /// its carrier's name: an int refinement beside a byte one prints as <c>Union_Byte_Int32</c>. A
 /// value-routed slot leaves the C# type (see <see cref="SlotRoutes"/>), so every closing of that type
 /// is one constituent, named by the slot's domain whatever stands in the slot -- a literal, a capture,
-/// the parameter itself -- and two such closings in one union are the pair <c>Coinciding</c> reports,
-/// which no carrier can hold apart.
+/// the parameter itself.
 /// </summary>
 internal static class UnionCarrierNames
 {
+    [ThreadStatic]
+    private static HashSet<string>? ambiguousCarriers;
+
+    public static IDisposable Disambiguating(IEnumerable<UnionType> unions)
+    {
+        var previous = ambiguousCarriers;
+        ambiguousCarriers = unions.GroupBy(DefaultCarrierName, StringComparer.Ordinal)
+            .Where(group => group.Skip(1).Any() && group.Select(LayoutKey).Distinct(StringComparer.Ordinal).Skip(1).Any())
+            .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        return new NamingScope(previous);
+    }
+
+    private sealed class NamingScope(HashSet<string>? previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            ambiguousCarriers = previous;
+        }
+    }
+
     /// <summary>
     /// The accessor a pattern narrows THROUGH, answering the constituent or absent. A test needs to
     /// discriminate and bind at once, and C# can bind inside a pattern but not inside a property test --
@@ -31,13 +49,36 @@ internal static class UnionCarrierNames
         return $"As{ConstituentName(constituent, union)}OrNull";
     }
 
+    public static string TestAccessor(IMistType constituent, UnionType union)
+    {
+        var accessor = NarrowingAccessor(constituent, union);
+        return UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 ? $"{accessor}ForTest" : accessor;
+    }
+
     public static string CarrierName(UnionType union)
     {
-        var names = union.Constituents
-            .Select(constituent => ConstituentName(constituent, union))
+        var name = DefaultCarrierName(union);
+        return ambiguousCarriers?.Contains(name) == true ? $"{name}ǀ{OverloadNames.Encoded(LayoutKey(union))}" : name;
+    }
+
+    private static string DefaultCarrierName(UnionType union)
+    {
+        var entries = UnionStorage.Members(union);
+        var names = entries
+            .Select(entry => ConstituentName(entry.Member, union))
             .OrderBy(name => name, StringComparer.Ordinal);
 
-        return "Union_" + string.Join("_", names);
+        var name = "Union_" + string.Join("_", names);
+        return entries.Count == union.Constituents.Count
+            ? name
+            : $"{name}ǀ{OverloadNames.Encoded(UnionTypeKey.Of(union))}";
+    }
+
+    private static string LayoutKey(UnionType union)
+    {
+        return string.Join("|", UnionStorage.Members(union)
+            .Select(entry => UnionTypeKey.Of(entry.Member, keepsRefinements: false))
+            .Order(StringComparer.Ordinal));
     }
 
     public static string EntryFactory(IMistType constituent, UnionType union)
@@ -47,26 +88,23 @@ internal static class UnionCarrierNames
 
     public static string ConstituentName(IMistType constituent, UnionType union)
     {
-        var erased = union.Constituents.Select(ConstituentName).Distinct(StringComparer.Ordinal).Count() == union.Constituents.Count;
-
-        return erased ? ConstituentName(constituent) : Spelled(constituent, keepsRefinements: true);
-    }
-
-    public static (IMistType First, IMistType Second)? Coinciding(UnionType union)
-    {
-        var named = new Dictionary<string, IMistType>(StringComparer.Ordinal);
-
-        foreach(var constituent in union.Constituents)
+        var members = UnionStorage.Members(union).Select(entry => entry.Member).ToList();
+        var keepsRefinements = !Unique(members, ConstituentName);
+        var name = Spelled(constituent, keepsRefinements);
+        if(Unique(members, member => Spelled(member, keepsRefinements)))
         {
-            var name = ConstituentName(constituent, union);
-
-            if(!named.TryAdd(name, constituent))
-            {
-                return (named[name], constituent);
-            }
+            return name;
         }
 
-        return null;
+        var qualified = Spelled(constituent, keepsRefinements, qualifies: true);
+        return Unique(members, member => Spelled(member, keepsRefinements, qualifies: true))
+            ? qualified
+            : OverloadNames.Encoded(UnionTypeKey.Of(constituent));
+    }
+
+    private static bool Unique(List<IMistType> members, Func<IMistType, string> name)
+    {
+        return members.Select(name).Distinct(StringComparer.Ordinal).Count() == members.Count;
     }
 
     public static string ConstituentName(IMistType type)
@@ -74,11 +112,11 @@ internal static class UnionCarrierNames
         return Spelled(type, keepsRefinements: false);
     }
 
-    public static string Spelled(IMistType type, bool keepsRefinements)
+    public static string Spelled(IMistType type, bool keepsRefinements, bool qualifies = false)
     {
         string spelled(IMistType part)
         {
-            return Spelled(part, keepsRefinements);
+            return Spelled(part, keepsRefinements, qualifies);
         }
 
         return type switch
@@ -89,7 +127,7 @@ internal static class UnionCarrierNames
                 => $"{spelled(constructed.TypeArguments[0])}Array"
                     + (LengthErasure.ErasedLength(constructed)?.ToString(CultureInfo.InvariantCulture) ?? ""),
             ConstructedType constructed
-                => $"{MistType.StripArity(constructed.Definition.Name)}_{constructed.TypeArguments.Count}_"
+                => $"{Declaration(constructed.Definition, qualifies)}_{constructed.TypeArguments.Count}_"
                     + string.Join("_", constructed.TypeArguments.Select((argument, ordinal) => spelled(Erased(constructed, ordinal) ?? argument))),
             LiftedType { Value: TypePackValue pack }
                 => $"Pack_{pack.Elements.Length}_" + string.Join("_", pack.Elements.Select(spelled)),
@@ -99,10 +137,16 @@ internal static class UnionCarrierNames
             UnionType union => "Choice_" + string.Join("_", union.Constituents.Select(part => ConstituentName(part, union))),
             ITupleType tuple => $"Tuple_{tuple.ElementTypes.Count}_" + string.Join("_", tuple.ElementTypes.Select(spelled)),
             IFunctionType function
-                => $"Func_{function.ParameterTypes.Count + 1}_"
+                => $"{(function.IsPure ? "PureFunc" : "Func")}_{function.ParameterTypes.Count + 1}_"
                     + string.Join("_", function.ParameterTypes.Append(function.ReturnType).Select(spelled)),
-            _ => MistType.StripArity(type.Name),
+            TypeAlias { AliasedType: { } aliased } => spelled(aliased),
+            _ => Declaration(type, qualifies),
         };
+    }
+
+    private static string Declaration(IMistType type, bool qualifies)
+    {
+        return MistType.StripArity(qualifies ? type.FullyQualifiedName : type.Name).Replace('.', '_');
     }
 
     private static IMistType? Erased(ConstructedType constructed, int ordinal)

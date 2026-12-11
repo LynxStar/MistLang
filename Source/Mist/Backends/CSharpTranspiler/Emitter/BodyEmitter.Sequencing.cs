@@ -137,7 +137,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    writer.WriteLine($"{Render(step.Expression, diagnostics)};");
+                    EmitHoistedCall(step.Expression, writer, diagnostics);
                 }
 
                 hoisting.Bind(step, "Standard.Void.Instance");

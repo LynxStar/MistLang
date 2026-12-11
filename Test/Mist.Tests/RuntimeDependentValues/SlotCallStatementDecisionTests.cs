@@ -1,0 +1,43 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+[Trait("Tier", "1")]
+public sealed class SlotCallStatementDecisionTests
+{
+    private readonly HandBuiltSlots slots = new();
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, true, false)]
+    public void OnlyVoidCallsThatBindAnOperandNeedStatements(bool returnsVoid, bool inline, bool captured, bool needsStatements)
+    {
+        var node = HandBuiltModel.Node();
+        var scope = new Scope(null);
+        var slot = new TypeParameter("N", 0, scope, null) { IsDependent = true, Domain = (MistType)slots.Int };
+        IMistType length = captured ? slots.Capture(new LocalVariable("n", slots.Int)).Value : slots.Literal(20);
+        var array = slots.ArrayOf(length);
+        var result = returnsVoid ? slots.Refinements.Built.Type("Void") : slots.Int;
+        var use = new Method("Use", result, [new Parameter("a", slots.ArrayOf(slot))], new MemberModifiers { IsStatic = true }) { Scope = scope };
+        use.TypeParametersList.Add(slot);
+        var make = new Method("Make", array, [], new MemberModifiers { IsStatic = true });
+        var argument = inline
+            ? (Expression)new InvocationExpression(node, new MethodReferenceExpression(node, make), [], array, make, [])
+            : new LocalReferenceExpression(node, new LocalVariable("a", array));
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, use, [length]), [argument], result, use, [array]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.Equal(needsStatements, BodyEmitter.NeedsSlotBindingStatement(call));
+    }
+}

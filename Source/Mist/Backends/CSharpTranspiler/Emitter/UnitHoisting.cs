@@ -277,15 +277,18 @@ internal static class UnitHoisting
             }
 
             var operands = Operands(expression, reading);
-            if(branchTaken && ReferenceEquals(expression, root))
+            var taken = branchTaken && ReferenceEquals(expression, root);
+            if(taken)
             {
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
             var hoisted = VisitAll(operands);
+            var needsBinding = expression is InvocationExpression invocation && BodyEmitter.NeedsSlotBindingStatement(invocation);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
+                || (needsBinding && !taken && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } })
                 || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
                 return Lower(expression, operands, isValue, reading) || hoisted;
@@ -297,12 +300,12 @@ internal static class UnitHoisting
                 return true;
             }
 
-            if(!isValue || expression is not InvocationExpression call || !YieldsNothing(call))
+            if(!needsBinding && (!isValue || expression is not InvocationExpression call || !YieldsNothing(call)))
             {
                 return hoisted;
             }
 
-            Steps.Add(new Step(expression, StepKind.Hoist));
+            Steps.Add(new Step(expression, StepKind.Hoist, isValue));
             return true;
         }
 
@@ -474,7 +477,7 @@ internal static class UnitHoisting
 
         public bool Consumes(Expression root)
         {
-            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate, Valued: false } last] && ReferenceEquals(last.Expression, root);
+            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
         public void Bind(Step step, string text)

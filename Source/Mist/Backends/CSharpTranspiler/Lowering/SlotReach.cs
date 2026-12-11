@@ -104,6 +104,18 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: true, "an attribute argument, which is a constant");
     }
 
+    public static IDisposable? OfInherited(IReadOnlyList<InheritedSlot> inherited)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in inherited.Where(slot => slot.Name != SlotRoutes.Hidden(slot.Slot)))
+        {
+            sources[slot.Slot] = slot.Name;
+        }
+
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it");
+    }
+
     public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)
     {
         var routed = SlotRoutes.Carried(method.DeclaringType);

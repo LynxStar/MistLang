@@ -174,6 +174,8 @@ internal static class TypeEmitter
             var inStruct = type is StructType;
             var inReadonlyType = type.IsReadonly;
             var readonlyMembers = ReadonlyEmission.For(type);
+            var inheritedSlots = InheritedSlots.Of(type, diagnostics);
+            using var inheritedReach = SlotReach.OfInherited(inheritedSlots);
 
             if(concrete is not null)
             {
@@ -200,7 +202,7 @@ internal static class TypeEmitter
                 }
             }
 
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, writer, diagnostics);
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, writer, diagnostics);
 
             if(concrete is not null)
             {

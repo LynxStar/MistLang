@@ -991,6 +991,16 @@ or a function type that holds the struct's closing. `Show<T>` called with
 `Cell<15>`, and a test there against `(Cell<Range>, int)` would miss what it
 matched before 8 e. The owner ruled this on 2026-12-10 too ("Fall back").
 
+On 2026-12-11 the owner decided to keep both fallbacks (MIST-2460). Lifting them
+needs one C# type for a closing inside a container: `Outer<Range> r = o` must
+leave `r.cs` and `o.cs` the same array, and a value-routed `Holder<N>` has one C#
+class for every `N`. Each representation measured against that broke something:
+- one whole-domain type in containers lets a zeroed `ArrayPool<Cell<x>>`
+  element read 0, outside `Range`, and merges the pools of different closings,
+  against step 8 e's e04 and e05;
+- keeping a type per refinement and refusing the crossings refuses programs that
+  run today.
+
 **Containers and generics, decided 2026-11-21 ("Choose by value"), superseded
 the same day by *The refinement meaning* above.** An
 array or generic built from a run-time closing gets its C# type by value, as a
@@ -1012,6 +1022,12 @@ lands.
 - A Mist array or span of a run-time struct closing handed to CLR code that
   writes into it, `Array.Resize(ref cells, 10)`. The new elements are zeroed
   inside Mist's own array, with no boundary between them and the next read.
+- Whether a struct closing should meet the .NET boundary as a class closing
+  does: one C# type for every value, and a value coming back from CLR code typed
+  `T | void` and checked when narrowed. That would retire both fallbacks above,
+  and whether a program compiles would no longer depend on code elsewhere. It
+  reverses the anchor ruling of 2026-11-21 and step 8 e's reads without a check:
+  `Cell<x> first = cells[0];` would need an `is` test first.
 
 ### Where refinements are enough
 

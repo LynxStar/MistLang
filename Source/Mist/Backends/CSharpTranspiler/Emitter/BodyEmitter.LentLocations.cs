@@ -87,7 +87,7 @@ internal static partial class BodyEmitter
         EmitLocation(argument, PlanLocation(argument), writer, diagnostics, readOnly);
     }
 
-    private static Expression LocationOperand(Expression source)
+    internal static Expression LocationOperand(Expression source)
     {
         while(InnerLocationOperand(source) is { } inner)
         {

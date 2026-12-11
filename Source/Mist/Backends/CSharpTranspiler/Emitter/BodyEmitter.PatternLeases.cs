@@ -13,7 +13,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static IEnumerable<LocalVariable> WholeBindings(Pattern pattern)
+    internal static IEnumerable<LocalVariable> WholeBindings(Pattern pattern)
     {
         if(pattern.Binding is { } binding)
         {
@@ -35,7 +35,7 @@ internal static partial class BodyEmitter
 
     internal sealed record PatternStorage(string Location, string? Selection = null);
 
-    private static PatternStorage? LocatePatternSource(Expression source, DiagnosticBag diagnostics)
+    private static PatternStorage? LocatePatternSource(Expression source, DiagnosticBag diagnostics, bool needsCell)
     {
         source = LocationOperand(source);
         if(RepeatableLocation(source))
@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        return SelectedPatternStorage(choice, diagnostics);
+        return SelectedPatternStorage(choice, diagnostics, needsCell);
     }
 
     private static void BindPatternLocations(Pattern pattern, Expression source, object test, PatternStorage? storage, bool held = false)
@@ -72,13 +72,14 @@ internal static partial class BodyEmitter
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
-        if(!choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held).Any()))
+        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held)).ToArray();
+        if(bindings.Length == 0)
         {
             return null;
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
-            ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics);
+            ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
     }
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)

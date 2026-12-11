@@ -118,9 +118,35 @@ public sealed class PatternLeaseEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
-        Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
         Assert.Contains("? ref left : ref right)", emitted);
         Assert.Contains("return e;", emitted);
+    }
+
+    [Fact]
+    public void ASelectedReceiverKeepsItsOwnerCellWhileAnArgumentAwaits()
+    {
+        var gauge = HandBuiltModel.Struct("Gauge");
+        gauge.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var left = f.Local("left", gauge, OwnershipKind.Owned);
+        var right = f.Local("right", gauge, OwnershipKind.Owned);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var first = new ComparisonPattern(HandBuiltModel.Node(), f.Int32, ComparisonKind.Equal, HandBuiltModel.Literal(f.Int32, 0));
+        var last = new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null);
+        var source = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Risky),
+            [new SwitchArm(HandBuiltModel.Node(), first, null, Ref(left)),
+             new SwitchArm(HandBuiltModel.Node(), last, null, Ref(right))], gauge);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Bump", f.Int32);
+        var awaited = Drop(f.Local("pending", f.Task));
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [awaited], f.Int32, null, [f.Int32]);
+        var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(call)), null);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(left, null), Declare(right, null), branch));
+
+        Assert.Contains("StrongBox<Gauge>", emitted);
+        Assert.Contains(".Value.Bump(await pending)", emitted);
+        Assert.DoesNotContain("? ref", emitted);
     }
 
     [Fact]

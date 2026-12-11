@@ -272,8 +272,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var storage = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).Any()
-            ? LocatePatternSource(test.Scrutinee, diagnostics) : null;
+        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray();
+        var storage = bindings.Length == 0 ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
         if(storage?.Selection is { } selection)
         {

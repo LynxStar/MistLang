@@ -10,18 +10,23 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static PatternStorage? SelectedPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
+    private static PatternStorage? SelectedPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics, bool needsCell)
     {
-        if(!Selectable(choice))
+        if(!Selectable(choice) || (needsCell && !Operands.Selected(choice).All(HasOwnerCell)))
         {
             return null;
         }
 
-        // Only the arm number survives suspension. The selector and its guards run once at the pattern test.
+        // A ref conditional cannot remain on the C# evaluation stack while a later operand awaits. An owner cell can.
         var tag = TemporaryName();
         var selector = new CSharpWriter();
         var locations = new List<string>();
-        EmitSelection(choice);
+        emitSelection(choice);
+        if(needsCell)
+        {
+            return new PatternStorage($"{tag}.Value", $"({selector}) is var {tag}");
+        }
+
         var location = locations[^1];
         for(var i = locations.Count - 2; i >= 0; i--)
         {
@@ -30,14 +35,18 @@ internal static partial class BodyEmitter
 
         return new PatternStorage(location, $"({selector}) is var {tag}");
 
-        void EmitSelection(SwitchExpression selection)
+        void emitSelection(SwitchExpression selection)
         {
             EmitLocationSelection(selection, selector, diagnostics, byRef: false, arm =>
             {
                 var result = LocationOperand(arm.Result);
                 if(result is SwitchExpression nested)
                 {
-                    EmitSelection(nested);
+                    emitSelection(nested);
+                }
+                else if(needsCell)
+                {
+                    selector.Append(LocalNames.Identifier(((LocalReferenceExpression)result).Local));
                 }
                 else
                 {
@@ -46,6 +55,11 @@ internal static partial class BodyEmitter
                 }
             });
         }
+    }
+
+    private static bool HasOwnerCell(Expression source)
+    {
+        return LocationOperand(source) is LocalReferenceExpression local && LocalNames.HasCell(local.Local);
     }
 
     private static bool Selectable(SwitchExpression choice)

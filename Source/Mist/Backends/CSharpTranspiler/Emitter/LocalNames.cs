@@ -78,6 +78,11 @@ internal static class LocalNames
         return locations?.RefusedAliases.Contains(local) == true;
     }
 
+    public static bool RequiresPatternCell(LocalVariable binding)
+    {
+        return locations?.SuspendedPatterns.Contains(binding) == true;
+    }
+
     public static bool HasCell(LocalVariable local)
     {
         return locations?.Contains(local) == true;

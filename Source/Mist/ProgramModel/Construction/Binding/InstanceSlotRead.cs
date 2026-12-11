@@ -44,6 +44,16 @@ internal static class InstanceSlotRead
         };
     }
 
+    public static TypeResult ThroughReceiver(TypeResult found, ConstructedType? receiver, TypeInterner interner)
+    {
+        return receiver is { Definition: AbstractType definition }
+            && found is { Type: TypeParameter slot, BaseConstructions.Count: > 0 }
+            && TypeSubstitution.ForPath(null, found.BaseConstructions, interner).Apply(slot, interner) is TypeParameter { IsDependent: true } own
+            && ReferenceEquals(own.DeclaringType, definition)
+                ? new TypeResult(own)
+                : found;
+    }
+
     public static ConstructedType? Closing(TypeResult found, ConstructedType? receiver, TypeInterner? interner)
     {
         if(found.Type is not TypeParameter { DeclaringType: IHasTypeParameters declaring and MistType definition })

@@ -328,12 +328,18 @@ internal sealed class TypeSubstitution
         }
 
         var substituted = new IMistType[constructed.TypeArguments.Count];
+        var parameters = (constructed.Definition as IHasTypeParameters)?.TypeParametersList;
         var changed = false;
 
         for(var i = 0; i < substituted.Length; i++)
         {
-            substituted[i] = Apply(constructed.TypeArguments[i], interner);
-            changed |= !ReferenceEquals(substituted[i], constructed.TypeArguments[i]);
+            var argument = constructed.TypeArguments[i];
+            // A forwarded unknown takes the destination slot's domain. A scalar use still needs the source parameter's domain.
+            substituted[i] = parameters is not null && i < parameters.Count && parameters[i] is { IsDependent: true, IsPack: false }
+                && argument is TypeParameter { IsDependent: true, IsPack: false } slot && bindings.GetValueOrDefault(slot) is UnknownType unknown
+                    ? unknown
+                    : Apply(argument, interner);
+            changed |= !ReferenceEquals(substituted[i], argument);
         }
 
         var enclosing = constructed.Enclosing is { } reached

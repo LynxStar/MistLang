@@ -435,6 +435,38 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("rs[0]", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), rs, HandBuiltModel.Literal(slots.Int, 0), slots.Closed(ring, UnknownType.Instance))));
     }
 
+    [Fact]
+    public void ATupleHoldingAStructHeldAsTheBaseIsRebuiltWhereReadAndWrittenLentOrReachedInPlace()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var pair = new TupleType([unknown, slots.Int]);
+        var p = new LocalVariable("p", pair);
+        var q = new LocalVariable("q", pair);
+        var u = new LocalVariable("u", unknown);
+        var a = HandBuiltRefinements.Local(slots.Closed(slots.Array, pair, unknownValue), "a");
+        var field = new MemberAccessExpression(HandBuiltModel.Node(), First(pair, Read(q)), "Id", slots.Int, member: new FieldResult(id, tag, []));
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([tag], [], forwarded: Forwarding(tag, id));
+
+        Assert.Equal("q = (p.Item1.ǀCopy, p.Item2)", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(q), Read(p), pair)));
+        Assert.Equal("u = p.Item1.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(u), First(pair, Read(p)), unknown)));
+        Assert.Equal("p.Item1 = u.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), First(pair, Read(p)), Read(u), unknown)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)q.Item1).ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), field, HandBuiltModel.Literal(slots.Int, 5), slots.Int)));
+        Assert.Equal("ref p", Lent(Read(p), ByRefDirection.Ref));
+        Assert.Equal("(a[0] switch { var ǀt0 => (ǀt0.Item1.ǀCopy, ǀt0.Item2) })", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), a, HandBuiltModel.Literal(slots.Int, 0), pair)));
+    }
+
+    private static LocalReferenceExpression Read(LocalVariable local)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), local);
+    }
+
+    private static MemberAccessExpression First(TupleType tuple, Expression receiver)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item1", tuple.ElementTypes[0], member: new FieldResult(tuple.PositionalFields[0], tuple, []));
+    }
+
     private static Dictionary<MemberType, IReadOnlyList<Forwarded>> Forwarding(MemberType type, params object[] members)
     {
         return new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance) { [type] = [.. members.Select(member => new Forwarded(member, null))] };

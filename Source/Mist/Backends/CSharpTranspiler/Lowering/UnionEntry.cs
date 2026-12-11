@@ -14,7 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// would have to choose a tag the C# value cannot show. So such a constituent is entered through a named
 /// factory, picked here from the value's Mist type -- the constituent identical to it, else the only one
 /// it reaches for free. A value no single constituent claims is left to C#, which refuses it: choosing a
-/// tag for it is a language decision, not a lowering.
+/// tag for it is a language decision, not a lowering. A constituent spelled as an interface, an abstract's
+/// closing or one <see cref="SlotBases"/> answers, takes a factory too, since C# declares no user-defined
+/// conversion from an interface.
 /// </summary>
 internal static class UnionEntry
 {
@@ -131,7 +133,7 @@ internal static class UnionEntry
     public static bool NeedsFactory(UnionType union, IMistType constituent)
     {
         var plain = Unaliased(constituent);
-        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SharesSpelling(union, constituent);
+        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || SharesSpelling(union, constituent);
     }
 
     public static bool SharesSpelling(UnionType union, IMistType constituent)

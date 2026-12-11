@@ -593,7 +593,8 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
 
         var lines = TypeBody(beside);
-        Assert.Contains("public int Size()", lines);
+        Assert.Contains($"int IBare.Size() => this.Size{Mark}Restated{Mark}Probe_IBare();", lines);
+        Assert.DoesNotContain("public int Size()", lines);
 
         foreach(var type in new ConcreteType[] { beside, coinciding, inheriting })
         {
@@ -779,31 +780,6 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("where T : A", lines);
         Assert.Contains("where T : Base", lines);
         Assert.DoesNotContain("where T : Cell", lines);
-    }
-
-    [Fact]
-    public void ADefaultCalledOnAClassWhereAnotherAbstractDefaultsTheSameSignatureIsRefusedOnlyWhereTheSlotIsHeldByValue()
-    {
-        var (sized, n, _) = SizedOverBase();
-        var size = sized.MethodsList.Single();
-        var told = Defaulting("ITold", []);
-        var both = HandBuiltModel.Class("Both");
-        both.BaseAbstractTypes.Add(told);
-        _ = SizedAtTwo(both, sized);
-        var s = HandBuiltRefinements.Local(both, "s");
-        using var store = SlotPredicates.Enter(new SlotRefinements());
-
-        using(SlotRoutes.Enter([n]))
-        {
-            Assert.Contains(Refused(Through(s, size, [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
-            Assert.Contains(Refused(Through(s, told.MethodsList.Single(), [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
-            Assert.Contains(Refused(Bound(s, size)), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
-        }
-
-        using(SlotRoutes.Enter([]))
-        {
-            Assert.DoesNotContain(Refused(Through(s, size, [], [], [])), diagnostic => diagnostic.Number == ProgramModelDiagnostics.AbstractClosingAmbiguous.Number);
-        }
     }
 
     [Fact]

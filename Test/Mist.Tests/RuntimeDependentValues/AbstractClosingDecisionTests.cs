@@ -173,7 +173,7 @@ public sealed class AbstractClosingDecisionTests
     }
 
     [Fact]
-    public void AnotherAbstractsDefaultOfTheSameSignatureRivalsADefaultUnlessNeitherHasADependentSlotAndOnlyTheEmitterRefusesIt()
+    public void AnotherAbstractsDefaultOfTheSameSignatureRivalsADefaultUnlessNeitherHasADependentSlot()
     {
         var size = Default(sized);
         var told = new AbstractType("ITold", "Probe", new Scope(null), null, null);
@@ -195,6 +195,44 @@ public sealed class AbstractClosingDecisionTests
         Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(tell, answering));
         Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(plainSize, typeRouted));
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, rivalled));
+    }
+
+    [Fact]
+    public void AGenericDefaultRivalsAnotherOfTheSameParametersByTheirTypeParametersPositionsAndNotOfAnotherArity()
+    {
+        var picked = Generic(sized, "Pick", 1);
+        var told = new AbstractType("ITold", "Probe", new Scope(null), null, null);
+        var tell = Generic(told, "Pick", 1);
+        var wide = new AbstractType("IWide", "Probe", new Scope(null), null, null);
+        _ = Generic(wide, "Pick", 2);
+        var rivalled = Implementing("Rivalled", 2);
+        rivalled.BaseAbstractTypes.Insert(0, told);
+        var widened = Implementing("Widened", 2);
+        widened.BaseAbstractTypes.Insert(0, wide);
+
+        Assert.Equal(["ISized<2>", "ITold"], Closings(AbstractDefaultCallAnalyzer.Rivals(picked, rivalled)));
+        Assert.Equal(["ITold", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Rivals(tell, rivalled)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Rivals(picked, widened));
+    }
+
+    private Method Generic(MemberType owner, string name, int arity)
+    {
+        var method = new Method(name, slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 1L), slots.Int)),
+        };
+
+        for(var i = 0; i < arity; i++)
+        {
+            var parameter = new TypeParameter($"T{i}", i, owner.Scope, null) { DeclaringMethod = method };
+            method.TypeParametersList.Add(parameter);
+            method.ParametersList.Add(new Parameter($"x{i}", parameter));
+        }
+
+        owner.MethodsList.Add(method);
+        return method;
     }
 
     private Method Default(MemberType owner)

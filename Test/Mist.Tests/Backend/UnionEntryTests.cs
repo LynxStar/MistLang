@@ -25,6 +25,31 @@ public sealed class UnionEntryTests
     }
 
     [Fact]
+    public void AClosingSpelledAsItsNominalBase_UsesANamedFactory()
+    {
+        var slots = new HandBuiltSlots();
+        var tag = HandBuiltSlots.Generic(HandBuiltModel.Struct("Tag<>"), "N", slots.Int);
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("R<>"), "N", slots.Int);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownRing = slots.Closed(ring, UnknownType.Instance);
+        var four = slots.Closed(tag, slots.Literal(4));
+
+        using(SlotBases.Enter([tag, ring], []))
+        {
+            Assert.True(UnionEntry.NeedsFactory(new UnionType([unknownTag, StringType]), unknownTag));
+            Assert.True(UnionEntry.NeedsFactory(new UnionType([unknownRing, StringType]), unknownRing));
+            Assert.True(UnionEntry.NeedsFactory(new UnionType([unknownTag, StringType, IntegerType]), unknownTag));
+            Assert.False(UnionEntry.NeedsFactory(new UnionType([unknownTag, StringType]), StringType));
+            Assert.False(UnionEntry.NeedsFactory(new UnionType([four, StringType]), four));
+        }
+
+        using(SlotBases.Enter([], []))
+        {
+            Assert.False(UnionEntry.NeedsFactory(new UnionType([unknownTag, StringType]), unknownTag));
+        }
+    }
+
+    [Fact]
     public void OnlyConstituentsSharingACSharpSpelling_ShareIt()
     {
         var mixed = new UnionType([Three, Five, StringType]);

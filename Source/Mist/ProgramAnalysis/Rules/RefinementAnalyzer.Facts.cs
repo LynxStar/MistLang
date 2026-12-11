@@ -213,7 +213,7 @@ internal sealed partial class RefinementAnalyzer
             }
 
             if(bound is { Named: TypeParameter { IsDependent: true } sibling, Member: null } && reading.Slot(sibling) is { } filled
-                && SlotReads.Value(ref state, factReading, filled, null, sibling) is { } slotValue)
+                && Sibling(ref state, sibling, filled) is { } slotValue)
             {
                 return slotValue;
             }

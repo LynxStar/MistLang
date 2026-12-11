@@ -1,6 +1,9 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -13,6 +16,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// a bound naming a capture at the step the flow declares the last of them, any other bound with no facts but
 /// the forwarded parameters' own. A slot argued by a capture owes its whole <c>where</c> at its own capture.
 /// A sibling closed with <c>unknown</c> or a refinement is some object's own value, which its creation proved.
+/// A sibling is any slot the bound names: the method's own, or its owner's -- the receiver's type, an enclosing
+/// type or an extension block -- read from the call's closing (runtime-dependent-values Requirement 8.1). A bound
+/// naming a slot the closing does not fill is unproven, never skipped.
 /// </summary>
 internal static class ClosingRelations
 {
@@ -24,6 +30,29 @@ internal static class ClosingRelations
             && Requirement.Of(predicate, parameter.Domain is { } domain ? RealRequirement.KindOf(domain) : null) is { Bounds.IsEmpty: false } required
                 ? new Requirement(Admitted.Everything, required.Bounds)
                 : null;
+    }
+
+    public static Dictionary<TypeParameter, IMistType> Site(TypeSubstitution substitution, Scope? boundIn)
+    {
+        var site = new Dictionary<TypeParameter, IMistType>(substitution.Bindings, ReferenceEqualityComparer.Instance);
+
+        for(var scope = boundIn; scope is not null; scope = scope.Parent)
+        {
+            var own = scope switch
+            {
+                TypeScope { Type: IHasTypeParameters type } => type.TypeParametersList,
+                ExtensionScope { Block: { } block } => block.TypeParametersList,
+                MemberScope member => member.TypeParameters,
+                _ => [],
+            };
+
+            foreach(var parameter in own)
+            {
+                _ = site.TryAdd(parameter, parameter);
+            }
+        }
+
+        return site;
     }
 
     public static Proof? Judge(
@@ -41,7 +70,12 @@ internal static class ClosingRelations
         {
             var named = Named(bound);
 
-            if(named.Exists(name => !closing.ContainsKey(name)) || !judges([.. named.Select(name => closing[name])]))
+            if(named.Exists(name => !closing.ContainsKey(name)))
+            {
+                return new Refuted(new Alternative([]), AfterMerge: false);
+            }
+
+            if(!judges([.. named.Select(name => closing[name])]))
             {
                 continue;
             }

@@ -1,0 +1,20 @@
+using Standard;
+
+type Range = int > 10 and < 30;
+
+public class Program
+{
+    public static void Written(Range n, string[] source)
+    {
+        var size = n + 1;
+        var a = new Array<string, size>(k => "x");
+        Console.WriteLine($"a: length {a.Length}");
+        var b = new Array<string, source.Length>(k => "y");
+        Console.WriteLine($"b: length {b.Length}");
+    }
+
+    public static void Main()
+    {
+        Written(15, ["p", "q"]);
+    }
+}

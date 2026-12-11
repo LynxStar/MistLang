@@ -114,7 +114,7 @@ These constraints are enforced entirely at compile time, following the same enfo
 4. WHEN a dependent type argument is forwarded from an open dependent type parameter (e.g., `class Wrapper<N:int> where N >= 0` used as `Array<N>`), THE Type_Checker SHALL verify that the source parameter's refinement constraint implies the target parameter's refinement constraint.
 5. IF the Type_Checker cannot prove that a forwarded dependent type parameter's constraint implies the target constraint, THEN THE Type_Checker SHALL emit a diagnostic error of the form: "Cannot forward dependent parameter '{SourceName}' with constraint '{SourcePredicate}' to parameter '{TargetName}' with constraint '{TargetPredicate}' because the compiler cannot prove the implication."
 6. IF a dependent type argument is forwarded from an open dependent type parameter that has no Adhoc_Refinement_Constraint to a target parameter that has a Dependent_Argument_Refinement, THEN THE Type_Checker SHALL emit a diagnostic error of the form: "Cannot forward dependent parameter '{SourceName}' with no constraint to parameter '{TargetName}' with constraint '{TargetPredicate}' because the compiler cannot prove the implication."
-7. IF a type with a Dependent_Argument_Refinement is constructed with an expression that is not a Compile_Time_Constant and not a reference to an open dependent type parameter, THEN THE Type_Checker SHALL emit a diagnostic error indicating that dependent type arguments must be compile-time constants.
+7. WHEN a type with a Dependent_Argument_Refinement is constructed with a value known only when the program runs, THE Type_Checker SHALL prove the value against the refinement predicate where the type is written, under flow-sensitive-refinement-inference Requirement 1, as an argument is proven against a parameter predicate, and SHALL refuse the construction where the proof is not reached. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 4.1 and 4.3.)*
 
 ### Requirement 6: Compile-Time Enforcement of Parameter Refinement Constraints
 
@@ -200,7 +200,7 @@ These constraints are enforced entirely at compile time, following the same enfo
 #### Acceptance Criteria
 
 1. THE Emitter SHALL NOT emit runtime guard checks for parameter refinement constraints. Since all enforcement is compile-time (Requirement 6), no runtime validation code is needed.
-2. THE Emitter SHALL emit dependent argument refinement constraints as compile-time validation only — no runtime code is generated because dependent values are always known at compile time.
+2. THE Emitter SHALL emit dependent argument refinement constraints as compile-time validation only — no runtime code is generated. A dependent value known only when the program runs is proven against the constraint where the type is written, so no guard is emitted for it either. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 4.1 and 4.3.)*
 3. THE Emitter SHALL produce C# code that compiles without errors for all valid usages of Adhoc_Refinement_Constraints.
 4. WHEN a method has both generic constraints and parameter refinement constraints, THE Emitter SHALL emit the generic constraints as C# `where` clauses on the method signature. No runtime code is emitted for the parameter refinement constraints.
 5. THE generated C# method body for a method with Parameter_Refinements SHALL contain only the user-written statements — no injected guard code.

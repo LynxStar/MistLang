@@ -146,6 +146,7 @@ internal sealed class CSharpEmitterV2
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var carriedOperators = CarriedOperatorUses.Enter();
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
 
@@ -161,7 +162,6 @@ internal sealed class CSharpEmitterV2
             EmitDependentCarriers(outputDir, emittedFiles);
             EmitMonomorphs(outputDir, emittedFiles, closures);
             EmitVoidStandIn(outputDir, emittedFiles);
-            IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, emittedFiles, diagnostics);
         }
 
         var usings = UsingSelection.Of(programModel);
@@ -190,6 +190,7 @@ internal sealed class CSharpEmitterV2
             }
         }
 
+        IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, emittedFiles, diagnostics);
         RuntimeFiles.Emit(outputDir, emittedFiles);
         LocaleStartup.EmitFile(options, outputDir, emittedFiles);
 

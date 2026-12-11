@@ -136,6 +136,16 @@ internal sealed class SlotBases : IDisposable
         return current?.copied.Contains(local) == true || (Answered(local.Type) is { } based && IsCopied(based));
     }
 
+    /// <summary>
+    /// Whether a read of a local is a copy: the local is read as one, or a <c>??=</c> narrowed an optional of a
+    /// struct's closing the base answers, which holds the struct boxed as the base, a reference, rather than in a
+    /// Nullable whose Value would copy it.
+    /// </summary>
+    public static bool Copies(LocalReferenceExpression reference)
+    {
+        return Copies(reference.Local) || (reference.IsNarrowed && Answered(reference.Type) is { } based && IsCopied(based));
+    }
+
     public static bool Binds(LocalVariable local)
     {
         return current?.bound.Contains(local) == true;

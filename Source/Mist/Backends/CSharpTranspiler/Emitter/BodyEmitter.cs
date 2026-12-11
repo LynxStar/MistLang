@@ -1625,20 +1625,8 @@ internal static partial class BodyEmitter
                 writer.Append(LocalNames.Of(localRef.Local));
                 break;
 
-            case LocalReferenceExpression localRef when SlotBases.Copies(localRef.Local):
-                writer.Append(Copied(localRef));
-                break;
-
             case LocalReferenceExpression localRef:
-                writer.Append(LocalNames.Of(localRef.Local));
-
-                if(localRef.IsNarrowed
-                    && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
-                    && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(localRef.Type)))
-                {
-                    writer.Append(".Value");
-                }
-
+                writer.Append(LocalRead(localRef));
                 break;
 
             case ThisExpression:

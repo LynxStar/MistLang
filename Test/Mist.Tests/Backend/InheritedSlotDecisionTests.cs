@@ -34,6 +34,21 @@ public sealed class InheritedSlotDecisionTests
     }
 
     [Fact]
+    public void AnExtraDerivedSlotDoesNotDuplicateTheSlotPassedToTheBase()
+    {
+        var baseType = Struct("Base<>", "N");
+        var outer = Struct("Outer<,>", "M", "N");
+        var baseN = baseType.TypeParametersList[0];
+        var outerN = outer.TypeParametersList[1];
+        outer.BaseType = slots.Closed(baseType, outerN);
+        using var routes = SlotRoutes.Enter([baseN, .. outer.TypeParametersList]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(baseN, "__N", "__N", Written: false)], inherited);
+    }
+
+    [Fact]
     public void AChainOfThreePassingOneSlotDownCarriesItOnce()
     {
         var a = Struct("A<>", "N");

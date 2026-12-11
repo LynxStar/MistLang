@@ -352,6 +352,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.TypeSlotNotAllowedOnConcrete"] = "Type slots are only permitted on abstract types.",
         ["ProgramModelDiagnostics.DuplicateDefaultBlock"] = "Type 'arg0' declares more than one default block; only one is permitted per type.",
         ["ProgramModelDiagnostics.UnresolvedConstraintTarget"] = "The constraint clause references type parameter 'arg0', which is not declared on this type or method.",
+        ["ProgramModelDiagnostics.DuplicateRefinementConstraint"] = "Duplicate refinement constraint on 'arg0'. Combine predicates using 'and' in a single where clause.",
         ["ProgramModelDiagnostics.ConflictingConstraints"] = "Type parameter 'arg0' has conflicting constraints: 'arg1' and 'arg2' are mutually exclusive.",
         ["ProgramModelDiagnostics.DuplicateConstraint"] = "Type parameter 'arg0' has duplicate 'arg1' constraint; the redundant occurrence has no effect.",
         ["ProgramModelDiagnostics.ThisTierOnConstructor"] = "A 'with {tier}' clause is not valid on a constructor; constructors always produce an owned value.",

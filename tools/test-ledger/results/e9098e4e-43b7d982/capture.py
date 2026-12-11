@@ -17,6 +17,7 @@ label, variant, stratum, *extra = sys.argv[1:]
 scratch = REPO / 'TestResults' / 'MIST-2527' / label
 scratch.mkdir(parents=True, exist_ok=False)
 record_path = scratch / 'attempt.json'
+IDLE_SERVICES = {}
 env = dict(os.environ, PATH='/Users/lynxstar/.dotnet:' + os.environ['PATH'],
            DOTNET_USE_POLLING_FILE_WATCHER='1', MSBUILDDISABLENODEREUSE='1')
 env.pop('LEDGER_NO_BUILD', None)
@@ -30,6 +31,25 @@ def sha(path):
 def command(args):
     return subprocess.check_output(args, text=True).strip()
 
+def service_snapshot():
+    rows = []
+    for line in command(['ps', '-axo', 'pid=,ppid=,time=,command=']).splitlines():
+        parts = line.strip().split(None, 3)
+        if len(parts) == 4:
+            pid, parent, cpu, cmd = parts
+            rows.append(dict(pid=int(pid), parent=int(parent), cpu=cpu,
+                             msbuild_node='/nodemode:' in cmd and '/nodeReuse:true' in cmd))
+    children = {r['parent'] for r in rows}
+    return {r['pid']: r for r in rows if r['msbuild_node'] and r['parent'] == 1 and r['pid'] not in children}
+
+def qualify_services(stage):
+    first = service_snapshot()
+    time.sleep(1)
+    second = service_snapshot()
+    IDLE_SERVICES.clear()
+    IDLE_SERVICES.update({pid: row for pid, row in second.items() if pid in first and first[pid]['cpu'] == row['cpu']})
+    record.setdefault('service_checks', []).append(dict(stage=stage, first=list(first.values()), second=list(second.values()), excluded=list(IDLE_SERVICES.values())))
+
 def processes():
     rows = []
     for line in command(['ps', '-axo', 'pid=,ppid=,pcpu=,rss=,comm=']).splitlines():
@@ -42,7 +62,9 @@ def processes():
         if expanded == owned:
             break
         owned = expanded
-    return [list(p) for p in rows if p[0] not in owned and p[4] in ('dotnet', 'testhost', 'MSBuild', 'VBCSCompiler')]
+    services = service_snapshot()
+    return [list(p) for p in rows if p[0] not in owned and p[4] in ('dotnet', 'testhost', 'MSBuild')
+            and not (p[0] in IDLE_SERVICES and p[0] in services and IDLE_SERVICES[p[0]]['cpu'] == services[p[0]]['cpu'])]
 
 def save():
     record_path.write_text(json.dumps(record, indent=2) + '\n')
@@ -55,9 +77,9 @@ save()
 with open(record['lock'], 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     while True:
+        qualify_services('before')
         outside = processes()
-        # Compiler servers are recorded but are not independent build/test jobs.
-        jobs = [p for p in outside if p[4] != 'VBCSCompiler']
+        jobs = outside
         if not jobs:
             break
         record['busy'].append(dict(utc=now(), processes=outside))
@@ -70,7 +92,7 @@ with open(record['lock'], 'a') as lock:
                   dirty=command(['git', 'status', '--short']),
                   diff=command(['git', 'diff', 'HEAD', '--', 'Source', 'Test']),
                   load_before=os.getloadavg(), processes_before=outside,
-                  host=command(['uname', '-a']), sdk=command(['dotnet', '--version']) if False else command(['/Users/lynxstar/.dotnet/dotnet', '--version']))
+                  host=command(['uname', '-a']), sdk=command(['/Users/lynxstar/.dotnet/dotnet', '--version']))
     prep = scratch / 'preparation-build.log'
     record['preparation_started'] = now()
     with prep.open('w') as stream:
@@ -86,8 +108,9 @@ with open(record['lock'], 'a') as lock:
         sys.exit(1)
     record['binaries'] = {str(p): sha(p) for p in sorted(Path('Test').glob('*/bin/Debug/net10.0/*.dll'))}
     record['source_inputs'] = {str(p): sha(p) for p in sorted(Path('Source/Standard').rglob('*.mist'))}
+    qualify_services('after-preparation')
     record['processes_after_preparation'] = processes()
-    if any(p[4] != 'VBCSCompiler' for p in record['processes_after_preparation']):
+    if record['processes_after_preparation']:
         record.update(exit=75, exclusion='outside job after preparation')
         save()
         sys.exit(75)
@@ -119,7 +142,7 @@ with open(record['lock'], 'a') as lock:
     record['exclusion'] = 'warmup' if 'warm' in label else None
     if process.returncode:
         record['exclusion'] = 'failure; inspect retained ledger'
-    if any(p[4] != 'VBCSCompiler' for row in observations for p in row['processes']):
+    if any(row['processes'] for row in observations):
         record['exclusion'] = 'competing job during measurement'
     save()
     print(json.dumps({k: record[k] for k in ('label', 'exit', 'elapsed_seconds', 'exclusion', 'ledger')}), flush=True)

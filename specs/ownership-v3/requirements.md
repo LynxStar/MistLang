@@ -615,7 +615,7 @@ it, so that testing never consumes by accident.
    remain permitted. From a Lease of a tuple, each name SHALL be a Lease of its element, at a Tier
    no higher than the source's.
 6. The patterns of a `switch` expression's arms SHALL follow criteria 1 to 4. Mist has no `switch`
-   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the scrutinee SHALL be refused. A discard arm `_` MAY follow; it is the arm that runs when the guard fails. An arm whose pattern is not written `owned` does not move the scrutinee. Where its `when` guard fails, the arm does not run, the `switch` still holds the scrutinee, a temporary included, and a later arm MAY test or bind it. A temporary scrutinee ends with the pattern variable of the arm that runs (criterion 2), or at the end of the `switch` where that arm binds no name.
+   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the scrutinee SHALL be refused. A discard arm `_` MAY follow; it is the arm that runs when the guard fails. An arm whose pattern is not written `owned` does not move the scrutinee. Where its `when` guard fails, the arm does not run, the `switch` still holds the scrutinee, a temporary included, and a later arm MAY test or bind it. A temporary scrutinee ends with the pattern variable of the arm that runs (criterion 2), or, where that arm binds no name, no later than the end of the `switch`.
 
 ### Requirement 11: The .NET Boundary
 

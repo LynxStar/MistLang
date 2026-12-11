@@ -123,7 +123,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         if(node is SwitchExpression choice)
         {
             var resumes = ResumesTemporary(choice);
-            // Infallible guards and discard-only continuations keep their established release order.
+            // With no later binding arm to resume into, each binding arm owns the temporary and ends it itself.
             var implicitOwners = resumes || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
             foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope, implicitOwners, resumes)))
             {

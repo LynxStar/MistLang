@@ -31,10 +31,13 @@ internal sealed class LifetimeOwners
 
     private readonly LocalTiers locals;
 
-    private LifetimeOwners(LocalTiers locals)
+    private LifetimeOwners(LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
     {
         this.locals = locals;
+        Bindings = new PatternBindings(guardCanFail, type => OwnedTypes.IsOwnedValue(type, FlowGraphs.Shared.Clones), BindingHome);
     }
+
+    public PatternBindings Bindings { get; }
 
     public Dictionary<LocalVariable, LocalDeclarationStatement> Declarations { get; } = new(ReferenceEqualityComparer.Instance);
 
@@ -57,9 +60,9 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<Expression> Selections => selections;
 
-    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null)
+    public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null)
     {
-        var owners = new LifetimeOwners(tiers ?? LocalTiers.Current);
+        var owners = new LifetimeOwners(tiers ?? LocalTiers.Current, guardCanFail ?? (arm => FlowGraphs.Shared.GraphOf(root).GuardCanFail(arm)));
 
         if(method is not null && ReferenceEquals(method.Body, root))
         {
@@ -96,7 +99,7 @@ internal sealed class LifetimeOwners
 
         if(root is Expression expressed)
         {
-            foreach(var site in PatternBindings.OfRoot(expressed))
+            foreach(var site in owners.Bindings.OfRoot(expressed))
             {
                 owners.Bind(site);
             }
@@ -109,7 +112,7 @@ internal sealed class LifetimeOwners
                 owners.Declare(initializer, loop);
             }
 
-            foreach(var site in PatternBindings.Sites(node))
+            foreach(var site in owners.Bindings.Sites(node))
             {
                 owners.Bind(site);
             }
@@ -370,6 +373,11 @@ internal sealed class LifetimeOwners
         }
     }
 
+    private SwitchArm? BindingHome(Expression leaf)
+    {
+        return leaf is LocalReferenceExpression { Local: var local } ? homes.GetValueOrDefault(local) as SwitchArm : null;
+    }
+
     private void Bind(MovingPatternSite site)
     {
         var binding = site.Binding;
@@ -379,8 +387,13 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        var temporary = holder is null && !IsView(site.Scrutinee)
-            && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null);
+        if(site.ResumingSwitch && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        {
+            holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
+        }
+
+        var temporary = holder is null && (site.ResumingSwitch || (!IsView(site.Scrutinee)
+            && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
         if(holder is null && !temporary)
         {
             return;
@@ -397,7 +410,7 @@ internal sealed class LifetimeOwners
         }
 
         homes[binding] = site.Scope;
-        Patterns.Add(new PatternHandoff(site, holder, temporary));
+        Patterns.Add(new PatternHandoff(site, holder, temporary || (site.Test is SwitchArm && ReferenceEquals(holder, site.Scrutinee))));
     }
 
     public bool HomesAt(object node)

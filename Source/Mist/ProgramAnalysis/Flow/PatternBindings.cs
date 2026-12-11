@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -8,11 +9,15 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed record MovingPatternSite(Pattern Pattern, LocalVariable Binding, Expression Scrutinee, object Test, object Scope)
 {
     public object HolderScope { get; init; } = Scope;
+
+    public bool ResumingSwitch { get; init; }
+
+    public bool ResumesOnFailure { get; init; }
 }
 
-internal static class PatternBindings
+internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<IMistType, bool> ownedValue, Func<Expression, SwitchArm?> bindingHome)
 {
-    public static IEnumerable<MovingPatternSite> Sites(object scope)
+    public IEnumerable<MovingPatternSite> Sites(object scope)
     {
         return scope switch
         {
@@ -30,7 +35,7 @@ internal static class PatternBindings
         };
     }
 
-    public static IEnumerable<MovingPatternSite> OfRoot(Expression root)
+    public IEnumerable<MovingPatternSite> OfRoot(Expression root)
     {
         return Within(root, root);
     }
@@ -57,17 +62,23 @@ internal static class PatternBindings
         return written is NegatedPattern negated && !ReferenceEquals(written, matched) && !Inverted(negated.Operand, matched);
     }
 
-    private static IEnumerable<MovingPatternSite> OfLoop(ForStatement loop)
+    private IEnumerable<MovingPatternSite> OfLoop(ForStatement loop)
     {
         var condition = loop.Condition is { } test ? Within(test, loop) : [];
         return loop.Iterator is { } step ? condition.Concat(Within(step, step)) : condition;
     }
 
-    private static IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners)
+    private IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool resumes)
     {
-        if((implicitOwners ? Owning(arm.Pattern, scrutinee) : Moving(arm.Pattern)) is { Binding: { } binding } pattern)
+        var moving = Moving(arm.Pattern);
+        if((moving ?? (implicitOwners ? Binding(arm.Pattern, includeCatchAll: resumes) : null)) is { Binding: { } binding } pattern)
         {
-            yield return new MovingPatternSite(pattern, binding, scrutinee, arm, arm) { HolderScope = holderScope };
+            yield return new MovingPatternSite(pattern, binding, scrutinee, arm, arm)
+            {
+                HolderScope = holderScope,
+                ResumingSwitch = resumes,
+                ResumesOnFailure = resumes && moving is null && arm.Guard is not null,
+            };
         }
 
         if(arm.Guard is { } guard)
@@ -84,7 +95,7 @@ internal static class PatternBindings
         }
     }
 
-    private static IEnumerable<MovingPatternSite> Within(object node, object scope)
+    private IEnumerable<MovingPatternSite> Within(object node, object scope)
     {
         if(node is Statement or Pattern or SwitchArm or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
         {
@@ -102,7 +113,10 @@ internal static class PatternBindings
 
         if(node is SwitchExpression choice)
         {
-            foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope, !choice.Arms.Any(candidate => Moving(candidate.Pattern) is not null))))
+            var resumes = ResumesTemporary(choice);
+            // Infallible guards and discard-only continuations keep their established release order.
+            var implicitOwners = resumes || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
+            foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope, implicitOwners, resumes)))
             {
                 yield return site;
             }
@@ -120,6 +134,40 @@ internal static class PatternBindings
             && EndedValues.IsTemporary(Operands.Unwrapped(scrutinee));
     }
 
+    internal bool HoldsScrutinee(SwitchExpression choice)
+    {
+        return Temporary(choice.Scrutinee) || ResumesTemporary(choice);
+    }
+
+    internal bool ResumesTemporary(SwitchExpression choice)
+    {
+        if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))
+        {
+            return false;
+        }
+
+        var laterTest = false;
+        foreach(var arm in choice.Arms.Reverse())
+        {
+            if(laterTest && arm.Guard is not null && Moving(arm.Pattern) is null
+                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type)
+                && guardCanFail(arm))
+            {
+                return SelectsTemporary(choice.Scrutinee);
+            }
+
+            laterTest |= arm.Pattern is not CatchAllPattern { Binding: null };
+        }
+
+        return false;
+    }
+
+    private bool SelectsTemporary(Expression scrutinee)
+    {
+        return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type)
+            || (bindingHome(leaf) is { } home && BodyWalker.DescendantsAndSelf(scrutinee).Any(node => ReferenceEquals(node, home))));
+    }
+
     internal static bool HasOwner(Pattern pattern, Expression scrutinee)
     {
         return Owning(pattern, scrutinee)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
@@ -130,13 +178,14 @@ internal static class PatternBindings
         return Moving(pattern) ?? (Temporary(scrutinee) ? Binding(pattern) : null);
     }
 
-    private static Pattern? Binding(Pattern pattern)
+    private static Pattern? Binding(Pattern pattern, bool includeCatchAll = false)
     {
         return pattern switch
         {
             TypeTestPattern { Binding: not null } => pattern,
-            NegatedPattern negated => Binding(negated.Operand),
-            ConjunctionPattern conjunction => conjunction.Operands.Select(Binding).FirstOrDefault(found => found is not null),
+            CatchAllPattern { Binding: not null } when includeCatchAll => pattern,
+            NegatedPattern negated => Binding(negated.Operand, includeCatchAll),
+            ConjunctionPattern conjunction => conjunction.Operands.Select(operand => Binding(operand, includeCatchAll)).FirstOrDefault(found => found is not null),
             _ => null,
         };
     }

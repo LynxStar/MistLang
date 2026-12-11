@@ -17,6 +17,7 @@ internal sealed partial class FlowGraphBuilder
     private readonly List<FlowBlock> blocks = [];
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
     private readonly List<FlowLoop> loops = [];
+    private readonly HashSet<SwitchArm> fallibleGuards = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<(FlowBlock Exit, int Depth)> breakTargets = new();
     private readonly Stack<FlowStep> scopes = new();
     private readonly FlowBlock exit;
@@ -53,7 +54,7 @@ internal sealed partial class FlowGraphBuilder
 
         end.Successors.Add(builder.exit);
 
-        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested);
+        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested) { FallibleGuards = builder.fallibleGuards };
     }
 
     private FlowBlock Statement(Statement statement, FlowBlock current)
@@ -486,11 +487,16 @@ internal sealed partial class FlowGraphBuilder
                         if(arm.Guard is { } guard)
                         {
                             var (held, failed) = Tested(guard, matched);
+                            if(Reachable(matched, failed))
+                            {
+                                _ = fallibleGuards.Add(arm);
+                            }
+
                             matched = held;
                             unmatched = Join(unmatched, failed);
                         }
 
-                        unmatched.Steps.Add(End(arm));
+                        unmatched.Steps.Add(End(arm) with { Holds = false });
                         matched = Expression(arm.Result, matched);
                         matched.Steps.Add(scopes.Pop());
                         exits.Add(matched);
@@ -620,6 +626,30 @@ internal sealed partial class FlowGraphBuilder
     private static FlowStep Evaluate(object node)
     {
         return new FlowStep(FlowStepKind.Evaluate, node);
+    }
+
+    private static bool Reachable(FlowBlock from, FlowBlock to)
+    {
+        var seen = new HashSet<FlowBlock>();
+        var pending = new Stack<FlowBlock>();
+        pending.Push(from);
+        while(pending.TryPop(out var block))
+        {
+            if(ReferenceEquals(block, to))
+            {
+                return true;
+            }
+
+            if(seen.Add(block))
+            {
+                foreach(var successor in block.Successors)
+                {
+                    pending.Push(successor);
+                }
+            }
+        }
+
+        return false;
     }
 
     private FlowBlock NewBlock()

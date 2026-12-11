@@ -107,14 +107,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null)
     {
         var held = tiers ?? LocalTiers.Current;
-        var owners = LifetimeOwners.Of(root, method, holder, held);
+        var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(node);
-            if(node is SwitchExpression choice && PatternBindings.Temporary(choice.Scrutinee))
+            if(node is SwitchExpression choice && owners.Bindings.HoldsScrutinee(choice))
             {
                 plan.HoldSwitch(choice);
             }
@@ -184,6 +184,13 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var held = state.GetValueOrDefault(handoff.Holder, Holding.Owned);
             return state.SetItem(handoff.Holder, Holding.Unowned).SetItem(handoff.Site.Binding, held);
+        }
+
+        if(step is { Kind: FlowStepKind.End, Node: SwitchArm skipped, Holds: false }
+            && plan.Taken(skipped) is { Site.ResumesOnFailure: true } resumed
+            && state.TryGetValue(resumed.Site.Binding, out var remaining))
+        {
+            state = state.SetItem(resumed.Holder, state.GetValueOrDefault(resumed.Holder) | remaining);
         }
 
         switch(step)

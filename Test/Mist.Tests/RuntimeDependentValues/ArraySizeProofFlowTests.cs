@@ -1,0 +1,102 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+/// <summary>
+/// A <c>uint</c>, <c>long</c> or <c>ulong</c> size, which the length's domain does not widen from, judged against the
+/// length's contract inside the domain's range through the refinement analyzer over hand-built bodies: a creation's
+/// size and an <c>int[m]</c> written in a declaration, refused where nothing proves it and admitted under a guard.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class ArraySizeProofFlowTests
+{
+    private readonly HandBuiltSlots slots = new();
+
+    public ArraySizeProofFlowTests()
+    {
+        slots.Array.TypeParametersList[1].Domain = slots.ZeroOrPositive;
+    }
+
+    private IReadOnlyList<Diagnostic> Analyze(params Statement[] statements)
+    {
+        return slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(statements));
+    }
+
+    private LocalDeclarationStatement Created(LocalVariable size)
+    {
+        var creation = slots.Create(slots.Capture(size));
+        return new LocalDeclarationStatement(new LocalVariable("a", creation.Type), creation);
+    }
+
+    private LocalDeclarationStatement Written(LocalVariable size)
+    {
+        var written = slots.Capture(size);
+        var creation = slots.Create(slots.Capture(size));
+        return HandBuiltSlots.Declare(new LocalVariable("x", slots.ArrayOf(written.Value)), creation, written);
+    }
+
+    private IfStatement Between(LocalVariable size, long low, long high, Statement guarded)
+    {
+        var value = HandBuiltRefinements.Read(size);
+        return HandBuiltRefinements.If(
+            slots.Refinements.And(
+                slots.Refinements.Binary(value, BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(low)),
+                slots.Refinements.Binary(HandBuiltRefinements.Read(size), BinaryOperatorKind.LessThanOrEqual, slots.Refinements.Literal(high))),
+            guarded);
+    }
+
+    private LocalVariable Size(string type)
+    {
+        return new LocalVariable("n", slots.Refinements.Built.Type(type));
+    }
+
+    [Theory]
+    [InlineData("Int64", "(fails when n <= -1)")]
+    [InlineData("UInt32", "(fails when n >= 2147483648)")]
+    [InlineData("UInt64", "(fails when n >= 2147483648)")]
+    public void ACreationSizedByAnUnprovenWideValueIsRefusedAsAnIntSizeIs(string type, string failing)
+    {
+        var refused = Assert.Single(Analyze(Created(Size(type))));
+
+        Assert.Equal("MIST0272", refused.Number.Value);
+        Assert.Contains("to 'ZeroOrPositiveInt' without proving its refinement '>= 0 and <= 2147483647' " + failing, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Int64")]
+    [InlineData("UInt32")]
+    [InlineData("UInt64")]
+    public void ACreationSizedByAWideValueAGuardBoundsIsAdmitted(string type)
+    {
+        var size = Size(type);
+
+        Assert.Empty(Analyze(Between(size, 0, 100, Created(size))));
+    }
+
+    [Fact]
+    public void ALongProvenOnlyNonNegativeIsRefusedAboveTheDomainsRange()
+    {
+        var size = Size("Int64");
+        var guarded = HandBuiltRefinements.If(
+            slots.Refinements.Binary(HandBuiltRefinements.Read(size), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(0L)), Created(size));
+
+        var refused = Assert.Single(Analyze(guarded));
+
+        Assert.Equal("MIST0272", refused.Number.Value);
+        Assert.Contains("(fails when n >= 2147483648)", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWrittenLengthSizedByALongIsJudgedByValueAtTheTypeAndTheCreation()
+    {
+        var size = Size("Int64");
+
+        Assert.Equal(["MIST0272", "MIST0272"], Analyze(Written(size)).Select(diagnostic => diagnostic.Number.Value));
+        Assert.Empty(Analyze(Between(size, 0, 100, Written(size))));
+    }
+}

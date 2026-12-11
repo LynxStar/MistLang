@@ -86,6 +86,11 @@ internal static class UnionEntry
                 parts[i] = nested;
                 entered = true;
             }
+            else if(BodyEmitter.EnteringBase(elements[i], slots[i]) is var (opening, closing))
+            {
+                parts[i] = $"{opening}{read}{closing}";
+                entered = true;
+            }
             else
             {
                 parts[i] = read;
@@ -106,7 +111,23 @@ internal static class UnionEntry
     private static bool Enters(Expression value, IMistType slot)
     {
         return Factory(value.Type, slot) is not null
+            || BodyEmitter.EnteringBase(value.Type, slot) is not null
             || (value is TupleLiteralExpression literal ? Elements(slot, literal) is not null : Decomposed(value.Type, slot, "") is not null);
+    }
+
+    public static (IMistType Constituent, string Entry)? Arm(IMistType from, IMistType? slot)
+    {
+        if(slot is null
+            || Carrier(slot) is not { } union
+            || Carrier(from) is not null
+            || Entered(TypeNameEmitter.Closed(from), union) is not { } constituent)
+        {
+            return null;
+        }
+
+        return (constituent, NeedsFactory(union, constituent)
+            ? $"{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}"
+            : $"({TypeNameEmitter.Emit(slot)})");
     }
 
     public static bool NeedsFactory(UnionType union, IMistType constituent)

@@ -25,6 +25,7 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
+            TypeTestPattern or PropertyPattern when BodyEmitter.TestsAncestor(pattern) => true,
             RegexPattern => true,
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType) => true,

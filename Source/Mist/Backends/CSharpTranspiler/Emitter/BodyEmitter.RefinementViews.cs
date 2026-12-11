@@ -105,7 +105,7 @@ internal static partial class BodyEmitter
 
         for(var i = 0; hoisted is not null && i < conjunction.Operands.Count - 1 && at < 0; i++)
         {
-            if(conjunction.Operands[i] is TypeTestPattern { Refinement: null } test && Viewing(test.NarrowedType, patternSubject) is { } viewed && !Held(patternSubject, viewed))
+            if(conjunction.Operands[i] is TypeTestPattern { Refinement: null } test && !TestsAncestor(test) && Viewing(test.NarrowedType, patternSubject) is { } viewed && !Held(patternSubject, viewed))
             {
                 (at, closing) = (i, viewed);
             }

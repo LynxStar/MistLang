@@ -25,6 +25,7 @@ public sealed class SlotRouteDecisionTests
     private readonly ClassType matrix;
     private readonly ClassType buffer;
     private readonly ClassType fixedBox;
+    private readonly ClassType list;
     private readonly Method len;
 
     public SlotRouteDecisionTests()
@@ -33,6 +34,8 @@ public sealed class SlotRouteDecisionTests
         wrapper = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wrapper<>"), "N", slots.Int);
         buffer = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Buffer<>"), "N", slots.Int);
         fixedBox = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Fixed<>"), "K", slots.Int);
+        list = HandBuiltModel.Class("List<>");
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
         matrix = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Matrix<,>"), "Rows", slots.Int);
         matrix.TypeParametersList.Add(new TypeParameter("Cols", 1, matrix.Scope, matrix) { IsDependent = true, Domain = (MistType)slots.Int });
         var n = new TypeParameter("N", 0, new Scope(null), null) { IsDependent = true, Domain = (MistType)slots.Int };
@@ -113,6 +116,36 @@ public sealed class SlotRouteDecisionTests
         Assert.Equal(ring.TypeParametersList, SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), optional, null)));
         Assert.Empty(SlotRoutes.Unspelled(new TypeTestPattern(HandBuiltModel.Node(), known, null)));
         Assert.Empty(SlotRoutes.Unspelled(HandBuiltRefinements.Local(partly, "p")));
+    }
+
+    [Fact]
+    public void ACreationNamingAnAbstractClosingRoutesItsUnknownSlot()
+    {
+        var shape = HandBuiltSlots.Generic(new AbstractType("IShape<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var type = slots.Closed(list, slots.Closed(shape, UnknownType.Instance));
+
+        Assert.Equal(shape.TypeParametersList, SlotRoutes.Unspelled(new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACreationNamingATupleRoutesItsClosingOnlyWhenTheSlotHoldsUnknown(bool unknown)
+    {
+        var closing = slots.Closed(ring, unknown ? UnknownType.Instance : slots.Literal(4));
+        var tuple = new NamedTupleType(new TupleType([closing, slots.Int]), ["tag", "id"]);
+        var type = slots.Closed(list, tuple);
+
+        Assert.Equal(unknown ? ring.TypeParametersList : [], SlotRoutes.Unspelled(new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
+    }
+
+    [Fact]
+    public void ACreationNamingAFunctionTypeRoutesClosingsInItsParameterAndResult()
+    {
+        var function = new FunctionType([slots.Closed(ring, UnknownType.Instance)], slots.Closed(buffer, UnknownType.Instance));
+        var type = slots.Closed(list, function);
+
+        Assert.Equal([ring.TypeParametersList[0], buffer.TypeParametersList[0]], SlotRoutes.Unspelled(new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
     }
 
     [Fact]

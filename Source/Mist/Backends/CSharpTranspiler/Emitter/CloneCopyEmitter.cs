@@ -93,7 +93,7 @@ internal static class CloneCopyEmitter
     private static string Call(ConcreteType clone, Slot slot, string variable)
     {
         var accessor = slot.Owner is ConstructedType { TypeArguments: var arguments } && !IsFlat(clone, slot.Definition)
-            ? $"{Holder(clone, slot.Definition)}<{string.Join(", ", arguments.Select(TypeNameEmitter.Emit))}>.__{Sanitized(slot.Storage)}"
+            ? $"{Holder(clone, slot.Definition)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(slot.Definition, ordinal, argument)))}>.__{Sanitized(slot.Storage)}"
             : AccessorName(slot);
 
         return slot.Definition is StructType

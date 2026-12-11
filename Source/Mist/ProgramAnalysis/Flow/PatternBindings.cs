@@ -71,7 +71,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     private IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool resumes)
     {
         var moving = Moving(arm.Pattern);
-        if((moving ?? (implicitOwners ? Binding(arm.Pattern, includeCatchAll: resumes) : null)) is { Binding: { } binding } pattern)
+        var pattern = moving ?? (implicitOwners ? Binding(arm.Pattern, includeCatchAll: resumes) : null)
+            ?? UntrackedOwner(arm.Pattern, scrutinee);
+        if(pattern is { Binding: { } binding })
         {
             yield return new MovingPatternSite(pattern, binding, scrutinee, arm, arm)
             {
@@ -93,6 +95,13 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         {
             yield return site;
         }
+    }
+
+    private Pattern? UntrackedOwner(Pattern pattern, Expression scrutinee)
+    {
+        return Binding(pattern, includeCatchAll: true) is { Binding: { } binding } bound
+            && !LocalLifetimes.IsTracked(binding.Type) && ownedValue(binding.Type) && SelectsTemporary(scrutinee)
+            ? bound : null;
     }
 
     private IEnumerable<MovingPatternSite> Within(object node, object scope)
@@ -150,7 +159,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         foreach(var arm in choice.Arms.Reverse())
         {
             if(laterTest && arm.Guard is not null && Moving(arm.Pattern) is null
-                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type)
+                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding
+                && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
                 && guardCanFail(arm))
             {
                 return SelectsTemporary(choice.Scrutinee);

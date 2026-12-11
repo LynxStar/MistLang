@@ -51,4 +51,24 @@ public sealed class TemporarySwitchCustodyDecisionTests
         Assert.Equal(expected, new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
         Assert.False(new PatternBindings(_ => false, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGuardedBindingWithoutADropResumesOnlyIfItIsOwned(bool owned)
+    {
+        var other = f.Box;
+        var union = new UnionType([f.Token, other]);
+        var make = new Method("MakeUnion", union, [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var scrutinee = f.Selected("switch", f.Call(make), f.Call(make));
+        var first = new TypeTestPattern(HandBuiltModel.Node(), other, f.Local("first", other));
+        var last = new TypeTestPattern(HandBuiltModel.Node(), f.Token, f.Local("last"));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+        [
+            new SwitchArm(HandBuiltModel.Node(), first, f.Condition(), HandBuiltModel.Literal(f.Int32, 1)),
+            new SwitchArm(HandBuiltModel.Node(), last, null, HandBuiltModel.Literal(f.Int32, 2)),
+        ], f.Int32);
+
+        Assert.Equal(owned, new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token) || (owned && ReferenceEquals(type, other)), _ => null).ResumesTemporary(choice));
+    }
 }

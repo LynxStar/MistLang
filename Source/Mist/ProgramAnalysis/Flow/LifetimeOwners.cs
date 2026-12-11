@@ -21,6 +21,7 @@ namespace Mist.ProgramAnalysis.Flow;
 internal sealed class LifetimeOwners
 {
     private readonly Dictionary<object, object> homes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, SwitchArm> untrackedBindings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, object> aliases = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> references = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> elements = new(ReferenceEqualityComparer.Instance);
@@ -127,10 +128,18 @@ internal sealed class LifetimeOwners
                     owners.Alias(test.Pattern, tested);
                     break;
 
-                case SwitchExpression choice when owners.OwnerOf(choice.Scrutinee) is { } chosen:
-                    foreach(var arm in choice.Arms)
+                case SwitchExpression choice:
+                    if(owners.Bindings.ResumesTemporary(choice))
                     {
-                        owners.Alias(arm.Pattern, chosen);
+                        owners.TransferSelection(choice.Scrutinee);
+                    }
+
+                    if(owners.OwnerOf(choice.Scrutinee) is { } chosen)
+                    {
+                        foreach(var arm in choice.Arms)
+                        {
+                            owners.Alias(arm.Pattern, chosen);
+                        }
                     }
 
                     break;
@@ -375,14 +384,26 @@ internal sealed class LifetimeOwners
 
     private SwitchArm? BindingHome(Expression leaf)
     {
-        return leaf is LocalReferenceExpression { Local: var local } ? homes.GetValueOrDefault(local) as SwitchArm : null;
+        return leaf is LocalReferenceExpression { Local: var local }
+            ? homes.GetValueOrDefault(local) as SwitchArm ?? untrackedBindings.GetValueOrDefault(local)
+            : null;
     }
 
     private void Bind(MovingPatternSite site)
     {
         var binding = site.Binding;
-        if(binding.IsFailed || !LocalLifetimes.IsTracked(binding.Type))
+        if(binding.IsFailed)
         {
+            return;
+        }
+
+        if(!LocalLifetimes.IsTracked(binding.Type))
+        {
+            if(site.Test is SwitchArm arm && OwnedTypes.IsOwnedValue(binding.Type, FlowGraphs.Shared.Clones))
+            {
+                untrackedBindings[binding] = arm;
+            }
+
             return;
         }
 
@@ -403,14 +424,19 @@ internal sealed class LifetimeOwners
         if(temporary)
         {
             _ = homes.TryAdd(holder, site.HolderScope);
-            foreach(var leaf in Operands.Selected(site.Scrutinee).Where(leaf => OwnerOf(leaf) is not null))
-            {
-                _ = selections.Add(leaf);
-            }
+            TransferSelection(site.Scrutinee);
         }
 
         homes[binding] = site.Scope;
         Patterns.Add(new PatternHandoff(site, holder, temporary || (site.Test is SwitchArm && ReferenceEquals(holder, site.Scrutinee))));
+    }
+
+    private void TransferSelection(Expression scrutinee)
+    {
+        foreach(var leaf in Operands.Selected(scrutinee).Where(leaf => OwnerOf(leaf) is not null))
+        {
+            _ = selections.Add(leaf);
+        }
     }
 
     public bool HomesAt(object node)

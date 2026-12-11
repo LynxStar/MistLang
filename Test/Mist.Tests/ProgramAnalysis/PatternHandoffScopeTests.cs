@@ -88,6 +88,78 @@ public sealed class PatternHandoffScopeTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedUnionKeepsItsReleaseObligationAcrossAnUntrackedOwnedGuard(bool discard)
+    {
+        var other = f.Box;
+        other.Modifiers = new MemberModifiers { IsOwned = true };
+        var union = new UnionType([f.Token, other]);
+        var make = new Method("MakeUnion", union, [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var scrutinee = f.Selected("switch", f.Call(make), f.Call(make));
+        var first = f.Local("first", other);
+        var second = f.Local("second", other);
+        var last = f.Local("last");
+        var firstArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), other, first), f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var secondArm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), other, second), null, HandBuiltModel.Literal(f.Int32, 2));
+        Pattern lastPattern = discard ? new CatchAllPattern(HandBuiltModel.Node(), union, null) : new TypeTestPattern(HandBuiltModel.Node(), f.Token, last);
+        var lastArm = new SwitchArm(HandBuiltModel.Node(), lastPattern, null, HandBuiltModel.Literal(f.Int32, 3));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [firstArm, secondArm, lastArm], f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+
+        Assert.True(plan.HoldsScrutinee(choice));
+        Assert.Null(plan.Taken(firstArm));
+        Assert.Null(plan.Taken(secondArm));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(first));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(second));
+        if(discard)
+        {
+            Assert.Null(plan.Taken(lastArm));
+        }
+        else
+        {
+            var handoff = Assert.Single(plan.Bound(lastArm));
+            Assert.Same(scrutinee, handoff.Holder);
+            Assert.True(handoff.Temporary);
+            Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(last));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedOwnedUnionTransfersTheTrackedBindingEvenWithAnUntrackedAlternative(bool discard)
+    {
+        var other = f.Box;
+        other.Modifiers = new MemberModifiers { IsOwned = true };
+        var union = new UnionType([f.Token, other]);
+        var make = new Method("MakeUnion", union, [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var otherHeld = f.Local("otherHeld", other);
+        var tokenHeld = f.Local("tokenHeld");
+        var inner = new SwitchExpression(HandBuiltModel.Node(), f.Call(make),
+        [
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), other, otherHeld), null, Ref(otherHeld)),
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, tokenHeld), null, Ref(tokenHeld)),
+        ], union);
+        var last = f.Local("last");
+        Pattern lastPattern = discard ? new CatchAllPattern(HandBuiltModel.Node(), union, null) : new TypeTestPattern(HandBuiltModel.Node(), f.Token, last);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), inner,
+        [
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), other, f.Local("first", other)), f.Condition(), HandBuiltModel.Literal(f.Int32, 1)),
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), other, f.Local("second", other)), null, HandBuiltModel.Literal(f.Int32, 2)),
+            new SwitchArm(HandBuiltModel.Node(), lastPattern, null, HandBuiltModel.Literal(f.Int32, 3)),
+        ], f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+
+        Assert.True(plan.HoldsScrutinee(choice));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(otherHeld));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(tokenHeld));
+        Assert.Equal(discard ? LifetimeRelease.None : LifetimeRelease.Guarded, plan.ReleaseOf(last));
+    }
+
     [Fact]
     public void ASwitchResultThatNamesItsOwnBindingTransfersTheValueToTheOuterSwitch()
     {

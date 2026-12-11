@@ -30,8 +30,7 @@ public sealed class IntrinsicSupplyTests(StandardIntrinsicFixture fixture) : ICl
         StandardDeclarationEmissionTests.AssertCarries(carrier, "extension(int @this)");
         StandardDeclarationEmissionTests.AssertCarries(carrier, "public bool IsEven()");
         StandardDeclarationEmissionTests.AssertCarries(carrier, "return @this % 2 == 0;");
-
-        StandardDeclarationEmissionTests.AssertCarries(carrier, "Int32_op_Addition(Standard.Result<int, Standard.DivisionError> a, int b)");
+        Assert.DoesNotContain("_op_", carrier, StringComparison.Ordinal);
     }
 
     [Fact]

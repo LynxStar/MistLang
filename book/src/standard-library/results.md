@@ -77,9 +77,10 @@ a check of a property or call does not prove a later evaluation.
 
 Standard declares arithmetic composition for all numeric types in Result/value,
 value/Result and Result/Result arrangements. Native integer and decimal error
-channels retain their types. Concrete overloads provide `Result<T, Error>` for shared Error contracts and
-Standard CLR exception adaptation. Generic overloads retain the input error
-domain or an explicit union of domains, adding a native numeric error when needed.
+channels retain their types. Generic overloads retain the input error domain exactly, or an explicit union
+of two domains, adding a native numeric error only when the operation can fail: `Result<int, System.Exception> + int`
+stays `Result<int, System.Exception>`. Where the operation can fail (integer `/` and `%`, decimal arithmetic),
+operands already in `Result<T, Error>` stay in that shared Error contract.
 Different error destinations can be mapped explicitly through inspection. These declarations preserve one Result layer, evaluate both
 operands before entering the operator, and select the left failure when both fail.
 A final grouped postfix `!` propagates from the caller; operators themselves do

@@ -1382,6 +1382,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
+                    using var element = LocatingElement(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 
@@ -1423,7 +1424,7 @@ internal static partial class BodyEmitter
                     EmitExpression(elementAccess.Index, writer, diagnostics);
                 }
 
-                writer.Append("]");
+                writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");
                 break;
 
             case RangeExpression range:
@@ -1790,10 +1791,18 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(name)}: ");
             }
 
-            EmitEntering(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
+            EmitEntering(tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i), writer, diagnostics);
         }
 
         writer.Append(")");
+    }
+
+    // An element typed by the tuple it initializes (TupleLiteralSlots) enters that element type, as its own initializer would.
+    private static IMistType? Retyped(TupleLiteralExpression tupleLiteral, int i)
+    {
+        return tupleLiteral.Type is ITupleType { ElementTypes: var elements } && !ReferenceEquals(tupleLiteral.Elements[i].Type, elements[i])
+            ? elements[i]
+            : null;
     }
 
     private static void EmitIsPattern(

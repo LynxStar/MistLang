@@ -152,6 +152,78 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void AValueEntersAnAncestorsAnsweredClosingThroughObjectOrByTheStructConversionAndAKnownClassNeedsNeither()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var wide = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<,>"), "M", slots.Int);
+        wide.TypeParametersList.Add(new TypeParameter("K", 1, wide.Scope, wide) { IsDependent = true, Domain = (MistType)slots.Int });
+        wide.BaseType = slots.Closed(pair, wide.TypeParametersList[0], wide.TypeParametersList[1]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownPair = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+
+        using(SlotBases.Enter([tag, sub, pair, wide], []))
+        {
+            var sliced = SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag);
+            Assert.Equal("ǀTo_ProbeǀTagǀ1", sliced?.Slicer);
+            Assert.Null(sliced?.Ancestor);
+            Assert.Equal(["ǀTo_ProbeǀTagǀ1"], SlotBases.Sliced(sub).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), unknownTag)?.Ancestor?.FullyQualifiedName);
+
+            var cast = SlotBases.Converting(slots.Closed(wide, UnknownType.Instance, slots.Literal(2)), unknownPair);
+            Assert.Equal(unknownPair.FullyQualifiedName, cast?.Target.FullyQualifiedName);
+            Assert.Null(cast?.Slicer);
+            Assert.Null(cast?.Ancestor);
+            Assert.Null(SlotBases.Converting(slots.Closed(wide, slots.Literal(1), slots.Literal(2)), unknownPair));
+            Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), slots.Closed(sub, UnknownType.Instance)));
+        }
+
+        using(SlotBases.Enter([sub], []))
+        {
+            Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag));
+            Assert.Empty(SlotBases.Sliced(sub));
+        }
+    }
+
+    [Fact]
+    public void AncestorsOfOneNameInDifferentNamespacesTakeDistinctStructConversions()
+    {
+        var first = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NA", new Scope(null), null, null), "N", slots.Int);
+        var second = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NB.Inner", new Scope(null), null, null), "N", slots.Int);
+        second.BaseType = slots.Closed(first, second.TypeParametersList[0]);
+        var most = (StructType)HandBuiltSlots.Generic(new StructType("C<>", "", new Scope(null), null, null), "N", slots.Int);
+        most.BaseType = slots.Closed(second, most.TypeParametersList[0]);
+
+        using(SlotBases.Enter([first, second, most], []))
+        {
+            Assert.Equal(["ǀTo_NAǀSǀ1", "ǀTo_NBǀInnerǀSǀ1"], SlotBases.Sliced(most).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal("ǀTo_NAǀSǀ1", SlotBases.Converting(slots.Closed(most, UnknownType.Instance), slots.Closed(first, UnknownType.Instance))?.Slicer);
+            Assert.Equal("ǀTo_NBǀInnerǀSǀ1", SlotBases.Converting(slots.Closed(most, UnknownType.Instance), slots.Closed(second, UnknownType.Instance))?.Slicer);
+            Assert.Equal("ǀTo_Cǀ1", SlotBases.Slicer(most));
+        }
+    }
+
+    [Fact]
+    public void DeclarationsOfOneNameAndDifferentAritiesTakeDistinctBasesAndStructConversions()
+    {
+        var one = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "N", new Scope(null), null, null), "A", slots.Int);
+        var two = (StructType)HandBuiltSlots.Generic(new StructType("S<,>", "N", new Scope(null), null, null), "A", slots.Int);
+        two.TypeParametersList.Add(new TypeParameter("B", 1, two.Scope, two) { IsDependent = true, Domain = (MistType)slots.Int });
+        two.BaseType = slots.Closed(one, two.TypeParametersList[0]);
+        var most = (StructType)HandBuiltSlots.Generic(new StructType("C<>", "N", new Scope(null), null, null), "A", slots.Int);
+        most.BaseType = slots.Closed(two, most.TypeParametersList[0], most.TypeParametersList[0]);
+
+        using(SlotBases.Enter([one, two, most], []))
+        {
+            Assert.Equal("Sǀ1ǀAny", SlotBases.Declared(one));
+            Assert.Equal("Sǀ2ǀAny", SlotBases.Declared(two));
+            Assert.Equal("N.Sǀ2ǀAny", SlotBases.Spelled(slots.Closed(two, UnknownType.Instance, UnknownType.Instance)));
+            Assert.Equal(["ǀTo_NǀSǀ1", "ǀTo_NǀSǀ2"], SlotBases.Sliced(most).Select(ancestor => SlotBases.Slicer(ancestor.Definition)));
+            Assert.Equal("ǀTo_NǀSǀ2", SlotBases.Converting(slots.Closed(most, UnknownType.Instance), slots.Closed(two, UnknownType.Instance, UnknownType.Instance))?.Slicer);
+        }
+    }
+
+    [Fact]
     public void OnlyAStructsBindingIsACopy()
     {
         Assert.True(SlotBases.IsCopied(slots.Closed(tag, UnknownType.Instance)));
@@ -209,12 +281,12 @@ public sealed class SlotBaseDecisionTests
         using(SlotBases.Enter([tag], [], forwarded: forwarded))
         {
             Assert.Equal(6, SlotBases.Forwards(tag).Count);
-            Assert.Equal("__Ref_Id", SlotBases.Forwarder(tag, id));
-            Assert.Equal("__Field_Held", SlotBases.Forwarder(tag, held));
-            Assert.Equal("__Prop_Count", SlotBases.Forwarder(tag, count));
-            Assert.Equal("__Call_Get", SlotBases.Forwarder(tag, get));
-            Assert.Equal("__Call_Put_4", SlotBases.Forwarder(tag, putInt));
-            Assert.Equal("__Call_Put_5", SlotBases.Forwarder(tag, putText));
+            Assert.Equal("ǀRef_Id", SlotBases.Forwarder(tag, id));
+            Assert.Equal("ǀField_Held", SlotBases.Forwarder(tag, held));
+            Assert.Equal("ǀProp_Count", SlotBases.Forwarder(tag, count));
+            Assert.Equal("ǀCall_Get", SlotBases.Forwarder(tag, get));
+            Assert.Equal("ǀCall_Put_4", SlotBases.Forwarder(tag, putInt));
+            Assert.Equal("ǀCall_Put_5", SlotBases.Forwarder(tag, putText));
         }
 
         using(SlotBases.Enter([], [], forwarded: forwarded))
@@ -299,5 +371,23 @@ public sealed class SlotBaseDecisionTests
         Assert.Equal([closing], SlotBases.Named(cast));
         Assert.Equal(closing.FullyQualifiedName, Assert.Single(SlotBases.Named(read)).FullyQualifiedName);
         Assert.Empty(SlotBases.Named(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], [])));
+    }
+
+    [Fact]
+    public void APlaceTypedWithAClosingHoldingUnknownNamesItUnlessItsDeclarationIsValueRoutedOrTheClosingIsNested()
+    {
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var place = HandBuiltRefinements.Local(unknown, "t");
+
+        Assert.Same(unknown, SlotBases.Placed(place));
+        Assert.Null(SlotBases.Placed(HandBuiltRefinements.Local(slots.Closed(tag, slots.Literal(3)), "three")));
+        Assert.Null(SlotBases.Placed(HandBuiltRefinements.Local(slots.Closed(slots.Array, unknown, unknownValue), "ts")));
+        Assert.Null(SlotBases.Placed(new TypeTestPattern(HandBuiltModel.Node(), unknown, null)));
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            Assert.Null(SlotBases.Placed(place));
+        }
     }
 }

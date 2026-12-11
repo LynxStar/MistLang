@@ -74,7 +74,7 @@ internal static class ErasedShape
         return Unwrapped(type) switch
         {
             ConstructedType constructed when LengthErasure.IsLengthIndexed(constructed) =>
-                Subpattern(constructed.TypeArguments[0]) is null
+                Subpattern(constructed.TypeArguments[0]) is null && !RuntimeLength(constructed.TypeArguments[0])
                     ? UnstatedElements(constructed.TypeArguments[0])
                     : constructed,
             ConstructedType constructed when constructed.TypeArguments.Any(Routed) => constructed,
@@ -99,6 +99,11 @@ internal static class ErasedShape
             UnionType union => union.Constituents.Any(Routed),
             _ => false,
         };
+    }
+
+    private static bool RuntimeLength(IMistType type)
+    {
+        return Unwrapped(type) is ConstructedType constructed && LengthErasure.RuntimeLength(constructed) is not null;
     }
 
     private static bool RuntimeRouted(IMistType type)

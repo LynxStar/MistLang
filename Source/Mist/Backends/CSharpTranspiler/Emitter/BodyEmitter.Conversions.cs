@@ -244,6 +244,21 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(SlotBases.Converting(value.Type, slot) is { } converted)
+        {
+            var (opening, closing) = converted switch
+            {
+                { Slicer: { } slicer, Source: { } source } => ($"(({SlotBases.Spelled(source)})(object)", $").{slicer})"),
+                { Ancestor: { } ancestor } => ($"(object)({TypeNameEmitter.Emit(ancestor)})(", "))"),
+                _ => ("(object)", ")"),
+            };
+
+            writer.Append($"(({SlotBases.Spelled(converted.Target)}){opening}");
+            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
         if((BaseEntering(value, slot) ?? ReleasedEntering(value, slot)) is { } entering)
         {
             writer.Append($"(({entering})(object)");

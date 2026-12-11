@@ -498,6 +498,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic DuplicateRefinementConstraint = new(
+        DiagnosticNumber.Mint("MIST0639"),
+        Title: "Duplicate refinement constraint",
+        Template: "Duplicate refinement constraint on '{name}'. Combine predicates using 'and' in a single where clause.",
+        Description: "A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
     public static readonly MistDiagnostic ConflictingConstraints = new(
         DiagnosticNumber.Mint("MIST0339"),
         Title: "Conflicting constraints",

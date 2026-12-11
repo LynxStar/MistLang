@@ -16,8 +16,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Members of one name whose emitted C# parameters coincide because a slot left the C# type (runtime-dependent-values
-/// design, <em>Identity by value: overloads that differ only in a slot</em>): each takes a name built from its own Mist
+/// Members of one name whose emitted C# parameters coincide because a slot left the C# type, or that leave a slot out
+/// beside a rival C# would choose among (runtime-dependent-values design, <em>Identity by value: overloads that differ
+/// only in a slot</em> and <em>a member C# would choose again</em>): each takes a name built from its own Mist
 /// signature, every reference spells that name, a constructor and an indexer take a marker instead, and a renamed slot
 /// of an abstract is implemented explicitly.
 /// </summary>
@@ -269,6 +270,145 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void OverloadsThatLeaveASlotOutBesideAWiderParameterTakeTheirOwnNames()
+    {
+        var wide = Declare("Put", Object(), slots.ArrayOf(slots.Literal(3)));
+        var narrow = Declare("Put", Text(), slots.ArrayOf(slots.Literal(4)));
+        var plain = Declare("Put", Text());
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), show), "Put", wide.ReturnType, []),
+            [new LiteralExpression(HandBuiltModel.Node(), "x", Text()), new NewExpression(HandBuiltModel.Node(), slots.ArrayOf(slots.Literal(3)), [], null, [], null)],
+            wide.ReturnType, wide, [Object(), slots.ArrayOf(slots.Literal(3))]);
+
+        Assert.Equal($"Put{Mark}Object{Mark}int_a3_z", OverloadNames.Of(wide));
+        Assert.Equal($"Put{Mark}Text{Mark}int_a4_z", OverloadNames.Of(narrow));
+        Assert.Null(OverloadNames.Of(plain));
+        Assert.Contains($".Put{Mark}Object{Mark}int_a3_z(", Emit(call), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGenericTypesOverloadsBesideItsTypeParameterTakeTheirOwnNames()
+    {
+        var generic = HandBuiltModel.Class("G<>");
+        var t = new TypeParameter("T", 0, generic.Scope, generic);
+        generic.TypeParametersList.Add(t);
+        var open = DeclareIn(generic, "Put", t, slots.ArrayOf(slots.Literal(3)));
+        var closed = DeclareIn(generic, "Put", slots.Int, slots.ArrayOf(slots.Literal(4)));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([generic.MethodsList]);
+
+        Assert.Equal($"Put{Mark}T{Mark}int_a3_z", OverloadNames.Of(open));
+        Assert.Equal($"Put{Mark}int{Mark}int_a4_z", OverloadNames.Of(closed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOverloadTakingItsOwnClosingIsRenamedOnlyWhereTheValueRouteErasesIt(bool routed)
+    {
+        var same = DeclareIn(ring, "Take", slots.Closed(ring, capacity));
+        var any = DeclareIn(ring, "Take", Object());
+        using var routes = SlotRoutes.Enter(routed ? [capacity] : []);
+        using var names = OverloadNames.Enter([ring.MethodsList]);
+
+        Assert.Equal(routed ? $"Take{Mark}Ring_lCapacity_g" : null, OverloadNames.Of(same));
+        Assert.Null(OverloadNames.Of(any));
+    }
+
+    [Fact]
+    public void AValueRoutedTypeParameterOfTheMemberAloneRenamesIt()
+    {
+        var n = new TypeParameter("N", 0, new Scope(null), null) { IsDependent = true, Domain = (MistType)slots.Int };
+        var make = Declare("Make");
+        make.TypeParametersList.Add(n);
+        n.DeclaringMethod = make;
+        var wide = Declare("Make", Long());
+        using var routes = SlotRoutes.Enter([n]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Equal($"Make{Mark}", OverloadNames.Of(make));
+        Assert.Null(OverloadNames.Of(wide));
+    }
+
+    [Fact]
+    public void AMemberThatLeavesNoSlotOutOrHasNoRivalKeepsItsName()
+    {
+        var unsized = Declare("Put", slots.ArrayOf(slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int)));
+        var text = Declare("Put", Text());
+        var alone = Declare("Alone", slots.ArrayOf(slots.Literal(3)));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Null(OverloadNames.Of(unsized));
+        Assert.Null(OverloadNames.Of(text));
+        Assert.Null(OverloadNames.Of(alone));
+    }
+
+    [Fact]
+    public void AnIntrinsicMemberIsNeverRenamedForTheSlotItLeavesOut()
+    {
+        var intrinsic = new Method("Put", slots.Int, Parameters([slots.ArrayOf(slots.Literal(3))]), new MemberModifiers { IsStatic = true, IsIntrinsic = true })
+        {
+            DeclaringType = show,
+            Scope = show.Scope,
+            DeclarationNode = new BodyTypeTypeDeclarationNode(),
+        };
+        show.MethodsList.Add(intrinsic);
+        _ = Declare("Put", Text());
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Null(OverloadNames.Of(intrinsic));
+    }
+
+    [Fact]
+    public void OperatorsOfOneKindAcrossTypesAreOneFamilyAndAnEqualityKeepsItsPartner()
+    {
+        var modifiers = new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public };
+        var other = new ClassType("A", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var inOther = new Operator(OperatorKind.Plus, slots.Int, [new Parameter("a", other), new Parameter("r", Ring(3))], modifiers) { DeclaringType = other, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        var inRing = new Operator(OperatorKind.Plus, slots.Int, [new Parameter("o", Object()), new Parameter("r", slots.Closed(ring, capacity))], modifiers) { DeclaringType = ring, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        var minus = new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", other), new Parameter("r", Ring(3))], modifiers) { DeclaringType = other, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        var equal = new Operator(OperatorKind.EqualEqual, slots.Int, [new Parameter("a", other), new Parameter("r", Ring(3))], modifiers) { DeclaringType = other, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        var equalAny = new Operator(OperatorKind.EqualEqual, slots.Int, [new Parameter("a", other), new Parameter("o", Object())], modifiers) { DeclaringType = other, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        var unequal = new Operator(OperatorKind.NotEqual, slots.Int, [new Parameter("a", other), new Parameter("r", Ring(3))], modifiers) { DeclaringType = other, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        other.OperatorsList.AddRange([inOther, minus, equal, equalAny, unequal]);
+        ring.OperatorsList.Add(inRing);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter(OverloadNames.Families([other, ring], []));
+
+        Assert.NotNull(OverloadNames.Of(inOther));
+        Assert.NotNull(OverloadNames.Of(inRing));
+        Assert.True(OperatorMethods.Applies(inOther));
+        Assert.True(OperatorMethods.Applies(inRing));
+        Assert.Null(OverloadNames.Of(minus));
+        Assert.NotNull(OverloadNames.Of(equal));
+        Assert.NotNull(OverloadNames.Of(unequal));
+        Assert.Null(OverloadNames.Of(equalAny));
+    }
+
+    [Fact]
+    public void ConstructorsAndIndexersThatLeaveASlotOutBesideARivalTakeAMarker()
+    {
+        var wide = Constructor(Object(), slots.ArrayOf(slots.Literal(3)));
+        var narrow = Constructor(Text(), slots.ArrayOf(slots.Literal(4)));
+        var plain = Constructor(slots.Int);
+        var sized = Indexer(slots.ArrayOf(slots.Literal(3)));
+        var any = Indexer(Object());
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([], [show]);
+
+        Assert.NotNull(OverloadNames.Marker(wide));
+        Assert.NotNull(OverloadNames.Marker(narrow));
+        Assert.NotEqual(OverloadNames.Marker(wide), OverloadNames.Marker(narrow));
+        Assert.Null(OverloadNames.Marker(plain));
+        Assert.NotNull(OverloadNames.Marker(sized));
+        Assert.Null(OverloadNames.Marker(any));
+    }
+
+    [Fact]
     public void AStructNestedInAMemberTheNominalBaseForwardsKeepsItsSingleRepresentation()
     {
         var tag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Tag<>"), "N", slots.Int);
@@ -290,21 +430,46 @@ public sealed class OverloadNameEmissionTests
         return slots.Closed(ring, slots.Literal(value));
     }
 
-    private Method Declare(string name, IMistType parameter)
+    private Method Declare(string name, params IMistType[] parameters)
     {
-        var method = new Method(name, slots.Int, [new Parameter("r", parameter)], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
+        return DeclareIn(show, name, parameters);
+    }
+
+    private Method DeclareIn(MemberType owner, string name, params IMistType[] parameters)
+    {
+        var method = new Method(name, slots.Int, Parameters(parameters), new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
         {
-            DeclaringType = show,
-            Scope = show.Scope,
+            DeclaringType = owner,
+            Scope = owner.Scope,
             DeclarationNode = new BodyTypeTypeDeclarationNode(),
         };
-        show.MethodsList.Add(method);
+        owner.MethodsList.Add(method);
         return method;
     }
 
-    private Constructor Constructor(IMistType parameter)
+    private static List<Parameter> Parameters(IMistType[] types)
     {
-        var constructor = new Constructor("Show", show, [new Parameter("r", parameter)], new MemberModifiers { Accessibility = Accessibility.Public })
+        return [.. types.Select((type, ordinal) => new Parameter(ordinal == 0 ? "r" : $"r{ordinal}", type))];
+    }
+
+    private static ClassType Object()
+    {
+        return HandBuiltModel.Class("Object");
+    }
+
+    private static ClassType Text()
+    {
+        return HandBuiltModel.Class("Text");
+    }
+
+    private static ClassType Long()
+    {
+        return HandBuiltModel.Class("Long");
+    }
+
+    private Constructor Constructor(params IMistType[] parameters)
+    {
+        var constructor = new Constructor("Show", show, Parameters(parameters), new MemberModifiers { Accessibility = Accessibility.Public })
         {
             DeclaringType = show,
             DeclarationNode = new BodyTypeTypeDeclarationNode(),

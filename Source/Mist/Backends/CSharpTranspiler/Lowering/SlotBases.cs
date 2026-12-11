@@ -15,9 +15,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Which carrier-routed declarations get a nominal base shared by all their carrier types, decided once over
-/// the whole program (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7). A test against
-/// a closing that holds <c>unknown</c> (<c>is</c>, a switch arm, <c>as</c>), or a read through one, names the
-/// base instead of value-routing the declaration: the base is an interface answering a getter for each
+/// the whole program (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7). A place typed with a
+/// closing that holds <c>unknown</c> is spelled as the base, so a struct it holds is boxed there and read as a copy,
+/// and a member reached through it is called statically. A test against such a closing (<c>is</c>, a switch arm,
+/// <c>as</c>), or a read through one, names the base instead of value-routing the declaration: the base is an interface answering a getter for each
 /// dependent parameter, so a slot written with a literal is checked through its getter and a value with no
 /// nominal relation to the declaration fails the test. An object may implement an abstract at several closings, so
 /// a test against an abstract's closing counts the object's closings that fit and passes on exactly one
@@ -128,7 +129,7 @@ internal sealed class SlotBases : IDisposable
 
     /// <summary>
     /// Whether a local is read as a copy: a struct's test binding, or any local or parameter typed with a struct's
-    /// closing the base answers, which holds the struct boxed as the base or as <c>dynamic</c>.
+    /// closing the base answers, which holds the struct boxed as the base.
     /// </summary>
     public static bool Copies(LocalVariable local)
     {
@@ -157,11 +158,11 @@ internal sealed class SlotBases : IDisposable
 
         return member switch
         {
-            Field field when index >= 0 && BaseMembers.IsSlotted(type, field.Type, forwards[index].Path) => $"__Field_{field.Name}",
-            Field field => $"__Ref_{field.Name}",
-            Property property => $"__Prop_{property.Name}",
-            Method method when forwards.Count(each => each.Member is Method other && other.Name == method.Name) > 1 => $"__Call_{method.Name}_{index}",
-            Method method => $"__Call_{method.Name}",
+            Field field when index >= 0 && BaseMembers.IsSlotted(type, field.Type, forwards[index].Path) => $"ǀField_{field.Name}",
+            Field field => $"ǀRef_{field.Name}",
+            Property property => $"ǀProp_{property.Name}",
+            Method method when forwards.Count(each => each.Member is Method other && other.Name == method.Name) > 1 => $"ǀCall_{method.Name}_{index}",
+            Method method => $"ǀCall_{method.Name}",
             _ => "this",
         };
     }
@@ -178,13 +179,66 @@ internal sealed class SlotBases : IDisposable
                 || current?.aggregates.Values.Any(found => found.Any(each => ReferenceEquals(each.Abstract, definition))) == true);
     }
 
-    public const string Fits = "__Fits";
+    public const string Fits = "ǀFits";
 
-    public const string Copy = "__Copy";
+    public const string Copy = "ǀCopy";
 
     public static ConstructedType? Answered(IMistType? type)
     {
-        return Asked(type) is { Definition: MemberType definition } closing && Has(definition) ? closing : null;
+        return Asked(type) is { Definition: MemberType definition } closing && Has(definition) && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted) ? closing : null;
+    }
+
+    /// <summary>
+    /// How a value enters a place typed with an answered closing of a declaration it inherits or implements, where C#
+    /// relates the two by nothing. A value typed with another declaration's answered closing is held as that
+    /// declaration's base, an interface unrelated to the target's: a class or an abstract's is cast through object to
+    /// the target's base, which its object implements, and a struct, unrelated in C# to the struct it inherits, is
+    /// first converted to that struct by its <see cref="Slicer"/>, a copy, as a struct is. A struct's base declares a
+    /// slicer for each ancestor whose closings are answered, as <see cref="Sliced"/> gives them, named by the ancestor's
+    /// namespace, name and arity joined by U+01C0, so ancestors of one name in different namespaces or of different
+    /// arities take distinct slicers, as each declaration's base is named by its name and arity (<see cref="Name"/>). A
+    /// struct of a known closing converts to its ancestor's closing by its own operator, which C# applies on the way
+    /// to no interface.
+    /// </summary>
+    public static Converted? Converting(IMistType? from, IMistType? to)
+    {
+        if(Answered(to) is not { Definition: MemberType target } closing)
+        {
+            return null;
+        }
+
+        if(Answered(from) is { Definition: MemberType source } value)
+        {
+            return ReferenceEquals(source, target) ? null : new Converted(closing, value, source is StructType && target is StructType ? Slicer(target) : null, Ancestor: null);
+        }
+
+        return target is StructType && Inherited(Unwrapped(from), target) is { } ancestor ? new Converted(closing, Source: null, Slicer: null, ancestor) : null;
+    }
+
+    private static IMistType? Inherited(IMistType? type, MemberType target)
+    {
+        var (derived, receiver) = type switch
+        {
+            ConstructedType { Definition: StructType definition } constructed => (definition, constructed),
+            StructType definition => (definition, null),
+            _ => (null, null),
+        };
+
+        return derived is null || StructFlattener.CollectAncestors(derived).FirstOrDefault(each => ReferenceEquals(each.Definition, target)) is not { } ancestor
+            ? null
+            : TypeSubstitution.ForPath(receiver, ancestor.Path, null).Apply(new ConstructedType(target, target.TypeParametersList), null);
+    }
+
+    public static string Slicer(MemberType ancestor)
+    {
+        return $"ǀTo_{string.Join("ǀ", [.. ancestor.NamespaceName.Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor), ancestor.TypeParametersList.Count])}";
+    }
+
+    public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)
+    {
+        return type is StructType derived && Has(type)
+            ? StructFlattener.CollectAncestors(derived).Where(ancestor => Has(ancestor.Definition) && !ancestor.Definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+            : [];
     }
 
     public static ConstructedType? Asked(IMistType? type)
@@ -212,7 +266,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Name(MemberType definition)
     {
-        return $"{TypeEmitter.CleanName(definition)}__Any";
+        return $"{TypeEmitter.CleanName(definition)}ǀ{definition.TypeParametersList.Count}ǀAny";
     }
 
     public static string Declared(MemberType definition)
@@ -237,7 +291,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Getter(TypeParameter parameter)
     {
-        return SlotRoutes.Hidden(parameter);
+        return $"ǀ{parameter.Name}";
     }
 
     public static IEnumerable<IMistType> Named(object node)
@@ -251,6 +305,13 @@ internal sealed class SlotBases : IDisposable
         };
 
         return named is null ? [] : [named];
+    }
+
+    public static ConstructedType? Placed(object node)
+    {
+        return node is Expression { Type: { } type } && Asked(type) is { Definition: MemberType definition } closing && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
+            ? closing
+            : null;
     }
 
     public static Discovered Discover(ProgramModelClass model)
@@ -271,6 +332,11 @@ internal sealed class SlotBases : IDisposable
                 }
 
                 lent.UnionWith(LentWhole(node));
+
+                if(Placed(node) is { Definition: MemberType placed })
+                {
+                    _ = asked.Add(placed);
+                }
 
                 foreach(var named in Named(node))
                 {
@@ -469,3 +535,5 @@ internal sealed record Discovered(
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
 
 internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
+
+internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

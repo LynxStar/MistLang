@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -65,8 +66,11 @@ internal sealed partial class RefinementAnalyzer
             return;
         }
 
-        var siblings = declaring.TypeParametersList.ToDictionary(
-            sibling => sibling, sibling => closing.Closing.Apply(sibling, interner: null), ReferenceEqualityComparer.Instance as IEqualityComparer<TypeParameter>);
+        var siblings = ClosingRelations.Site(closing.Closing, closing.BoundIn);
+        foreach(var sibling in declaring.TypeParametersList)
+        {
+            siblings[sibling] = closing.Closing.Apply(sibling, interner: null);
+        }
 
         if(ClosingRelations.Judge(
             FactState.Empty, reading, closing.Parameter, closing.Argument, siblings, filled => !filled.Any(argument => argument is CapturedValue),
@@ -114,10 +118,10 @@ internal sealed partial class RefinementAnalyzer
                 var proof = ClosingRelations.Judge(
                     state, factReading, parameter, argument, closing,
                     filled => filled.Any(argument => argument is CapturedValue named && ReferenceEquals(named.Capture, capture))
-                        && filled.All(argument => argument is not CapturedValue other || ReferenceEquals(other.Capture, capture) || state.Bindings.Get(other.Capture) is not null),
+                        && filled.All(argument => argument is not CapturedValue other || ReferenceEquals(other.Capture, capture) || Readable(state, other.Capture)),
                     (ref FactState at, TypeParameter sibling, IMistType filled) => filled is CapturedValue named && ReferenceEquals(named.Capture, capture)
                         ? factReading.Read(ref at, capture.Initializer)
-                        : SlotReads.Value(ref at, factReading, filled, null, sibling),
+                        : Sibling(ref at, sibling, filled),
                     budget);
 
                 if(proof is not null and not Proven)
@@ -125,6 +129,38 @@ internal sealed partial class RefinementAnalyzer
                     ReportRelation(context, parameter, argument, sites.SiteOf(capture) ?? capture.Initializer.Node);
                 }
             }
+        }
+
+        private void NeedReceived(FactState state, Expression receiver)
+        {
+            foreach(var (closing, at) in sites.ReceivedBy(receiver))
+            {
+                foreach(var (parameter, argument) in closing)
+                {
+                    var proof = ClosingRelations.Judge(
+                        state, factReading, parameter, argument, closing,
+                        filled => filled.Any(argument => argument is CapturedValue named && !sites.Declares(named.Capture))
+                            && filled.All(argument => argument is not CapturedValue other || Readable(state, other.Capture)),
+                        Sibling, budget);
+
+                    if(proof is not null and not Proven)
+                    {
+                        ReportRelation(context, parameter, argument, at);
+                    }
+                }
+            }
+        }
+
+        private bool Readable(FactState state, SlotCapture capture)
+        {
+            return state.Bindings.Get(capture) is not null || !sites.Declares(capture);
+        }
+
+        private Term? Sibling(ref FactState state, TypeParameter sibling, IMistType filled)
+        {
+            return filled is CapturedValue { Capture: var held } && !sites.Declares(held)
+                ? factReading.Read(ref state, held.Initializer)
+                : SlotReads.Value(ref state, factReading, filled, null, sibling);
         }
     }
 
@@ -180,9 +216,9 @@ internal sealed partial class RefinementAnalyzer
         {
             RefinementArgument refinement => RefinementClosings.LiesInDomain(refinement, domain) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             ErrorType or UnknownType or UnknownValueType => null,
-            CapturedValue captured => DependentDomains.Forwards(OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
+            CapturedValue captured => Fills(parameter, OperatorAdmissibility.Underlying(captured.Capture.Initializer.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
-            ParameterValue held => DependentDomains.Forwards(OperatorAdmissibility.Underlying(held.Parameter.Type), domain)
+            ParameterValue held => Fills(parameter, OperatorAdmissibility.Underlying(held.Parameter.Type), domain)
                 ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             LiftedType lifted => DependentDomains.Holds(domain, lifted.Value) ? null : ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
             TypeParameter { IsDependent: true, IsPack: false, Domain: null } => null,
@@ -190,6 +226,11 @@ internal sealed partial class RefinementAnalyzer
                 => DependentDomains.Forwards(from, domain) ? null : ProgramAnalysisDiagnostics.DependentForwardNotConvertible,
             _ => ProgramAnalysisDiagnostics.DependentArgumentNotAssignable,
         };
+    }
+
+    private static bool Fills(TypeParameter parameter, IMistType value, IMistType domain)
+    {
+        return DependentDomains.Forwards(value, domain) || ArraySizes.Fills(parameter, value);
     }
 
     // Only ulong's upper half is boxed as a ulong, and long.MaxValue is the top every interval saturates at.

@@ -164,8 +164,10 @@ internal static class LiteralBinder
             }
         }
 
-        var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType(
-            elements.ConvertAll(element => element.Type));
+        var interner = context.ProgramModel.TypeInterner;
+        var expected = TupleLiteralSlots.Expected(ctx.TargetType, elements.Count, interner);
+        var tupleType = interner.GetOrCreateTupleType(
+            [.. elements.Select((element, i) => TupleLiteralSlots.ElementType(element, expected?[i], interner))]);
         context.ProgramModel.CompositeApplications.Record(CompositeKind.Tuple, tupleType.ElementTypes, node, ctx.Scope, fromLiteral: true);
 
         return new TupleLiteralExpression(node, elements, elementNames, tupleType) { IsTargetTyped = targets is not null };

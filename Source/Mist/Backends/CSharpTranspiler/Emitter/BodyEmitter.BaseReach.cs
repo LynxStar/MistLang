@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
         }
 
         var forwarder = SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member);
-        writer.Append(forwarder.StartsWith("__Ref_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
+        writer.Append(forwarder.StartsWith("ǀRef_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
     }
 
     private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -79,7 +79,28 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var element = LocatingElement(receiver);
         EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
+    }
+
+    /// <summary>
+    /// Whether an element read holds a struct boxed as its base, which is read as a copy wherever it is not a location, as
+    /// a local holding one is.
+    /// </summary>
+    private static bool CopiesElement(IndexExpression element)
+    {
+        return SlotBases.Answered(element.Type) is { } based && SlotBases.IsCopied(based) && Based(element) is null;
+    }
+
+    private static IDisposable? LocatingElement(Expression target)
+    {
+        if(target is not IndexExpression element || !CopiesElement(element))
+        {
+            return null;
+        }
+
+        located ??= new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        return located.Add(element) ? new LocatedScope(element) : null;
     }
 
     private static string Copied(LocalReferenceExpression reference)
@@ -110,6 +131,11 @@ internal static partial class BodyEmitter
 
     private static IDisposable? LocatingThroughBase(Expression argument)
     {
+        if(Unlocated(argument) is IndexExpression element)
+        {
+            return LocatingElement(element);
+        }
+
         if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || !SlotBases.Copies(local))
         {
             return null;

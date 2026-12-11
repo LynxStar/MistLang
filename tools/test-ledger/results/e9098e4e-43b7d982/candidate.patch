@@ -1,0 +1,36 @@
+--- a/Test/Mist.Tests/Helpers/StandardModelProbe.cs
++++ b/Test/Mist.Tests/Helpers/StandardModelProbe.cs
+@@ -24,7 +24,8 @@
+     /// callers judging CLR declarations supply their own provider.
+     /// </summary>
+     public static ProgramModelClass Build(
+-        string statements, out ImmutableArray<Diagnostic> diagnostics, string extraTypes = "", IAmbientTypeProvider? ambient = null)
++        string statements, out ImmutableArray<Diagnostic> diagnostics, string extraTypes = "", IAmbientTypeProvider? ambient = null,
++        ImmutableArray<CompilationUnit> standardUnits = default)
+     {
+         var source = $$"""
+             using Standard;
+@@ -42,7 +43,7 @@
+             }
+             """;
+ 
+-        var stdlibUnits = StdlibTestHelper.LoadStdlib();
++        var stdlibUnits = standardUnits.IsDefault ? StdlibTestHelper.LoadStdlib() : standardUnits;
+ 
+         var parseDiagnostics = new DiagnosticBag();
+         var sourceText = new SourceText("Probe.mist", source);
+--- a/Test/Mist.Tests/ProgramAnalysis/IntrinsicIndexDecisionTests.cs
++++ b/Test/Mist.Tests/ProgramAnalysis/IntrinsicIndexDecisionTests.cs
+@@ -110,7 +110,11 @@
+ 
+     private static ProgramModelClass Build(string statement, out ImmutableArray<Diagnostic> diagnostics)
+     {
+-        return StandardModelProbe.Build(Receivers + statement, out diagnostics, Types);
++        var standardUnits = StdlibTestHelper.LoadStdlib()
++            .Where(unit => Path.GetFileNameWithoutExtension(unit.Source.Path) is not ("Task" or "Console" or "Math" or "Convert" or "List"))
++            .ToImmutableArray();
++
++        return StandardModelProbe.Build(Receivers + statement, out diagnostics, Types, standardUnits: standardUnits);
+     }
+ 
+     private static LocalDeclarationStatement LastLocal(ProgramModelClass model)

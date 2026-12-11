@@ -2318,6 +2318,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics))
+        {
+            return;
+        }
+
         var parenthesize = PatternPrecedence(pattern) < combinatorPrecedence;
 
         if(parenthesize)
@@ -2346,6 +2351,9 @@ internal static partial class BodyEmitter
             case NegatedPattern negated:
                 writer.Append("not ");
                 EmitPattern(negated.Operand, NegationPrecedence, hoisted: null, writer, diagnostics);
+                break;
+
+            case ConjunctionPattern conjunction when EmitAncestorConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
@@ -2574,6 +2582,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            using var held = Subject(null, element.ScrutineeType);
             EmitPattern(positional, 0, hoisted, writer, diagnostics);
         }
 

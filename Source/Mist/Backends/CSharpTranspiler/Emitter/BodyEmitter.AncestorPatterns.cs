@@ -1,0 +1,108 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// A test against a struct the value's own struct inherits (<see cref="AncestorPatterns"/>) holds the value at its own
+/// type, null aside, and tests beside the pattern a copy converted as a value entering a place of the ancestor's closing
+/// is (<see cref="EnteringBase"/>). The whole pattern is emitted against that closing, and so is every conjunct after
+/// it, since the frontend narrows a conjunction's later operands. A test of that closing itself that binds and checks
+/// nothing needs no copy.
+/// </summary>
+internal static partial class BodyEmitter
+{
+    internal static bool TestsAncestor(Pattern pattern)
+    {
+        return AncestorPatterns.Tested(pattern, matchedSubject) is not null;
+    }
+
+    private static bool EmitAncestorTest(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(AncestorPatterns.Tested(pattern, matchedSubject) is not { } ancestor)
+        {
+            return false;
+        }
+
+        if(Unchecked(pattern, ancestor))
+        {
+            writer.Append("{ }");
+            return true;
+        }
+
+        if(hoisted is null)
+        {
+            writer.Append("{ }");
+            EmissionDiagnostics.Report(diagnostics, "ancestor struct test", TypeDisplay.Mist(ancestor.Test.NarrowedType), pattern.Node);
+            return true;
+        }
+
+        var held = TemporaryName();
+        string text;
+        List<HoistedTest> nested;
+
+        using(Subject(ancestor.Closing))
+        {
+            (text, nested) = RenderPattern(pattern, diagnostics);
+        }
+
+        writer.Append($"{{ }} {held}");
+        hoisted.Add(new HoistedTest($"({Ancestral(ancestor.Held, ancestor.Closing, held)} is {text})"));
+        hoisted.AddRange(nested);
+        return true;
+    }
+
+    private static bool EmitAncestorConjunction(ConjunctionPattern conjunction, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var at = hoisted is null ? -1 : conjunction.Operands.ToList().FindIndex(TestsAncestor);
+
+        if(at < 0 || at == conjunction.Operands.Count - 1)
+        {
+            return false;
+        }
+
+        var ancestor = AncestorPatterns.Tested(conjunction.Operands[at], matchedSubject)!;
+
+        for(var i = 0; i < at; i++)
+        {
+            EmitPattern(conjunction.Operands[i], ConjunctionPrecedence, hoisted, writer, diagnostics);
+            writer.Append(" and ");
+        }
+
+        var held = TemporaryName();
+        var rest = new CSharpWriter();
+        var nested = new List<HoistedTest>();
+
+        using(Subject(ancestor.Closing))
+        {
+            EmitList.Separated(conjunction.Operands.Skip(at).ToList(), " and ", rest, operand =>
+                EmitPattern(operand, ConjunctionPrecedence, nested, rest, diagnostics));
+        }
+
+        writer.Append($"{{ }} {held}");
+        hoisted!.Add(new HoistedTest($"({Ancestral(ancestor.Held, ancestor.Closing, held)} is {rest})"));
+        hoisted.AddRange(nested);
+        return true;
+    }
+
+    private static bool Unchecked(Pattern pattern, AncestorTest ancestor)
+    {
+        using var subject = Subject(ancestor.Closing);
+        return pattern.Binding is null && ancestor.Test.Binding is null && pattern is not PropertyPattern { Subpatterns.Count: > 0 }
+            && TypeNameEmitter.Emit(ancestor.Test.NarrowedType) == TypeNameEmitter.Emit(ancestor.Closing) && !Compared(ancestor.Test.NarrowedType);
+    }
+
+    private static string Ancestral(IMistType held, IMistType closing, string value)
+    {
+        if(EnteringBase(held, closing) is var (opening, ending))
+        {
+            return $"{opening}{value}{ending}";
+        }
+
+        var target = SlotBases.Answered(closing) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(closing);
+        return $"(({target}){value})";
+    }
+}

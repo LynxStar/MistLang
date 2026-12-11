@@ -1,0 +1,103 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// What a test against a struct the value's own struct inherits emits in each pattern position: the value held at its own
+/// type and a converted copy tested beside the pattern, in an <c>is</c>, a switch arm, a conjunction and a tuple's element
+/// (struct-inheritance Requirement 4).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class AncestorPatternEmissionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly StructType root = HandBuiltModel.Struct("Root");
+    private readonly StructType leaf = HandBuiltModel.Struct("Leaf");
+
+    public AncestorPatternEmissionTests()
+    {
+        var middle = HandBuiltModel.Struct("Middle");
+        middle.BaseType = root;
+        leaf.BaseType = middle;
+    }
+
+    private IsPatternExpression Is(IMistType scrutinee, Pattern pattern)
+    {
+        return new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(scrutinee, "k"), pattern, slots.Refinements.Bool);
+    }
+
+    [Fact]
+    public void ATestThatBindsTestsTheConvertedCopyAndOneThatBindsNothingOnlyTheValuesPresence()
+    {
+        var bound = new TypeTestPattern(HandBuiltModel.Node(), root, new LocalVariable("b", root));
+
+        Assert.Equal("(k is { } __e1 && (((Root)__e1) is Root b))", PropertyPatternEmissionTests.Emit(Is(leaf, bound)));
+        Assert.Equal("k is { }", PropertyPatternEmissionTests.Emit(Is(leaf, new TypeTestPattern(HandBuiltModel.Node(), root, null))));
+    }
+
+    [Fact]
+    public void ASwitchArmTestsTheConvertedCopyInItsGuard()
+    {
+        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), root, new LocalVariable("b", root)), null, HandBuiltModel.Literal(slots.Int, 1));
+        var switched = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(leaf, "k"), [arm], slots.Int);
+
+        Assert.Equal("k switch { { } __e1 when (((Root)__e1) is Root b) => 1 }", PropertyPatternEmissionTests.Emit(switched));
+    }
+
+    [Fact]
+    public void EveryConjunctAfterTheTestAndAPropertyPatternHeadedByItTestTheConvertedCopy()
+    {
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), root,
+            [new TypeTestPattern(HandBuiltModel.Node(), root, null), new CatchAllPattern(HandBuiltModel.Node(), root, new LocalVariable("x", root))]);
+        var property = new PropertyPattern(HandBuiltModel.Node(), root,
+            [new PropertySubpattern(HandBuiltModel.Node(), "Id", new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 0)), slots.Int, new NotFoundResult())],
+            null, new TypeTestPattern(HandBuiltModel.Node(), root, null));
+
+        Assert.Equal("(k is { } __e1 && (((Root)__e1) is Root and var x))", PropertyPatternEmissionTests.Emit(Is(leaf, conjunction)));
+        Assert.Equal("(k is { } __e1 && (((Root)__e1) is Root { Id: 0 }))", PropertyPatternEmissionTests.Emit(Is(leaf, property)));
+    }
+
+    [Fact]
+    public void ATuplesElementIsTestedAtTheElementsOwnStruct()
+    {
+        var pair = new TupleType([leaf, slots.Int]);
+        var tuple = new TuplePattern(HandBuiltModel.Node(),
+            [new TypeTestPattern(HandBuiltModel.Node(), root, new LocalVariable("b", root)), new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null)],
+            pair, null, null);
+
+        Assert.Equal("(k is ({ } __e1, var _) && (((Root)__e1) is Root b))", PropertyPatternEmissionTests.Emit(Is(pair, tuple)));
+    }
+
+    [Fact]
+    public void AClosingHoldingUnknownIsConvertedAsItEntersItsAncestorsBaseAndTheTestedClosingCheckedThereBoundOrNot()
+    {
+        var tag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Tag<>"), "N", slots.Int);
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+
+        foreach(var type in new MemberType[] { tag, sub })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter(SlotRoutes.Discover([], [], [tag, sub]));
+        using var bases = SlotBases.Enter([tag, sub], []);
+        var four = slots.Closed(tag, slots.Literal(4));
+
+        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is Probe.Tag<Const_4> b))",
+            PropertyPatternEmissionTests.Emit(Is(slots.Closed(sub, UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), four, new LocalVariable("b", four)))));
+        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is Probe.Tag<Const_4>))",
+            PropertyPatternEmissionTests.Emit(Is(slots.Closed(sub, UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), four, null))));
+    }
+}

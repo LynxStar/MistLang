@@ -380,9 +380,12 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"var {available} = true;");
             }
 
+            var lastTest = arms.FindLastIndex(arm => arm.Pattern is not CatchAllPattern { Binding: null });
+            var resumes = arms.Take(lastTest).Any(arm => arm.Guard is not null && PlainTemporaryHandoff(plan.Taken(arm)));
+
             foreach(var arm in arms)
             {
-                EmitOwningArm(arm, choice, scrutinee, available, done, result, writer, diagnostics);
+                EmitOwningArm(arm, choice, scrutinee, available, resumes, done, result, writer, diagnostics);
             }
 
             writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
@@ -390,8 +393,13 @@ internal static partial class BodyEmitter
         writer.WriteLine($"{done}:;");
     }
 
+    private static bool PlainTemporaryHandoff(PatternHandoff? handoff)
+    {
+        return handoff is { Temporary: true, Site.Pattern: not (TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true }) };
+    }
+
     private static void EmitOwningArm(
-        SwitchArm arm, SwitchExpression choice, string scrutinee, string? available, string done,
+        SwitchArm arm, SwitchExpression choice, string scrutinee, string? available, bool resumes, string done,
         Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var handoff = LifetimeLowering.Active.Taken(arm);
@@ -408,6 +416,7 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 var held = new List<(string? Flag, string Release)>();
+                string? bindingFlag = null;
                 if(handoff is not null)
                 {
                     var binding = handoff.Site.Binding;
@@ -421,9 +430,10 @@ internal static partial class BodyEmitter
                         writer.WriteLine($"{source} = false;");
                     }
 
-                    if(LifetimeLowering.Flag(binding, owned: true, writer) is { } flag)
+                    bindingFlag = LifetimeLowering.Flag(binding, owned: true, writer);
+                    if(bindingFlag is not null)
                     {
-                        held.Add((flag, Released(LocalNames.Of(binding), binding.Type)));
+                        held.Add((bindingFlag, Released(LocalNames.Of(binding), binding.Type)));
                     }
                 }
 
@@ -436,6 +446,12 @@ internal static partial class BodyEmitter
                             writer.WriteLine($"if (!({Render(guard, diagnostics)}))");
                             using(writer.Block())
                             {
+                                if(resumes && handoff is not null && PlainTemporaryHandoff(handoff) && bindingFlag is not null
+                                    && LifetimeLowering.LentAt(choice.Scrutinee) is { } stored)
+                                {
+                                    ReturnToSwitch(handoff, choice, stored, scrutinee, available, bindingFlag, writer);
+                                }
+
                                 writer.WriteLine("break;");
                             }
                         }
@@ -444,6 +460,35 @@ internal static partial class BodyEmitter
                         writer.WriteLine($"goto {done};");
                     }, writer), writer);
             }
+        }
+    }
+
+    private static void ReturnToSwitch(
+        PatternHandoff handoff, SwitchExpression choice, (string Temp, string Flag) stored, string scrutinee,
+        string? available, string bindingFlag, CSharpWriter writer)
+    {
+        writer.WriteLine($"if ({bindingFlag})");
+        using(writer.Block())
+        {
+            var binding = handoff.Site.Binding;
+            if(!TypeNameEmitter.IsReferenceKind(binding.Type))
+            {
+                var name = LocalNames.Of(binding);
+                var type = choice.Scrutinee.Type;
+                var returned = UnionEntry.Factory(binding.Type, type) is { } factory
+                    ? $"{factory}({name})"
+                    : $"({TypeNameEmitter.Emit(type)}){name}";
+
+                writer.WriteLine($"{scrutinee} = {stored.Temp} = {returned};");
+            }
+
+            writer.WriteLine($"{stored.Flag} = true;");
+            if(available is not null)
+            {
+                writer.WriteLine($"{available} = true;");
+            }
+
+            writer.WriteLine($"{bindingFlag} = false;");
         }
     }
 

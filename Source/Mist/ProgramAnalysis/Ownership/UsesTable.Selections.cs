@@ -34,7 +34,8 @@ internal static partial class UsesTable
             return [];
         }
 
-        var first = ReferenceEquals(switched.Arms[0], node) ? Operand(switched.Scrutinee, view).First : [];
+        var initial = ReferenceEquals(switched.Arms[0], node);
+        var first = initial ? Operand(switched.Scrutinee, view).First : [];
 
         if(node.Pattern is CatchAllPattern { Binding: null })
         {
@@ -43,7 +44,9 @@ internal static partial class UsesTable
 
         var tested = Scrutinee(node.Pattern, view);
 
-        return [.. first, .. Made(Takes.By(tested.Stands, UseAction.Read, tested.At, view))];
+        var reads = Takes.By(tested.Stands, UseAction.Read, tested.At, view);
+
+        return reads.IsEmpty ? first : [.. first, new Call { Uses = reads, Continues = !initial && tested.Stands.As == StandsAs.Temporary ? switched : null }];
     }
 
     private static Stands Chosen(SwitchArm arm, BodyView view)

@@ -85,7 +85,12 @@ internal static partial class UsesTable
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
-        return [new Call { Uses = uses, Starts = [named] }];
+        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && ArmOf(pattern, view) is { Guard: not null } arm
+            && view.Taker(arm) is SwitchExpression choice
+            ? new ArmHandoff(choice, named)
+            : null;
+
+        return [new Call { Uses = uses, Starts = [named], Handoff = handoff }];
     }
 
     private static UseAction LentAs(Holder tier)

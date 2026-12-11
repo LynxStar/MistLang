@@ -106,6 +106,36 @@ public sealed class PatternOwnerEmissionTests
         InOrder(emitted, "case Token first:", $"if ({owned.Groups["flag"].Value})", "first.Drop();");
     }
 
+    [Fact]
+    public void AFailedPlainArmReturnsItsTemporaryBeforeTheNextArmsTest()
+    {
+        var source = f.Local("source", f.Token, OwnershipKind.Owned);
+        var receiver = f.Call(f.Make);
+        var first = f.Local("first", f.Token, OwnershipKind.Owned);
+        var second = f.Local("second", f.Token, OwnershipKind.Owned);
+        var firstPattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, first);
+        var secondPattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, second);
+        var arm = new SwitchArm(HandBuiltModel.Node(), firstPattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var next = new SwitchArm(HandBuiltModel.Node(), secondPattern, null, HandBuiltModel.Literal(f.Int32, 2));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, next], f.Int32);
+        var plan = Plan(Declare(source, f.New(1)),
+            new PatternHandoff(new MovingPatternSite(firstPattern, first, receiver, arm, arm), receiver, Temporary: true),
+            new PatternHandoff(new MovingPatternSite(secondPattern, second, receiver, next, next), receiver, Temporary: true));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+        var gates = Regex.Match(emitted, @"if \((?<source>__e\d+) && (?<available>__e\d+)\)");
+        Assert.True(gates.Success, emitted);
+        var sourceFlag = gates.Groups["source"].Value;
+        var available = gates.Groups["available"].Value;
+        var binding = Regex.Match(emitted, @"case Token first:\s*\{\s*" + available + @" = false;\s*" + sourceFlag + @" = false;\s*var (?<flag>__e\d+) = true;");
+        Assert.True(binding.Success, emitted);
+        var flag = binding.Groups["flag"].Value;
+
+        InOrder(emitted, "case Token first:", "if (!(", $"if ({flag})", $"{sourceFlag} = true;", $"{available} = true;",
+            $"{flag} = false;", "break;", "finally", $"if ({flag})", "first.Drop();", $"if ({sourceFlag} && {available})", "case Token second:");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

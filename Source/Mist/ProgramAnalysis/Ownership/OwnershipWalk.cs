@@ -104,7 +104,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null || use.Action == UseAction.End)
             {
-                after = after.After(use);
+                after = after.After(use, handoff: call.Handoff);
             }
         }
 
@@ -126,6 +126,6 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
     private OwnershipState Step(OwnershipState state, ImmutableArray<Call> made, List<Refusal>? refused, Action<Use>? dropRead)
     {
-        return made.Aggregate(state, (current, call) => Run(current.Ending(call.Releases), call, refused, dropRead));
+        return made.Aggregate(state, (current, call) => Run(current.Continuing(call.Continues).Ending(call.Releases), call, refused, dropRead));
     }
 }

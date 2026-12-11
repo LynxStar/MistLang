@@ -8,7 +8,7 @@ New evidence budget: 8,388,608 bytes for MIST-2512 across all bundles/rework. Ex
 | `COMMANDS.md` | 7725 |
 | `OWNER-MAP.md` | 6704 |
 | `PhaseObserver.cs` | 4297 |
-| `REPORT.md` | 14846 |
+| `REPORT.md` | 15103 |
 | `SCHEMA.md` | 5976 |
 | `analyze.py` | 17227 |
 | `capture.py` | 10487 |
@@ -20,7 +20,7 @@ New evidence budget: 8,388,608 bytes for MIST-2512 across all bundles/rework. Ex
 | `factory-filter.txt` | 455 |
 | `filter.txt` | 1731 |
 | `historical.json.gz` | 59827 |
-| `manifest.json.gz` | 530315 |
+| `manifest.json.gz` | 530316 |
 | `manifest.py` | 4351 |
 | `observations.json.gz` | 4760388 |
 | `observer-v1.txt` | 3014 |
@@ -33,6 +33,6 @@ New evidence budget: 8,388,608 bytes for MIST-2512 across all bundles/rework. Ex
 | `samples-filter.txt` | 77 |
 | `size.py` | 2662 |
 | `stream-filter.txt` | 2109 |
-| `verify.py` | 6463 |
+| `verify.py` | 6688 |
 
-Current file bytes: **7,046,173**. Cumulative unique evidence blob bytes (prior reachable task blobs plus current file contents): **7,046,173 / 8,388,608**.
+Current file bytes: **7,046,656**. Cumulative unique evidence blob bytes (prior reachable task blobs plus current file contents): **7,599,557 / 8,388,608**.

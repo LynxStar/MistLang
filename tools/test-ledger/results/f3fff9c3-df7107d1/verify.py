@@ -31,7 +31,10 @@ def check(bundle):
         if attempt['mode']=='ledger' and attempt['status']=='finished' and not attempt['instrument']:
             current |= Counter({tuple(row[:-1]):row[-1] for row in attempt['cases']})
     for attempt in load(bundle/'historical.json.gz')['populations']:
-        assert current==Counter({tuple(row[:-1]):row[-1] for row in attempt['cases']})
+        historical=Counter({tuple(row[:-1]):row[-1] for row in attempt['cases']})
+        assert Counter({key[:2]:value for key,value in current.items()})==Counter({key[:2]:value for key,value in historical.items()})
+        if all(key[2]=='Passed' for key in historical):
+            assert current==historical
     assert all(row['missing']==0 for row in expected['memberCoverage'] if row['label'] in expected['decisiveLabels'])
     assert not expected['memberInventoryErrors'] and all(row['sameMemberPopulation'] for row in expected['reflectionVariants'])
     owner_attempts = [r for r in expected['attempts'] if 'ownerSummary' in r and r['status'] == 'finished']

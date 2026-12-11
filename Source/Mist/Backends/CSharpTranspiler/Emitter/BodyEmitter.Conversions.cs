@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -166,10 +167,41 @@ internal static partial class BodyEmitter
 
     private static string? ReleasedEntering(Expression value, IMistType? slot)
     {
-        return slot is not null && value.Type is TypeParameter parameter && released?.Contains(parameter) == true
+        return slot is not null && value.Type is TypeParameter parameter && released is { Count: > 0 } set
+            && Bounds(parameter, set) is var bounds && bounds.Overlaps(set) && !(slot is TypeParameter bound && bounds.Contains(bound))
             && Entered(slot) is { } spelled && spelled != "object" && spelled != TypeNameEmitter.Emit(parameter)
                 ? spelled
                 : null;
+    }
+
+    /// <summary>
+    /// A type parameter and every type parameter its stated constraints reach, which C# converts it to without a cast.
+    /// A released parameter's constraints are not followed, since its copy does not state the refused one. A parameter
+    /// bounded by a released one (<c>where U : T</c>, with <c>T</c>'s refused constraint dropped) reaches the closed
+    /// type no better than that parameter does, so it enters it through <c>object</c> too.
+    /// </summary>
+    private static HashSet<TypeParameter> Bounds(TypeParameter parameter, IReadOnlySet<TypeParameter> released)
+    {
+        var reached = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<TypeParameter>([parameter]);
+
+        while(pending.TryPop(out var each))
+        {
+            if(!reached.Add(each) || released.Contains(each))
+            {
+                continue;
+            }
+
+            foreach(var constraint in each.ConstraintsList.OfType<TypeConstraint>())
+            {
+                if(constraint.ConstraintType is TypeParameter bound)
+                {
+                    pending.Push(bound);
+                }
+            }
+        }
+
+        return reached;
     }
 
     internal static void EmitEntering(

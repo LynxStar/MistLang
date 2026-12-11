@@ -272,6 +272,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        BindPatternLocations(test.Pattern, test.Scrutinee, test, diagnostics);
         EmitIsPattern(test, test.Pattern, writer, diagnostics);
     }
 
@@ -366,12 +367,7 @@ internal static partial class BodyEmitter
         var done = TemporaryName();
         EmitWrapped(held, 0, () =>
         {
-            var scrutinee = TemporaryName();
-            writer.Write($"var {scrutinee} = ");
-            EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics);
-            writer.Append(";");
-            writer.AppendLine();
-
+            var scrutinee = EmitSwitchStorage(choice, writer, diagnostics);
             var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
@@ -401,7 +397,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             writer.Write("case ");
-            EmitArmHead(arm, NarrowedUnion(choice), writer, diagnostics, includeGuard: false);
+            EmitArmTest(arm, choice, writer, diagnostics, includeGuard: false);
             writer.Append(":");
             writer.AppendLine();
 
@@ -469,7 +465,8 @@ internal static partial class BodyEmitter
                 ? $"{factory}({name})"
                 : $"({TypeNameEmitter.Emit(type)}){name}";
 
-            writer.WriteLine($"{scrutinee} = {stored.Temp} = {returned};");
+            var destination = scrutinee == stored.Temp ? stored.Temp : $"{scrutinee} = {stored.Temp}";
+            writer.WriteLine($"{destination} = {returned};");
             writer.WriteLine($"{stored.Flag} = true;");
             if(available is not null)
             {

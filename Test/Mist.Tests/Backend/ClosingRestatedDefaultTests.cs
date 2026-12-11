@@ -263,6 +263,35 @@ public sealed class ClosingRestatedDefaultTests
         Assert.Equal(["where T : IShown", "where U : T", "{", "return u;"], lines[(lift + 1)..(lift + 5)]);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnExplicitCastOfAMethodParameterBoundedByAReleasedOneToTheClosingGoesThroughObjectButNotACastToTheParameterItIsBoundedBy(bool valueRouted, bool structure)
+    {
+        var shown = new AbstractType("IShown", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var bound = Bounded(shown);
+        bound.MethodsList.Clear();
+        var a = bound.TypeParametersList[0];
+        bound.MethodsList.Add(Chained(bound, "Pick", t => a, cast: true));
+        bound.MethodsList.Add(Chained(bound, "Lift", t => t, cast: true));
+        var c = HandBuiltModel.Class("C");
+        c.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        c.BaseAbstractTypes.Add(slots.Closed(bound, Refusing(structure), slots.Literal(3)));
+
+        using var routes = SlotRoutes.Enter(valueRouted ? [bound.TypeParametersList[1]] : []);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(c);
+        var pick = lines.FindIndex(line => line.StartsWith($"public Leaf Pick{Mark}Restated{Mark}", StringComparison.Ordinal));
+        var lift = lines.FindIndex(line => line.StartsWith($"public T Lift{Mark}Restated{Mark}", StringComparison.Ordinal));
+
+        Assert.True(pick >= 0 && lift >= 0, string.Join("\n", lines));
+        Assert.Equal(["where T : IShown", "where U : T", "{", "return ((Leaf)(object)(u));"], lines[(pick + 1)..(pick + 5)]);
+        Assert.Equal(["where T : IShown", "where U : T", "{", "return ((T)(u));"], lines[(lift + 1)..(lift + 5)]);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ACallOnTheTypeThatReachesAnotherAbstractsDefaultIsRefusedWithNoSlotHeldByValue()
@@ -318,8 +347,11 @@ public sealed class ClosingRestatedDefaultTests
         return bound;
     }
 
-    /// <summary><c>R Name&lt;T, U&gt;(T x, U u) where T : A where U : T { return u; }</c>, returning what <paramref name="returned"/> picks.</summary>
-    private static Method Chained(AbstractType bound, string name, Func<TypeParameter, IMistType> returned)
+    /// <summary>
+    /// <c>R Name&lt;T, U&gt;(T x, U u) where T : A where U : T { return u; }</c>, returning what <paramref name="returned"/>
+    /// picks, and casting <c>u</c> to it explicitly where <paramref name="cast"/> says.
+    /// </summary>
+    private static Method Chained(AbstractType bound, string name, Func<TypeParameter, IMistType> returned, bool cast = false)
     {
         var a = bound.TypeParametersList[0];
         var t = new TypeParameter("T", 0, bound.Scope, null);
@@ -331,7 +363,8 @@ public sealed class ClosingRestatedDefaultTests
         {
             DeclaringType = bound,
             Scope = bound.Scope,
-            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltRefinements.Local(u, "u"), type)),
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                cast ? new CastExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(u, "u"), type, [], type) : HandBuiltRefinements.Local(u, "u"), type)),
         };
         method.TypeParametersList.Add(t);
         method.TypeParametersList.Add(u);

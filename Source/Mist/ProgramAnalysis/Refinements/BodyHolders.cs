@@ -79,6 +79,7 @@ internal sealed class BodyHolders
 
     public WriteReach Member(Field field, Expression receiver, bool nested = false)
     {
+        field = TupleStorage.PositionalField(receiver.Type, field);
         return !field.Modifiers.IsRef && Owned(receiver, owned) ? WriteReach.Storage(field.Type) with { ByRefParameters = false }
             : !nested && Distinct(receiver, created) ? WriteReach.Storage(field.Type) : WriteReach.Field(field);
     }
@@ -205,8 +206,8 @@ internal sealed class BodyHolders
                 {
                     _ when ReturnsRef(initializer) => ReturnedStorage.Of(initializer, this),
                     MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsRef: false } field }, Receiver: var receiver } when Owned(receiver, owned) =>
-                        WriteReach.Field(field) with { ByRefParameters = false },
-                    MemberAccessExpression { Member: FieldResult { Field: var field } } => WriteReach.Field(field),
+                        WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)) with { ByRefParameters = false },
+                    MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)),
                     IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
                     _ => WriteReach.Storage(declaration.Local.Type, anyField: initializer is not IndexExpression { Indexer: null }),
                 };

@@ -112,7 +112,7 @@ internal static class UnseenWrites
         {
             LocalReferenceExpression local => local.Local,
             FieldReferenceExpression field => field.Field,
-            MemberAccessExpression { Member: FieldResult field } => field.Field,
+            MemberAccessExpression { Member: FieldResult field, Receiver: var receiver } => TupleStorage.PositionalField(receiver.Type, field.Field),
             _ => null,
         };
     }

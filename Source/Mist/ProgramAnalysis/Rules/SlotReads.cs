@@ -282,6 +282,50 @@ internal static class SlotReads
         return Holdings(type).Any(closing => closing.Definition is IHasTypeParameters declared && declared.TypeParametersList.Exists(parameter => parameter.IsDependent));
     }
 
+    public static FactState Copy(FactState state, FactReading reading, Value from, Value to, Expression value, IMistType type)
+    {
+        if(!ReferenceEquals(from, to))
+        {
+            // Materialize the source's immutable slots against its current value before either storage location changes.
+            foreach(var parameter in DependentSlots(value.Type))
+            {
+                var read = Read(value, parameter);
+                if(Argument(read, parameter) is { } argument && !StandsForOneValue(argument))
+                {
+                    _ = reading.HoldSlot(ref state, from, read, parameter);
+                }
+            }
+        }
+
+        return Carry(state, from, to, value, type);
+    }
+
+    private static IEnumerable<TypeParameter> DependentSlots(IMistType type)
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>(Holdings(type));
+        while(pending.TryDequeue(out var reached))
+        {
+            if(!seen.Add(reached is ConstructedType constructed ? constructed.Definition : reached))
+            {
+                continue;
+            }
+
+            if(reached is ConstructedType { Definition: IHasTypeParameters generic })
+            {
+                foreach(var parameter in generic.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
+                {
+                    yield return parameter;
+                }
+            }
+
+            foreach(var wider in ConversionRelation.Bases(reached))
+            {
+                pending.Enqueue(wider);
+            }
+        }
+    }
+
     public static FactState Carry(FactState state, Value from, Value to, Expression value, IMistType type)
     {
         return Kept(Carry(state, from, to), from, to, Written(value), type);

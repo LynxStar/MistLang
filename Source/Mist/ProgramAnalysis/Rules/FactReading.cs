@@ -116,8 +116,13 @@ internal sealed class FactReading(LiftedReturns lifted)
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
         return pinned && state.Results.TryGetValue(receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
-            ? Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot))
+            ? HoldSlot(ref state, owner, read, slot)
             : Read(ref state, read);
+    }
+
+    public Term HoldSlot(ref FactState state, Value owner, MemberAccessExpression read, TypeParameter slot)
+    {
+        return Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot));
     }
 
     private Term Held(ref FactState state, Expression expression, object holder)
@@ -125,7 +130,8 @@ internal sealed class FactReading(LiftedReturns lifted)
         var stable = !state.Unseen.Contains(holder) && expression switch
         {
             MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
-                || SlotReads.Member(access) is not null || (access.Member is { } member && StableMembers.IsStable(member)),
+                || SlotReads.Member(access) is not null || StableTupleSlot(state, access, holder)
+                || (access.Member is { } member && StableMembers.IsStable(member)),
             PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
             _ => true,
         };
@@ -176,6 +182,13 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         return new Term(value);
+    }
+
+    private static bool StableTupleSlot(FactState state, MemberAccessExpression access, object holder)
+    {
+        return access.Receiver is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } local }
+            && !state.Unseen.Contains(local) && holder is MemberHolder { Member: Field field }
+            && !state.Unseen.Contains(field) && TupleStorage.PositionalFields(local.Type).Contains(field) && SlotReads.HasSlots(access.Type);
     }
 
     // Every closing of the declaration proves all its wheres together, so a where on a sibling that names this

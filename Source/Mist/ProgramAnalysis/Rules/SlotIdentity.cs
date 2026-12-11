@@ -63,6 +63,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public IMistType? Declared { get; init; }
 
+    public IReadOnlyList<ConstructedType>? Path { get; init; }
+
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Owned { get; init; } = NoneOwned;
 
     public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
@@ -302,14 +304,14 @@ internal static partial class SlotIdentity
             && Pairs(reaching, closing).Any(pair => !Same(pair.Argument, pair.Slot));
     }
 
-    public static bool OwesThrough(Expression? receiver, IMistType? target, IMistType? declared = null)
+    public static bool OwesThrough(Expression? receiver, IMistType? target, IMistType? declared = null, IReadOnlyList<ConstructedType>? path = null)
     {
         if(target is null)
         {
             return false;
         }
 
-        var (_, marked, meeting) = Own(target, target, null, new SlotMeeting([], Receiver: receiver) { Declared = declared });
+        var (_, marked, meeting) = Own(target, target, null, new SlotMeeting([], Receiver: receiver) { Declared = declared, Path = path });
 
         return Constituents(marked).Any(constituent => Reaches(meeting, constituent));
     }
@@ -335,7 +337,7 @@ internal static partial class SlotIdentity
 
         if(meeting is { Declared: { } written, Receiver: { } holder })
         {
-            target = OwnSlots.Mark(holder, written, target, owned);
+            target = OwnSlots.Mark(holder, written, target, owned, meeting.Path);
         }
 
         if(owned.Count == 0 && !meeting.Alike)
@@ -345,9 +347,9 @@ internal static partial class SlotIdentity
 
         var reached = new Dictionary<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
 
-        if(through is not null && OwnSlots.Reached(through) is var (receiver, declared))
+        if(through is not null && OwnSlots.Reached(through) is var (receiver, declared, path))
         {
-            source = OwnSlots.Mark(receiver, declared, source, reached);
+            source = OwnSlots.Mark(receiver, declared, source, reached, path);
         }
 
         return owned.Count == 0 && reached.Count == 0 ? (source, target, meeting) : (source, target, meeting with { Owned = owned, Reached = reached });

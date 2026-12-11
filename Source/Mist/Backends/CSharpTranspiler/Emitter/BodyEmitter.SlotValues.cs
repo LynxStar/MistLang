@@ -187,6 +187,16 @@ internal static partial class BodyEmitter
             return slots;
         }
 
+        if(Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType sized && LengthErasure.IsLengthIndexed(sized))
+        {
+            if(LengthErasure.RuntimeLength(sized) is { } length)
+            {
+                slots.Add(length);
+            }
+
+            return slots;
+        }
+
         if(SlotRoutes.Closing(Unaliased(TypeNameEmitter.Closed(tested))) is not { } constructed || AbstractClosingEmitter.Closing(constructed) is not null)
         {
             return slots;
@@ -219,7 +229,7 @@ internal static partial class BodyEmitter
 
         foreach(var (slot, argument) in RuntimeSlots(tested))
         {
-            var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
+            var read = LengthErasure.IsLengthSlot(slot) ? $"{bound}.Length" : $"{bound}.{SlotRoutes.Hidden(slot)}";
 
             if(!SlotPredicates.Refines(slot, argument))
             {

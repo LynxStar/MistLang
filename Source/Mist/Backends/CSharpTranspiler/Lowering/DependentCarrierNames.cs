@@ -62,6 +62,17 @@ internal static class DependentCarrierNames
             return SlotReach.Read(parameter);
         }
 
+        return TypeNameEmitter.Closed(parameter) switch
+        {
+            LiftedType lifted => ValueOf(lifted, domain),
+            TypeParameter { IsDependent: true, IsPack: false, Domain: { } closedDomain } closed when !ReferenceEquals(closed, parameter)
+                => SlotRoutes.IsValueRouted(closed) ? SlotReach.Read(closed) : CarrierRead(closed, closedDomain),
+            _ => CarrierRead(parameter, domain),
+        };
+    }
+
+    private static string CarrierRead(TypeParameter parameter, IMistType domain)
+    {
         return DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.Integral
             ? $"(({Keyword(domain)}){Parameter(parameter)}.Value)"
             : $"{Parameter(parameter)}.Value";

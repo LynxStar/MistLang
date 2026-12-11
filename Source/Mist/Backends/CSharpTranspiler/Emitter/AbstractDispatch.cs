@@ -104,6 +104,16 @@ internal static class AbstractDispatch
             : null;
     }
 
+    public static string ClosingRestatedName(Method member, IMistType closing)
+    {
+        var definition = closing is ConstructedType constructed ? constructed.Definition : closing;
+        var arguments = closing is ConstructedType { TypeArguments: var written }
+            ? written.Select(argument => argument is LiftedType lifted ? DependentCarrierNames.Carrier(lifted.Value) ?? argument.FullyQualifiedName : argument.FullyQualifiedName)
+            : [];
+
+        return Unspellable([Own(member), "Restated", Mangled(string.Join("_", [definition.FullyQualifiedName, .. arguments]))]);
+    }
+
     public static ConcreteType? Restating(Method? method, IMistType? receiver)
     {
         var member = method?.SourceDeclaration ?? method;
@@ -544,7 +554,7 @@ internal static class AbstractDispatch
         return [.. definition.TypeParametersList.Where(named.Contains)];
     }
 
-    private static bool Constrains(IMistType argument)
+    internal static bool Constrains(IMistType argument)
     {
         return argument switch
         {

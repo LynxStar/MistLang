@@ -154,9 +154,9 @@ internal static class MethodEmitter
         return $"{returnType} {qualifiedName ?? name}{typeParams}({string.Join(", ", parts)})";
     }
 
-    internal static List<string> ConstraintLines(Method method)
+    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
     {
-        return ConstraintEmitter.Lines(Declared(method), liftSlots: true);
+        return ConstraintEmitter.Lines(Declared(method), liftSlots: true, released: released);
     }
 
     private static List<TypeParameter> Declared(Method method)

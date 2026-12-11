@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -434,6 +435,38 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("rs[0]", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), rs, HandBuiltModel.Literal(slots.Int, 0), slots.Closed(ring, UnknownType.Instance))));
     }
 
+    [Fact]
+    public void ATupleHoldingAStructHeldAsTheBaseIsRebuiltWhereReadAndWrittenLentOrReachedInPlace()
+    {
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var pair = new TupleType([unknown, slots.Int]);
+        var p = new LocalVariable("p", pair);
+        var q = new LocalVariable("q", pair);
+        var u = new LocalVariable("u", unknown);
+        var a = HandBuiltRefinements.Local(slots.Closed(slots.Array, pair, unknownValue), "a");
+        var field = new MemberAccessExpression(HandBuiltModel.Node(), First(pair, Read(q)), "Id", slots.Int, member: new FieldResult(id, tag, []));
+        using var routes = Routed([], []);
+        using var bases = SlotBases.Enter([tag], [], forwarded: Forwarding(tag, id));
+
+        Assert.Equal("q = (p.Item1.ǀCopy, p.Item2)", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(q), Read(p), pair)));
+        Assert.Equal("u = p.Item1.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(u), First(pair, Read(p)), unknown)));
+        Assert.Equal("p.Item1 = u.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), First(pair, Read(p)), Read(u), unknown)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)q.Item1).ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), field, HandBuiltModel.Literal(slots.Int, 5), slots.Int)));
+        Assert.Equal("ref p", Lent(Read(p), ByRefDirection.Ref));
+        Assert.Equal("(a[0] switch { var ǀt0 => (ǀt0.Item1.ǀCopy, ǀt0.Item2) })", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), a, HandBuiltModel.Literal(slots.Int, 0), pair)));
+    }
+
+    private static LocalReferenceExpression Read(LocalVariable local)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), local);
+    }
+
+    private static MemberAccessExpression First(TupleType tuple, Expression receiver)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Item1", tuple.ElementTypes[0], member: new FieldResult(tuple.PositionalFields[0], tuple, []));
+    }
+
     private static Dictionary<MemberType, IReadOnlyList<Forwarded>> Forwarding(MemberType type, params object[] members)
     {
         return new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance) { [type] = [.. members.Select(member => new Forwarded(member, null))] };
@@ -473,6 +506,145 @@ public sealed class PartlyUnknownClosingEmissionTests
         var body = TypeBody(derivedTag);
         Assert.Contains("object Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
         Assert.Contains("object ǀTo_ProbeǀTagǀ1 { get; }", body);
+    }
+
+    [Fact]
+    public void AValueEnteringAValueRoutedAncestorsClosingOfUnknownIsConvertedToThatStructAndATupleElementEntersItsOwnSlot()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        var derivedRing = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<>"), "M", slots.Int);
+        derivedRing.BaseType = slots.Closed(ring, derivedRing.TypeParametersList[0]);
+
+        foreach(var type in new MemberType[] { derivedTag, derivedRing })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter([tag.TypeParametersList[0], ring.TypeParametersList[0]]);
+        using var bases = SlotBases.Enter([derivedTag, derivedRing], []);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s");
+        var wide = HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w");
+        var entered = new TupleType([unknownTag, slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [derived, wide, HandBuiltModel.Literal(slots.Int, 1)], [null, null, null],
+            new TupleType([derived.Type, wide.Type, slots.Int]));
+
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(derived, unknownTag));
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), unknownTag));
+        Assert.Equal("(((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1), ((Probe.R)(object)w), 1)", Entering(tuple, entered));
+        var body = TypeBody(derivedTag);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADerivedValueOfEitherKindIsConvertedWhereverItEntersAPlaceOfItsAncestorsClosing(bool asClass)
+    {
+        var ancestor = asClass ? HandBuiltSlots.Generic(HandBuiltModel.Class("Cell<>"), "N", slots.Int) : tag;
+        var derivedType = asClass
+            ? HandBuiltSlots.Generic(HandBuiltModel.Class("Sub<>"), "M", slots.Int)
+            : HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        var derivedDefinition = (ConcreteType)derivedType;
+        derivedDefinition.BaseType = slots.Closed(ancestor, derivedType.TypeParametersList[0]);
+        foreach(var type in new[] { ancestor, derivedType })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0]]);
+        using var bases = SlotBases.Enter(asClass ? [ancestor, derivedType] : [derivedType], []);
+        var built = slots.Refinements.Built;
+        var unknownBase = slots.Closed(ancestor, UnknownType.Instance);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedType, UnknownType.Instance), "s");
+        var optional = built.Interner.GetOrCreateUnionType([unknownBase, built.Type("Void")]);
+        var bag = HandBuiltModel.Class("Bag");
+        bag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var add = new Method("Add", built.Type("Void"), [new Parameter("item", unknownBase)], default) { DeclaringType = bag };
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "CellExtensions",
+            ResolvedReceiverType = unknownBase,
+            Receiver = new LocalVariable("self", unknownBase) { IsReceiver = true },
+        };
+        var twice = new Method("Twice", slots.Int, [], default) { DeclaringBlock = block };
+        var triple = new Property("Triple", slots.Int, default);
+        var collected = new NewExpression(HandBuiltModel.Node(), bag, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), null, derived, null, add) { AddParameterTypes = [unknownBase] }], null);
+        var assigned = new NewExpression(HandBuiltModel.Node(), bag, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Item", derived, unknownBase)], null);
+        var loop = new ForStatement(new LocalDeclarationStatement(new LocalVariable("b", unknownBase), derived),
+            HandBuiltModel.Literal(slots.Refinements.Bool, false), null, HandBuiltModel.Block());
+        var each = new ForEachStatement(new LocalVariable("b", unknownBase),
+            HandBuiltRefinements.Local(built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [derived.Type]), "ds"), HandBuiltModel.Block());
+        var deconstruction = new TupleDeconstructionStatement([new LocalVariable("a", unknownBase), new LocalVariable("n", slots.Int)],
+            HandBuiltRefinements.Local(new TupleType([derived.Type, slots.Int]), "t"));
+
+        var spelled = asClass ? "Probe.Cell" : "Probe.Tag<Anchor_Integral_Min_Max>";
+        string entered(string value)
+        {
+            return asClass ? $"(({spelled})(object){value})" : $"(({spelled})((Probe.Subǀ1ǀAny)(object){value}).ǀTo_ProbeǀTagǀ1)";
+        }
+
+        var value = entered(asClass ? "s" : "s.ǀCopy");
+
+        Assert.Equal($"m[{value}]", Emitted(new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Int, "m"), derived, slots.Int) { ParameterType = unknownBase }));
+        Assert.Equal(value, Emitted(new CastExpression(HandBuiltModel.Node(), derived, unknownBase, [], unknownBase)));
+        Assert.Equal(value, Emitted(new AsExpression(HandBuiltModel.Node(), derived, unknownBase, AsConversionKind.Widening, null, unknownBase)));
+        Assert.Contains($"{spelled} b = {entered("__e1")};", Emitted(each));
+        Assert.Contains($"{spelled} a = {entered("__tuple0.Item1")};", Emitted(deconstruction));
+        Assert.Equal($"new Bag() {{ {value} }}", Emitted(collected));
+        Assert.Equal($"new Bag() {{ Item = {value} }}", Emitted(assigned));
+        Assert.Equal($"CellExtensions.Twice({value})", Emitted(CloneFragments.Call(twice, derived, 0)));
+        Assert.Equal($"CellExtensions.get_Triple({value})",
+            Emitted(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), derived, triple, "CellExtensions", slots.Int) { Block = block }));
+        Assert.Equal($"o ?? {value}", Emitted(new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "o"), derived, unknownBase)));
+        Assert.Equal($"o ??= {value}",
+            Emitted(new AssignmentExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "o"), derived, unknownBase, isCoalescing: true)));
+        Assert.StartsWith($"for ({spelled} b = {value}; false; )", Emitted(loop));
+    }
+
+    [Fact]
+    public void ADerivedValueEnteringAUnionWhoseAnsweredArmTakesAFactoryReachesTheArmBeforeTheFactory()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        derivedTag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(derivedTag);
+
+        using var bases = SlotBases.Enter([tag, derivedTag], []);
+        var built = slots.Refinements.Built;
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var union = built.Interner.GetOrCreateUnionType([unknownTag, slots.Refinements.String]);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s");
+        var own = HandBuiltRefinements.Local(unknownTag, "t");
+
+        const string factory = "Union_String_Tag_1_unknown.FromTag_1_unknown";
+        const string converted = $"{factory}(((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1))";
+
+        Assert.Equal(converted, Entering(derived, union));
+        Assert.Equal(converted, Emitted(new CastExpression(HandBuiltModel.Node(), derived, union, [], union)));
+        Assert.Equal(converted, Emitted(new AsExpression(HandBuiltModel.Node(), derived, union, AsConversionKind.Widening, unknownTag, union)));
+        Assert.Equal($"{factory}(t.ǀCopy)", Entering(own, union));
+    }
+
+    private static string Emitted(Expression expression)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitExpression(expression, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    private static string Emitted(Statement statement)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(statement, writer, new DiagnosticBag());
+        return writer.ToString();
     }
 
     private static string Entering(Expression value, IMistType slot)

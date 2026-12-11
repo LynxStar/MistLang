@@ -14,7 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// would have to choose a tag the C# value cannot show. So such a constituent is entered through a named
 /// factory, picked here from the value's Mist type -- the constituent identical to it, else the only one
 /// it reaches for free. A value no single constituent claims is left to C#, which refuses it: choosing a
-/// tag for it is a language decision, not a lowering.
+/// tag for it is a language decision, not a lowering. A constituent spelled as an interface, an abstract's
+/// closing or one <see cref="SlotBases"/> answers, takes a factory too, since C# declares no user-defined
+/// conversion from an interface.
 /// </summary>
 internal static class UnionEntry
 {
@@ -84,6 +86,11 @@ internal static class UnionEntry
                 parts[i] = nested;
                 entered = true;
             }
+            else if(BodyEmitter.EnteringBase(elements[i], slots[i]) is var (opening, closing))
+            {
+                parts[i] = $"{opening}{read}{closing}";
+                entered = true;
+            }
             else
             {
                 parts[i] = read;
@@ -104,13 +111,29 @@ internal static class UnionEntry
     private static bool Enters(Expression value, IMistType slot)
     {
         return Factory(value.Type, slot) is not null
+            || BodyEmitter.EnteringBase(value.Type, slot) is not null
             || (value is TupleLiteralExpression literal ? Elements(slot, literal) is not null : Decomposed(value.Type, slot, "") is not null);
+    }
+
+    public static (IMistType Constituent, string Entry)? Arm(IMistType from, IMistType? slot)
+    {
+        if(slot is null
+            || Carrier(slot) is not { } union
+            || Carrier(from) is not null
+            || Entered(TypeNameEmitter.Closed(from), union) is not { } constituent)
+        {
+            return null;
+        }
+
+        return (constituent, NeedsFactory(union, constituent)
+            ? $"{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}"
+            : $"({TypeNameEmitter.Emit(slot)})");
     }
 
     public static bool NeedsFactory(UnionType union, IMistType constituent)
     {
         var plain = Unaliased(constituent);
-        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SharesSpelling(union, constituent);
+        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || SharesSpelling(union, constituent);
     }
 
     public static bool SharesSpelling(UnionType union, IMistType constituent)

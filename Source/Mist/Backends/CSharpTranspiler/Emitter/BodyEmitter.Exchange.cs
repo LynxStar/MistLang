@@ -30,6 +30,12 @@ internal static partial class BodyEmitter
 
     private static string RenderLocation(Expression location, DiagnosticBag diagnostics)
     {
-        return location is LocalReferenceExpression local ? LocalNames.Of(local.Local) : Render(location, diagnostics);
+        if(location is LocalReferenceExpression local)
+        {
+            return LocalNames.Of(local.Local);
+        }
+
+        using var element = LocatingElement(location);
+        return Render(location, diagnostics);
     }
 }

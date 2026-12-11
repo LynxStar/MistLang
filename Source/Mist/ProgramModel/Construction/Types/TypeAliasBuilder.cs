@@ -59,15 +59,28 @@ internal sealed class TypeAliasBuilder
 
         typeDef.Modifiers = modifiers;
 
-        var stampableClauses = decl.Constraints.IsDefaultOrEmpty ? [] : decl.Constraints.Where(clause => clause is GenericConstraintClauseWhereClauseNode generic
-            && generic.Constraints.Constraints.Prepend(generic.Constraints.Constraint)
-                .Any(constraint => constraint is StampableConstraintConstraintNode)).ToImmutableArray();
-        new ConstraintResolver(context, scopeResolver).Resolve(stampableClauses, typeDef.TypeParametersList, typeDef.Scope);
+        new ConstraintResolver(context, scopeResolver).Resolve(ResolvedClauses(decl.Constraints), typeDef.TypeParametersList, typeDef.Scope);
 
         var target = decl.Type is { RefinableSingleTypeExprs.Length: 0, First.Refinement: null }
             ? TargetName(decl.Type.First.Type) : null;
         var resolved = context.ProgramModel.ConstructorConstraintClosures.BindSubstitutionTarget(typeDef, typeDef.Scope, target, () => ResolveTarget(typeDef));
         SetAliasedType(typeDef, resolved);
+    }
+
+    /// <summary>
+    /// An alias's adhoc refinement clauses register on its dependent type parameters as a class's do
+    /// (adhoc-refinement-constraints Requirement 4.1), so a closing of the alias is judged against them; of its
+    /// generic clauses only those carrying <c>stampable</c> are resolved.
+    /// </summary>
+    internal static ImmutableArray<WhereClauseNode> ResolvedClauses(ImmutableArray<WhereClauseNode> clauses)
+    {
+        return clauses.IsDefaultOrEmpty ? [] : clauses.Where(clause => clause switch
+        {
+            AdhocRefinementConstraintWhereClauseNode => true,
+            GenericConstraintClauseWhereClauseNode generic => generic.Constraints.Constraints.Prepend(generic.Constraints.Constraint)
+                .Any(constraint => constraint is StampableConstraintConstraintNode),
+            _ => false,
+        }).ToImmutableArray();
     }
 
     private IMistType ResolveTarget(TypeAlias typeDef)

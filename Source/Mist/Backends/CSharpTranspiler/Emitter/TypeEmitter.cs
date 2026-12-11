@@ -387,8 +387,17 @@ internal static class TypeEmitter
             {
                 using var through = Substituting(inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
+                using var restating = DefaultMemberDuplication.Writing(inherited);
                 SeparateMember(writer, ref anyEmitted);
-                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
+
+                if(inherited.Closing is { } closing)
+                {
+                    EmitClosingRestatedDefault(inherited.Method, closing, concrete!, writer, diagnostics);
+                }
+                else
+                {
+                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
+                }
             }
 
             if(concrete is not null)
@@ -496,14 +505,33 @@ internal static class TypeEmitter
         }
     }
 
-    internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, string? name = null)
     {
-        var name = owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null;
-        writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
+        name ??= owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null;
+        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        WriteHeader($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}", MethodEmitter.ConstraintLines(method, released), writer);
         using(writer.Block())
+        using(BodyEmitter.Releasing(released))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
+    }
+
+    /// <summary>
+    /// A default that a call on the type could not name (<see cref="AbstractDefaultCallAnalyzer"/>) answers only its own
+    /// closing, so its slot is implemented explicitly, and C# never takes a public member of the type or of a base class
+    /// for it by its name and parameters. The copy it forwards to is named for the closing, so a restated default that
+    /// calls it on <c>this</c> reaches it without a cast, which would copy a struct.
+    /// </summary>
+    private static void EmitClosingRestatedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var name = AbstractDispatch.ClosingRestatedName(method, closing);
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
+
+        writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
+        writer.WriteBlankLine();
+        EmitRestatedDefault(method, writer, diagnostics, owner, name);
     }
 
     /// <summary>

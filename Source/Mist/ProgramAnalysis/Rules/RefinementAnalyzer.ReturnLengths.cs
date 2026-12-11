@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Members;
@@ -60,6 +61,13 @@ internal sealed partial class RefinementAnalyzer
             }
 
             var passed = new LocalReferenceExpression(held.Written, new LocalVariable(held.Parameter.Name, held.Parameter.Type) { Parameter = held.Parameter });
+
+            if(ArraySizes.Owed(length, held.Parameter.Type) is { } owed)
+            {
+                Need(FactFlow.Nothing, passed, owed, passed, target: DiagnosticSnapshot.Type(contract));
+                return;
+            }
+
             Need(FactFlow.Nothing, passed, contract, passed);
         }
     }

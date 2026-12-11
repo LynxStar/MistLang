@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -9,12 +11,15 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// The C# names of members of one name whose emitted parameter lists coincide (runtime-dependent-values design,
-/// <em>Identity by value: overloads that differ only in a slot</em>). A slot the backend does not carry in the C#
-/// type, a length or a value-routed dependent parameter, can leave two overloads with one C# signature. The binder
-/// has already chosen between them, so each member of such a set is declared, and every reference to it is spelled,
-/// under a name built from its own Mist signature and holding U+01C0, which no Mist member can be spelled with. A
-/// member in no such set keeps its own name. The sets are found once, before anything is emitted, so a name never
+/// The C# names of members of one name whose emitted parameter lists coincide, or that leave a slot out of theirs
+/// beside another member C# would choose among (runtime-dependent-values design, <em>Identity by value: overloads
+/// that differ only in a slot</em> and <em>a member C# would choose again</em>). A slot the backend does not carry in
+/// the C# type, a length or a value-routed dependent parameter, can leave two overloads with one C# signature, or let
+/// C# prefer an overload the binder refused at that slot. The binder has already chosen, so each such member is
+/// declared, and every reference to it is spelled, under a name built from its own Mist signature and holding U+01C0,
+/// which no Mist member can be spelled with. A member the binder can choose without the slot keeps its own name, and
+/// C# chooses among those as the binder does. Operators are one family across the program, because C# looks for an
+/// operator in the type of each operand. The sets are found once, before anything is emitted, so a name never
 /// depends on the scope a use is written in. In a name a letter or a digit stands for itself and every other character
 /// for an escape that begins with an underscore, so two spellings never encode alike: a closing at 3 and one at -3
 /// stay apart.
@@ -40,10 +45,15 @@ internal sealed class OverloadNames : IDisposable
     public static IDisposable Enter(ProgramModelClass model)
     {
         var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
-        var families = types.SelectMany(Families)
-            .Concat(SourceTypes.ExtensionsOf(model).Select(block => (IEnumerable<Method>)block.MethodsList));
 
-        return Enter(families, types);
+        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types);
+    }
+
+    public static IEnumerable<IEnumerable<Method>> Families(IReadOnlyList<MemberType> types, IEnumerable<ExtensionBlock> blocks)
+    {
+        return types.SelectMany(Families)
+            .Append(types.SelectMany(type => type.OperatorsList))
+            .Concat(blocks.Select(block => (IEnumerable<Method>)block.MethodsList));
     }
 
     public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null)
@@ -118,18 +128,31 @@ internal sealed class OverloadNames : IDisposable
             : [];
 
         var indexers = type.IndexersList.Where(indexer => indexer is { Modifiers.IsStatic: false, DeclarationNode: not null }).ToList();
-        var sets = constructors.GroupBy(ValueRouteEmitter.Spelled, StringComparer.Ordinal)
-            .Select(set => set.Select(constructor => ((object)constructor, MarkerName("New", type, constructor.ParametersList), constructors.IndexOf(constructor))).ToList())
-            .Concat(indexers.GroupBy(indexer => string.Join(",", indexer.ParametersList.Select(ParameterKey)), StringComparer.Ordinal)
-                .Select(set => set.Select(indexer => ((object)indexer, MarkerName("Index", type, indexer.ParametersList), indexers.IndexOf(indexer))).ToList()));
+        var marked = Marked(constructors, ValueRouteEmitter.Spelled, constructor => constructor.ParametersList)
+            .Select(constructor => ((object)constructor, MarkerName("New", type, constructor.ParametersList), constructors.IndexOf(constructor)))
+            .Concat(Marked(indexers, indexer => string.Join(",", indexer.ParametersList.Select(ParameterKey)), indexer => indexer.ParametersList)
+                .Select(indexer => ((object)indexer, MarkerName("Index", type, indexer.ParametersList), indexers.IndexOf(indexer))))
+            .ToList();
 
-        foreach(var set in sets.Where(set => set.Count > 1))
+        foreach(var (member, name, ordinal) in marked)
         {
-            foreach(var (member, name, ordinal) in set)
-            {
-                yield return (member, set.Count(other => other.Item2 == name) > 1 ? $"{name}{Mark}{ordinal.ToString(CultureInfo.InvariantCulture)}" : name);
-            }
+            yield return (member, marked.Count(other => other.Item2 == name) > 1
+                ? $"{name}{Mark}{ordinal.ToString(CultureInfo.InvariantCulture)}"
+                : name);
         }
+    }
+
+    private static List<T> Marked<T>(List<T> members, Func<T, string> spelled, Func<T, List<Parameter>> parameters)
+        where T : class
+    {
+        if(members.Count < 2)
+        {
+            return [];
+        }
+
+        var coinciding = members.GroupBy(spelled, StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set);
+
+        return [.. members.Where(member => parameters(member).Exists(parameter => ErasedSlots.Erases(parameter.Type))).Union<T>(coinciding, ReferenceEqualityComparer.Instance)];
     }
 
     private static string ParameterKey(Parameter parameter)
@@ -157,7 +180,6 @@ internal sealed class OverloadNames : IDisposable
     private static IEnumerable<IEnumerable<Method>> Families(MemberType type)
     {
         yield return type.MethodsList;
-        yield return type.OperatorsList;
 
         if(type is ConcreteType concrete)
         {
@@ -172,28 +194,41 @@ internal sealed class OverloadNames : IDisposable
 
     public static IEnumerable<(Method Method, string Name)> Coinciding(IEnumerable<Method> family)
     {
-        foreach(var group in family.GroupBy(method => method is CastOperator ? "" : method.Name, StringComparer.Ordinal))
+        foreach(var group in family.GroupBy(Rivals, StringComparer.Ordinal))
         {
             var declared = group.ToList();
 
-            if(declared.Count < 2)
+            if(!declared.GroupBy(method => method is CastOperator ? "" : method.Name, StringComparer.Ordinal).Any(same => same.Count() > 1))
             {
                 continue;
             }
 
-            foreach(var set in declared.GroupBy(Key, StringComparer.Ordinal).Where(set => set.Count() > 1))
-            {
-                var named = set.Select(method => (Method: method, Name: Named(method))).ToList();
-                var tied = named.GroupBy(each => each.Name, StringComparer.Ordinal).Where(alike => alike.Count() > 1).SelectMany(alike => alike).ToList();
+            var coinciding = declared.GroupBy(method => $"{(method is CastOperator ? "" : method.Name)}\n{Key(method)}", StringComparer.Ordinal)
+                .Where(set => set.Count() > 1)
+                .SelectMany(set => set);
+            var renamed = declared.Where(method => method is not CastOperator && ErasedSlots.Rechosen(method)).Union<Method>(coinciding, ReferenceEqualityComparer.Instance);
+            var named = renamed.Select(method => (Method: method, Name: Named(method))).ToList();
+            var tied = named.GroupBy(each => each.Name, StringComparer.Ordinal).Where(alike => alike.Count() > 1).SelectMany(alike => alike).ToList();
 
-                foreach(var (method, name) in named)
-                {
-                    yield return (method, tied.Exists(each => ReferenceEquals(each.Method, method))
-                        ? $"{name}{Mark}{declared.IndexOf(method).ToString(CultureInfo.InvariantCulture)}"
-                        : name);
-                }
+            foreach(var (method, name) in named)
+            {
+                yield return (method, tied.Exists(each => ReferenceEquals(each.Method, method))
+                    ? $"{name}{Mark}{declared.IndexOf(method).ToString(CultureInfo.InvariantCulture)}"
+                    : name);
             }
         }
+    }
+
+    private static string Rivals(Method method)
+    {
+        return method switch
+        {
+            CastOperator => "",
+            Operator { Kind: OperatorKind.EqualEqual or OperatorKind.NotEqual } => "==",
+            Operator { Kind: OperatorKind.LessThan or OperatorKind.GreaterThan } => "<",
+            Operator { Kind: OperatorKind.LessThanOrEqual or OperatorKind.GreaterThanOrEqual } => "<=",
+            _ => method.Name,
+        };
     }
 
     private static string Key(Method method)
@@ -205,7 +240,9 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Named(Method method)
     {
-        return string.Join(Mark, [method.Name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+        return method.ParametersList.Count == 0
+            ? $"{method.Name}{Mark}"
+            : string.Join(Mark, [method.Name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
     }
 
     public static string Encoded(string spelled)

@@ -105,6 +105,90 @@ public sealed class ConstraintClauseTargetTests
     }
 
     [Fact]
+    public void ASecondAdhocClauseOnAParameterIsRefusedAndOnlyTheFirstRefinesIt()
+    {
+        var f = new BindingFragments();
+        var value = new Parameter("x", f.Built.Type("Int32"));
+        var first = Adhoc("x", 12);
+        var second = Adhoc("x", 30);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.Resolve([first, second], [], [value], f.Scope);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0639", finding.Number.Value);
+        Assert.Equal(new SlotValue[] { new NameValue("x") }, finding.Arguments);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
+        var refined = Assert.IsType<RefinedType>(value.Type);
+        Assert.Same(f.Built.Type("Int32"), refined.BaseType);
+        Assert.Same(first.Predicate, refined.PredicateNode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASecondAdhocClauseOnADependentTypeParameterIsRefusedAndTheFirstStays(bool onMember)
+    {
+        var f = new BindingFragments();
+        var dependent = new TypeParameter("N", 0, f.Scope, null) { IsDependent = true };
+        var first = Adhoc("N", 12);
+        var second = Adhoc("N", 30);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        if(onMember)
+        {
+            resolver.Resolve([first, second], [dependent], [new Parameter("x", f.Built.Type("Int32"))], f.Scope);
+        }
+        else
+        {
+            resolver.Resolve([first, second], [dependent], f.Scope);
+        }
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0639", finding.Number.Value);
+        Assert.Equal(new SlotValue[] { new NameValue("N") }, finding.Arguments);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
+        Assert.Same(first.Predicate, dependent.RefinementNode);
+    }
+
+    [Fact]
+    public void EachRepeatedAdhocClauseIsRefusedAtItsOwnClause()
+    {
+        var f = new BindingFragments();
+        var value = new Parameter("x", f.Built.Type("Int32"));
+        var other = new Parameter("y", f.Built.Type("Int64"));
+        var first = Adhoc("x", 12);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.Resolve([first, Adhoc("y", 30), Adhoc("x", 48), Adhoc("x", 66)], [], [value, other], f.Scope);
+
+        Assert.Equal(
+            new[] { 48, 66 },
+            f.Diagnostics.Admitted.Select(finding =>
+            {
+                Assert.Equal("MIST0639", finding.Number.Value);
+                return Assert.IsType<SourceRange>(finding.Location).Offset;
+            }));
+        Assert.Same(first.Predicate, Assert.IsType<RefinedType>(value.Type).PredicateNode);
+        _ = Assert.IsType<RefinedType>(other.Type);
+    }
+
+    [Fact]
+    public void ACloneKeepsTheFirstOfTwoAdhocClausesWithoutReportingThemAgain()
+    {
+        var f = new BindingFragments();
+        var kept = new TypeParameter("M", 0, f.Scope, null) { IsDependent = true };
+        var targets = new Dictionary<string, TypeParameter> { ["N"] = kept };
+        var first = Adhoc("N", 12);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.ResolveRenamed([first, Adhoc("N", 30)], targets, f.Scope);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Same(first.Predicate, kept.RefinementNode);
+    }
+
+    [Fact]
     public void ACloneClauseConstrainsTheParameterItsSourceNameIsBoundTo()
     {
         var f = new BindingFragments();

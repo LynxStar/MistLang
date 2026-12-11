@@ -12,13 +12,17 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
-/// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, an
+/// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
+/// literal's element typed by the tuple it initializes (<see cref="ProgramModel.Construction.Binding.TupleLiteralSlots"/>), an
 /// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
 /// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
 /// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
 /// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
 /// except one written inside a type the call states, and which call each of a call's own belongs to (<see cref="CallOf"/>).
+/// A capture a method's call closes with also reads the slots of the call's owner -- the receiver's type, an enclosing type,
+/// an extension block -- from the substitution the binder recorded for the call. A receiver's slot the binder captured but
+/// no node declares is read through its initializer once the receiver is evaluated (<see cref="ReceivedBy"/>).
 /// </summary>
 internal sealed class ClosingSites
 {
@@ -30,6 +34,8 @@ internal sealed class ClosingSites
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, InvocationExpression> calls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, Storm.Runtime.SyntaxNode> at = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SlotCapture> declared = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
 
     public IReadOnlySet<SlotCapture> Values => values;
 
@@ -57,6 +63,17 @@ internal sealed class ClosingSites
                     foreach(var element in literal.Elements)
                     {
                         sites.targets[element] = literal.ElementType;
+                    }
+
+                    break;
+
+                case TupleLiteralExpression { Type: ITupleType tuple } literal:
+                    foreach(var (element, expected) in literal.Elements.Zip(tuple.ElementTypes))
+                    {
+                        if(!ReferenceEquals(element.Type, expected))
+                        {
+                            sites.targets[element] = expected;
+                        }
                     }
 
                     break;
@@ -100,6 +117,8 @@ internal sealed class ClosingSites
 
             foreach(var capture in SlotCapture.Of(node))
             {
+                _ = sites.declared.Add(capture);
+
                 if(ClosingOf(node, capture) is { } closing)
                 {
                     sites.closings[capture] = closing;
@@ -110,6 +129,29 @@ internal sealed class ClosingSites
                         _ => capture.Initializer.Node,
                     };
                 }
+            }
+        }
+
+        var registry = context.Model.ConstructorConstraintClosures;
+        var calls = registry.Closings.Concat(registry.OpenClosings).Where(closing => closing.Parameter.DeclaringMethod is not null)
+            .DistinctBy(closing => closing.Closing.Bindings, ReferenceEqualityComparer.Instance);
+        foreach(var (call, node) in calls.Select(closing => (closing.Closing.Bindings, closing.Node)))
+        {
+            var captures = call.Values.OfType<CapturedValue>().Select(value => value.Capture).ToList();
+            foreach(var captured in captures.Where(sites.declared.Contains))
+            {
+                sites.closings[captured] = Owned(sites.closings.GetValueOrDefault(captured), call);
+            }
+
+            foreach(var receiver in captures.Where(captured => !sites.declared.Contains(captured)).Select(captured => captured.Initializer)
+                .OfType<MemberAccessExpression>().Select(read => read.Receiver).Distinct(ReferenceEqualityComparer.Instance).Cast<Expression>())
+            {
+                if(!sites.received.TryGetValue(receiver, out var held))
+                {
+                    sites.received[receiver] = held = [];
+                }
+
+                held.Add((Owned(null, call), node));
             }
         }
 
@@ -159,6 +201,16 @@ internal sealed class ClosingSites
         return closings.GetValueOrDefault(capture);
     }
 
+    public bool Declares(SlotCapture capture)
+    {
+        return declared.Contains(capture);
+    }
+
+    public IReadOnlyList<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)> ReceivedBy(Expression receiver)
+    {
+        return received.GetValueOrDefault(receiver) ?? [];
+    }
+
     public Storm.Runtime.SyntaxNode? SiteOf(SlotCapture capture)
     {
         return at.GetValueOrDefault(capture);
@@ -185,6 +237,17 @@ internal sealed class ClosingSites
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => indexer.Type,
             _ => null,
         };
+    }
+
+    private static Dictionary<TypeParameter, IMistType> Owned(IReadOnlyDictionary<TypeParameter, IMistType>? own, IReadOnlyDictionary<TypeParameter, IMistType> call)
+    {
+        var closing = new Dictionary<TypeParameter, IMistType>(own ?? new Dictionary<TypeParameter, IMistType>(), ReferenceEqualityComparer.Instance);
+        foreach(var (parameter, argument) in call)
+        {
+            _ = closing.TryAdd(parameter, argument);
+        }
+
+        return closing;
     }
 
     private static IReadOnlyDictionary<TypeParameter, IMistType>? ClosingOf(object node, SlotCapture capture)

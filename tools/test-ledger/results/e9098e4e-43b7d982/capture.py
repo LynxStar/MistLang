@@ -107,6 +107,8 @@ with open(record['lock'], 'a') as lock:
         save()
         sys.exit(1)
     record['binaries'] = {str(p): sha(p) for p in sorted(Path('Test').glob('*/bin/Debug/net10.0/*.dll'))}
+    record['binaries'].update({str(p): sha(p) for pattern in ('Source/Storm.SourceGenerator/Test/*/bin/Debug/net10.0/*.dll', 'Source/Mist.CLI/bin/Debug/net10.0/osx-arm64/*.dll', 'Source/Mist.CLI/bin/Debug/net10.0/osx-arm64/*.runtimeconfig.json') for p in sorted(Path('.').glob(pattern))})
+    record['runner_inputs'] = {str(p): sha(p) for p in (Path('tools/test-ledger/run.sh'), Path('tools/test-ledger/failures.py'), Path(__file__))}
     record['source_inputs'] = {str(p): sha(p) for p in sorted(Path('Source/Standard').rglob('*.mist'))}
     qualify_services('after-preparation')
     record['processes_after_preparation'] = processes()

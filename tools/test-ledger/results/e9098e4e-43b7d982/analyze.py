@@ -24,8 +24,12 @@ for name in ('profile_codec', 'profile_extract'):
     sys.modules[name] = module
     exec(compile(read(Path('tools/test-ledger') / (name + '.py')), module.__file__, 'exec'), module.__dict__)
 
+module = types.ModuleType('candidate_extract')
+module.__file__ = str(BUNDLE / 'extract.py')
+exec(compile(read(RELATIVE / 'extract.py'), module.__file__, 'exec'), module.__dict__)
+
 package = json.loads(gzip.decompress(read(RELATIVE / 'attempts.json.gz')))
-attempts = sys.modules['profile_codec'].unpack(sys.modules['profile_extract'].expand(package))
+attempts = sys.modules['profile_codec'].unpack(module.restore_execution_ids(sys.modules['profile_extract'].expand(package)))
 
 def population(attempt):
     return Counter((a['assembly'], attrs.get('testId'), attrs.get('testName'), attrs.get('outcome'))

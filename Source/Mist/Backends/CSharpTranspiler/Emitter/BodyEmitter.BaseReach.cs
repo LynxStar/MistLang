@@ -177,6 +177,34 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
+    /// <summary>
+    /// How a value of a based place, or a derived struct's closing, enters a place of its base: by the
+    /// conversion <see cref="SlotBases"/> decides, through object to a type the base converts to nothing else,
+    /// or, entering an optional or a union, to the type present or the constituent it reaches, which C#
+    /// converts into the optional or the carrier.
+    /// </summary>
+    internal static (string Opening, string Closing)? EnteringBase(IMistType? from, IMistType? slot)
+    {
+        if(SlotBases.Converting(from, slot) is { } converted)
+        {
+            return SlotBases.Entering(converted);
+        }
+
+        if(from is not null && slot is not null && OptionalUnion.InnerType(from) is null && OptionalUnion.InnerType(slot) is { } present)
+        {
+            return EnteringBase(from, present) is var (opening, closing)
+                ? Entered(slot) is { } optional ? ($"(({optional})({opening}", $"{closing}))") : (opening, closing)
+                : null;
+        }
+
+        if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
+        {
+            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
+        }
+
+        return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : null;
+    }
+
     internal static string? BaseEntering(IMistType? from, IMistType? slot)
     {
         return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null

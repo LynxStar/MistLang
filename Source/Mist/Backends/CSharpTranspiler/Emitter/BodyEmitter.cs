@@ -573,6 +573,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var collected = Collected(arguments, parameters, parameterTypes);
+
         for(var i = 0; i < arguments.Count; i++)
         {
             if(i > 0)
@@ -595,9 +597,28 @@ internal static partial class BodyEmitter
 
             EmitArgument(arguments[i],
                 parameters is not null && i < parameters.Count ? parameters[i] : null,
-                parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
+                collected is var (slot, element) && i >= slot ? element : parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
                 writer, diagnostics, callee);
         }
+    }
+
+    /// <summary>
+    /// The params collection's slot and element when the call passes its arguments one by one, as the binder decides it
+    /// (<see cref="ImplicitConversions.AtParameters"/>), so each enters the element rather than the collection.
+    /// </summary>
+    internal static (int Slot, IMistType Element)? Collected(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<IMistType>? parameterTypes)
+    {
+        if(parameters is null || ValuePack.FlattenedSlot(parameters) is not { } flattened || flattened != parameters.Count - 1)
+        {
+            return null;
+        }
+
+        var collection = parameterTypes is not null && flattened < parameterTypes.Count ? parameterTypes[flattened] : parameters[flattened].Type;
+
+        return ParamsCollection.ElementOf(collection) is { } element
+            && (arguments.Count != parameters.Count || !ParamsCollection.IsHandedWhole(arguments[flattened].Type))
+                ? (flattened, element)
+                : null;
     }
 
     internal static void EmitArgument(
@@ -823,7 +844,12 @@ internal static partial class BodyEmitter
         EvaluateAhead(deconstruction.Captures, writer, diagnostics);
         using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
 
-        if(deconstruction.ElementConversions.All(conversion => conversion is null))
+        var elements = TypeNameEmitter.Closed(deconstruction.Initializer.Type) is ITupleType initialized ? TypeNameEmitter.Expand(initialized.ElementTypes) : null;
+        var based = deconstruction.Targets
+            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? EnteringBase(elements[i], target.Type) : null)
+            .ToList();
+
+        if(deconstruction.ElementConversions.All(conversion => conversion is null) && based.All(entering => entering is null))
         {
             var targets = deconstruction.Targets.Select(
                 target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
@@ -845,7 +871,9 @@ internal static partial class BodyEmitter
         for(var i = 0; i < deconstruction.Targets.Count; i++)
         {
             var read = $"{tuple}.Item{i + 1}";
-            var value = deconstruction.ElementConversions[i] is { } conversion ? CastLowering.Implicit(conversion, read, diagnostics) : read;
+            var value = deconstruction.ElementConversions[i] is { } conversion ? CastLowering.Implicit(conversion, read, diagnostics)
+                : based[i] is var (opening, closing) ? $"{opening}{read}{closing}"
+                : read;
 
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(deconstruction.Targets[i].Type)} {LocalNames.Of(deconstruction.Targets[i])} = {value};");
         }
@@ -854,12 +882,14 @@ internal static partial class BodyEmitter
     private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var conversion = loop.ElementConversion;
-        var element = conversion is null ? LocalNames.Of(loop.Variable) : $"__element{conversion.Node.Span.Start}";
+        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
+        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
+        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? LocalNames.Of(loop.Variable) : TemporaryName();
         EvaluateAhead(loop.Captures, writer, diagnostics);
 
         using(EmitHoisted(loop.Collection, writer, diagnostics))
         {
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(conversion?.Operand.Type ?? loop.Variable.Type)} {element} in ");
+            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!))} {element} in ");
             EmitExpression(loop.Collection, writer, diagnostics);
             writer.Append(")");
             writer.AppendLine();
@@ -870,6 +900,10 @@ internal static partial class BodyEmitter
             if(conversion is not null)
             {
                 writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {CastLowering.Implicit(conversion, element, diagnostics)};");
+            }
+            else if(based is var (opening, closing))
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {opening}{element}{closing};");
             }
 
             EmitBlock(loop.Body, writer, diagnostics);
@@ -1340,6 +1374,11 @@ internal static partial class BodyEmitter
                 writer.Append(ConversionCall(cast, diagnostics));
                 break;
 
+            case CastExpression { Operator: null } cast when EnteringBase(cast.Operand.Type, cast.Type) is var (opening, closing):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
+                break;
+
             case CastExpression cast:
                 // The operand is parenthesized whatever it is. Parentheses written in source bind the
                 // expression inside them and reach the model as nothing, so `(double)(a / b)` arrives as
@@ -1402,7 +1441,7 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
                 EmitReachReceiver(elementAccess.Receiver, indexed, writer, diagnostics);
                 writer.Append("[");
-                EmitExpression(elementAccess.Index, writer, diagnostics);
+                EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 writer.Append("]");
                 break;
 
@@ -1425,7 +1464,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    EmitExpression(elementAccess.Index, writer, diagnostics);
+                    EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }
 
                 writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");

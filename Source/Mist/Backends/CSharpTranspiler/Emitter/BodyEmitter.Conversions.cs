@@ -54,6 +54,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression.Kind is AsConversionKind.Widening && EnteringBase(asExpression.Operand.Type, asExpression.TargetType) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(asExpression.Operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
         if(asExpression.Kind is AsConversionKind.Widening)
         {
             writer.Append($"(({target})");
@@ -194,20 +202,11 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(SlotBases.Converting(value.Type, slot) is { } converted)
+        if(EnteringBase(value.Type, slot) is var (opening, closing))
         {
-            var (opening, closing) = SlotBases.Entering(converted);
             writer.Append(opening);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(closing);
-            return;
-        }
-
-        if(BaseEntering(value.Type, slot) is { } entering)
-        {
-            writer.Append($"(({entering})(object)");
-            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
             return;
         }
 

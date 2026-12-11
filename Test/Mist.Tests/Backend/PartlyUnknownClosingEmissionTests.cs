@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -504,6 +505,48 @@ public sealed class PartlyUnknownClosingEmissionTests
         var body = TypeBody(derivedTag);
         Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
         Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
+    }
+
+    [Fact]
+    public void ADerivedValueIsConvertedWhereItEntersAnIndexACastAnAsALoopVariableAndADeconstructionTarget()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        derivedTag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        TypeParameterDomainResolver.ProjectValues(derivedTag);
+
+        using var routes = SlotRoutes.Enter([tag.TypeParametersList[0]]);
+        using var bases = SlotBases.Enter([derivedTag], []);
+        var built = slots.Refinements.Built;
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(derivedTag, UnknownType.Instance);
+        var derived = HandBuiltRefinements.Local(unknownSub, "s");
+        const string converted = "((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)";
+        var loop = new ForEachStatement(new LocalVariable("b", unknownTag),
+            HandBuiltRefinements.Local(built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [unknownSub]), "ds"), HandBuiltModel.Block());
+        var deconstruction = new TupleDeconstructionStatement([new LocalVariable("a", unknownTag), new LocalVariable("n", slots.Int)],
+            HandBuiltRefinements.Local(new TupleType([unknownSub, slots.Int]), "t"));
+
+        Assert.Equal($"m[{converted}]", Emitted(new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Int, "m"), derived, slots.Int) { ParameterType = unknownTag }));
+        Assert.Equal(converted, Emitted(new CastExpression(HandBuiltModel.Node(), derived, unknownTag, [], unknownTag)));
+        Assert.Equal(converted, Emitted(new AsExpression(HandBuiltModel.Node(), derived, unknownTag, AsConversionKind.Widening, null, unknownTag)));
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> b = ((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)__", Emitted(loop));
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> a = ((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)__tuple", Emitted(deconstruction));
+    }
+
+    private static string Emitted(Expression expression)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitExpression(expression, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    private static string Emitted(Statement statement)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(statement, writer, new DiagnosticBag());
+        return writer.ToString();
     }
 
     private static string Entering(Expression value, IMistType slot)

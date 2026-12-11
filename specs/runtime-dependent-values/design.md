@@ -773,10 +773,16 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   conversions. The conversion is decided where the value enters, whatever
   place it enters: a local, a parameter, a return, an argument to a CLR
   generic member (`List<T>.Add`, `Insert`, an indexer set, `Dictionary<K, V>`
-  values), an array element store or literal, a lambda's return and each
-  element of a tuple, written as a literal or converted from a tuple value. A
-  tuple element that enters a value-routed class's or abstract's closing is
-  cast through `object`, as an argument is (MIST-2608).
+  values), an indexer's key, an array element store or literal, a lambda's
+  return, each element of a tuple, written as a literal or converted from a
+  tuple value, each target of a typed deconstruction, an explicit cast, a
+  widening `as`, a `foreach` variable declared with the base, and each
+  argument a `params` collection gathers, which enters the collection's
+  element. A value entering an optional of the base enters the base and then
+  the optional, and one entering a union enters the constituent it reaches
+  and then the carrier. A tuple element that enters a value-routed class's
+  or abstract's closing is cast through `object`, as an argument is
+  (MIST-2608).
 - A closing a reached member yields is spelled as its declaration's base.
 - A closing holding an unknown value, the slot a member's type carries when
   it is reached through a closing holding `unknown`, routes its declaration

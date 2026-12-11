@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -246,6 +247,58 @@ public sealed class SlotBaseDecisionTests
             Assert.Null(UnionEntry.Elements(entered, same));
             Assert.Null(UnionEntry.Decomposed(entered, entered, "p"));
         }
+    }
+
+    [Fact]
+    public void ADerivedValueEntersAnOptionalOrAUnionOfItsAncestorsClosingThroughThatClosingAndNoOtherValueIsConverted()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var optional = built.Interner.GetOrCreateUnionType([unknownTag, built.Type("Void")]);
+        var union = built.Interner.GetOrCreateUnionType([unknownTag, slots.Refinements.String]);
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([sub], []))
+            {
+                var direct = BodyEmitter.EnteringBase(unknownSub, unknownTag);
+                Assert.Equal(SlotBases.Entering(SlotBases.Converting(unknownSub, unknownTag)!), direct);
+
+                var present = BodyEmitter.EnteringBase(unknownSub, optional);
+                Assert.Equal(("((Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
+
+                var arm = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, union));
+                Assert.EndsWith("(" + direct.Value.Opening, arm.Opening);
+                Assert.Equal(direct.Value.Closing + ")", arm.Closing);
+
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, unknownTag));
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, optional));
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, union));
+                Assert.Null(BodyEmitter.EnteringBase(slots.Refinements.String, union));
+            }
+        }
+    }
+
+    [Fact]
+    public void AnArgumentPassedOneByOneToAParamsCollectionEntersItsElementAndACollectionHandedWholeEntersTheCollection()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [unknownTag]);
+        var first = new Parameter("k", slots.Int);
+        var collecting = new Parameter("xs", collection) { IsFlattened = true };
+        var derived = HandBuiltRefinements.Local(slots.Closed(sub, UnknownType.Instance), "d");
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+
+        Assert.Equal((1, unknownTag), BodyEmitter.Collected([one, derived, derived], [first, collecting], [slots.Int, collection]));
+        Assert.Equal((1, unknownTag), BodyEmitter.Collected([one, derived], [first, collecting], null));
+        Assert.Null(BodyEmitter.Collected([one, HandBuiltRefinements.Local(collection, "all")], [first, collecting], [slots.Int, collection]));
+        Assert.Null(BodyEmitter.Collected([one, derived], [first, new Parameter("x", unknownTag)], [slots.Int, unknownTag]));
     }
 
     private TupleLiteralExpression Tuple(Expression first, TupleType type)

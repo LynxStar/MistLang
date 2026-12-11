@@ -1,0 +1,38 @@
+using Standard;
+using System.Collections.Generic;
+
+type Range = int > 10 and < 30;
+
+public class Ring<Capacity:ZeroOrPositiveInt>
+{
+    public int Size() { return Capacity; }
+}
+
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Boundary(Range x)
+    {
+        var cells = new List<Cell<x>>();
+        cells.Add(new Cell<x>());
+        Cell<x> first = cells[0];
+        Console.WriteLine($"cell from a List: {first.Size()}");
+        var rings = new List<Ring<x>>();
+        rings.Add(new Ring<x>());
+        if (rings[0] is Ring<x> r)
+        {
+            Console.WriteLine($"ring from a List: {r.Capacity}");
+        }
+        var stamped = new Cell<x>[2];
+        Console.WriteLine($"stamped: {stamped[1].Size()}");
+    }
+
+    public static void Main()
+    {
+        Boundary(15);
+    }
+}

@@ -44,6 +44,31 @@ public sealed class TupleLiteralClosingProofTests
         return HandBuiltSlots.Declare(new LocalVariable("t", target), literal, ofWritten);
     }
 
+    private LocalDeclarationStatement Nested(LocalVariable made, LocalVariable written)
+    {
+        var ofMade = slots.Capture(made, slots.Int);
+        var ofWritten = slots.Capture(written, slots.Int);
+        var interner = slots.Refinements.Built.Interner;
+        var tuple = interner.GetOrCreateTupleType([slots.Closed(ring, ofWritten.Value), slots.Int]);
+        var outer = interner.GetOrCreateTupleType([tuple, slots.Int]);
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(ring, ofMade.Value), [], null, [], []) { Captures = [ofMade] };
+        var inner = new TupleLiteralExpression(HandBuiltModel.Node(), [creation, slots.Refinements.Literal(1L)], [null, null], tuple);
+        var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [inner, slots.Refinements.Literal(2L)], [null, null], outer);
+
+        return HandBuiltSlots.Declare(new LocalVariable("t", interner.GetOrCreateUnionType([outer, slots.Refinements.String])), literal, ofWritten);
+    }
+
+    [Fact]
+    public void AnElementOfATupleLiteralNestedInAUnionsTupleIsProvenAgainstItsDeclaredElement()
+    {
+        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), Nested(n, m)));
+
+        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Contains("'Ring<n>' is not proven to be 'Ring<m>'", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Analyze(new RefinementAnalyzer(), Nested(m, m)));
+        Assert.Empty(Analyze(new AssignabilityAnalyzer(), Nested(n, m)));
+    }
+
     [Theory]
     [MemberData(nameof(Targets))]
     public void ATupleLiteralsElementTypedByTheDeclaredTupleIsProvenAgainstItsDeclaredElement(bool inUnion)

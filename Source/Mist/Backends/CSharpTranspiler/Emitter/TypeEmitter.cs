@@ -174,6 +174,8 @@ internal static class TypeEmitter
             var inStruct = type is StructType;
             var inReadonlyType = type.IsReadonly;
             var readonlyMembers = ReadonlyEmission.For(type);
+            var inheritedSlots = InheritedSlots.Of(type, diagnostics);
+            using var inheritedReach = SlotReach.OfInherited(inheritedSlots);
 
             if(concrete is not null)
             {
@@ -187,6 +189,7 @@ internal static class TypeEmitter
             {
                 foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
                 {
+                    using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                     FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
                     anyEmitted = true;
                 }
@@ -200,10 +203,11 @@ internal static class TypeEmitter
                 }
             }
 
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, writer, diagnostics);
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, writer, diagnostics);
 
             if(concrete is not null)
             {
+                using var statics = SlotReach.OfInheritedStatics(inheritedSlots);
                 StaticHolderEmitter.Emit(concrete, flattened, inReadonlyType, writer, diagnostics, ref anyEmitted);
             }
 
@@ -263,6 +267,7 @@ internal static class TypeEmitter
             foreach(var property in properties.Where(property => !StaticHolders.IsHeld(property, type)))
             {
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
+                using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 SeparateMember(writer, ref anyEmitted);
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
@@ -603,6 +608,7 @@ internal static class TypeEmitter
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
         MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
+        using var absorbed = SlotReach.OfAbsorbedStatic(method, type);
 
         if(type is AbstractType abstractType)
         {

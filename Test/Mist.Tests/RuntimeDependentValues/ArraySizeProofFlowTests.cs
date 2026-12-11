@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
@@ -10,7 +11,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// <summary>
 /// A <c>uint</c>, <c>long</c> or <c>ulong</c> size, which the length's domain does not widen from, judged against the
 /// length's contract inside the domain's range through the refinement analyzer over hand-built bodies: a creation's
-/// size and an <c>int[m]</c> written in a declaration, refused where nothing proves it and admitted under a guard.
+/// or a <c>stackalloc</c>'s size and an <c>int[m]</c> written in a declaration, refused where nothing proves it and
+/// admitted under a guard.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ArraySizeProofFlowTests
@@ -38,6 +40,18 @@ public sealed class ArraySizeProofFlowTests
         var written = slots.Capture(size);
         var creation = slots.Create(slots.Capture(size));
         return HandBuiltSlots.Declare(new LocalVariable("x", slots.ArrayOf(written.Value)), creation, written);
+    }
+
+    private LocalDeclarationStatement Allocated(string sequence, LocalVariable size)
+    {
+        var definition = (ClassType)((ConstructedType)slots.Refinements.Sequence(sequence)).Definition;
+        definition.TypeParametersList[1].Domain = slots.ZeroOrPositive;
+        var length = slots.Capture(size);
+        var allocation = new StackallocExpression(HandBuiltModel.Node(), slots.Int, length.Initializer, slots.Closed(definition, slots.Int, length.Value))
+        {
+            Captures = [length],
+        };
+        return new LocalDeclarationStatement(new LocalVariable("s", allocation.Type), allocation);
     }
 
     private IfStatement Between(LocalVariable size, long low, long high, Statement guarded)
@@ -89,6 +103,29 @@ public sealed class ArraySizeProofFlowTests
 
         Assert.Equal("MIST0272", refused.Number.Value);
         Assert.Contains("(fails when n >= 2147483648)", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Span", "Int64", "(fails when n <= -1)")]
+    [InlineData("Span", "UInt32", "(fails when n >= 2147483648)")]
+    [InlineData("ReadOnlySpan", "UInt64", "(fails when n >= 2147483648)")]
+    public void AStackallocSizedByAnUnprovenWideValueIsRefusedAsAnIntSizeIs(string sequence, string type, string failing)
+    {
+        var refused = Assert.Single(Analyze(Allocated(sequence, Size(type))));
+
+        Assert.Equal("MIST0272", refused.Number.Value);
+        Assert.Contains("to 'ZeroOrPositiveInt' without proving its refinement '>= 0 and <= 2147483647' " + failing, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Span", "Int64")]
+    [InlineData("Span", "UInt64")]
+    [InlineData("ReadOnlySpan", "UInt32")]
+    public void AStackallocSizedByAWideValueAGuardBoundsIsAdmitted(string sequence, string type)
+    {
+        var size = Size(type);
+
+        Assert.Empty(Analyze(Between(size, 0, 100, Allocated(sequence, size))));
     }
 
     [Fact]

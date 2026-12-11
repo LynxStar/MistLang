@@ -86,9 +86,9 @@ public sealed class ArraySizeDecisionTests
     [InlineData("String")]
     [InlineData("Boolean")]
     [InlineData("Double")]
-    public void ANonConvertibleNonIntegralAllocationSizeIsRefused(string size)
+    public void TheNullableCheckLeavesOtherNonOptionalTypesAlone(string size)
     {
-        Assert.True(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
+        Assert.False(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
     }
 
     [Theory]
@@ -98,7 +98,7 @@ public sealed class ArraySizeDecisionTests
     [InlineData("UInt32")]
     [InlineData("Int64")]
     [InlineData("UInt64")]
-    public void AnImplicitlyConvertibleOrIntegralAllocationSizeIsAdmittedForProof(string size)
+    public void TheNullableCheckAdmitsANonOptionalIntegralOrCharacter(string size)
     {
         Assert.False(ArraySizes.Refuses(length, slots.Refinements.Built.Type(size)));
     }
@@ -106,7 +106,7 @@ public sealed class ArraySizeDecisionTests
     [Theory]
     [InlineData("IntPtr")]
     [InlineData("UIntPtr")]
-    public void ANativeIntegerIsAdmittedForArrayAllocationOnly(string size)
+    public void TheNullableCheckAdmitsANonOptionalNativeInteger(string size)
     {
         var type = new StructType(size, "System", null, null, null)
         {
@@ -116,9 +116,41 @@ public sealed class ArraySizeDecisionTests
         var nullable = new UnionType([type, slots.Refinements.Built.Type("Void")]);
 
         Assert.False(ArraySizes.Refuses(length, type));
+        Assert.True(ArraySizes.Refuses(length, nullable));
+    }
+
+    [Fact]
+    public void AClrNullableIsRefusedAsAnAllocationSize()
+    {
+        var definition = new StructType("Nullable<>", "System", null, null, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            ClrMetadataName = "System.Nullable`1",
+        };
+        var type = new ConstructedType(definition, [slots.Int]);
+
+        Assert.True(ArraySizes.Refuses(length, type));
         Assert.True(ArraySizes.Refuses(SpanLength("Span"), type));
         Assert.True(ArraySizes.Refuses(SpanLength("ReadOnlySpan"), type));
-        Assert.True(ArraySizes.Refuses(length, nullable));
+    }
+
+    [Fact]
+    public void TheNullableCheckAdmitsAnEnumBackedByLong()
+    {
+        var type = HandBuiltModel.Enum("Wide", slots.Refinements.Built.Type("Int64"));
+
+        Assert.False(ArraySizes.Refuses(length, type));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheNullableCheckAdmitsATypesImplicitConversionToLong(bool referenceType)
+    {
+        ConcreteType type = referenceType ? HandBuiltModel.Class("Wide") : HandBuiltModel.Struct("Wide");
+        _ = HandBuiltModel.Conversion(type, type, slots.Refinements.Built.Type("Int64"));
+
+        Assert.False(ArraySizes.Refuses(length, type));
     }
 
     [Fact]

@@ -28,14 +28,12 @@ internal static class ArraySizes
         return IntegralDomain(slot) is not null && IntegralPrimitive(size) is not null;
     }
 
-    // Allocation syntax also accepts implicit conversions to the primitive, such as char to int.
     public static bool Refuses(TypeParameter slot, IMistType size)
     {
-        return size is not (ErrorType or UnknownType or UnknownValueType)
-            && IntegralDomain(slot) is { } primitive
-            && IntegralPrimitive(size) is null
-            && !IsNativeArraySize(slot, size)
-            && !ConversionClassifier.IsImplicit(size, primitive, interner: null);
+        var type = Requirement.Unrefined(size);
+        return IntegralDomain(slot) is not null
+            && (OptionalUnion.IsOptional(type)
+                || type is ConstructedType { Definition: StructType { ClrMetadataName: "System.Nullable`1" } });
     }
 
     public static Requirement? Owed(TypeParameter slot, IMistType size)
@@ -49,12 +47,6 @@ internal static class ArraySizes
         var range = new Requirement(Admitted.Between((long)BigInteger.Clamp(low, long.MinValue, long.MaxValue), (long)BigInteger.Clamp(high, long.MinValue, long.MaxValue)), []);
 
         return InstanceSlotRead.Contract(slot) is { } contract && Requirement.OfType(contract) is { } own ? own.And(range) : range;
-    }
-
-    private static bool IsNativeArraySize(TypeParameter slot, IMistType size)
-    {
-        return slot.DeclaringType?.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName
-            && Requirement.Unrefined(size) is StructType { ClrMetadataName: "System.IntPtr" or "System.UIntPtr" };
     }
 
     private static IMistType? IntegralDomain(TypeParameter slot)

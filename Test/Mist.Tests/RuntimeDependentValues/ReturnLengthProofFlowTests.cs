@@ -87,7 +87,6 @@ public sealed class ReturnLengthProofFlowTests
     }
 
     [Theory]
-    [InlineData("Int64")]
     [InlineData("String")]
     [InlineData("Boolean")]
     public void AParameterOfAnotherTypeIsRefusedAsTheLengthAtTheSignature(string type)
@@ -97,6 +96,24 @@ public sealed class ReturnLengthProofFlowTests
         Assert.Equal("MIST0280", refused.Number.Value);
         Assert.Contains("argument 'n' of type", refused.Message, StringComparison.Ordinal);
         Assert.Contains("is not assignable to dependent parameter", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Int64", "(fails when n <= -1)")]
+    [InlineData("UInt32", "(fails when n >= 2147483648)")]
+    [InlineData("UInt64", "(fails when n >= 2147483648)")]
+    public void AWideParameterOwesTheLengthsContractInsideTheDomainsRangeAtTheSignature(string type, string failing)
+    {
+        var refused = Assert.Single(AnalyzeSignature(Sized(slots.Refinements.Built.Type(type), out _)));
+
+        Assert.Equal("MIST0272", refused.Number.Value);
+        Assert.Contains("to 'ZeroOrPositiveInt' without proving its refinement '>= 0 and <= 2147483647' " + failing, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWhereClauseThatBoundsALongParameterProvesTheLengthsContract()
+    {
+        Assert.Empty(AnalyzeSignature(Sized(slots.Refinements.Between(slots.Refinements.Built.Type("Int64"), 0L, 100L, name: null), out _)));
     }
 
     [Fact]

@@ -205,6 +205,30 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Fact]
+    public void AnExtensionPropertyReadClosesTheBlocksSlotThroughItsReceiverAsTheBlocksMethodsDo()
+    {
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var n = slots.Dependent("N");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { CarrierName = "WrapperExtensions", ResolvedReceiverType = slots.Closed(wrapper, n) };
+        block.TypeParametersList.Add(n);
+        var size = new Property("Size", slots.Int, default) { DeclaringBlock = block };
+        block.PropertiesList.Add(size);
+        var receiver = HandBuiltRefinements.Local(slots.Closed(wrapper, capture.Value), "w");
+        var closed = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, block.CarrierName, slots.Int)
+        {
+            Block = block,
+            BlockClosing = TypeSubstitution.ForParameters(block.TypeParametersList, [capture.Value]),
+        };
+        var unclosed = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, block.CarrierName, slots.Int) { Block = block };
+
+        var (found, arguments) = Assert.NotNull(SlotRoutes.ClosedThroughReceiver(closed));
+
+        Assert.Same(block, found);
+        Assert.Same(capture.Value, Assert.Single(arguments));
+        Assert.Null(SlotRoutes.ClosedThroughReceiver(unclosed));
+    }
+
+    [Fact]
     public void AMethodGroupClosesTheBlocksSlotAndASlotItsTargetLeavesUnknownIsInferred()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));

@@ -55,6 +55,46 @@ public sealed class TupleLiteralSlotsDecisionTests
         Assert.Same(text.Type, TupleLiteralSlots.ElementType(text, slots.Int, Interner));
     }
 
+    private TupleLiteralExpression Literal(params Expression[] elements)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], Interner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]));
+    }
+
+    [Fact]
+    public void ANestedLiteralIsTypedByTheExpectedElementAtEveryDepthWhereItDiffersOnlyInARunTimeSlot()
+    {
+        var declared = Interner.GetOrCreateTupleType([slots.Closed(ring, slots.Capture(n).Value), slots.Int]);
+        var inner = Literal(Created(ring, slots.Capture(n)), slots.Refinements.Literal(1L));
+        var middle = Literal(inner, slots.Refinements.Literal(2L));
+        var twice = Interner.GetOrCreateTupleType([declared, slots.Int]);
+
+        var entered = Assert.IsType<TupleLiteralExpression>(TupleLiteralSlots.Entering(inner, declared, Interner));
+        Assert.Same(declared, entered.Type);
+        Assert.Equal(inner.Elements, entered.Elements);
+        Assert.Same(declared, Assert.IsType<TupleLiteralExpression>(TupleLiteralSlots.Entering(inner, Interner.GetOrCreateUnionType([declared, slots.Refinements.String]), Interner)).Type);
+
+        var deeper = Assert.IsType<TupleLiteralExpression>(TupleLiteralSlots.Entering(middle, twice, Interner));
+        Assert.Same(twice, deeper.Type);
+        Assert.Same(declared, deeper.Elements[0].Type);
+    }
+
+    [Fact]
+    public void ALiteralThatOwesNoSlotProofAndATupleValueAreLeftAsTheyAre()
+    {
+        var created = Created(ring, slots.Capture(n));
+        var declared = Interner.GetOrCreateTupleType([slots.Closed(ring, slots.Capture(n).Value), slots.Int]);
+        var numbers = Literal(slots.Refinements.Literal(1L), slots.Refinements.Literal(2L));
+        var value = HandBuiltRefinements.Local(Interner.GetOrCreateTupleType([created.Type, slots.Int]));
+        var inner = Literal(created, slots.Refinements.Literal(1L));
+
+        Assert.Same(numbers, TupleLiteralSlots.Entering(numbers, Interner.GetOrCreateTupleType([slots.Refinements.String, slots.Int]), Interner));
+        Assert.Same(value, TupleLiteralSlots.Entering(value, declared, Interner));
+        Assert.Same(value.Type, TupleLiteralSlots.ElementType(value, declared, Interner));
+        Assert.Same(inner, TupleLiteralSlots.Entering(inner, null, Interner));
+        Assert.Same(inner, TupleLiteralSlots.Entering(inner, Interner.GetOrCreateTupleType([slots.Closed(ring, slots.Capture(n).Value), slots.Int, slots.Int]), Interner));
+        Assert.Same(inner, TupleLiteralSlots.Entering(inner, Interner.GetOrCreateUnionType([declared, Interner.GetOrCreateTupleType([slots.Int, slots.Int])]), Interner));
+    }
+
     [Fact]
     public void TheExpectedElementsAreTheTargetTuplesOrThoseOfTheOneTupleOfTheLiteralsArityInAUnion()
     {

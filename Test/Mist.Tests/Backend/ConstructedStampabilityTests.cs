@@ -207,6 +207,24 @@ public sealed class ConstructedStampabilityTests
         Assert.Equal(!referenceArgument, Stampability.IsStampable(new ConstructedType(inner, [], enclosing)));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStructSlotMustHaveAValueForStamping(bool enclosed, bool unknown)
+    {
+        var domain = Primitive();
+        var holder = Struct("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("N", 0, holder.Scope, holder) { IsDependent = true, Domain = domain });
+        var closing = new ConstructedType(holder, [unknown ? UnknownType.Instance : new LiftedType(domain, 4L)]);
+        var inner = new StructType("Inner", "Probe", holder.Scope, holder, null);
+        var element = enclosed ? new ConstructedType(inner, [], closing) : closing;
+
+        Assert.Equal(unknown ? "its slot 'N' is unknown, which names no single value" : null, Stampability.WhyNotStampable(element));
+    }
+
     [Fact]
     public void ClosedGenericTupleStorageIsStampable()
     {

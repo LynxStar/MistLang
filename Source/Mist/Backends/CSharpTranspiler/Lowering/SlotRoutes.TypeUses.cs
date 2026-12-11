@@ -27,6 +27,8 @@ internal sealed partial class SlotRoutes
             TypeTestPattern test when SlotBases.Asked(test.NarrowedType) is null => test.NarrowedType,
             AsExpression cast when SlotBases.Asked(cast.TargetType) is null => cast.TargetType,
             NewExpression creation => creation.Type,
+            ArrayCreationExpression creation => creation.ElementType,
+            StackallocExpression allocation => allocation.ElementType,
             TypeLiteralExpression literal => literal.ReferencedType,
             TypeReferenceExpression reference => reference.ReferencedType,
             _ => null,
@@ -80,7 +82,7 @@ internal sealed partial class SlotRoutes
 
     private static IEnumerable<TypeParameter> Holding(IMistType type)
     {
-        switch(TypeNameEmitter.Closed(type))
+        switch(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)))
         {
             case UnionType union:
                 return union.Constituents.SelectMany(Holding);

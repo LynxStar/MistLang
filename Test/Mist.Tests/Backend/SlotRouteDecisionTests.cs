@@ -143,6 +143,31 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnAllocationRoutesClosingsHoldingUnknownInItsElementsEnclosingType(bool onStack, bool unknown)
+    {
+        var shape = HandBuiltSlots.Generic(new AbstractType("IShape<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var host = HandBuiltModel.Class("Host<>");
+        host.TypeParametersList.Add(new TypeParameter("T", 0, host.Scope, host));
+        var nested = new StructType("Nested", "Probe", host.Scope, host, declarationNode: null);
+        var enclosing = slots.Closed(host, slots.Closed(shape, unknown ? UnknownType.Instance : slots.Literal(4)));
+        var element = new TypeAlias("Elem", "Probe", null, null, null!) { AliasedType = new ConstructedType(nested, [], enclosing) };
+        var span = HandBuiltModel.Struct("Span<,>");
+        span.TypeParametersList.Add(new TypeParameter("T", 0, span.Scope, span));
+        span.TypeParametersList.Add(new TypeParameter("Length", 1, span.Scope, span) { IsDependent = true, Domain = (MistType)slots.Int });
+        var storage = slots.Closed(onStack ? span : slots.Array, element, slots.Literal(2));
+        var size = slots.Refinements.Literal(2L);
+        Expression allocation = onStack
+            ? new StackallocExpression(HandBuiltModel.Node(), element, size, storage)
+            : new ArrayCreationExpression(HandBuiltModel.Node(), element, size, storage);
+
+        Assert.Equal(unknown ? shape.TypeParametersList : [], SlotRoutes.Unspelled(allocation));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACreationNamingATupleRoutesItsClosingOnlyWhenTheSlotHoldsUnknown(bool unknown)

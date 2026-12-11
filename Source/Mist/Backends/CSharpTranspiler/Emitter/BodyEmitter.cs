@@ -1386,6 +1386,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
+                    using var element = LocatingElement(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 
@@ -1427,7 +1428,7 @@ internal static partial class BodyEmitter
                     EmitExpression(elementAccess.Index, writer, diagnostics);
                 }
 
-                writer.Append("]");
+                writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");
                 break;
 
             case RangeExpression range:

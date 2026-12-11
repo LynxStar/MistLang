@@ -708,7 +708,13 @@ the slot and the CLR object holds the value.
 
 Every other dependent parameter is carrier-routed and emitted as stages 1 to
 4 emit it. A closing that holds `unknown` and is only passed, stored or
-returned leaves its declaration there, still spelled `dynamic`.
+returned leaves its declaration there. The place that holds it, a local, a
+parameter, an array's element, a test binding or a call's result, is spelled
+as the declaration's nominal base below, so it keeps a struct's value
+semantics and calls statically (MIST-2254). A field, a property or an indexer
+cannot be typed with such a closing (MIST0394). A generic type given such a
+closing as a type argument is still spelled `dynamic`, as one given `unknown`
+is.
 
 **A test against a closing holding `unknown`** (`is`, a switch arm, `as`),
 and a read through one, route nothing (Requirement 9.7, ruled 2026-12-05).
@@ -732,8 +738,12 @@ explicitly (MIST-2253).
   reference (`ref readonly` for a readonly field), a property, an indexer.
   An inherited member is reached on the type the closing fixes, and an
   extension over the closing takes the base. Nothing goes through `dynamic`.
-- A struct binding, and a local or parameter typed with a struct closing the
-  base answers, is read as a copy.
+- A struct binding, a local or parameter typed with a struct closing the base
+  answers, and an array element typed with one hold the struct boxed as the
+  base, and each is read as a copy wherever it is not a location: the
+  receiver of its own members, an assignment's target, and an argument lent
+  by reference. Copying such a place gives an independent struct, and a
+  class's place shares its object as any class place does.
 - A closing a reached member yields is spelled as its declaration's base.
 - A closing holding an unknown value that sits where a base cannot stand,
   an array element, a type argument, a tuple element, a union member or a
@@ -780,8 +790,8 @@ A value-routed slot leaves the C# type parameter list. What is left:
   append `== n`. A switch arm takes it as a `when`. `as` already lowers to a test when a shape has
   members to check (`BodyEmitter.Conversions.cs:88-98`).
 - A closing with `unknown` in the slot is spelled as the type itself. On the
-  carrier route it is `dynamic` (`TypeNameEmitter.cs:432-435`), and member
-  calls on it dispatch dynamically.
+  carrier route it is the declaration's nominal base (*Two routes*), and a
+  generic type given it as a type argument is `dynamic`.
 
 A capture's value is consumed once, at the node that owns it, so its
 initializer is emitted in place there and needs no C# local. A capture nothing

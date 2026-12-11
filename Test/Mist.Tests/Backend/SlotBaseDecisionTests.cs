@@ -300,4 +300,22 @@ public sealed class SlotBaseDecisionTests
         Assert.Equal(closing.FullyQualifiedName, Assert.Single(SlotBases.Named(read)).FullyQualifiedName);
         Assert.Empty(SlotBases.Named(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], [])));
     }
+
+    [Fact]
+    public void APlaceTypedWithAClosingHoldingUnknownNamesItUnlessItsDeclarationIsValueRoutedOrTheClosingIsNested()
+    {
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var unknownValue = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var place = HandBuiltRefinements.Local(unknown, "t");
+
+        Assert.Same(unknown, SlotBases.Placed(place));
+        Assert.Null(SlotBases.Placed(HandBuiltRefinements.Local(slots.Closed(tag, slots.Literal(3)), "three")));
+        Assert.Null(SlotBases.Placed(HandBuiltRefinements.Local(slots.Closed(slots.Array, unknown, unknownValue), "ts")));
+        Assert.Null(SlotBases.Placed(new TypeTestPattern(HandBuiltModel.Node(), unknown, null)));
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            Assert.Null(SlotBases.Placed(place));
+        }
+    }
 }

@@ -15,9 +15,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Which carrier-routed declarations get a nominal base shared by all their carrier types, decided once over
-/// the whole program (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7). A test against
-/// a closing that holds <c>unknown</c> (<c>is</c>, a switch arm, <c>as</c>), or a read through one, names the
-/// base instead of value-routing the declaration: the base is an interface answering a getter for each
+/// the whole program (runtime-dependent-values design, <em>Two routes</em>, Requirement 9.7). A place typed with a
+/// closing that holds <c>unknown</c> is spelled as the base, so a struct it holds is boxed there and read as a copy,
+/// and a member reached through it is called statically. A test against such a closing (<c>is</c>, a switch arm,
+/// <c>as</c>), or a read through one, names the base instead of value-routing the declaration: the base is an interface answering a getter for each
 /// dependent parameter, so a slot written with a literal is checked through its getter and a value with no
 /// nominal relation to the declaration fails the test. An object may implement an abstract at several closings, so
 /// a test against an abstract's closing counts the object's closings that fit and passes on exactly one
@@ -128,7 +129,7 @@ internal sealed class SlotBases : IDisposable
 
     /// <summary>
     /// Whether a local is read as a copy: a struct's test binding, or any local or parameter typed with a struct's
-    /// closing the base answers, which holds the struct boxed as the base or as <c>dynamic</c>.
+    /// closing the base answers, which holds the struct boxed as the base.
     /// </summary>
     public static bool Copies(LocalVariable local)
     {
@@ -184,7 +185,7 @@ internal sealed class SlotBases : IDisposable
 
     public static ConstructedType? Answered(IMistType? type)
     {
-        return Asked(type) is { Definition: MemberType definition } closing && Has(definition) ? closing : null;
+        return Asked(type) is { Definition: MemberType definition } closing && Has(definition) && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted) ? closing : null;
     }
 
     public static ConstructedType? Asked(IMistType? type)
@@ -253,6 +254,13 @@ internal sealed class SlotBases : IDisposable
         return named is null ? [] : [named];
     }
 
+    public static ConstructedType? Placed(object node)
+    {
+        return node is Expression { Type: { } type } && Asked(type) is { Definition: MemberType definition } closing && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
+            ? closing
+            : null;
+    }
+
     public static Discovered Discover(ProgramModelClass model)
     {
         var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
@@ -271,6 +279,11 @@ internal sealed class SlotBases : IDisposable
                 }
 
                 lent.UnionWith(LentWhole(node));
+
+                if(Placed(node) is { Definition: MemberType placed })
+                {
+                    _ = asked.Add(placed);
+                }
 
                 foreach(var named in Named(node))
                 {

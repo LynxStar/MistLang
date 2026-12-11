@@ -329,4 +329,53 @@ public sealed class SlotIdentityDecisionTests
         Assert.Equal("Box<Ring<7>>", DiagnosticSnapshot.Type(seven!.Target).Spelling);
         Assert.Null(SlotIdentity.Judge(claimed, HandBuiltRefinements.Local(slots.Closed(box, slots.Closed(ring, first.Value)), "c"), slots.Closed(box, slots.Closed(ring, first.Value)), reading));
     }
+
+    private static MemberType Box()
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        return box;
+    }
+
+    [Fact]
+    public void ANestedSlotWrittenUnknownIsTheWholeDomainSoANarrowerNestedSlotDoesNotFitIt()
+    {
+        var box = Box();
+        var length = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var four = slots.Closed(ring, slots.Literal(4));
+        var any = slots.Closed(ring, UnknownType.Instance);
+        var small = slots.Closed(ring, new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 0L, 99L, "Small"), null));
+
+        var array = Judge(FactState.Empty, slots.Closed(slots.Array, four, length), slots.Closed(slots.Array, any, length));
+
+        Assert.Equal(("4", "unknown"), (array?.Left, array?.Right));
+        Assert.Equal("Ring<4>[]", DiagnosticSnapshot.Type(array!.Source).Spelling);
+        Assert.Equal("Ring<unknown>[]", DiagnosticSnapshot.Type(array.Target).Spelling);
+        Assert.Equal(("4", "unknown"), Judge(FactState.Empty, slots.Closed(box, four), slots.Closed(box, any)) is { } boxed ? (boxed.Left, boxed.Right) : (null, null));
+        Assert.Equal(("Small", "unknown"), Judge(FactState.Empty, slots.Closed(box, small), slots.Closed(box, any)) is { } named ? (named.Left, named.Right) : (null, null));
+        Assert.NotNull(Judge(Keeping(Bound(), 11, 29, 11, 29), slots.Closed(box, slots.Closed(ring, first.Value)), slots.Closed(box, any)));
+        Assert.NotNull(Judge(FactState.Empty, slots.Closed(box, slots.Closed(slots.Array, four, length)), slots.Closed(box, slots.Closed(slots.Array, any, length))));
+        Assert.Equal(("3", "unknown"), Judge(FactState.Empty, slots.Closed(box, slots.ArrayOf(slots.Literal(3))), slots.Closed(box, slots.ArrayOf(length))) is { } sized ? (sized.Left, sized.Right) : (null, null));
+        Assert.True(SlotIdentity.Owes(slots.Closed(box, four), slots.Closed(box, any)));
+        Assert.True(SlotIdentity.Owes(slots.Closed(box, slots.ArrayOf(slots.Literal(3))), slots.Closed(box, slots.ArrayOf(length))));
+    }
+
+    [Fact]
+    public void TheWholeDomainNestedFitsOnlyTheWholeDomainAndATopLevelSlotWrittenUnknownStillOwesNothing()
+    {
+        var box = Box();
+        var length = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var four = slots.Closed(ring, slots.Literal(4));
+        var any = slots.Closed(ring, UnknownType.Instance);
+
+        Assert.Null(Judge(FactState.Empty, slots.Closed(slots.Array, any, length), slots.Closed(slots.Array, any, length)));
+        Assert.Null(Judge(FactState.Empty, slots.Closed(box, slots.Closed(slots.Array, any, length)), slots.Closed(box, slots.Closed(slots.Array, any, length))));
+        Assert.Null(Judge(FactState.Empty, slots.Closed(box, slots.ArrayOf(length)), slots.Closed(box, slots.ArrayOf(length))));
+        Assert.False(SlotIdentity.Owes(slots.Closed(box, any), slots.Closed(box, any)));
+        Assert.Null(Judge(FactState.Empty, four, any));
+        Assert.Null(Judge(FactState.Empty, slots.ArrayOf(slots.Literal(3)), slots.ArrayOf(length)));
+        Assert.False(SlotIdentity.Owes(four, any));
+        Assert.Null(Judge(FactState.Empty, slots.Closed(box, four), slots.Closed(box, UnknownType.Instance)));
+        Assert.False(SlotIdentity.Owes(slots.Closed(box, four), slots.Closed(box, UnknownType.Instance)));
+    }
 }

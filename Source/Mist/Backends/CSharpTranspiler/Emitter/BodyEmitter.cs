@@ -1299,7 +1299,7 @@ internal static partial class BodyEmitter
                 break;
 
             case CastExpression { Operator: { } called, IsConditional: false } cast when CastLowering.ByLocation(called):
-                writer.Append(CastLowering.LocationCall(called, cast.Operand, cast.ParameterType, cast.Type, diagnostics));
+                writer.Append(LocationConversionCall(called, cast, diagnostics));
                 break;
 
             // A cast TO regex constructs rather than converts: the CLR type has no operator from
@@ -1351,7 +1351,7 @@ internal static partial class BodyEmitter
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
                 writer.Append(CastLowering.Widen(conversion,
-                    CastLowering.LocationCall(called, conversion.Operand, conversion.ParameterType, conversion.Type, diagnostics)));
+                    CastLowering.LocationCall(called, conversion.Operand, conversion.ParameterType, conversion.Type, conversion.OperatorClosing, diagnostics)));
                 break;
 
             case ImplicitConversionExpression conversion:

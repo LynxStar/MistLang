@@ -13,5 +13,6 @@ public static class DiagnosticTombstones
         new Tombstone(DiagnosticNumber.Mint("MIST0494"), "Runtime closing test under combinator", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
         new Tombstone(DiagnosticNumber.Mint("MIST0496"), "Zeroed storage of a value-routed struct", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
         new Tombstone(DiagnosticNumber.Mint("MIST0503"), "Zeroed storage holds a value-routed struct", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
+        new Tombstone(DiagnosticNumber.Mint("MIST0628"), "Value-routed conversion borrows by location", "35d57cc4cbf5d7cac50b2e461e7baa395d3b1ba0"),
     ];
 }

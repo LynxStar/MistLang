@@ -79,7 +79,6 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.ValueRoutedParameterAsType"] = "'arg0' of 'arg1' cannot stand where a C# type is needed: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance rather than in a C# type parameter, so no C# type names it.",
         ["BackendDiagnostics.CoincidingUnionConstituents"] = "'arg0' cannot be carried by the C# backend: 'arg1' and 'arg2' are one C# type, so its carrier cannot tell them apart.",
         ["BackendDiagnostics.SlotSensitiveClosingArgument"] = "'arg0' cannot fill 'arg1' of 'arg2': it mentions 'arg3', whose dependent parameter 'arg4' is closed somewhere with a value known only when the program runs, so every closing of 'arg3' is one C# type, and 'arg2' arg5.",
-        ["BackendDiagnostics.ValueRoutedConversionByLocation"] = "The conversion from 'arg0' to 'arg1' cannot borrow its operand by location: 'arg2' passes its dependent parameter 'arg3' to the conversion as a hidden value, and the C# backend passes no such value to a conversion it calls by location.",
         ["CallableSignatureDiagnostics.DuplicateOperatorSignature"] = "Type 'arg0' already declares operator 'arg1' with parameter types (arg2); the return type does not distinguish overloads.",
         ["CallableSignatureDiagnostics.DuplicateCastSignature"] = "Type 'arg0' already declares an arg1 cast operator from 'arg2' to 'arg3'.",
         ["CommonDiagnostics.StdlibParse"] = "Failed to load Standard Library source: arg0: arg1",

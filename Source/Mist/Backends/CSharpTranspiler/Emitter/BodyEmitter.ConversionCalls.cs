@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -33,6 +34,27 @@ internal static partial class BodyEmitter
 
             return OperatorMethods.Call(conversion, owner, [CastLowering.Argument(cast, Render(cast.Operand, diagnostics))], diagnostics);
         }, diagnostics);
+    }
+
+    private static string LocationConversionCall(CastOperator conversion, CastExpression cast, DiagnosticBag diagnostics)
+    {
+        string call()
+        {
+            return CastLowering.LocationCall(conversion, cast.Operand, cast.ParameterType, cast.Type, cast.OperatorClosing, diagnostics);
+        }
+
+        if(!cast.Captures.Any(Evaluates))
+        {
+            return call();
+        }
+
+        var owner = OperatorMethods.Owner(conversion, cast.Type, cast.OperatorClosing);
+        var sequence = new Sequence();
+        Place(cast.Operand, Reading.Reference, sequence);
+        sequence.Steps.AddRange(cast.Captures.Where(capture => Evaluates(capture) && !ConsumedByClosing(owner, capture)).Select(capture => new Ahead(null, capture)));
+        sequence.Owners.Add(cast);
+
+        return Evaluating(sequence, call, diagnostics);
     }
 
     private static IEnumerable<SlotCapture> ConvertedCaptures(ImplicitConversionExpression conversion)

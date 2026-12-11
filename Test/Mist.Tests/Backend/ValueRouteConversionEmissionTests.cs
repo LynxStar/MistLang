@@ -189,31 +189,80 @@ public sealed class ValueRouteConversionEmissionTests
     }
 
     [Fact]
-    public void AConversionThatBorrowsALinearStructByLocationAndTakesTheSlotAsAHiddenValueIsRefused()
+    public void AConversionThatBorrowsALinearStructByLocationTakesTheSlotValuesBeforeTheLocationUnderAnUnspellableName()
     {
+        var borrowing = Borrowing(out _);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        using(SlotRoutes.Enter([capacity]))
+        {
+            CastOperatorEmitter.Emit(borrowing, writer, diagnostics);
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.StartsWith("public static Probe.Ring \u01C0BorrowCast1(int __Capacity, scoped ref Ticket p)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("return new Probe.Ring(__Capacity);", writer.ToString(), StringComparison.Ordinal);
+
+        using(SlotRoutes.Enter([]))
+        {
+            Assert.Contains("public static Probe.Ring<TCapacity> __mistBorrowCast1(scoped ref Ticket p)", Emitted(borrowing));
+        }
+    }
+
+    [Fact]
+    public void ACastAndAnImplicitConversionThatBorrowByLocationPassTheirTargetsValuesAheadOfTheLocation()
+    {
+        var borrowing = Borrowing(out var ticket);
+        var k = slots.Dependent("K");
+        var n = slots.Capture(new LocalVariable("n", slots.Int));
+        var value = HandBuiltRefinements.Local(ticket, "value");
+        using var routes = SlotRoutes.Enter([capacity, k]);
+
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(5, ref value)", Emit(BorrowingCast(borrowing, ticket, slots.Literal(5), value)));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(n, ref value)", Emit(BorrowingCast(borrowing, ticket, n.Value, value, n)));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(BorrowingCast(borrowing, ticket, k, value)));
+
+        var closing = slots.Closed(ring, k);
+        var converted = new ImplicitConversionExpression(HandBuiltModel.Node(), value, closing, [new ConversionFunction(borrowing, ticket, closing)]);
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(converted));
+    }
+
+    [Fact]
+    public void ACastThatBorrowsByLocationEvaluatesTheLocationsReceiverBeforeACaptureThatRunsCode()
+    {
+        var borrowing = Borrowing(out var ticket);
+        var holder = HandBuiltModel.Class("Holder");
+        var field = new Field("T", ticket, OwnershipKind.Owned, default) { DeclaringType = holder };
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "q"), "Holder", holder);
+        var location = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "T", ticket, member: new FieldResult(field, holder, []));
+        var counted = Capture(slots, Count(slots));
+        using var routes = SlotRoutes.Enter([capacity]);
+        BodyEmitter.ResetTemporaries();
+
+        var emitted = Emit(BorrowingCast(borrowing, ticket, counted.Value, location, counted));
+
+        Assert.Matches(@"^\(q\.Holder switch \{ var (__e\d+) => Probe\.Ring\.\u01C0BorrowCast1\(p\.Count, ref \1\.T\) \}\)$", emitted);
+    }
+
+    private CastOperator Borrowing(out IMistType ticket)
+    {
+        ticket = LendingConventionTests.Type("linear struct");
         var closing = slots.Closed(ring, capacity);
-        var borrowing = new CastOperator(closing, LendingConventionTests.Declared(LendingConventionTests.Type("linear struct"), "borrowed"), isImplicit: false, Public())
+        var borrowing = new CastOperator(closing, LendingConventionTests.Declared(ticket, "borrowed"), isImplicit: false, Public())
         {
             DeclaringType = ring,
             DeclarationNode = HandBuiltModel.Node(),
             Body = HandBuiltModel.Block(new ReturnStatement(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], null), closing)),
         };
         ring.CastOperatorsList.Add(borrowing);
-        var diagnostics = new DiagnosticBag();
+        return borrowing;
+    }
 
-        using(SlotRoutes.Enter([capacity]))
-        {
-            CastOperatorEmitter.Emit(borrowing, new CSharpWriter(), diagnostics);
-        }
-
-        using(SlotRoutes.Enter([]))
-        {
-            Assert.Contains("public static Probe.Ring<TCapacity> __mistBorrowCast1(scoped ref Ticket p)", Emitted(borrowing));
-        }
-
-        var refusal = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0628", refusal.Number.Value);
-        Assert.Contains("from 'Ticket' to 'Ring<Capacity>' cannot borrow its operand by location: 'Ring' passes its dependent parameter 'Capacity'", refusal.Message, StringComparison.Ordinal);
+    private CastExpression BorrowingCast(CastOperator borrowing, IMistType ticket, IMistType argument, Expression operand, params SlotCapture[] captures)
+    {
+        var closing = slots.Closed(ring, argument);
+        return new CastExpression(HandBuiltModel.Node(), operand, closing, [new ConversionFunction(borrowing, ticket, closing)], closing) { Captures = captures };
     }
 
     private CastOperator OutOfOne(IMistType one, IMistType target)

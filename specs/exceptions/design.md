@@ -743,9 +743,12 @@ pure binary Decimal callback. Float and double retain IEEE infinities and NaNs a
 
 All eleven numeric types declare ordinary Result/value, value/Result and
 Result/Result arithmetic overloads. Integer native errors remain `DivisionError`;
-decimal native errors remain `System.Exception`. Concrete overloads provide the shared `Error` channel and Standard CLR exception
-adaptation. Generic overloads preserve the input error domain or union of domains,
-including the underlying operation's native failure when needed. Assigning that
+decimal native errors remain `System.Exception`. Generic overloads are the ordinary contract: they preserve the input error domain
+exactly, or the union of two domains, and add the underlying operation's native failure only when the
+operation can fail. The only concrete overloads keep `Result<T, Error>` operands in the shared `Error`
+channel where the operation itself can fail (integer `/` and `%`, every decimal operator), since the
+native failure already conforms or adapts to `Error`; no concrete overload changes an operand's error type.
+Emitted C# defines a composition helper only for a declaration and specialization that emitted code calls. Assigning that
 union to a different error contract requires explicit inspection/mapping. A final postfix `!`
 propagates one layer after composition. Each overload propagates only from its
 own body, so both operands are evaluated eagerly and two failures choose the left.

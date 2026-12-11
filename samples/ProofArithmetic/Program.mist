@@ -299,7 +299,17 @@ public class Program
         return result.Inspect() switch
         {
             (true, var value) => "ok",
-            (false, var error) => error.Message,
+            (false, var error) => MixedMessage(error),
+            _ => "unreachable"
+        };
+    }
+
+    public static string MixedMessage(Error | DivisionError error)
+    {
+        return error switch
+        {
+            DivisionError division => division.Message,
+            Error general => general.Message,
             _ => "unreachable"
         };
     }

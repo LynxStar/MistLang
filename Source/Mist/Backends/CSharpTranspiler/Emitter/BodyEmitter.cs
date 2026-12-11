@@ -2652,7 +2652,7 @@ internal static partial class BodyEmitter
             EmitList.Separated(property.Subpatterns, ", ", writer, subpattern =>
             {
                 using var member = Subject(subpattern.MemberType);
-                writer.Append($"{IdentifierSpelling.Of(subpattern.MemberName)}: ");
+                writer.Append($"{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}: ");
                 EmitPattern(subpattern.Pattern, 0, hoisted, writer, diagnostics);
             });
             writer.Append(" }");

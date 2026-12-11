@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -45,6 +46,43 @@ internal static class BaseMembers
 
             _ => null,
         };
+    }
+
+    public static Reach? PatternRead(IMistType matched, PropertySubpattern subpattern)
+    {
+        if(SlotBases.Asked(matched) is not { Definition: MemberType definition } closing
+            || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+        {
+            return null;
+        }
+
+        return subpattern.Member switch
+        {
+            FieldResult { Field.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Field), found.BaseConstructions),
+            PropertyResult { Property.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Property), found.BaseConstructions),
+            _ => null,
+        };
+    }
+
+    private static Reach PatternReach(ConstructedType closing, object member, IReadOnlyList<ConstructedType> path)
+    {
+        if(ReferenceEquals(DeclaringType(member), closing.Definition))
+        {
+            return new Reach(member, closing, null);
+        }
+
+        // Binding can keep the derived type in a conjunction, so its member path may start above the tested base.
+        var relative = path.ToList().FindIndex(step => ReferenceEquals(step.Definition, closing.Definition));
+        return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList());
+    }
+
+    public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
+    {
+        return PatternRead(SlotBases.Matched(pattern), subpattern) is { } reach
+            && SlotBases.Has((MemberType)reach.Closing.Definition)
+            && Owner(reach) is null
+                ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
+                : null;
     }
 
     /// <summary>The type the member is reached on, or null where the base forwards it.</summary>

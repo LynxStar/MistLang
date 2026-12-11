@@ -175,7 +175,7 @@ internal static class SlotBaseEmitter
         {
             Field field when name.StartsWith("ǀField_", StringComparison.Ordinal) =>
                 $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
-            Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name}();",
+            Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name} {{ get; }}",
             Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
             Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name), .. MethodEmitter.ConstraintLines(method)])};",
             Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
@@ -210,7 +210,7 @@ internal static class SlotBaseEmitter
                 var location = type is StructType && reached == "this"
                     ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
                     : $"{reached}.{IdentifierSpelling.Of(field.Name)}";
-                return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name}() => ref {location};";
+                return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name} => ref {location};";
 
             case Property property:
                 var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";

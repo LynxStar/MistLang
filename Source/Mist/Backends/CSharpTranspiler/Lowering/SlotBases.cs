@@ -43,6 +43,7 @@ internal sealed class SlotBases : IDisposable
     private readonly HashSet<LocalVariable> bound;
     private readonly HashSet<LocalVariable> held;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded;
+    private readonly IReadOnlyDictionary<PropertyPattern, IMistType> matched;
 
     private SlotBases(
         HashSet<MemberType> based,
@@ -51,7 +52,8 @@ internal sealed class SlotBases : IDisposable
         HashSet<LocalVariable> copied,
         HashSet<LocalVariable> bound,
         HashSet<LocalVariable> held,
-        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded)
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded,
+        IReadOnlyDictionary<PropertyPattern, IMistType> matched)
     {
         this.based = based;
         this.answering = answering;
@@ -60,12 +62,13 @@ internal sealed class SlotBases : IDisposable
         this.bound = bound;
         this.held = held;
         this.forwarded = forwarded;
+        this.matched = matched;
     }
 
     public static IDisposable Enter(ProgramModelClass model)
     {
         var discovered = Discover(model);
-        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded);
+        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded, discovered.Matched);
 
         foreach(var (definition, forwards) in discovered.Forwarded)
         {
@@ -94,7 +97,8 @@ internal sealed class SlotBases : IDisposable
         IEnumerable<LocalVariable>? copied = null,
         IEnumerable<LocalVariable>? bound = null,
         IEnumerable<LocalVariable>? held = null,
-        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null)
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null,
+        IReadOnlyDictionary<PropertyPattern, IMistType>? matched = null)
     {
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
@@ -103,7 +107,8 @@ internal sealed class SlotBases : IDisposable
             new HashSet<LocalVariable>(copied ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? [], .. held ?? []], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>(held ?? [], ReferenceEqualityComparer.Instance),
-            forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance));
+            forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance),
+            matched ?? new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance));
         return current;
     }
 
@@ -159,6 +164,11 @@ internal sealed class SlotBases : IDisposable
     public static IReadOnlyList<Forwarded> Forwards(MemberType type)
     {
         return Has(type) && current!.forwarded.TryGetValue(type, out var found) ? found : [];
+    }
+
+    public static IMistType Matched(PropertyPattern pattern)
+    {
+        return current?.matched.GetValueOrDefault(pattern) ?? pattern.NarrowedType;
     }
 
     public static string Forwarder(MemberType type, object member)
@@ -375,6 +385,8 @@ internal sealed class SlotBases : IDisposable
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
         var reaches = new List<(Reach Reach, IMistType? Type)>();
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var properties = new List<PropertyPattern>();
+        var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
 
         foreach(var root in SourceBodies.Of(model))
         {
@@ -383,6 +395,15 @@ internal sealed class SlotBases : IDisposable
                 if(BaseMembers.Of(node) is { } reach)
                 {
                     reaches.Add((reach, (node as Expression)?.Type));
+                }
+
+                if(node is PropertyPattern property)
+                {
+                    properties.Add(property);
+                }
+                else if(node is ConjunctionPattern conjunction)
+                {
+                    MatchedSubjects.Record(conjunction, matched);
                 }
 
                 lent.UnionWith(LentWhole(node));
@@ -410,6 +431,19 @@ internal sealed class SlotBases : IDisposable
                     {
                         bindings.Add((local, definition, IsCopied(closing)));
                     }
+                }
+            }
+        }
+
+        foreach(var property in properties)
+        {
+            var subject = matched.GetValueOrDefault(property) ?? property.NarrowedType;
+
+            foreach(var subpattern in property.Subpatterns)
+            {
+                if(BaseMembers.PatternRead(subject, subpattern) is { } reach)
+                {
+                    reaches.Add((reach, subpattern.MemberType));
                 }
             }
         }
@@ -465,7 +499,8 @@ internal sealed class SlotBases : IDisposable
             [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
             [.. based.Select(binding => binding.Local)],
             [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
-            forwarded);
+            forwarded,
+            matched);
     }
 
     // A binding lent whole by location is declared as the object its parameter's place holds.
@@ -586,7 +621,8 @@ internal sealed record Discovered(
     IReadOnlyList<LocalVariable> Copied,
     IReadOnlyList<LocalVariable> Bound,
     IReadOnlyList<LocalVariable> Held,
-    IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
+    IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded,
+    IReadOnlyDictionary<PropertyPattern, IMistType> Matched);
 
 internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
 

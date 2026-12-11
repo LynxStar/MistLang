@@ -2423,7 +2423,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+        if(EmitTupleSlotTest(typeTest, hoisted, writer, diagnostics)
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
         {
             return;
         }

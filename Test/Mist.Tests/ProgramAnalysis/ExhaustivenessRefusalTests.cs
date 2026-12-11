@@ -89,6 +89,29 @@ public sealed class ExhaustivenessRefusalTests
         Assert.Null(ExhaustivenessAnalyzer.Finding(Switch(caseName)));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ATupleSlotTestLeavesTheRestOfItsUnionConstituentUncovered()
+    {
+        var slots = new HandBuiltSlots();
+        var interner = slots.Refinements.Built.Interner;
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        var capture = slots.Capture(new LocalVariable("m", slots.Int), slots.Int);
+        var constituent = interner.GetOrCreateTupleType([slots.Closed(ring, capture.Value), slots.Int]);
+        var tested = interner.GetOrCreateTupleType([slots.Closed(ring, slots.Literal(5)), slots.Int]);
+        var text = slots.Refinements.String;
+        var union = interner.GetOrCreateUnionType([constituent, text]);
+        var node = HandBuiltModel.Node();
+        var tuple = new TypeTestPattern(node, tested, null, constituent) { TestsTupleSlots = true };
+        var switched = new SwitchExpression(node, HandBuiltRefinements.Local(union),
+        [
+            new SwitchArm(node, tuple, null, slots.Refinements.Literal(1L)),
+            new SwitchArm(node, new TypeTestPattern(node, text, null, text), null, slots.Refinements.Literal(2L)),
+        ], slots.Int);
+
+        Assert.Equal(["(Ring<m>, int)"], ExhaustivenessAnalyzer.Missing(switched));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("bool-missing-a-value", "false")]

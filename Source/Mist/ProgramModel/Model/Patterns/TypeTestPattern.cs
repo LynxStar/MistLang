@@ -40,6 +40,8 @@ internal sealed class TypeTestPattern(
 
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
+    public bool TestsTupleSlots { get; init; }
+
     public bool MovesScrutinee { get; init; }
 
     public override IMistType NarrowedType { get; } = testedType;

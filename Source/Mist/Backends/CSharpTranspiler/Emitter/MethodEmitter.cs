@@ -102,7 +102,8 @@ internal static class MethodEmitter
     /// interface member path in <see cref="TypeEmitter"/> so the two cannot disagree about
     /// what a method's signature contains.
     /// </summary>
-    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null)
+    internal static string EmitSignature(
+        Method method, DiagnosticBag diagnostics, string? qualifiedName = null, bool forwardingReceiver = false, string? leadingParameter = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -149,6 +150,16 @@ internal static class MethodEmitter
         if(parameters.Length > 0)
         {
             parts.Add(parameters);
+        }
+
+        if(forwardingReceiver)
+        {
+            parts.Insert(0, "ref ǀSelf ǀreceiver");
+            typeParams = "<ǀSelf>";
+        }
+        else if(leadingParameter is not null)
+        {
+            parts.Insert(0, leadingParameter);
         }
 
         return $"{returnType} {qualifiedName ?? name}{typeParams}({string.Join(", ", parts)})";

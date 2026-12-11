@@ -539,10 +539,33 @@ public sealed class SlotBaseDecisionTests
             Assert.Same(closing, reach.Closing);
             Assert.Same(member, reach.Member);
             Assert.Empty(reach.Path!);
+            Assert.True(reach.ThroughConstraint);
+            Assert.Equal(abstractConstraint, BaseMembers.UsesConstraint(parameter, reach));
+            Assert.False(BaseMembers.UsesConstraint(closing, reach));
         }
 
         Assert.Null(BaseMembers.Of(new InvocationExpression(callee.Node, callee, [], slots.Int, get, [])));
         Assert.Null(BaseMembers.Of(new InvocationExpression(callee.Node, callee, [], slots.Int, get, []) { ReceiverPath = [known] }));
+    }
+
+    [Fact]
+    public void ForwardedCallsDisambiguateTheSelectedOrdinaryClosing()
+    {
+        var owner = Pair();
+        owner.TypeParametersList[0].IsDependent = false;
+        var get = new Method("Get", slots.Int, [], default) { DeclaringType = owner };
+        var number = slots.Closed(owner, slots.Int, UnknownType.Instance);
+        var text = slots.Closed(owner, slots.Refinements.String, UnknownType.Instance);
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance)
+        {
+            [owner] = [new Forwarded(get, [], ThroughConstraint: true)],
+        };
+
+        using(SlotBases.Enter([owner], [], forwarded: forwarded))
+        {
+            Assert.Equal("default(Probe.IPǀ2ǀAny<int>.ǀSlot_0)", BaseMembers.MarkerArgument(new Reach(get, number, [])));
+            Assert.Equal("default(Probe.IPǀ2ǀAny<string>.ǀSlot_0)", BaseMembers.MarkerArgument(new Reach(get, text, [])));
+        }
     }
 
     [Fact]

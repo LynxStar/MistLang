@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -47,7 +48,7 @@ internal static class BaseMembers
     {
         if(receiver is not null && ConversionRelation.Unrefined(receiver) is TypeParameter && path.Count > 0)
         {
-            return SlotBases.Asked(path[0]) is { } constraint ? new Reach(Canonical(member), constraint, [.. path.Skip(1)]) : null;
+            return SlotBases.Asked(path[0]) is { } constraint ? new Reach(Canonical(member), constraint, [.. path.Skip(1)], ThroughConstraint: true) : null;
         }
 
         return SlotBases.Asked(receiver) is { } closing ? new Reach(Canonical(member), closing, path) : null;
@@ -58,7 +59,8 @@ internal static class BaseMembers
     {
         var definition = (MemberType)reach.Closing.Definition;
 
-        if(DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
+        if((reach.ThroughConstraint && definition is AbstractType)
+            || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
         {
             return null;
         }
@@ -79,6 +81,19 @@ internal static class BaseMembers
         }
 
         return HoldsUnknown(closing) ? null : closing;
+    }
+
+    public static bool UsesConstraint(IMistType? receiver, Reach reach)
+    {
+        return reach.ThroughConstraint && reach.Closing.Definition is AbstractType
+            && receiver is not null && TypeNameEmitter.Closed(receiver) is TypeParameter;
+    }
+
+    public static string? MarkerArgument(Reach reach)
+    {
+        return Owner(reach) is null && SlotBases.ConstraintMarker((MemberType)reach.Closing.Definition, reach.Member) is { } marker
+            ? $"default({SlotBases.Spelled(reach.Closing)}.{marker})"
+            : null;
     }
 
     /// <summary>The owner as a carrier type of the declaration sees it, where its members are answered.</summary>
@@ -163,4 +178,4 @@ internal static class BaseMembers
     }
 }
 
-internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path);
+internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool ThroughConstraint = false);

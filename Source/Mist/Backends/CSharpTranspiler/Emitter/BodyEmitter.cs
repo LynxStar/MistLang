@@ -1441,6 +1441,11 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
                 EmitReachReceiver(elementAccess.Receiver, indexed, writer, diagnostics);
                 writer.Append("[");
+                if(BaseMembers.MarkerArgument(indexed) is { } marker)
+                {
+                    writer.Append($"{marker}, ");
+                }
+
                 EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 writer.Append("]");
                 break;
@@ -1591,7 +1596,7 @@ internal static partial class BodyEmitter
                 }
                 else if(functionRef.Receiver is { } reachedTarget && Based(functionRef) is { } reachedFunction)
                 {
-                    EmitReachReceiver(reachedTarget, reachedFunction, writer, diagnostics);
+                    EmitReachReceiver(reachedTarget, reachedFunction, writer, diagnostics, methodGroup: true);
                     writer.Append(".");
 
                     if(BaseMembers.Owner(reachedFunction) is null)
@@ -1746,6 +1751,7 @@ internal static partial class BodyEmitter
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.Capture(invocation);
+        string? marker = null;
 
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
@@ -1753,6 +1759,7 @@ internal static partial class BodyEmitter
         if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
+            marker = BaseMembers.MarkerArgument(reach);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
             && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
@@ -1776,7 +1783,12 @@ internal static partial class BodyEmitter
         }
 
         writer.Append("(");
-        EmitWitnesses(invocation, writer, diagnostics);
+        if(marker is not null)
+        {
+            writer.Append(marker);
+        }
+
+        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
         writer.Append(")");
     }

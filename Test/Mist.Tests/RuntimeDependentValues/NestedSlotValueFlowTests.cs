@@ -137,6 +137,44 @@ public sealed class NestedSlotValueFlowTests
     }
 
     [Fact]
+    public void TheFixForACallsResultIsTheOneItsSiteAllows()
+    {
+        InvocationExpression made()
+        {
+            var returned = slots.Capture(m, slots.Int);
+            var make = new Method("Make", Rings(capacity), [], new MemberModifiers { IsStatic = true });
+            return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [returned.Value]), [], Rings(returned.Value), make, [])
+            {
+                Captures = [returned],
+            };
+        }
+
+        const string holding = ": the result of 'Make<m>()' holds 'Ring's of exactly the value 'm' had at the call, while 'List<Ring<n>>' as written holds 'Ring's of any value "
+            + "in 'Range', and a slot nested in a type argument must match exactly because the 'List' is shared";
+        var (rings, declared) = RingsOf(n);
+
+        Refused(
+            Analyze(declared, HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(rings), made()))),
+            holding + ". Keep the result in a new local declared with 'var' to keep the call's own type.");
+
+        var range = new RefinementArgument(slots.Int, n.Type, null);
+        var get = new Method("Get", Rings(range), [], new MemberModifiers { IsStatic = true });
+        var returning = slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(new ReturnStatement(made(), Rings(range))), member: get);
+
+        Refused(
+            returning,
+            ": the result of 'Make<m>()' holds 'Ring's of exactly the value 'm' had at the call, while 'List<Ring<Range>>' as written holds 'Ring's of any value in 'Range', "
+            + "and a slot nested in a type argument must match exactly because the 'List' is shared. Give the method a dependent parameter, as 'Make' has, write the "
+            + "return type with it, and close the call with it.");
+
+        var take = new Method("Take", Void, [new Parameter("rings", Rings(range))], new MemberModifiers { IsStatic = true });
+        var taking = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take, []), [made()], Void, take, [Rings(range)]);
+        var passed = Assert.Single(Analyze(HandBuiltRefinements.Evaluate(taking))).Message;
+
+        Assert.EndsWith("because the 'List' is shared.", passed, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ACreationsOwnCaptureNestedInAConstructorArgumentIsMetByItsValue()
     {
         var constructor = new Constructor("Ring", ring, [new Parameter("rings", Rings(capacity))], new MemberModifiers());

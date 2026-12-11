@@ -102,10 +102,14 @@ internal sealed partial class RefinementAnalyzer
 
         private OptionalValue Held(UnprovenSlot unproven, IReadOnlyList<Expression> about, TypeValue written)
         {
-            return unproven.Holding is { } holding && sites.CallOf(holding.Own) is { } call && about is [var value]
-                && (holding.Returned ? ReferenceEquals(SlotReads.Written(value), call) : call.Arguments.Any(argument => ReferenceEquals(argument, value)))
-                ? holding.Explain(call, written.Spelling)
-                : NestedHolding.Absent;
+            if(unproven.Holding is not { } holding || sites.CallOf(holding.Own) is not { } call || about is not [var value]
+                || !(holding.Returned ? ReferenceEquals(SlotReads.Written(value), call) : call.Arguments.Any(argument => ReferenceEquals(argument, value))))
+            {
+                return NestedHolding.Absent;
+            }
+
+            var (site, taker) = holding.Returned ? NestedHolding.Site(context, value) : (HeldAt.Elsewhere, null);
+            return holding.Explain(call, written.Spelling, site, taker);
         }
 
         private static IEnumerable<(IMistType Element, LocalVariable Target)> Deconstructed(TupleDeconstructionStatement deconstruction)

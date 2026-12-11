@@ -13,7 +13,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// The MIST0626 message where a call's own value meets a slot written with a name for its refinement, nested in
 /// an array's element or a type argument (runtime-dependent-values Requirements 1.1, 1.7, 2.3 and 2.5): both sides
 /// spell the slot alike, so the message says what each side holds, that a nested slot must match exactly because
-/// its container is shared, and what the program can write instead, for the call's result and for its argument.
+/// its container is shared, and what the program can write instead, for the call's result and for its argument. The
+/// result's fix follows its site: an initializer, an assignment, a method's return or a source method's argument.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class NestedHoldingTests
@@ -57,7 +58,7 @@ public sealed class NestedHoldingTests
             "'Cell<x>[]' is not proven to be 'Cell<x>[]': 'x' and 'x' are not proven identical: the result of 'Many<x>()' holds 'Cell's of exactly the value 'x' had "
             + "at the call, while 'Cell<x>[]' as written holds 'Cell's of any value in 'Range', and a slot nested in an array's element must match exactly because "
             + "the array is shared. Declare the local with 'var' to keep the call's own type.",
-            Rendered("Cell<x>[]", "Cell<x>[]", holding.Explain(call, "Cell<x>[]")));
+            Rendered("Cell<x>[]", "Cell<x>[]", holding.Explain(call, "Cell<x>[]", HeldAt.Initializer, taker: null)));
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public sealed class NestedHoldingTests
             "'Cell<Range>[]' is not proven to be 'Cell<x>[]': 'Range' and 'x' are not proven identical: 'FirstOf<x>(a)' takes 'Cell's of exactly the value 'x' had "
             + "at the call, while 'Cell<Range>[]' as written holds 'Cell's of any value in 'Range', and a slot nested in an array's element must match exactly "
             + "because the array is shared. Pass an array that a call closed with 'x' produced, directly or through a local declared with 'var'.",
-            Rendered("Cell<Range>[]", "Cell<x>[]", holding.Explain(call, "Cell<Range>[]"), left: "Range"));
+            Rendered("Cell<Range>[]", "Cell<x>[]", holding.Explain(call, "Cell<Range>[]", HeldAt.Elsewhere, taker: null), left: "Range"));
     }
 
     [Fact]
@@ -80,7 +81,31 @@ public sealed class NestedHoldingTests
             ": 'Fill<x>(a)' takes 'Ring's of exactly the value 'x' had at the call, while 'List<Ring<x>>' as written holds 'Ring's of any value in 'Range', and a "
             + "slot nested in a type argument must match exactly because the 'List' is shared. Pass a 'List' that a call closed with 'x' produced, directly or "
             + "through a local declared with 'var'",
-            NestedHolding.Explain(returned: false, "Fill<x>(a)", "Ring", "x", "List<Ring<x>>", "Range", "List"));
+            NestedHolding.Explain(
+                returned: false, "Fill<x>(a)", "Ring", "x", "List<Ring<x>>", "Range", "List", NestedHolding.Remedy(returned: false, HeldAt.Elsewhere, "Fill", taker: null, "x", "List")));
+    }
+
+    [Fact]
+    public void ACallsResultIsOfferedOnlyTheFixItsSiteAllows()
+    {
+        const string held = "the result of 'Many<x>()' holds 'Cell's of exactly the value 'x' had at the call, while 'Cell<Range>[]' as written holds 'Cell's of any value "
+            + "in 'Range', and a slot nested in an array's element must match exactly because the array is shared";
+
+        static string explained(HeldAt at, string? taker = null)
+        {
+            return NestedHolding.Explain(
+                returned: true, "Many<x>()", "Cell", "x", "Cell<Range>[]", "Range", container: null, NestedHolding.Remedy(returned: true, at, "Many", taker, "x", container: null));
+        }
+
+        Assert.Equal($": {held}. Declare the local with 'var' to keep the call's own type", explained(HeldAt.Initializer));
+        Assert.Equal($": {held}. Keep the result in a new local declared with 'var' to keep the call's own type", explained(HeldAt.Assignment));
+        Assert.Equal(
+            $": {held}. Give the method a dependent parameter, as 'Many' has, write the return type with it, and close the call with it", explained(HeldAt.Return));
+        Assert.Equal(
+            $": {held}. Give 'Take' a dependent parameter, as 'Many' has, write the parameter's type with it, and close the call to 'Take' with 'x'",
+            explained(HeldAt.Argument, "Take"));
+        Assert.Equal($": {held}", explained(HeldAt.Argument));
+        Assert.Equal($": {held}", explained(HeldAt.Elsewhere));
     }
 
     [Fact]

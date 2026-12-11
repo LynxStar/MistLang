@@ -47,6 +47,12 @@ internal static class ConstructorEmitter
             .Concat(witnesses.Select(DefaultConstraintWitness.Parameter)).Concat(ConstructorWitnesses.Parameters(constructionWitnesses)).ToList();
         parts.AddRange(ContextKeyWitnesses.Parameters(constructor));
         using var contextScope = ContextKeyWitnesses.Entering(constructor);
+        var marker = OverloadNames.Marker(constructor);
+
+        if(marker is not null)
+        {
+            parts.Insert(0, OverloadNames.MarkerParameter(marker));
+        }
 
         if(parameters.Length > 0)
         {
@@ -59,6 +65,13 @@ internal static class ConstructorEmitter
             supplied.AddRange(ContextKeyWitnesses.Erased(constructor));
             supplied.AddRange(constructor.ParametersList.Select(parameter => ArgumentKeywords.For(parameter) + IdentifierSpelling.Of(parameter.Name)));
             var compatible = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters).Where(part => part.Length > 0));
+
+            if(marker is not null)
+            {
+                supplied.Insert(0, OverloadNames.MarkerArgument(marker));
+                compatible = string.Join(", ", new[] { OverloadNames.MarkerParameter(marker), compatible }.Where(part => part.Length > 0));
+            }
+
             writer.WriteLine($"{modifiers}{nameOverride ?? TypeEmitter.CleanName(declaringType)}({compatible}) : this({string.Join(", ", supplied)})");
             using(writer.Block())
             {
@@ -90,6 +103,12 @@ internal static class ConstructorEmitter
             forwarded?.InsertRange(0, constructor.ChainKind == ConstructorChainKind.This
                 ? SlotRoutes.HiddenNames(routed)
                 : BodyEmitter.SlotValues(targetType, diagnostics));
+
+            if(OverloadNames.Marker(constructor.ChainedConstructor) is { } chainedMarker)
+            {
+                forwarded ??= [];
+                forwarded.Insert(0, OverloadNames.MarkerArgument(chainedMarker));
+            }
 
             if(forwarded is { Count: > 0 })
             {

@@ -411,12 +411,11 @@ public sealed class PartlyUnknownClosingEmissionTests
         var passed = new Method("Pass", slots.Int, [new Parameter("r", slots.Closed(ring, UnknownType.Instance))], default) { DeclaringType = program, Scope = program.Scope, DeclarationNode = new BodyTypeTypeDeclarationNode() };
         program.MethodsList.AddRange([three, four, passed]);
         using var routes = Routed([(ring, [slots.Literal(3)]), (ring, [slots.Literal(4)]), (ring, [UnknownType.Instance])], []);
-        var diagnostics = new DiagnosticBag();
-
-        ValueRouteEmitter.Report(program, diagnostics);
+        using var names = OverloadNames.Enter([program.MethodsList]);
 
         Assert.False(SlotRoutes.IsValueRouted(ring.TypeParametersList[0]));
-        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Null(OverloadNames.Of(three));
+        Assert.Null(OverloadNames.Of(four));
     }
 
     [Fact]
@@ -429,12 +428,11 @@ public sealed class PartlyUnknownClosingEmissionTests
         program.MethodsList.AddRange([three, four, passed]);
         var test = new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, UnknownType.Instance), null);
         using var routes = Routed([(ring, [slots.Literal(3)]), (ring, [slots.Literal(4)]), (ring, [UnknownType.Instance])], SlotRoutes.Unspelled(test));
-        var diagnostics = new DiagnosticBag();
-
-        ValueRouteEmitter.Report(program, diagnostics);
+        using var names = OverloadNames.Enter([program.MethodsList]);
 
         Assert.False(SlotRoutes.IsValueRouted(ring.TypeParametersList[0]));
-        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Null(OverloadNames.Of(three));
+        Assert.Null(OverloadNames.Of(four));
     }
 
     private static Dictionary<MemberType, IReadOnlyList<Aggregate>> Aggregated(MemberType type, params ConstructedType[] closings)

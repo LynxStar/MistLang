@@ -22,7 +22,8 @@ internal static partial class BodyEmitter
         (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments = null)
     {
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
-        writer.Append($"{carrier}.{CalleeName(call.Method!.Name, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
+        var declaredName = call.Method!.Name;
+        writer.Append($"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
         var declaredParameters = call.Method.SourceDeclaration?.ParametersList ?? call.Method.ParametersList;
         if(!call.Method.Modifiers.IsStatic)
         {

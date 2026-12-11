@@ -30,6 +30,7 @@ internal static class OperatorMethods
             return false;
         }
 
+        var distinct = OverloadNames.Of(op) is not null;
         var signature = op switch
         {
             CastOperator { CopiesClone: false, ClonesThrough: null } conversion => new List<IMistType> { conversion.TargetType, conversion.SourceParameter.Type },
@@ -38,16 +39,18 @@ internal static class OperatorMethods
         };
 
         return signature is not null
-            && (!signature.Exists(type => IsDeclaring(type, declaring)) || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+            && (distinct || !signature.Exists(type => IsDeclaring(type, declaring)) || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
     }
 
     public static string Name(Method op)
     {
-        return op switch
+        var name = op switch
         {
             CastOperator conversion => (conversion.IsImplicit ? "__Implicit" : "__Explicit") + TargetSuffix(Declared(conversion)),
             _ => $"__{IdentifierSpelling.Of(op.Name)}",
         };
+
+        return OverloadNames.Of(op is CastOperator cast ? Declared(cast) : op) is { } distinct ? $"{name}\u01C0{distinct}" : name;
     }
 
     private static string TargetSuffix(CastOperator conversion)

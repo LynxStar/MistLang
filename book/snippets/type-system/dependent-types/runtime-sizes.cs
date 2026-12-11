@@ -20,10 +20,20 @@ public class Program
         System.Console.WriteLine(System.FormattableString.Invariant($"d: length {d.Length}"));
     }
 
+    public static void Plain(int k)
+    {
+        if (k >= 0)
+        {
+            int[] e = new int[k];
+            System.Console.WriteLine(System.FormattableString.Invariant($"e: length {e.Length}"));
+        }
+    }
+
     public static void Main()
     {
         Sizes(15);
         Sizes(25);
+        Plain(4);
     }
 
     public Program()

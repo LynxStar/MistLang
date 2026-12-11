@@ -333,7 +333,7 @@ With `n` a `Range`, `new int[n]` is an `Array<int, Range>`, and the facts record
 {{#endtab }}
 {{#endtabs }}
 
-The value still owes the slot's own contract where the type is written. `Length` is a `ZeroOrPositiveInt`, so a `Range` proves it, and a plain `int` does not:
+The value still owes the slot's own contract where the type is written. `Length` is a `ZeroOrPositiveInt`, so a `Range` proves it, and a plain `int` does not. In `Plain`, `k` is an `int`, and `new int[k]` is accepted inside `if (k >= 0)`, where the facts prove the contract. Without that test it is refused:
 
 ```text
 error MIST0272: Cannot assign 'int' to 'ZeroOrPositiveInt' without proving its refinement '>= 0' (fails when k <= -1): narrow the value with a pattern first.
@@ -490,10 +490,16 @@ A class may implement one abstract at several values. A value held as the abstra
 {{#endtab }}
 {{#endtabs }}
 
-A conversion that two closings fit is refused, and an abstract's slot never widens: with `b` an `ISized<Above1>`, `ISized<ZeroOrPositiveInt> a = b;` is refused too.
+A conversion that two closings fit is refused. `ISized<ZeroOrPositiveInt> a = new Both();` does not compile:
 
 ```text
 error MIST0631: 'Both' converts to 'ISized<ZeroOrPositiveInt>' through more than one of its closings: 'ISized<1>', 'ISized<2>'.
+```
+
+An abstract's slot never widens either. With `b` the `ISized<Above1>` above, `ISized<ZeroOrPositiveInt> a = b;` is refused, though `b` holds one closing:
+
+```text
+error MIST0633: A value held as 'ISized<Above1>' cannot widen to 'ISized<ZeroOrPositiveInt>'. Write the method over the slot, as 'void Use<N:ZeroOrPositiveInt>(ISized<N> s)'.
 ```
 
 ### Closings in containers

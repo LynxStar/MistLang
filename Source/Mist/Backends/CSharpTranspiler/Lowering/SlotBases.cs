@@ -237,6 +237,7 @@ internal sealed class SlotBases : IDisposable
     /// A derived struct entering a value-routed ancestor at a closing other than the one its own operator yields, such
     /// as a refinement, a literal or a method's dependent parameter: its operator yields the ancestor at the closing it
     /// inherits, which <see cref="SlotAnchors.Reencode"/> then re-closes, since C# chains no two user-defined conversions.
+    /// The ancestor's anchor closing needs no re-closing, the ancestor's own operator reaching it.
     /// </summary>
     private static Converted? Reclosed(IMistType? from, IMistType? to)
     {
@@ -251,7 +252,8 @@ internal sealed class SlotBases : IDisposable
     {
         var routed = Answered(converted.Target) is null;
 
-        if(routed && converted.Ancestor is { } reclosed && SlotAnchors.Reencoding(reclosed, converted.Target) is { } carriers)
+        if(routed && converted.Ancestor is { } reclosed && SlotAnchors.Reencoding(reclosed, converted.Target) is { } carriers
+            && !carriers.SequenceEqual(SlotAnchors.Own((MemberType)converted.Target.Definition).Select(SlotAnchors.Canonical)))
         {
             return ($"(({TypeNameEmitter.Emit(reclosed)})(", $")).{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>()");
         }

@@ -749,6 +749,14 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   receiver of its own members, an assignment's target, and an argument lent
   by reference. Copying such a place gives an independent struct, and a
   class's place shares its object as any class place does.
+- A tuple holding such a struct, as an element or in a nested tuple, holds
+  it boxed as the base too, and C# copying the tuple copies only the
+  reference. A read of such a tuple from a place, a local, a parameter, an
+  array element or a tuple's element, is rebuilt with each such struct
+  copied, `(p.Item1.ǀCopy, p.Item2)`, a place other than a local bound once
+  first, and such a struct read out of a tuple is a copy. A tuple element's
+  receiver, an assignment's target and an argument lent by reference are
+  not copied (MIST-2593).
 - A union member typed with an answered closing is spelled as the base, an
   interface, which C# lets no user-defined conversion take, so a value
   enters the union through the carrier's named factory, as an abstract's

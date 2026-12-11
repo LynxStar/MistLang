@@ -1081,6 +1081,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitTupleCopy(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         switch(expression)
         {
             case ResultIdentityExpression identity:
@@ -2924,6 +2929,8 @@ internal static partial class BodyEmitter
         IMistType? receiverAs = null,
         bool staticReceiver = false)
     {
+        using var tupleReceiver = LocatingTupleReceiver(memberAccess);
+
         // A size-agnostic read of the pack, answered by the specialization rather than emitted: at
         // this width the arity is a constant, and there is no C# value standing for the pack to
         // read it off.

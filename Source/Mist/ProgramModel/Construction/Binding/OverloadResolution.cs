@@ -432,13 +432,31 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter))
+            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter)
+                && !ConstantConversion.Fits(arguments[i], parameter)
+                && !OwesSlotProof(arguments[i].Type, parameter, interner))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A closing that differs in a slot Stage 5 can still prove one value applies, as it does to a lone
+    /// candidate: the binder sees no facts, so it admits and <c>SlotIdentity</c> proves or refuses. Declining
+    /// it here would let a second overload change which member a call reaches, and would set aside a member
+    /// taking its own type's closing wherever the receiver's slot is read as a capture (Requirement 7.6). A
+    /// closing that only erases a value, a sized array for an unsized one, owes no proof and is left as the
+    /// relation answers it.
+    /// </summary>
+    private static bool OwesSlotProof(IMistType argument, IMistType parameter, TypeInterner interner)
+    {
+        var from = ConversionClassifier.Normalized(ConversionRelation.Unrefined(argument), interner);
+        var to = ConversionClassifier.Normalized(ConversionRelation.Unrefined(parameter), interner);
+
+        return ConversionClassifier.AgreesUpToProof(from, to) && !ConversionClassifier.AgreesUpToUnknownValues(from, to);
     }
 
     private static bool IsBetter<T>(

@@ -1947,13 +1947,34 @@ above are renamed as before. A renamed member with no parameters is named
 Mist declares no optional parameters, and a CLR member is never renamed, so a
 CLR optional parameter meets only members that leave no slot out.
 
-**What the binder chooses at a capture closing.** On a receiver closed at a
-capture, `r.Take(r)` for `Ring<x>` with `Take(Object)` beside it printed
-`same ring` at 2afd1593 because C# chose again; the binder chose
-`Take(Object)`. `ConversionRelation` declines a `CapturedValue`, so overload
-resolution sets the `Ring<N>` member aside once a second candidate exists,
-though with `Take(Ring<N>)` alone the call binds to it. After this change the
-call reaches the binder's member and prints `object`. Filed as MIST-2542.
+**What the binder chooses at a capture closing.** A member reached through a
+value takes the receiver's own slot read as a capture (Requirement 7.6), so on
+a receiver `r` of `Ring<x>`, `Take(Ring<N>)` takes a `Ring<r.N>`. The argument
+`Ring<x>` meets it only by proof, which a lone candidate is admitted for and
+Stage 5 gives. Overload resolution admits the same closing: a candidate whose
+parameter differs from the argument's closing in a slot Stage 5 can still
+prove applies, and is then ranked as any applicable candidate is. A closing
+that only erases a value, a sized array for an unsized one, owes no proof and
+is judged as before. So the binder chooses `Take(Ring<N>)`, and a second
+overload no longer changes which member a call reaches; where the proof fails,
+the call is refused with MIST0626, as it is with `Take(Ring<N>)` alone (A
+closing fits by refinement above).
+
+| Program, `Take(Ring<N>)` beside the other member | At e4487b15 | After |
+|---|---|---|
+| `r.Take(s)`, `r.Take(r)` on `Ring<x>`, and `Ring<5>` at a literal, beside `Take(Object)` (MIST-2542) | `same ring` three times, by C# choosing again | `same ring` three times |
+| `r.Take(new Ring<x>())` beside `Take(string)` | MIST0390 | `same ring` |
+| `r.Take(new Ring<x>())`, `Ring<3>` given `Ring<4>`, `Ring<3>` given `Ring<3>`, beside `Take(Object)` | `same ring` three times | `same ring`, `object`, `same ring` |
+| `Buf<x>.Take(int[N])` beside `Take(Object)`, given `new int[x]` | `same length`, by C# | `same length` |
+| A field receiver, `h.R.Take(h.R)`, and `R.Take(R)` in its holder, beside `Take(string)` | MIST0390 | `same ring` |
+| A generic `Pair<N>(Ring<N>, Ring<N>)` beside `Pair(Object, Object)`, given two `Ring<x>` | `objects` | `pair` |
+| A constructor `Box<N>(Ring<N>)` beside `Box(Object)`, `new Box<x>(r)` | `ring`, by C# | `ring` |
+| An indexer `this[Ring<N>]` beside `this[string]`, `r[new Ring<x>()]` | MIST0390 | `ring key` |
+| An extension block's `Take(Ring<N>)` beside `Take(string)` on `Ring<x>` | MIST0390 | `ext ring` |
+| `r.Take(new Ring<y>())` for another value `y`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as with `Take(Ring<N>)` alone |
+| `new Ring<5>().Take(new Ring<x>())` beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
+| `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
+| `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 
 ### Where the C# backend falls short
 

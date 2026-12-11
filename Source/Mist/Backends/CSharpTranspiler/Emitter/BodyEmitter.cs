@@ -2724,7 +2724,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"{ArrayLowering.Stamp()}({keyword} {TypeNameEmitter.Emit(element)}[");
-        EmitExpression(size, writer, diagnostics);
+        EmitSize(keyword, size, writer, diagnostics);
         writer.Append($"], {stamp})");
     }
 

@@ -217,7 +217,7 @@ internal static class SlotBaseEmitter
                 var arguments = MethodEmitter.ForwardingArguments(method, spell: parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter)
                     ? null
                     : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}");
-                var call = $"{reached}.{IdentifierSpelling.Of(method.Name)}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
+                var call = $"{reached}.{OverloadNames.Spelled(method)}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
                 return $"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}{call};";
 
             case Indexer indexer:

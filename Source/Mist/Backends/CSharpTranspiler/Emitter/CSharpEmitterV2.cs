@@ -146,6 +146,7 @@ internal sealed partial class CSharpEmitterV2
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var anchors = SlotAnchors.Enter([]);
+        using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
 
@@ -191,6 +192,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         SlotAnchors.Emit(outputDir, emittedFiles);
+        OverloadNames.Emit(outputDir, emittedFiles);
         RuntimeFiles.Emit(outputDir, emittedFiles);
         LocaleStartup.EmitFile(options, outputDir, emittedFiles);
 

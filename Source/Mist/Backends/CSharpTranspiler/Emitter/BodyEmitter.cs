@@ -1410,6 +1410,11 @@ internal static partial class BodyEmitter
                 EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 writer.Append("[");
 
+                if(OverloadNames.Marker(elementAccess.Indexer) is { } indexMarker)
+                {
+                    writer.Append($"{OverloadNames.MarkerArgument(indexMarker)}, ");
+                }
+
                 if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
                     && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
                 {
@@ -2780,6 +2785,11 @@ internal static partial class BodyEmitter
         witnesses.InsertRange(0, constructionFactory is null && newExpression.Type is not TypeParameter
             ? SlotValues(Unaliased(TypeNameEmitter.Closed(newExpression.Type)), diagnostics)
             : []);
+
+        if(constructionFactory is null && OverloadNames.Marker(newExpression.Constructor) is { } marker)
+        {
+            witnesses.Insert(0, OverloadNames.MarkerArgument(marker));
+        }
 
         if(witnesses is { Count: > 0 })
         {

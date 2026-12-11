@@ -64,7 +64,26 @@ internal sealed class SlotBases : IDisposable
     public static IDisposable Enter(ProgramModelClass model)
     {
         var discovered = Discover(model);
-        return Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded);
+        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded);
+
+        foreach(var (definition, forwards) in discovered.Forwarded)
+        {
+            SlotRoutes.Unanchor(forwards.SelectMany(forward => Signature(forward.Member)), parameter => parameter.IsDependent && ReferenceEquals(parameter.DeclaringType, definition));
+        }
+
+        return entered;
+    }
+
+    private static IEnumerable<IMistType> Signature(object member)
+    {
+        return member switch
+        {
+            Field field => [field.Type],
+            Property property => [property.Type],
+            Indexer indexer => [indexer.Type, .. indexer.ParametersList.Select(parameter => parameter.Type)],
+            Method method => [method.ReturnType, .. method.ParametersList.Select(parameter => parameter.Type)],
+            _ => [],
+        };
     }
 
     public static IDisposable Enter(

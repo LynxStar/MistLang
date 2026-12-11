@@ -146,11 +146,21 @@ under the owner's direction; item 2 was ruled "Yes, facts narrow".
      8.4 and 8.5) SHALL be held to item 3 as the assignments they make: the
      value read from `b` is assigned to `a`, and `value` is assigned to
      `slot`. The value a replace yields has the slot's type.
+8. Each element of a tuple literal SHALL meet the tuple type's element at that
+   position as its own initializer would, under items 1 to 3. So
+   `(Ring<Range>, int) t = (new Ring<15>(), 1);` is accepted, as
+   `Ring<Range> r = new Ring<15>();` is. A literal builds a new tuple, so no
+   other place holds it. This item does not decide whether a tuple value of one
+   closing converts to a tuple type of a wider closing, as
+   `(Ring<15>, int) a = ...; (Ring<Range>, int) b = a;`. That stays refused
+   until the owner rules on it.
 
 Items 5 and 6 were added on 2026-11-22 for soundness, when a review of the
 design showed each hole with a program. Item 7 was added on 2026-12-04, when
 ownership-v3 landed on main with the slot borrow and the exchange operators. It
-applies items 3 and 5 to them and decides nothing new.
+applies items 3 and 5 to them and decides nothing new. Item 8 was ruled on
+2026-12-11 ("Admit literals"), when MIST-1411 made a tuple literal holding a
+run-time closing convert.
 
 Example.
 

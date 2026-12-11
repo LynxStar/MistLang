@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -59,6 +60,23 @@ public sealed class SlotCaptureFlowTests
         Assert.Equal(
             [(FlowStepKind.Evaluate, creation.Size), (FlowStepKind.Declare, creation.Captures[0].Declaration), (FlowStepKind.Evaluate, creation), (FlowStepKind.End, creation)],
             created.Select(step => (step.Kind, step.Node)));
+    }
+
+    [Fact]
+    public void AFieldReadThroughAStructLocalDeclaresItsCapturesBeforeTheLocal()
+    {
+        var holder = HandBuiltModel.Struct("Holder");
+        var field = new Field("f", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = holder };
+        var owned = slots.Capture(new LocalVariable("n", slots.ZeroOrPositive));
+        var receiver = HandBuiltRefinements.Local(holder, "r");
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "f", slots.Int, member: new FieldResult(field, holder, [])) { Captures = [owned] };
+
+        var steps = FlowGraphBuilder.Build(read).Blocks.SelectMany(block => block.Steps).ToList();
+
+        Assert.Equal(
+            [(FlowStepKind.Evaluate, owned.Initializer), (FlowStepKind.Declare, owned.Declaration), (FlowStepKind.Evaluate, receiver), (FlowStepKind.Evaluate, read)],
+            steps.Take(4).Select(step => (step.Kind, step.Node)));
+        Assert.True(steps[2].IsStorageReceiver);
     }
 
     [Fact]

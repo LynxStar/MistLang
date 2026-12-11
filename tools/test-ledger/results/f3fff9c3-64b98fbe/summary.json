@@ -1,0 +1,2456 @@
+{
+  "schema": 1,
+  "attempts": [
+    {
+      "label": "active-ledger4",
+      "branches": {
+        "begin": 29,
+        "plan": 29,
+        "sources": 28,
+        "syntax": 27,
+        "core-build": 1,
+        "compilation": 27,
+        "facades": 27,
+        "emit": 27,
+        "cleanup": 2,
+        "end": 29,
+        "runtimeconfig": 25,
+        "deployment": 25,
+        "copy-success": 149,
+        "facade-write": 2
+      },
+      "outputKinds": {
+        "Library": 9,
+        "Executable": 20
+      },
+      "sources": {
+        "occurrences": 301,
+        "bytes": 14932034,
+        "distinctContentHashes": 43,
+        "groups": [
+          {
+            "sha256": "00a5e8c7a566a135bcfd3f7bb393fef36729a8db7cc3fb99189dc3ea67d949a3",
+            "occurrences": 1
+          },
+          {
+            "sha256": "043056d24117302cf9bfacfda68fed58cb35323046924c77ed102bc0fafb9eaa",
+            "occurrences": 1
+          },
+          {
+            "sha256": "072e7727fb4987248a679b20f61719b5348c205303e5b38d47a706229e88c226",
+            "occurrences": 22
+          },
+          {
+            "sha256": "098dae87f3cc1b75403a64b0902ef6bd5203a2ff4d92171457c835aca38a148b",
+            "occurrences": 1
+          },
+          {
+            "sha256": "0b79e0a73a879ac0a42ecb1a1c01c3a30808d6fe9de7ffb9f09c89d4d256786b",
+            "occurrences": 21
+          },
+          {
+            "sha256": "13a4a663b2b34969072fe38a4d042930478664e3a640cd13db0594845c94a1d4",
+            "occurrences": 2
+          },
+          {
+            "sha256": "192a15ea71c77774521d218bb023ab1050681cf02614e52fe639451404a67455",
+            "occurrences": 2
+          },
+          {
+            "sha256": "1c30b81eb96a7c252bb4aedac9be44ff628f2f0fa8cf0dca19a32d70e8388137",
+            "occurrences": 2
+          },
+          {
+            "sha256": "211c802196b3c7b79f40b6da4a0c8af5cf078716532ced94af45caf88843c76b",
+            "occurrences": 22
+          },
+          {
+            "sha256": "22d33b2a900340019ead557961ee032c27ced2055163715e0ff06b8e1807791e",
+            "occurrences": 22
+          },
+          {
+            "sha256": "24a4c8cd7cf3aebe9923027e0bd7d79308d56d490b214bffc54f640852299aaf",
+            "occurrences": 1
+          },
+          {
+            "sha256": "3852244f0cbcf21a6ce00b1b79d7166db8c99fb75a1db5566c030742790a44a9",
+            "occurrences": 22
+          },
+          {
+            "sha256": "40f69c98a2c20912ca325afec72e40bbe31a2ea45dded0e38c51c0602ebcb4c0",
+            "occurrences": 2
+          },
+          {
+            "sha256": "46e34b22668776f798f498e742cb413613a8711e83b702b24f1745b21b852c55",
+            "occurrences": 1
+          },
+          {
+            "sha256": "49f3ba5db8de7380d74e0440385fe46911dbaec3378c212107c5095326514951",
+            "occurrences": 1
+          },
+          {
+            "sha256": "4c7b818e6740bb5f796ebc3971f0dbd28504df78c5c0c3ec0fbfc8db4eddb5bc",
+            "occurrences": 3
+          },
+          {
+            "sha256": "59dd3ce6c69c5a8640597015f4d9abcc940f1ee5e45aadbab9cc2be2aa909f18",
+            "occurrences": 2
+          },
+          {
+            "sha256": "5f54f1e038f575031ad88170a297dd513efc961ece0ee17f26bc136a92885945",
+            "occurrences": 1
+          },
+          {
+            "sha256": "6b9a187198d3e9dae7ce7ea15d8f4284d1da51931b0df24bdf922e6f0559f41c",
+            "occurrences": 22
+          },
+          {
+            "sha256": "769069e566700a930adf2cd3842656b0fb58dcc479564c8a52d56bc7a423df44",
+            "occurrences": 1
+          },
+          {
+            "sha256": "78750bd84aa698423f5a1acab79728f4dcc86c8696a7b95b3d6d7da99df0d383",
+            "occurrences": 1
+          },
+          {
+            "sha256": "79db464368f2083f62dd71320bf9ce3122b431378f6c1560faf3fc9b88744e39",
+            "occurrences": 22
+          },
+          {
+            "sha256": "82979f82ffc139adec660a6d1415022f0f09ef56cd295dfa1df195a708cd47c9",
+            "occurrences": 1
+          },
+          {
+            "sha256": "83f2ce94e097f4b69fb407da26755747ccd5dabc2b852776fd3cddad903f9fd1",
+            "occurrences": 22
+          },
+          {
+            "sha256": "84540bdd5b8cf51662a81c9bb46434d6c574197f8a996572698c120cc4225bba",
+            "occurrences": 1
+          },
+          {
+            "sha256": "8861460494c079a13ed7e7ae46531911e9271a27198f0d0aa3dcd771cd2ec857",
+            "occurrences": 22
+          },
+          {
+            "sha256": "8c7ac4d07b7bda98530bef875d168cb3e2aa1d3e4b740eb9f9afccb2d4858fa1",
+            "occurrences": 2
+          },
+          {
+            "sha256": "960d565b2c71da291e7cc84371817779dd216ba79b36a267a50639a4616dbc46",
+            "occurrences": 1
+          },
+          {
+            "sha256": "a797198d6af4c0285630683faa84d22d764f8904647ab134ca6f69af2b301b82",
+            "occurrences": 1
+          },
+          {
+            "sha256": "afab6b7756940b2e1b4ca0da5c5811c1f047cddb8f6e9857db21d72a3bf17ad1",
+            "occurrences": 20
+          },
+          {
+            "sha256": "b024378a82b82ce5e330bf82e283c4da92935e0c5c3110139a1c4cd7537f4b5b",
+            "occurrences": 1
+          },
+          {
+            "sha256": "b2369645ed6b90ffaa229b0dbbcde38a6fa96d5bbdb2b65fd6b48d7bf186b27e",
+            "occurrences": 2
+          },
+          {
+            "sha256": "bb102c6f2f4a36c08a2fe054186d4d39620165a5689a3acd7db6a1017a8fc5b0",
+            "occurrences": 22
+          },
+          {
+            "sha256": "bb5bf03862f1e37a50e4ab18ea5051b32dc7af5e28a22c7df130e12109c16f89",
+            "occurrences": 1
+          },
+          {
+            "sha256": "be0f69f125ebecfb0d08b67500c86f2e4f5f402d16c1ac64b99f1766d511e8f6",
+            "occurrences": 1
+          },
+          {
+            "sha256": "bf66dd68e23d666c7ee8791ee6e61a61780c8c5c291e8d4f6ceecc638bdc7053",
+            "occurrences": 1
+          },
+          {
+            "sha256": "c5a96817a7c26526ea7aa3a2da465ebc20229b6f8f5d2fdc3691525c27f3eb2c",
+            "occurrences": 1
+          },
+          {
+            "sha256": "c7fd536737d070969e138c19f435937110c63d592418ab7317c028fc0fdcfaae",
+            "occurrences": 1
+          },
+          {
+            "sha256": "c90ea59ec193b83a553c0b55c7de779ea2d3862dd67bab4a4022cb9080dbceeb",
+            "occurrences": 1
+          },
+          {
+            "sha256": "ea2a1df92f9b2243297ffbb9cafd5f424df43bc952a05e779f5131cddf0b0188",
+            "occurrences": 1
+          },
+          {
+            "sha256": "eceb961395a61d622145136e67e5e391a59e99d29ccf5f7e03f63aa662090f34",
+            "occurrences": 22
+          },
+          {
+            "sha256": "f57e25fd072468f94c0f9f06188fefbbccee632757808bddebf0af837b5c30e0",
+            "occurrences": 1
+          },
+          {
+            "sha256": "fa3db736300f36f0a49ee34b9fbdf3926eaf39c84da251b9825ef6b49e4beafc",
+            "occurrences": 1
+          }
+        ]
+      },
+      "core": {
+        "retainedObservations": 4509,
+        "distinctPidLocalObjects": 167
+      },
+      "additionalReferences": {
+        "retainedObservations": 149,
+        "distinctPidLocalObjects": 149,
+        "distinctOrderedElementInputKeys": 146,
+        "groups": [
+          {
+            "path": "/var/folders/br/56mz11kd70v0txrgkv7s3spc0000gn/T/mist-compilation-driver-5dcd5e81cd9144098ef998e8421c7d07/external/Consumer.dll",
+            "sha256": "f65c72a07480e4f503c562f6f2d8a32c8928807da845d6b418ca1d470e942494",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 4,
+                "identity": 173
+              }
+            ]
+          },
+          {
+            "path": "/var/folders/br/56mz11kd70v0txrgkv7s3spc0000gn/T/mist-compilation-driver-11c4b9a4cbd34a2190ab380926574319/external/Consumer.dll",
+            "sha256": "f65c72a07480e4f503c562f6f2d8a32c8928807da845d6b418ca1d470e942494",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 7,
+                "identity": 178
+              }
+            ]
+          },
+          {
+            "path": "/var/folders/br/56mz11kd70v0txrgkv7s3spc0000gn/T/mist-external-assembly-bdaac5dfd61e4052b70be45168f43946/libs/Widgets.dll",
+            "sha256": "bad1a55a53e25c3822468f62d5f2cc09d7e6fba1bb83e50dfcfc175269e81504",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 12,
+                "identity": 297
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.HttpLogging.dll",
+            "sha256": "c25feb20e39962f1e4f9509f9e08714a4508a47de9f0b1cd94e801cb7783ec12",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 298
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.ResponseCaching.dll",
+            "sha256": "e7ddefde06aeccc4827bb55787d6472c4575f87e51f2f284379169f744a38824",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 299
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.ResponseCompression.dll",
+            "sha256": "f3c7669128d7f97e160b7b024c2fdb3285366f2b247f1315156c95488f44a7b9",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 300
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Rewrite.dll",
+            "sha256": "0ec510a3e614d1248ff398fbc2382ea9447e5d66cb850362b363b5e7d0aac8e5",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 301
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Cryptography.Internal.dll",
+            "sha256": "39e130c47e11c993a127e49ad875116f43245ca3abac9aaec029bdf79ca800d1",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 302
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Connections.Abstractions.dll",
+            "sha256": "3b60894aae1c80a97ff1ad7aee6fd580002a391fa4b8ec1968879d00257b9785",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 303
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.StaticFiles.dll",
+            "sha256": "b7861839a95cdda21b530e228edf74a499059518cf9f76c6e138a8e858cfd374",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 304
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.DataAnnotations.dll",
+            "sha256": "0c9de13391d7689bf00a75462877423e57c8ac2d9cf14e802341ea5acb6bf2a5",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 305
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Localization.dll",
+            "sha256": "a173e9283d576843f9455c1b84ade908863e0b9758b8dc5ed6b9cd4b44698d5d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 306
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.WebEncoders.dll",
+            "sha256": "f95da268157ae6ea3c540db85ddd84dfbf7359e700a7c00f12a5ad2b86bc010b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 307
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Cors.dll",
+            "sha256": "ba2143d9c20e1f33f988283a0d138dc86ab9b387f337bc7bbf42c9aa86854f51",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 308
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authorization.Policy.dll",
+            "sha256": "e1714ef724205e6da1a2d97194dcb2156838b47ea67571070dcedd6b9abf75a5",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 309
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.ObjectPool.dll",
+            "sha256": "4b119c150bd6c87983b77df3a34d628b18b2478bed8bb6759c67330d01c09e0b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 310
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.DataProtection.dll",
+            "sha256": "0bfb1a8e2bb4f252d92cd88d1bbba1fc75c96054f60419cdeaf48ddddae3b546",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 311
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Cryptography.KeyDerivation.dll",
+            "sha256": "668356f1d731b4cc2a402142715b319f1cb2f13b92d0594d92acb00e75650535",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 312
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Localization.Routing.dll",
+            "sha256": "2475aa04c3f5cfbfde841c997cf607d06682a9446bf4bd779cf6d47b066164e6",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 313
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Identity.dll",
+            "sha256": "bbaa36879d27112ed7acb4e99a8aba243cf239dd1737d96cd0efaeb5fa17acc4",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 314
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Identity.Core.dll",
+            "sha256": "dfcb65fac3109ea7a43c4a6d09fbf8b940be9a4fbce586bd936a7484c939b4da",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 315
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Net.Http.Headers.dll",
+            "sha256": "872c2f99e88b3e7cc8fcf43f1783b86ccdfe262ce5378d9a13953475a5b85eb8",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 316
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Session.dll",
+            "sha256": "40b20b110417f5d664250db87331cface1363424f4bab8458cbd9f55e39b6d70",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 317
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Hosting.Abstractions.dll",
+            "sha256": "6bfc2fb9dc8171bbd9a80b31530d73425e1ea651c1df5c7bdc7777f4eccca072",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 318
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.dll",
+            "sha256": "0ff869b1929f57f2841f59a2b8cb7a25186c7b974d1d003a3b9ce0a4182b0215",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 319
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Features.dll",
+            "sha256": "b7d02e7a9dddc235082680b2d3bdcb7285ac8f1674019e49d9bc7cbcbc234894",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 320
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.Server.dll",
+            "sha256": "b3b7e402e6663472d6a49b369dfdee38b0103c07f4f2f6fdeb9a0c1ed6d36c96",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 321
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Abstractions.dll",
+            "sha256": "b7b8084aac32090200b84dc03ccf4a14b87a647b03e3aa49b15917da8dafa6fe",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 322
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.CookiePolicy.dll",
+            "sha256": "bdfee63a58dbce06048ad667a04f6b4215c85c9d2e561e611ab9ba21042ff68b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 323
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Caching.Abstractions.dll",
+            "sha256": "8f5df8f4c00d8ec38bc9385da3c28a291d0255ddb163b6514248318e4124642e",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 324
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Antiforgery.dll",
+            "sha256": "00e9877cb79575f83cfe88a285130fba153c87226a07981edfc16b8f3bfc34a6",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 325
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.EventSource.dll",
+            "sha256": "f112bdb2b98ca27034520feed286014a0991cd9ad1326299d16cabfd0477759b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 326
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Options.ConfigurationExtensions.dll",
+            "sha256": "1736715f157b779b665ee8c150b3e65864fc51ddef2318db85422fdc98e2a9e3",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 327
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.RazorPages.dll",
+            "sha256": "32d9e4dde8797b67a3821671e5890a3c6e4e84940b1a90c78d927140c4355f31",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 328
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.OutputCaching.dll",
+            "sha256": "8f1f0a1a66d595de7e69e9bfe51ed0132cc3db8a7ce105c0ee5543a508a0a531",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 329
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Connections.Common.dll",
+            "sha256": "d329158faeb0e3389753806789affcd8b82bb5d4fb166580b2c4b48af8282133",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 330
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.Abstractions.dll",
+            "sha256": "75dda38f836135bed621c39ead0f3339392b1b044494b551a79753c776d62bf7",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 331
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Razor.Runtime.dll",
+            "sha256": "7ba075ed0233578b5d229e0deb584b071223ba6fa48988438ddead086a8b1ede",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 332
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/System.Security.Cryptography.Xml.dll",
+            "sha256": "6ee89f18576bcbbb4573aebd22322cccab67a44d21c5144862bb74edfd28235d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 333
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.TagHelpers.dll",
+            "sha256": "2ed9403b6ebd3b1bd05584481f62cff82e49ed88918101d0fd8092c9911e9fd1",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 334
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/System.Formats.Cbor.dll",
+            "sha256": "273d05958ec47eb6ae05b45855c383ba0926d82e879afd48f6b6013e4a9ee44f",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 335
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Identity.Stores.dll",
+            "sha256": "6815d859e7ad4295f62c42a32c5392ce6bab97985e9564a9ba495313e2f44908",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 336
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.Web.dll",
+            "sha256": "de4ac5bd0b99fa54755962dbc3de5effddd430bd651115c4081a52e71c74796b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 337
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.Configuration.dll",
+            "sha256": "502a0b0e744f83d55670ff092cc61769277713e8324dcfbcc5a924a168f7a528",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 338
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.UserSecrets.dll",
+            "sha256": "9445ffd3afc41b1fe5b348758d2264973c200497acb910115ad74dd43fc8f61f",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 339
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.HttpsPolicy.dll",
+            "sha256": "47542ff8e1e44e0cc95590fe6049ecea9e02933aa3a00b7a6df464fbf9e344ca",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 340
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Hosting.Server.Abstractions.dll",
+            "sha256": "30eaa857b609cec35062d6b6ead4269fec63040a2a7670905e766f3a05547519",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 341
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.FileExtensions.dll",
+            "sha256": "c638d0231ff95af12d42633acc1e307ebba2562c8f2a6e548b8732abf8af61c5",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 342
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.dll",
+            "sha256": "fcfcd566ca3082883089750965285e1067d2942d001690d5b0faeef47339c3fb",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 343
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.SignalR.Protocols.Json.dll",
+            "sha256": "6c08103719c5bb7a216d77afeeb3cd7e820b24f298d27d9c6efbcba0364c53c1",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 344
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.HttpSys.dll",
+            "sha256": "799b98b31f59f328c12aa87c3b017aa449e2879e382cde7e59d2f0fb97aed38e",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 345
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.SignalR.dll",
+            "sha256": "595ae858626f1b9fd6ce61ab7cfe161f58a91171e9c55dd9cac76f5267c46730",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 346
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.EventLog.dll",
+            "sha256": "a4740ec10219966ad0853a04c0d53b249a8006bd1b1be0fd8bc9fb7ab8626b92",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 347
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.RateLimiting.dll",
+            "sha256": "a91f8d7974bbdf6a76b7236255295d2636ee3e38b31e6621c2ee583e06856b28",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 348
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.FileSystemGlobbing.dll",
+            "sha256": "80cee4c6450409f0d6f649f454028c07c79349423fde9afa7426046a294c849d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 349
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Diagnostics.HealthChecks.dll",
+            "sha256": "8bd30ecd7e7bbda5079d72e619d3dfc5fa2f35fbd9eafade76d758e66a938b05",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 350
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.Kestrel.Transport.Quic.dll",
+            "sha256": "06d5226e240d1eb663d8ae00053d02eb248306c09e11d944d728aa137b7732a8",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 351
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Primitives.dll",
+            "sha256": "abce603f217dabb8c737d591fe610824e2b84987345e3e2409500ac1cdd49184",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 352
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.ViewFeatures.dll",
+            "sha256": "ce8dcaeb21281484aabb6dce1189c2228ef8a8285134333cb123a32b26ec1bf8",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 353
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.IIS.dll",
+            "sha256": "53da7c510c36d826e4a4b07fe4e969120843b2c789c2bd48593bdcafe8a73200",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 354
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.Ini.dll",
+            "sha256": "b3391f9f2ee5ce03977f885560e4df7b274e1e2162bfa36710fe3902c7ec279b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 355
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Diagnostics.HealthChecks.dll",
+            "sha256": "bc54c165a2e12b6a4a9a5280e4c90111c4585501bb1d71404e72b5e1ee826865",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 356
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.DependencyInjection.dll",
+            "sha256": "4b8bfc8d179b7d5415e3c78964116ed2ee650f6acb374889b275b90d3792b3b4",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 357
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.CommandLine.dll",
+            "sha256": "e7cdc9e879d28bbc5a37ca8b4f38893c6660cd5939352756226c7e0db6e0e9cf",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 358
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.Kestrel.Core.dll",
+            "sha256": "2f869ed819b3ba446bbafc9bb5fc317e04c337e2dfe2f620bf389c577959397d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 359
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.SignalR.Common.dll",
+            "sha256": "94f7457b103494a294b7a1b2d37e9e5be45d7d2e8a83ef0bd57922b6d49ce76d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 360
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.BearerToken.dll",
+            "sha256": "d983d661753b80966f3c789b2ed29af680dd3759a71ccc9bd004b8c490c51f02",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 361
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Connections.dll",
+            "sha256": "55d4a8b5d453a8e20a08f0524efc5ee6aac20f16922c153204ade548576e6576",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 362
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.WebUtilities.dll",
+            "sha256": "5f881d0e85b9fb670de48dccb3db964ab476fd820566285f7356fa939e5302ce",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 363
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Razor.dll",
+            "sha256": "e96cb301d697492952d3d2e70c5036361dd6dbf4fb7b823820c9c69f42e2463d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 364
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.EnvironmentVariables.dll",
+            "sha256": "0f7e1cc1c39e4b7443b2544e69566abfcb000cc65ef012fd6522b8a9c8cad60d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 365
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.RequestDecompression.dll",
+            "sha256": "cd3bf48d71652aeb1ce0c71b37ab8d6d87ba6a787f2d6073d78277513cef7785",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 366
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Localization.Abstractions.dll",
+            "sha256": "1dc183f1cecda892934812e99bec5916ab2b4c5d4a801b766e1f0c29782d236c",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 367
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions.dll",
+            "sha256": "c120732a1aca939e839c4feb3ac0c71fdf619824f0cc7a0a924b5e3bfe26f8b4",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 368
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets.dll",
+            "sha256": "752392b8577e98981769a69f149af79147ebc3e2c2e82e7bb7021105b8b7dc9f",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 369
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Core.dll",
+            "sha256": "0fa4ec069c1ff03943b0de856a1be8e116a54aa8df2f678884c47bb6554774ac",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 370
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Results.dll",
+            "sha256": "bd0dfb1d762d738b1e70ffccaeaf3f3970363096c7b18e1198fb0e88eba48b8e",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 371
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.ResponseCaching.Abstractions.dll",
+            "sha256": "8628935697429a9e012b55a4013ce042680a80c40bbc47c1080c5ed4674ca99c",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 372
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.Abstractions.dll",
+            "sha256": "d88714e1f2c528882939b9a19b1af39aa60dfa47902cd3d55789fa2bbb21cc4a",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 373
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Cors.dll",
+            "sha256": "53f7a437f11b5033e16c631f871633b61bde074bd0d8fbc713e8fda66d75b54b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 374
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.Xml.dll",
+            "sha256": "d6fcb1df724d70cc554261b130f4f59a0f822536dc7e56f99f45e51500640874",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 375
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Hosting.dll",
+            "sha256": "30d8d3b94f5fea8979a1c066b96fc7fcb1e2a42469c72e5301160881e3aea728",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 376
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Options.dll",
+            "sha256": "50adf0a9f68ae3b216721b766b26b0a8d25f30c477c2c59b0772be1f7e765ac2",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 377
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.dll",
+            "sha256": "19021ea653e5276516123e8a8b723d77fa37b5b934cb51d6c6bb96119699eed5",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 378
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.dll",
+            "sha256": "df972802c4e882a037fcab49bbbf8b76a31c3200ef275fe180723bbebecadc56",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 379
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/System.Threading.RateLimiting.dll",
+            "sha256": "309cf17a2004091343bdb57c0ddba06bab99f3f31100907ccddda3a40f99a818",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 380
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.Kestrel.Transport.NamedPipes.dll",
+            "sha256": "5358979d8840fc09b76f71c9b004693d8a4c14e32678b8fd9ac739e17bf8801c",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 381
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Razor.dll",
+            "sha256": "96c4a686e7da9427c3d10ee2ec4f70de25d5436e4b933c314abc34b31b8e5254",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 382
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Hosting.Abstractions.dll",
+            "sha256": "d8ccb6862ca07cbd48f6d1a87438124e65ec8a623a8801019ccc1e1fb49a686e",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 383
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.Binder.dll",
+            "sha256": "6742b9395f3ae21464b73f490d55abbc1d60ee8060bbb8bd6e079aa6b0c4cb10",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 384
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.dll",
+            "sha256": "fa18112870967cb6d0d5841678a82f4ad5791edfba8f8c65e6282e403ec3289d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 385
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.KeyPerFile.dll",
+            "sha256": "f74f807bb6eafb492a564eff02f3b52a9947bfe9b0beec15b18de8b73113dda6",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 386
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.dll",
+            "sha256": "3e486b96faa1888329422b8fa86e1b6029ab1073208ec9a4d5448a2bc5e7433d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 387
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.DataProtection.Abstractions.dll",
+            "sha256": "39da6815d60e1bad6a89eb37c5037632bda14381045a0848271d4dcc9dee4806",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 388
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Formatters.Json.dll",
+            "sha256": "da8a8c9947b11e2d22779fb319956916d04ccce0d9cb8bba22dbc05b52eae59b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 389
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.FileProviders.Composite.dll",
+            "sha256": "77c9e4daa4c5dc74f13fff24b7cfafd738997baa80e2e1e6acf4c5e69e09c084",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 390
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.WebSockets.dll",
+            "sha256": "1386aac1ec8a1d68b532a49184a1734be62c2a02184b1cc781eb7a494a5f82a0",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 391
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.Abstractions.dll",
+            "sha256": "a7976fe2756b8a9ba1fb02601e4b7336c364d327e59c6b8f6cd7f3e65bda7d7c",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 392
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.Kestrel.dll",
+            "sha256": "1cf3062e299d73387fdf92aea615bed5e18847324b17c89fafe5490b6cedcd88",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 393
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.JSInterop.dll",
+            "sha256": "c76365d14cd0b3fdcb12fc44f2f88235e9c1af9ab5c60a61b31735fe2a339d13",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 394
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Options.DataAnnotations.dll",
+            "sha256": "2e6feab00fdd8d593bba76a2a0441bb16c514ef3961c7a61a9acc10d08c64832",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 395
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Configuration.Json.dll",
+            "sha256": "11d0fb175a515c8c8d0a4837afe8f186f3149952385b177b9cacc104b75a6a8d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 396
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.FileProviders.Abstractions.dll",
+            "sha256": "60cdaa10ccf68eedb61482554214de976f9b466d5ce3ce42e87fabf17bdcb72d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 397
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.StaticAssets.dll",
+            "sha256": "3d7393ab78f4fa8f7f2549fef2571c2ea79ec83c39d6f0e52ba2e14471f18259",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 398
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Html.Abstractions.dll",
+            "sha256": "7c92598a6f84c0b30ce89c19cf3d14f207e6229e6a599cc0af3550fcea4dea8d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 399
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.HttpOverrides.dll",
+            "sha256": "66d003992559f97c5e3dbb5519aa2141145727ac79b1b078b1cd7a7a9762861f",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 400
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Localization.dll",
+            "sha256": "899f9c9768bad2d97c606a17e654315fcaeb95c27301124b156428f07d4c1063",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 401
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Caching.Memory.dll",
+            "sha256": "bb11d31fc218e97c8de4eb0d26a749f43799a37d40eec560eb89530dcf5e9add",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 402
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Http.Extensions.dll",
+            "sha256": "a83777237115cc6f695c522c41f3d048665dcfce9b635c1086b0d6f9bf01be67",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 403
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.Forms.dll",
+            "sha256": "00e2b6b4955eaa0182690d56f6eb0be9ba55d0d7c5933969ed2bcc13ee7b33dc",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 404
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Features.dll",
+            "sha256": "5938b91b4f97c296abde48e21086f1fc74868e929b6047670852fc702baaad41",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 405
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Http.dll",
+            "sha256": "6377cff120ce54631058e2c4959b530c9aafb47b1b52f40de52c61336f3cbcd7",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 406
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.Console.dll",
+            "sha256": "f78390b034726f9854628d3ed1b96df75054de786adc718a74e87bf8b4c380af",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 407
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Server.IISIntegration.dll",
+            "sha256": "774caec0c3b05c1782ddf5d858d559a7589d0732c83c27882ff3a68f1fa222e7",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 408
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.dll",
+            "sha256": "11acd53e0d0b2d8ff5cac66b015eb18e851c873c203504a5d375dce4748f7a35",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 409
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.Authorization.dll",
+            "sha256": "f96ebc30fd043f8ccdd7cafbf3d8790a045b63b687b0c581e8be8c9cc0e479f8",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 410
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.HostFiltering.dll",
+            "sha256": "27a41d3b95e20291156603134cf5f83f08e9b7416ea302b685ca079fa94e0b9a",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 411
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+            "sha256": "7c313a70ed2453394bd367d0a6cdb0a0cbcd2ad6db1904dc322804a51a0df830",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 412
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.FileProviders.Physical.dll",
+            "sha256": "51afbbed5794fe4f7d627bdad53194ee5d141e504d27b5965d173e4b90d27d8d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 413
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.OAuth.dll",
+            "sha256": "a1ebfd85b05cc371d9a974a88302112521f76d7301a3e6260aae4ec0e918ddde",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 414
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Metadata.dll",
+            "sha256": "9c6a1389caecde3edfca4498348d1c161ea343778b51e6ecf5c2b1dfe547b2a8",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 415
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Components.Endpoints.dll",
+            "sha256": "8c9dd03d946e133b9e5d54b3eace778ec314ead268a6bd520667fe49db410ce1",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 416
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Diagnostics.dll",
+            "sha256": "a261a8dca547359a10735917cf1108804f738e1fea3814f19c22f53e017f2d88",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 417
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authorization.dll",
+            "sha256": "f80258c72def359fac917084a998c624ee668408042f2415af9590f1fe02b0f6",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 418
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/System.Diagnostics.EventLog.dll",
+            "sha256": "bd8cc15d5312a44d140d962a09609b400bd8f4dc3acb5e2c57caf350cae7f4e7",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 419
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Diagnostics.Abstractions.dll",
+            "sha256": "a79833ad963830a12b8f7d070a00210b6778e4c7b02d85b158f456c34b838f51",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 420
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.Debug.dll",
+            "sha256": "86bdd07ec3f150729f4181ea9530e2c304a9638c5dba30130ff856cfd0bf2e01",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 421
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.SignalR.Core.dll",
+            "sha256": "c7171c775f2a634bbe433302fcebef2e393d6e4deacfe2660976780f46e52fda",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 422
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Routing.dll",
+            "sha256": "1c83a74c9a125a32c727b3f0d2d981fa2d4a7a0c6c044d0510933fa877ee9e85",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 423
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Logging.TraceSource.dll",
+            "sha256": "95f10fcdf72888b00abfda5f348dc56f7dada6bbc112c543fd9db727f49f14f9",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 424
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Hosting.dll",
+            "sha256": "b339e2523ff76abc22ee0ad7328730ce7bc2dff3470341a31a2e3fa42aed3b80",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 425
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Diagnostics.Abstractions.dll",
+            "sha256": "b66d0c26549b78f0d365c028d3ad161ee200ec60548a3a6026669d82c23b7f7d",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 426
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Routing.Abstractions.dll",
+            "sha256": "3d9ad80da7e532b5dea277d0853aba162dde5216221f6cb3edc0b31d577b7793",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 427
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Abstractions.dll",
+            "sha256": "fd862679bf486d7a595114feaaf588e082d1484910daa88917773e84fdde2992",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 428
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.Core.dll",
+            "sha256": "f051284dcb5fe159859452d436f0cc031292f2a0f6d70be4ea10f34fed8efc14",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 429
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.DataProtection.Extensions.dll",
+            "sha256": "c04a7c6984942a28e777b27b320c32cfa553aa5e6053a3d8a732bd6070e91b6a",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 430
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Localization.dll",
+            "sha256": "7a41a7df7a521f074576c7ef5300c4a71f5fe6e00face0ac778d1bc7d76724ce",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 431
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.Validation.dll",
+            "sha256": "219ff90faf92454b1fa3e64a77d62df1093d02c09105776100fe9676dd61468b",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 432
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.Extensions.FileProviders.Embedded.dll",
+            "sha256": "2a81d652a14346cc09d83b732a9defed3c1c16481e9635ed3f0fb81e1e968365",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 433
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Authentication.Cookies.dll",
+            "sha256": "5ccc21697fa88dc9598f319b5eeafbd62da14bbfb85a1bcbe526c1d6506f00d0",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 434
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.Formatters.Xml.dll",
+            "sha256": "fc9bc2af88529675a5a7ea65351a112afec1b2cc25ea732a0b241215cf2e9094",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 435
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Diagnostics.dll",
+            "sha256": "9a2b22ecec006e54429be1413daeb65d7fc3c2da4f54fcf15c14cbc0664679d3",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 436
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.dotnet/packs/Microsoft.AspNetCore.App.Ref/10.0.13/ref/net10.0/Microsoft.AspNetCore.Mvc.ApiExplorer.dll",
+            "sha256": "f127f9719a790b8b711e4b335b0cedca919a66d84eb658d52b99eb108b60f617",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 15,
+                "identity": 437
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/bba61823eae6405daf5cd7a159f4e782/repo/Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.InteropFixtures.dll",
+            "sha256": "9427dca40f66f0220856f7a83ce7df36adbfc2956b2bfb3b1d415846917477b7",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 19,
+                "identity": 505
+              },
+              {
+                "pid": 26331,
+                "call": 20,
+                "identity": 507
+              }
+            ]
+          },
+          {
+            "path": "/Users/lynxstar/.nuget/packages/newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll",
+            "sha256": "22c649f75fce5be7c7ccda8880473b634ef69ecf33f5d1ab8ad892caf47d5a07",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 18,
+                "identity": 506
+              },
+              {
+                "pid": 26331,
+                "call": 28,
+                "identity": 603
+              },
+              {
+                "pid": 26331,
+                "call": 29,
+                "identity": 617
+              }
+            ]
+          },
+          {
+            "path": "/var/folders/br/56mz11kd70v0txrgkv7s3spc0000gn/T/mist-external-assembly-8c2584ae609e4a0a9fffd8a8c92d49a7/fixture/Widgets.dll",
+            "sha256": "9b153270e9b5f0eeea256268d438682626e3e439267242b47679658a1c721b86",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 26331,
+                "call": 23,
+                "identity": 563
+              }
+            ]
+          }
+        ]
+      },
+      "deployment": {
+        "plannedCopies": 149,
+        "plannedSourceBytes": 8448768,
+        "owners": {
+          "Mist.Tests.Backend.CSharpCompilationDriverOutputTests.CompileWithFacade": 2,
+          "Mist.Tests.Backend.CSharpCompilationDriverOutputTests.ALibraryIsWrittenAsADllWithNoEntryPointIntoAnOutputDirectoryItCreates": 0,
+          "Mist.Tests.Driver.CompilerDriverExternalAssemblyTests.Compile": 2,
+          "Mist.Tests.Driver.CompilerDriverProgressReportingTests.Capture": 0,
+          "Mist.Tests.Backend.LibraryOutputEmissionTests.Compile": 0,
+          "Mist.Tests.Driver.EntryPointManifestSeamTests.Compile": 0,
+          "Mist.Tests.Driver.CompilerDriverGlobalUsingsTests.Errors": 0,
+          "Mist.Tests.Integration.FunctionTypeBridgeTests.Compile": 0,
+          "Mist.Tests.Backend.ClrSpellingTests.TheEmittedFileCarriesOnlyTheSourcesUsings": 0,
+          "Mist.Tests.Driver.StandardPipelineProgressSeamTests.Compile": 0,
+          "Mist.Tests.Driver.ReferencedManifestDependenciesTests.FrameworkDeclaredByAReferencedProject_ReachesResolutionAndTheProjectFile": 140,
+          "Mist.Tests.Integration.ResolvedPackagesReachV2CompilationTests.PackageTypeInEmittedCSharp_CompilesOnTheStandardPipeline": 1,
+          "Mist.Tests.Integration.ClrTupleSignatureRuntimeTests.CompileAndRun": 1,
+          "Mist.Tests.Integration.GeneratedProjectNullabilityTests.EmitterToMSBuild_TheGeneratedProjectRaisesNoNullableWarning": 0,
+          "Mist.Tests.Integration.NativeDefaultInterfaceRuntimeFixture..ctor": 1,
+          "Mist.Tests.Integration.CultureInvariantEmissionTests.Compile": 0,
+          "Mist.Tests.Driver.PackageResolutionStageTests.VerboseBuild_EmitsStage1_5_HeaderDetailSummary": 1,
+          "Mist.Tests.Driver.PackageResolutionStageTests.QuietBuild_WithPackages_DoesNotEmitStage1_5": 1
+        }
+      },
+      "limitations": "Reference counts describe retained initial compilation inputs, not an upper bound on factory invocation/allocation; facade image references append afterward. Source byte equality excludes paths and is not a sufficient cache key. Bytes/copies/objects are owner-work observations, not elapsed savings."
+    },
+    {
+      "label": "controls-final",
+      "branches": {
+        "control-case": 4,
+        "begin": 4,
+        "plan": 4,
+        "sources": 4,
+        "end": 4,
+        "syntax": 3,
+        "core-build": 1,
+        "compilation": 3,
+        "facades": 3,
+        "emit": 3,
+        "cleanup": 1,
+        "runtimeconfig": 2,
+        "deployment": 2
+      },
+      "outputKinds": {
+        "Library": 3,
+        "Executable": 1
+      },
+      "sources": {
+        "occurrences": 3,
+        "bytes": 173,
+        "distinctContentHashes": 3,
+        "groups": [
+          {
+            "sha256": "46e34b22668776f798f498e742cb413613a8711e83b702b24f1745b21b852c55",
+            "occurrences": 1
+          },
+          {
+            "sha256": "5b1edd4683a98a96f43bd34fd074f0672bdbbcd2b1d07e5336c3fff2680126f2",
+            "occurrences": 1
+          },
+          {
+            "sha256": "df30f35edbb41c1d60edd57ec184fbf5a53671bb891e1d02f17cd13175565e55",
+            "occurrences": 1
+          }
+        ]
+      },
+      "core": {
+        "retainedObservations": 501,
+        "distinctPidLocalObjects": 167
+      },
+      "additionalReferences": {
+        "retainedObservations": 0,
+        "distinctPidLocalObjects": 0,
+        "distinctOrderedElementInputKeys": 0,
+        "groups": []
+      },
+      "deployment": {
+        "plannedCopies": 0,
+        "plannedSourceBytes": 0,
+        "owners": {
+          "Program.<Main>$": 0
+        }
+      },
+      "limitations": "Reference counts describe retained initial compilation inputs, not an upper bound on factory invocation/allocation; facade image references append afterward. Source byte equality excludes paths and is not a sufficient cache key. Bytes/copies/objects are owner-work observations, not elapsed savings."
+    },
+    {
+      "label": "controls-final2",
+      "branches": {
+        "control-case": 12,
+        "begin": 12,
+        "plan": 12,
+        "sources": 10,
+        "end": 12,
+        "syntax": 9,
+        "core-build": 1,
+        "compilation": 9,
+        "facades": 9,
+        "emit": 9,
+        "cleanup": 2,
+        "runtimeconfig": 7,
+        "deployment": 7,
+        "copy-success": 2,
+        "copy-refusal": 1
+      },
+      "outputKinds": {
+        "Library": 7,
+        "Executable": 5
+      },
+      "sources": {
+        "occurrences": 9,
+        "bytes": 563,
+        "distinctContentHashes": 4,
+        "groups": [
+          {
+            "sha256": "46e34b22668776f798f498e742cb413613a8711e83b702b24f1745b21b852c55",
+            "occurrences": 3
+          },
+          {
+            "sha256": "5b1edd4683a98a96f43bd34fd074f0672bdbbcd2b1d07e5336c3fff2680126f2",
+            "occurrences": 2
+          },
+          {
+            "sha256": "a3c72cc0f21e9080ba809339871c2e49f3a2a11aa22527b2062614f81db8feb0",
+            "occurrences": 3
+          },
+          {
+            "sha256": "df30f35edbb41c1d60edd57ec184fbf5a53671bb891e1d02f17cd13175565e55",
+            "occurrences": 1
+          }
+        ]
+      },
+      "core": {
+        "retainedObservations": 1503,
+        "distinctPidLocalObjects": 167
+      },
+      "additionalReferences": {
+        "retainedObservations": 4,
+        "distinctPidLocalObjects": 4,
+        "distinctOrderedElementInputKeys": 1,
+        "groups": [
+          {
+            "path": "/Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/bba61823eae6405daf5cd7a159f4e782/repo/TestResults/ownership2511/controls-final2/output/ref/Support.dll",
+            "sha256": "c34cc590902ae1b67fc547bc8c603996f27469dd9b44843531bd5fcc28aed328",
+            "kind": 0,
+            "aliases": [],
+            "embedInteropTypes": false,
+            "observations": [
+              {
+                "pid": 28769,
+                "call": 6,
+                "identity": 172
+              },
+              {
+                "pid": 28769,
+                "call": 7,
+                "identity": 174
+              },
+              {
+                "pid": 28769,
+                "call": 8,
+                "identity": 176
+              },
+              {
+                "pid": 28769,
+                "call": 9,
+                "identity": 178
+              }
+            ]
+          }
+        ]
+      },
+      "deployment": {
+        "plannedCopies": 3,
+        "plannedSourceBytes": 6144,
+        "owners": {
+          "Program.<Main>$": 3
+        }
+      },
+      "limitations": "Reference counts describe retained initial compilation inputs, not an upper bound on factory invocation/allocation; facade image references append afterward. Source byte equality excludes paths and is not a sufficient cache key. Bytes/copies/objects are owner-work observations, not elapsed savings."
+    }
+  ]
+}

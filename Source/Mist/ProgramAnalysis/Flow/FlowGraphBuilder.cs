@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -17,6 +18,7 @@ internal sealed partial class FlowGraphBuilder
 {
     private readonly List<FlowBlock> blocks = [];
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, FlowSite> syntaxSites = new(ReferenceEqualityComparer.Instance);
     private readonly List<FlowLoop> loops = [];
     private readonly Stack<(FlowBlock Exit, int Depth)> breakTargets = new();
     private readonly Stack<FlowStep> scopes = new();
@@ -54,7 +56,16 @@ internal sealed partial class FlowGraphBuilder
 
         end.Successors.Add(builder.exit);
 
-        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested);
+        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites);
+    }
+
+    // Type arguments are proven where the syntax is written, before its operands can add facts.
+    private void RecordSite(SyntaxNode? syntax, FlowBlock current)
+    {
+        if(syntax is not null)
+        {
+            _ = syntaxSites.TryAdd(syntax, new FlowSite(current, current.Steps.Count));
+        }
     }
 
     private FlowBlock Statement(Statement statement, FlowBlock current)
@@ -76,6 +87,7 @@ internal sealed partial class FlowGraphBuilder
                 return Scoped(expressionStatement, expressionStatement.Expression, current);
 
             case LocalDeclarationStatement declaration:
+                RecordSite(declaration.Local.DeclarationNode, current);
                 current = Captured(declaration, current);
 
                 if(declaration.Initializer is { } initializer)
@@ -87,6 +99,11 @@ internal sealed partial class FlowGraphBuilder
                 return current;
 
             case TupleDeconstructionStatement deconstruction:
+                foreach(var target in deconstruction.Targets)
+                {
+                    RecordSite(target.DeclarationNode, current);
+                }
+
                 current = Captured(deconstruction, current);
                 current = Expression(deconstruction.Initializer, current);
 
@@ -163,6 +180,7 @@ internal sealed partial class FlowGraphBuilder
                 }
 
             case ForEachStatement forEach:
+                RecordSite(forEach.Variable.DeclarationNode, current);
                 current = Captured(forEach, current);
                 current = Expression(forEach.Collection, current);
                 current.Steps.Add(Run(forEach));
@@ -180,6 +198,7 @@ internal sealed partial class FlowGraphBuilder
                     iterator: null);
 
             case WithBlockStatement withBlock:
+                RecordSite(withBlock.DeclarationNode, current);
                 current = Captured(withBlock, current);
                 current = Expression(withBlock.Value, current);
                 current.Steps.Add(Run(withBlock));
@@ -269,6 +288,7 @@ internal sealed partial class FlowGraphBuilder
 
     private (FlowBlock WhenTrue, FlowBlock WhenFalse) Condition(Expression condition, FlowBlock current)
     {
+        RecordSite(condition.Node, current);
         switch(condition)
         {
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd } both:
@@ -325,6 +345,7 @@ internal sealed partial class FlowGraphBuilder
 
     private (FlowBlock Matched, FlowBlock Unmatched) Pattern(Pattern pattern, FlowBlock current)
     {
+        RecordSite(pattern.Node, current);
         switch(pattern)
         {
             case CatchAllPattern:
@@ -440,6 +461,7 @@ internal sealed partial class FlowGraphBuilder
 
     private FlowBlock Expression(Expression expression, FlowBlock current, bool isStorageReceiver = false)
     {
+        RecordSite(expression.Node, current);
         switch(expression)
         {
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
@@ -603,6 +625,7 @@ internal sealed partial class FlowGraphBuilder
 
     private FlowBlock Entry(ObjectInitializerAssignment entry, FlowBlock current)
     {
+        RecordSite(entry.Node, current);
         current = Expression(entry.Value, current);
         current.Steps.Add(Evaluate(entry));
         return current;
@@ -629,6 +652,7 @@ internal sealed partial class FlowGraphBuilder
 
     private FlowBlock TargetParts(Expression target, FlowBlock current)
     {
+        RecordSite(target.Node, current);
         return target switch
         {
             MemberAccessExpression member when LocalStoragePath.Of(member) is not null || member.Type is ErrorType => Captured(member, current),

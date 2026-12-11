@@ -30,11 +30,18 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         var lifted = new LiftedReturns(context.GraphOf);
         var effects = new FieldEffects();
         var sites = ClosingSites.Of(context);
+        var registry = context.Model.ConstructorConstraintClosures;
+        var closings = registry.Closings.Concat(registry.OpenClosings)
+            .Where(closing => closing.Parameter is { IsDependent: true, IsPack: false } && context.IsInSource(closing.Node)).ToList();
+        var bodies = context.Bodies.Select(root => (Root: root, Graph: context.GraphOf(root))).ToList();
+        var reading = new FactReading(lifted);
+        var written = new WrittenClosings(closings, bodies.Select(body => body.Graph),
+            (closing, state) => JudgeClosing(context, closing, state, reading));
 
-        foreach(var root in context.Bodies)
+        foreach(var (root, graph) in bodies)
         {
-            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites).Judge(
-                context.GraphOf(root), FactFlow.Nothing, root.Member switch
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written).Judge(
+                graph, FactFlow.Nothing, root.Member switch
                 {
                     Method method => method.ParametersList,
                     Indexer indexer => indexer.ParametersList,
@@ -60,17 +67,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
         }
 
-        var closings = context.Model.ConstructorConstraintClosures;
-        var reading = new FactReading(lifted);
-
-        foreach(var closing in closings.Closings.Concat(closings.OpenClosings))
-        {
-            if(closing.Parameter is { IsDependent: true, IsPack: false } && context.IsInSource(closing.Node))
-            {
-                JudgeClosing(context, closing.Parameter, closing.Argument, closing.Node);
-                JudgeRelation(context, closing, reading);
-            }
-        }
+        written.JudgeRemaining();
 
         foreach(var concrete in context.Types.OfType<ConcreteType>())
         {
@@ -89,17 +86,18 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
     private sealed partial class Proving(
         AnalysisContext context, LiftedReturns lifted, FieldEffects effects, BodyHolders holders, TimeSpan matchLimit, Budget budget, int alternativeCap,
-        ClosingSites? sites = null)
+        ClosingSites? sites = null, WrittenClosings? written = null)
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
         public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
         {
-            if(!NeedsFacts(graph))
+            var checks = written?.ReplayIn(graph);
+            if(checks is null && !NeedsFacts(graph))
             {
                 foreach(var nested in graph.Nested.Values)
                 {
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
+                    JudgeNested(nested);
                 }
 
                 return;
@@ -108,7 +106,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
             var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
             var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
-            solution.Replay((state, step) => Replayed(graph, flow, state, step));
+            solution.Replay((state, step) => Replayed(graph, flow, state, step), checks);
+        }
+
+        private void JudgeNested(FlowGraph graph)
+        {
+            new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written).Judge(graph, FactFlow.Nothing);
         }
 
         private void Judge(FlowGraph graph, FactState state, FlowStep step)
@@ -233,7 +236,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
+                    JudgeNested(nested);
                     break;
             }
         }

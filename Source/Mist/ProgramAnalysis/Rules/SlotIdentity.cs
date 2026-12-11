@@ -514,10 +514,12 @@ internal static partial class SlotIdentity
         };
     }
 
-    // A slot argument its parameter refuses is reported once, where its closing is written, and owes no fit.
+    // A forwarded bound can be proven where its closing is written, with facts unavailable at this fit.
     private static bool Refused(IMistType closing, TypeParameter parameter)
     {
-        return RefinementAnalyzer.DependentFinding(parameter, closing) is not null;
+        return closing is TypeParameter
+            ? RefinementAnalyzer.DomainFinding(parameter, closing) is not null
+            : RefinementAnalyzer.DependentFinding(parameter, closing) is not null;
     }
 
     private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, bool Nested = false);

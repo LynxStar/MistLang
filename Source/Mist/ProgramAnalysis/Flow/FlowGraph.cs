@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Statements;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -13,7 +14,8 @@ internal sealed class FlowGraph(
     FlowBlock exit,
     IReadOnlyList<FlowBlock> blocks,
     IReadOnlyList<FlowLoop> loops,
-    IReadOnlyDictionary<object, FlowGraph> nested)
+    IReadOnlyDictionary<object, FlowGraph> nested,
+    IReadOnlyDictionary<SyntaxNode, FlowSite>? syntaxSites = null)
 {
     public FlowBlock Entry { get; } = entry;
 
@@ -24,7 +26,12 @@ internal sealed class FlowGraph(
     public IReadOnlyList<FlowLoop> Loops { get; } = loops;
 
     public IReadOnlyDictionary<object, FlowGraph> Nested { get; } = nested;
+
+    public IReadOnlyDictionary<SyntaxNode, FlowSite> SyntaxSites { get; } = syntaxSites
+        ?? new Dictionary<SyntaxNode, FlowSite>();
 }
+
+internal readonly record struct FlowSite(FlowBlock Block, int BeforeStep);
 
 internal sealed record FlowLoop(FlowBlock Header, FlowBlock Latch, Block Body);
 

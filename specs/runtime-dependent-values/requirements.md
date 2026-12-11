@@ -212,8 +212,8 @@ A slot states what it admits through its domain and its `where` clause:
 `Array<TValue, Length:ZeroOrPositiveInt>`, `Ring<Capacity:PositiveInt>`,
 `where N >= 1`. This requirement follows from Requirement 1 and from
 [adhoc-refinement-constraints](../adhoc-refinement-constraints/requirements.md)
-Requirement 5, which already refuses a forwarded parameter whose own constraint
-does not prove the slot's. The owner confirmed it on 2026-11-12.
+Requirement 5, which requires the facts in hand to prove the slot's contract
+for a forwarded parameter. On 2026-12-11 the owner ruled "Every known fact".
 
 1. A runtime argument SHALL be proven against the slot's contract where the
    type is written, under flow-sensitive-refinement-inference Requirement 1, as

@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -9,18 +10,38 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
-    private static void JudgeClosing(AnalysisContext context, TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode at)
+    private void JudgeClosing(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
     {
-        if(DependentFinding(parameter, argument) is not { } finding)
+        var parameter = closing.Parameter;
+        var argument = closing.Argument;
+        var finding = DependentFinding(parameter, argument);
+
+        if(finding == ProgramAnalysisDiagnostics.DependentForwardUnproven || ClosingRelations.Of(parameter) is not null)
         {
-            return;
+            foreach(var enclosing in ClosingRelations.EnclosingParameters(closing.BoundIn).Where(slot => slot.IsDependent && !slot.IsPack))
+            {
+                _ = SlotReads.Value(ref state, reading, enclosing, null, enclosing);
+            }
         }
 
+        if(finding is null || (finding == ProgramAnalysisDiagnostics.DependentForwardUnproven && ProvesForwarded(state, reading, parameter, argument, budget)))
+        {
+            JudgeRelation(context, closing, state, reading);
+        }
+        else
+        {
+            ReportClosingFinding(context, parameter, argument, closing.Node, finding);
+        }
+    }
+
+    private static void ReportClosingFinding(AnalysisContext context, TypeParameter parameter, IMistType argument, SyntaxNode at, MistDiagnostic finding)
+    {
         if(finding == ProgramAnalysisDiagnostics.DependentArgumentNotAssignable)
         {
             context.Report(
@@ -58,9 +79,9 @@ internal sealed partial class RefinementAnalyzer
         }
     }
 
-    private void JudgeRelation(AnalysisContext context, TypeArgumentClosing closing, FactReading reading)
+    private void JudgeRelation(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
     {
-        if(DependentFinding(closing.Parameter, closing.Argument) is not null
+        if(ClosingRelations.Of(closing.Parameter) is null
             || ((IHasTypeParameters?)closing.Parameter.DeclaringMethod ?? closing.Parameter.DeclaringType as IHasTypeParameters) is not { } declaring)
         {
             return;
@@ -73,7 +94,7 @@ internal sealed partial class RefinementAnalyzer
         }
 
         if(ClosingRelations.Judge(
-            FactState.Empty, reading, closing.Parameter, closing.Argument, siblings, filled => !filled.Any(argument => argument is CapturedValue),
+            state, reading, closing.Parameter, closing.Argument, siblings, filled => !filled.Any(argument => argument is CapturedValue),
             (ref FactState at, TypeParameter sibling, IMistType filled) => SlotReads.Value(ref at, reading, filled, null, sibling), budget)
             is not null and not Proven)
         {
@@ -81,7 +102,113 @@ internal sealed partial class RefinementAnalyzer
         }
     }
 
-    private static void ReportRelation(AnalysisContext context, TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode at)
+    private static bool ProvesForwarded(FactState state, FactReading reading, TypeParameter parameter, IMistType argument, Budget budget)
+    {
+        return Demanded(parameter) is { } required
+            && SlotReads.Value(ref state, reading, argument, null, parameter) is { } term
+            && Chain.Prove(state.Bag, [.. ContractReader.Intervals(required.Values.Not(), term)], term.Variables.ToHashSet(), budget) is Proven;
+    }
+
+    private sealed class WrittenClosings(
+        IReadOnlyList<TypeArgumentClosing> closings, IEnumerable<FlowGraph> graphs, Action<TypeArgumentClosing, FactState> judge)
+    {
+        private readonly Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>> sites = Locate(closings, graphs);
+        private readonly HashSet<TypeArgumentClosing> judged = new(ReferenceEqualityComparer.Instance);
+
+        public Action<FlowSite, FactState>? ReplayIn(FlowGraph graph)
+        {
+            if(!sites.TryGetValue(graph, out var placed))
+            {
+                return null;
+            }
+
+            return (site, state) =>
+            {
+                if(placed.TryGetValue(site, out var here))
+                {
+                    foreach(var closing in here)
+                    {
+                        judge(closing, state);
+                        _ = judged.Add(closing);
+                    }
+                }
+            };
+        }
+
+        public void JudgeRemaining()
+        {
+            foreach(var closing in closings)
+            {
+                if(!judged.Contains(closing))
+                {
+                    judge(closing, FactFlow.Nothing);
+                }
+            }
+        }
+
+        private static Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>> Locate(
+            IEnumerable<TypeArgumentClosing> closings, IEnumerable<FlowGraph> graphs)
+        {
+            var needed = closings.Where(closing => ClosingRelations.Of(closing.Parameter) is not null
+                || (closing.Argument is TypeParameter
+                    && DependentFinding(closing.Parameter, closing.Argument) == ProgramAnalysisDiagnostics.DependentForwardUnproven)).ToList();
+            var located = new Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>>();
+            if(needed.Count == 0)
+            {
+                return located;
+            }
+
+            var anchors = new Dictionary<SyntaxNode, (FlowGraph Graph, FlowSite Site)>(ReferenceEqualityComparer.Instance);
+            foreach(var graph in WithNested(graphs))
+            {
+                foreach(var (syntax, site) in graph.SyntaxSites)
+                {
+                    _ = anchors.TryAdd(syntax, (graph, site));
+                }
+            }
+
+            foreach(var closing in needed)
+            {
+                for(var syntax = closing.Node; syntax is not null; syntax = syntax.Parent)
+                {
+                    if(!anchors.TryGetValue(syntax, out var anchor))
+                    {
+                        continue;
+                    }
+
+                    if(!located.TryGetValue(anchor.Graph, out var sites))
+                    {
+                        located[anchor.Graph] = sites = [];
+                    }
+
+                    if(!sites.TryGetValue(anchor.Site, out var at))
+                    {
+                        sites[anchor.Site] = at = [];
+                    }
+
+                    at.Add(closing);
+                    break;
+                }
+            }
+
+            return located;
+        }
+
+        private static IEnumerable<FlowGraph> WithNested(IEnumerable<FlowGraph> graphs)
+        {
+            foreach(var graph in graphs)
+            {
+                foreach(var nested in WithNested(graph.Nested.Values))
+                {
+                    yield return nested;
+                }
+
+                yield return graph;
+            }
+        }
+    }
+
+    private static void ReportRelation(AnalysisContext context, TypeParameter parameter, IMistType argument, SyntaxNode at)
     {
         var relation = new NameValue(RefinementFindings.Describe(ClosingRelations.Of(parameter)!));
 

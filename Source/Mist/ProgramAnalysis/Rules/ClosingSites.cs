@@ -12,7 +12,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
-/// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, an
+/// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
+/// literal's element typed by the tuple it initializes (<see cref="ProgramModel.Construction.Binding.TupleLiteralSlots"/>), an
 /// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
 /// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
@@ -56,6 +57,17 @@ internal sealed class ClosingSites
                     foreach(var element in literal.Elements)
                     {
                         sites.targets[element] = literal.ElementType;
+                    }
+
+                    break;
+
+                case TupleLiteralExpression { Type: ITupleType tuple } literal:
+                    foreach(var (element, expected) in literal.Elements.Zip(tuple.ElementTypes))
+                    {
+                        if(!ReferenceEquals(element.Type, expected))
+                        {
+                            sites.targets[element] = expected;
+                        }
                     }
 
                     break;

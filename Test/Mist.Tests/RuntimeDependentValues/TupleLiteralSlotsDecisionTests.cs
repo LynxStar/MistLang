@@ -42,6 +42,17 @@ public sealed class TupleLiteralSlotsDecisionTests
     }
 
     [Fact]
+    public void AStructElementCanForgetItsDependentValueWhenTheExpectedClosingIsUnknown()
+    {
+        var unknown = slots.Closed(cell, UnknownType.Instance);
+        var literal = HandBuiltRefinements.Local(slots.Closed(cell, slots.Literal(15)));
+        var captured = Created(cell, slots.Capture(n));
+
+        Assert.Same(unknown, TupleLiteralSlots.ElementType(literal, unknown, Interner));
+        Assert.Same(unknown, TupleLiteralSlots.ElementType(captured, unknown, Interner));
+    }
+
+    [Fact]
     public void AnElementThatOwesNoSlotProofKeepsItsOwnType()
     {
         var capture = slots.Capture(n);

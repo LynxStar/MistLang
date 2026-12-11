@@ -78,16 +78,20 @@ internal sealed partial class RefinementAnalyzer
 
                 if(parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter)))
                 {
-                    NeedClosing(state, arguments[i].Type, target, arguments[i].Node, [arguments[i]], SlotMeeting.Equal);
+                    NeedClosing(state, arguments[i].Type, target, arguments[i].Node, [arguments[i]],
+                        SlotMeeting.Equal with { TargetSite = parameter.DeclarationNode });
                     continue;
                 }
 
                 Need(
                     state, arguments[i], target, arguments[i], onConstraint: parameter?.Name ?? RefinementFindings.Display(arguments[i]), measured: Measured(receiver),
                     reading: reading,
-                    meeting: parameter is { Modifier.Direction: ByRefDirection.Ref }
-                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared }
-                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared });
+                    meeting: new SlotMeeting(exact ?? [], Alike: parameter is { Modifier.Direction: ByRefDirection.Ref }, Receiver: receiver)
+                    {
+                        Inner = inner,
+                        Declared = declared,
+                        TargetSite = parameter?.DeclarationNode,
+                    });
             }
         }
 

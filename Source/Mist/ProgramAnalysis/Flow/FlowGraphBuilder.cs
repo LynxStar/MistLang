@@ -59,15 +59,6 @@ internal sealed partial class FlowGraphBuilder
         return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites);
     }
 
-    // Type arguments are proven where the syntax is written, before its operands can add facts.
-    private void RecordSite(SyntaxNode? syntax, FlowBlock current)
-    {
-        if(syntax is not null)
-        {
-            _ = syntaxSites.TryAdd(syntax, new FlowSite(current, current.Steps.Count));
-        }
-    }
-
     private FlowBlock Statement(Statement statement, FlowBlock current)
     {
         switch(statement)
@@ -211,6 +202,7 @@ internal sealed partial class FlowGraphBuilder
                 return Statement(withBlock.Body, current);
 
             case LocalFunctionStatement function:
+                RecordSignature(function, current);
                 nested[function] = nestedBuilder(function.Body, function, function.Parameters);
                 current.Steps.Add(Evaluate(function));
                 return current;

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -64,6 +65,128 @@ public sealed class WrittenClosingFlowTests
         var body = HandBuiltModel.Block(new IfStatement(guard, HandBuiltModel.Block(new LocalDeclarationStatement(local, null)), null));
 
         Expect(Analyze(body), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(0, false, null)]
+    [InlineData(-1, false, "MIST0279")]
+    [InlineData(0, true, null)]
+    [InlineData(-1, true, "MIST0279")]
+    public void ALocalFunctionSignatureUsesTheEnclosingGuardAndWhere(int floor, bool returnsClosing, string? diagnostic)
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var minimum = Slot(caller, "A");
+        var length = Slot(caller, "N");
+        Where(minimum, Compare(ComparisonKind.LessThanOrEqual, Read(length)));
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var closed = slots.Closed(target, length);
+        var node = new LocalFunctionDeclarationNode { ReturnType = new TypeReferenceNode(), Parameters = new ParameterListNode() };
+        var written = HandBuiltModel.Node();
+        written.Parent = returnsClosing ? node.ReturnType : node.Parameters;
+        var scope = new MemberScope(new TypeScope(null, caller));
+        var function = new Method("Use", returnsClosing ? closed : slots.Int,
+            returnsClosing ? [] : [new Parameter("x", closed, default)], new MemberModifiers())
+        {
+            DeclarationNode = node,
+            Body = HandBuiltModel.Block(),
+            Scope = scope,
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: scope);
+        var guard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+        var declaration = new LocalFunctionStatement(function, returnsClosing ? [] : [new LocalVariable("x", closed)]);
+
+        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, HandBuiltModel.Block(declaration), null))), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefusedWrittenClosingDoesNotAlsoOweAFit(bool refusedSource)
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var exact = HandBuiltSlots.Generic(HandBuiltModel.Class("ExactZero<>"), "Length", slots.Int);
+        Where(exact.TypeParametersList[0], Compare(ComparisonKind.Equal, 0));
+        var declared = HandBuiltModel.Node();
+        var written = HandBuiltModel.Node();
+        var zero = slots.Literal(0);
+        var initializer = new NewExpression(written, slots.Closed(exact, refusedSource ? length : zero), [], null, [], null);
+        var local = new LocalVariable("value", slots.Closed(exact, refusedSource ? zero : length)) { DeclarationNode = declared };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(exact, [length], refusedSource ? written : declared, boundIn: new TypeScope(null, caller));
+
+        Expect(Analyze(HandBuiltModel.Block(new LocalDeclarationStatement(local, initializer))), "MIST0279");
+    }
+
+    [Fact]
+    public void RefusingOneWrittenClosingKeepsTheFitCheckAtAProvenClosing()
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var scope = new TypeScope(null, caller);
+        var refused = declaration("first", 4);
+        var proven = declaration("second", 8);
+        var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(0));
+        var body = HandBuiltModel.Block(refused, new IfStatement(guard, HandBuiltModel.Block(proven), null));
+
+        Assert.Equal(new[] { "MIST0279", "MIST0626" }, Analyze(body).Select(finding => finding.Number.Value));
+
+        LocalDeclarationStatement declaration(string name, int offset)
+        {
+            var node = HandBuiltModel.Node(offset);
+            var local = new LocalVariable(name, slots.Closed(target, length)) { DeclarationNode = node };
+            var initializer = new NewExpression(HandBuiltModel.Node(offset + 1), slots.Closed(target, slots.Literal(0)), [], null, [], null);
+            slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], node, boundIn: scope);
+            return new LocalDeclarationStatement(local, initializer);
+        }
+    }
+
+    [Fact]
+    public void RefusingOneWrittenSlotKeepsAnIndependentFitCheck()
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var other = Slot(caller, "M");
+        var target = HandBuiltModel.Class("Pair<,>");
+        Where(Slot(target, "First"), Compare(ComparisonKind.Equal, 0));
+        _ = Slot(target, "Second");
+        var zero = slots.Literal(0);
+        var node = HandBuiltModel.Node();
+        var local = new LocalVariable("value", slots.Closed(target, length, other)) { DeclarationNode = node };
+        var initializer = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, zero, zero), [], null, [], null);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length, other], node, boundIn: new TypeScope(null, caller));
+
+        var findings = Analyze(HandBuiltModel.Block(new LocalDeclarationStatement(local, initializer)));
+
+        Assert.Collection(findings,
+            refusal => Assert.Equal("MIST0279", refusal.Number.Value),
+            fit =>
+            {
+                Assert.Equal("MIST0626", fit.Number.Value);
+                Assert.Contains("'0' and 'M'", fit.Message, StringComparison.Ordinal);
+            });
+    }
+
+    [Fact]
+    public void ARefusedReturnTypeDoesNotAlsoOweAFit()
+    {
+        var caller = HandBuiltModel.Class("Caller<>");
+        var length = Slot(caller, "N");
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("ExactZero<>"), "Length", slots.Int);
+        Where(target.TypeParametersList[0], Compare(ComparisonKind.Equal, 0));
+        var closed = slots.Closed(target, length);
+        var declaration = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
+        var written = HandBuiltModel.Node();
+        written.Parent = declaration.ReturnType;
+        var value = new NewExpression(HandBuiltModel.Node(4), slots.Closed(target, slots.Literal(0)), [], null, [], null);
+        var method = new Method("Make", closed, [], new MemberModifiers())
+        {
+            DeclarationNode = declaration,
+            Body = HandBuiltModel.Block(new ReturnStatement(value, closed)),
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: new TypeScope(null, caller));
+
+        Expect(slots.Refinements.Built.Analyze(new RefinementAnalyzer(), method.Body, member: method), "MIST0279");
     }
 
     [Theory]

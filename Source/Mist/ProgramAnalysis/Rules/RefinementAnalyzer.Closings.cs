@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
-    private void JudgeClosing(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
+    private bool RefuseClosing(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
     {
         var parameter = closing.Parameter;
         var argument = closing.Argument;
@@ -32,12 +32,11 @@ internal sealed partial class RefinementAnalyzer
 
         if(finding is null || (finding == ProgramAnalysisDiagnostics.DependentForwardUnproven && ProvesForwarded(state, reading, parameter, argument, budget)))
         {
-            JudgeRelation(context, closing, state, reading);
+            return RefuseRelation(context, closing, state, reading);
         }
-        else
-        {
-            ReportClosingFinding(context, parameter, argument, closing.Node, finding);
-        }
+
+        ReportClosingFinding(context, parameter, argument, closing.Node, finding);
+        return true;
     }
 
     private static void ReportClosingFinding(AnalysisContext context, TypeParameter parameter, IMistType argument, SyntaxNode at, MistDiagnostic finding)
@@ -79,12 +78,12 @@ internal sealed partial class RefinementAnalyzer
         }
     }
 
-    private void JudgeRelation(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
+    private bool RefuseRelation(AnalysisContext context, TypeArgumentClosing closing, FactState state, FactReading reading)
     {
         if(ClosingRelations.Of(closing.Parameter) is null
             || ((IHasTypeParameters?)closing.Parameter.DeclaringMethod ?? closing.Parameter.DeclaringType as IHasTypeParameters) is not { } declaring)
         {
-            return;
+            return false;
         }
 
         var siblings = ClosingRelations.Site(closing.Closing, closing.BoundIn);
@@ -99,7 +98,10 @@ internal sealed partial class RefinementAnalyzer
             is not null and not Proven)
         {
             ReportRelation(context, closing.Parameter, closing.Argument, closing.Node);
+            return true;
         }
+
+        return false;
     }
 
     private static bool ProvesForwarded(FactState state, FactReading reading, TypeParameter parameter, IMistType argument, Budget budget)
@@ -110,10 +112,24 @@ internal sealed partial class RefinementAnalyzer
     }
 
     private sealed class WrittenClosings(
-        IReadOnlyList<TypeArgumentClosing> closings, IEnumerable<FlowGraph> graphs, Action<TypeArgumentClosing, FactState> judge)
+        IReadOnlyList<TypeArgumentClosing> closings, IEnumerable<FlowGraph> graphs, Func<TypeArgumentClosing, FactState, bool> refuse)
     {
-        private readonly Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>> sites = Locate(closings, graphs);
+        private readonly Dictionary<FlowGraph, Dictionary<FlowSite, List<LocatedClosing>>> sites = Locate(closings, graphs);
         private readonly HashSet<TypeArgumentClosing> judged = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<SyntaxNode, List<TypeArgumentClosing>> refusals = new(ReferenceEqualityComparer.Instance);
+
+        public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>> Refusals => refusals;
+
+        public void JudgeUnplaced()
+        {
+            var placed = new HashSet<TypeArgumentClosing>(
+                sites.Values.SelectMany(inGraph => inGraph.Values).SelectMany(at => at).Select(located => located.Closing),
+                ReferenceEqualityComparer.Instance);
+            foreach(var closing in closings.Where(closing => !placed.Contains(closing)))
+            {
+                Judge(closing, FactFlow.Nothing, anchor: null);
+            }
+        }
 
         public Action<FlowSite, FactState>? ReplayIn(FlowGraph graph)
         {
@@ -126,10 +142,9 @@ internal sealed partial class RefinementAnalyzer
             {
                 if(placed.TryGetValue(site, out var here))
                 {
-                    foreach(var closing in here)
+                    foreach(var (syntax, closing) in here)
                     {
-                        judge(closing, state);
-                        _ = judged.Add(closing);
+                        Judge(closing, state, syntax);
                     }
                 }
             };
@@ -141,18 +156,43 @@ internal sealed partial class RefinementAnalyzer
             {
                 if(!judged.Contains(closing))
                 {
-                    judge(closing, FactFlow.Nothing);
+                    Judge(closing, FactFlow.Nothing, anchor: null);
                 }
             }
         }
 
-        private static Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>> Locate(
+        private void Judge(TypeArgumentClosing closing, FactState state, SyntaxNode? anchor)
+        {
+            _ = judged.Add(closing);
+            if(!refuse(closing, state))
+            {
+                return;
+            }
+
+            for(var syntax = closing.Node; syntax is not null; syntax = syntax.Parent)
+            {
+                if(!refusals.TryGetValue(syntax, out var at))
+                {
+                    refusals[syntax] = at = [];
+                }
+
+                at.Add(closing);
+                if(ReferenceEquals(syntax, anchor))
+                {
+                    break;
+                }
+            }
+        }
+
+        private sealed record LocatedClosing(SyntaxNode Anchor, TypeArgumentClosing Closing);
+
+        private static Dictionary<FlowGraph, Dictionary<FlowSite, List<LocatedClosing>>> Locate(
             IEnumerable<TypeArgumentClosing> closings, IEnumerable<FlowGraph> graphs)
         {
             var needed = closings.Where(closing => ClosingRelations.Of(closing.Parameter) is not null
                 || (closing.Argument is TypeParameter
                     && DependentFinding(closing.Parameter, closing.Argument) == ProgramAnalysisDiagnostics.DependentForwardUnproven)).ToList();
-            var located = new Dictionary<FlowGraph, Dictionary<FlowSite, List<TypeArgumentClosing>>>();
+            var located = new Dictionary<FlowGraph, Dictionary<FlowSite, List<LocatedClosing>>>();
             if(needed.Count == 0)
             {
                 return located;
@@ -186,7 +226,7 @@ internal sealed partial class RefinementAnalyzer
                         sites[anchor.Site] = at = [];
                     }
 
-                    at.Add(closing);
+                    at.Add(new LocatedClosing(syntax, closing));
                     break;
                 }
             }

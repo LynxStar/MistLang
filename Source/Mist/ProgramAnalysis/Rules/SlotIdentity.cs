@@ -4,12 +4,14 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -70,6 +72,10 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
     public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
 
     public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
+
+    public SyntaxNode? TargetSite { get; init; }
+
+    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
 
     public bool OneValue(IMistType argument)
     {
@@ -241,9 +247,16 @@ internal static partial class SlotIdentity
     private static UnprovenSlot? Fit(ref FactState state, ConstructedType reaching, ConstructedType closing, ConstructedType? open, IMistType constituent, Fitting fitting)
     {
         var meeting = fitting.Meeting;
+        var sourceSite = LocalSite(fitting.Written) ?? fitting.Written?.Node;
 
         foreach(var pair in Pairs(reaching, closing, meeting, open))
         {
+            if(RefusedAt(meeting, sourceSite, pair.Source, pair.Read ?? pair.Parameter)
+                || RefusedAt(meeting, meeting.TargetSite, pair.Target, pair.Parameter))
+            {
+                continue;
+            }
+
             var via = pair.Nested || (meeting.Alike && !meeting.IsExact(pair.Slot)) ? null : fitting.Written;
             var (proof, refinement) = Prove(ref state, pair, via, fitting.Reading, fitting.Budget, meeting);
 
@@ -261,6 +274,25 @@ internal static partial class SlotIdentity
         }
 
         return null;
+    }
+
+    public static SyntaxNode? LocalSite(Expression? value)
+    {
+        return value is LocalReferenceExpression local ? local.Local.DeclarationNode ?? local.Local.Parameter?.DeclarationNode : null;
+    }
+
+    private static bool RefusedAt(SlotMeeting meeting, SyntaxNode? site, ConstructedType type, TypeParameter parameter)
+    {
+        if(site is null || meeting.WrittenRefusals?.GetValueOrDefault(site) is not { } refusals)
+        {
+            return false;
+        }
+
+        var matching = refusals.Where(refusal => ReferenceEquals(refusal.Parameter, parameter));
+        var bindings = TypeSubstitution.ForReceiver(type).Bindings;
+        return matching.Any(refusal => refusal.Closing.Bindings.All(binding =>
+            bindings.TryGetValue(binding.Key, out var argument)
+                && (Same(binding.Value, argument) || ConversionRelation.IsIdentity(binding.Value, argument))));
     }
 
     private static NestedHolding? Holding(Pair pair, SlotMeeting meeting, ConstructedType closing)
@@ -522,7 +554,7 @@ internal static partial class SlotIdentity
             : RefinementAnalyzer.DependentFinding(parameter, closing) is not null;
     }
 
-    private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, bool Nested = false);
+    private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, ConstructedType Source, ConstructedType Target, bool Nested = false);
 
     private static IEnumerable<Pair> Pairs(ConstructedType source, ConstructedType target, SlotMeeting? meeting = null, ConstructedType? open = null, bool nested = false)
     {
@@ -550,7 +582,8 @@ internal static partial class SlotIdentity
                     yield return new Pair(
                         argument, slot,
                         ((IHasTypeParameters)target.Definition).TypeParametersList.First(parameter => parameter.Ordinal == ordinal),
-                        OwnSlot(open, ordinal) ?? (source.Definition as IHasTypeParameters)?.TypeParametersList.Find(parameter => parameter.Ordinal == ordinal));
+                        OwnSlot(open, ordinal) ?? (source.Definition as IHasTypeParameters)?.TypeParametersList.Find(parameter => parameter.Ordinal == ordinal),
+                        source, target);
                 }
             }
             else if(SlotReads.Plain(argument) is ConstructedType inner && SlotReads.Plain(slot) is ConstructedType outer

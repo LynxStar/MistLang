@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -103,21 +104,93 @@ public sealed class LaterSlotCallEmissionTests
         Assert.Contains("var __e2 = (new int[m]);\nUse(__e2.Length, 2, __e2);", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EarlierValueIsReadBeforeAUnitCallInsideTheCarrier(bool valued)
+    {
+        var nothing = slots.Refinements.Built.Type("Void");
+        var prior = HandBuiltRefinements.Local(slots.Int, "prior");
+        var (call, slot) = LaterCall(prior, slots.Int, slots.Int, wrapCarrier: carrier =>
+            StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", nothing)));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued));
+
+        Assert.StartsWith("int __e1 = prior;\n", text, StringComparison.Ordinal);
+        Assert.Contains("Change();", text, StringComparison.Ordinal);
+        Assert.Matches(@"Use\(\w+\.Length, __e1, \w+\)", text);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void EarlierRefReturningArgumentKeepsItsLocationBeforeTheCarrier(bool valued, bool hoisted)
+    {
+        var method = new Method("GetRef", slots.Int, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var location = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method, []), [], slots.Int, method, []);
+        var modifier = new ParameterModifier(false, true, default, ByRefDirection.Ref);
+        var nothing = slots.Refinements.Built.Type("Void");
+        var (call, slot) = LaterCall(location, slots.Int, slots.Int, modifier, carrier => hoisted
+            ? StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", nothing))
+            : StaticCall("Carry", carrier.Type, carrier));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued));
+
+        Assert.True(text.IndexOf("GetRef()", StringComparison.Ordinal) < text.IndexOf("Carry(", StringComparison.Ordinal), text);
+        Assert.Equal(2, text.Split("GetRef()", StringSplitOptions.None).Length);
+        Assert.Equal(2, text.Split("Carry(", StringSplitOptions.None).Length);
+        if(hoisted)
+        {
+            Assert.StartsWith("scoped ref int __e1 = ref GetRef();\n", text, StringComparison.Ordinal);
+            Assert.True(text.IndexOf("Change();", StringComparison.Ordinal) < text.IndexOf("Carry(", StringComparison.Ordinal), text);
+            Assert.Contains(", ref __e1, ", text, StringComparison.Ordinal);
+        }
+        else if(valued)
+        {
+            Assert.Contains("new global::MistIndexLocation<int>(ref GetRef())", text, StringComparison.Ordinal);
+            Assert.Contains("ref global::MistIndexLocation<int>.Reference(__e1)", text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.StartsWith("ref var __e1 = ref GetRef();\n", text, StringComparison.Ordinal);
+            Assert.Contains(", ref __e1, ", text, StringComparison.Ordinal);
+        }
+    }
+
+    private static InvocationExpression StaticCall(string name, IMistType result, params Expression[] arguments)
+    {
+        var parameters = arguments.Select((argument, i) => new Parameter($"arg{i}", argument.Type)).ToList();
+        var method = new Method(name, result, parameters, new MemberModifiers { IsStatic = true });
+        var target = new MethodReferenceExpression(HandBuiltModel.Node(), method, []);
+        return new InvocationExpression(HandBuiltModel.Node(), target, arguments, result, method, [.. arguments.Select(argument => argument.Type)]);
+    }
+
+    private static Statement CallStatement(InvocationExpression call, bool valued)
+    {
+        return valued ? new LocalDeclarationStatement(new LocalVariable("result", call.Type), call) : new ExpressionStatement(call);
+    }
+
     private UnaryExpression Negate(Expression value)
     {
         return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, value, slots.Int);
     }
 
-    private (InvocationExpression Call, TypeParameter Slot) LaterCall(Expression first, IMistType target, IMistType result)
+    private (InvocationExpression Call, TypeParameter Slot) LaterCall(
+        Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default, Func<Expression, Expression>? wrapCarrier = null)
     {
         var n = slots.Dependent("N");
-        var method = new Method("Use", result, [new Parameter("first", target), new Parameter("array", slots.ArrayOf(n))],
+        var method = new Method("Use", result, [new Parameter("first", target, firstModifier), new Parameter("array", slots.ArrayOf(n))],
             new MemberModifiers { IsStatic = true })
         { Scope = new Scope(null) };
         method.TypeParametersList.Add(n);
         n.DeclaringMethod = method;
         var capture = slots.Capture(new LocalVariable("m", slots.Int));
-        var carrier = slots.Create(capture);
+        var array = slots.Create(capture);
+        var carrier = wrapCarrier?.Invoke(array) ?? array;
         var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), method, [capture.Value]);
 
         return (new InvocationExpression(HandBuiltModel.Node(), receiver, [first, carrier], result, method, [target, carrier.Type]), n);

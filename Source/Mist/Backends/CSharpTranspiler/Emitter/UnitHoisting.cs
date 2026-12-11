@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -14,8 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A call yielding nothing, written where its value is taken. C# has no value for such a call, so it runs as a
 /// statement ahead of the one holding it and the unit instance stands in its place. Every operand C# would have
-/// evaluated before the call is stored in a temporary ahead of it, so evaluation order survives. A local, a
-/// literal, <c>this</c> and a lambda need no temporary, no call being able to change what they are. A value-type
+/// evaluated before the call is stored in a temporary ahead of it, so evaluation order survives. A literal,
+/// <c>this</c> and a lambda need no temporary, since their values cannot change. A value-type
 /// receiver or a by-reference argument is read by C# as a location when the call is made, so what is stored
 /// ahead of it is what the location is made of -- the object holding the field, the index -- and never the value
 /// in it. A value-type receiver that is no location is a copy already, and is stored whole unless a call returned
@@ -172,7 +173,7 @@ internal static class UnitHoisting
 
     private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional)
     {
-        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i)));
+        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i, argument)));
     }
 
     private static Reading CastReading(CastOperator? conversion)
@@ -180,7 +181,7 @@ internal static class UnitHoisting
         return CastLowering.ByLocation(conversion) ? Reading.Location : Reading.Value;
     }
 
-    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index)
+    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index, Expression? argument = null)
     {
         if(parameters is null || index >= parameters.Count)
         {
@@ -193,7 +194,17 @@ internal static class UnitHoisting
             return Reading.Location;
         }
 
-        return ArgumentKeywords.For(parameter).Length == 0 ? Reading.Value : Reading.Reference;
+        if(ArgumentKeywords.For(parameter).Length == 0)
+        {
+            return Reading.Value;
+        }
+
+        if(argument is not null && BodyEmitter.ReturnsLocation(argument))
+        {
+            return parameter.Modifier.Direction == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location;
+        }
+
+        return Reading.Reference;
     }
 
     private static Operand IndexArgument(IndexExpression index)
@@ -283,7 +294,7 @@ internal static class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
-            var hoisted = VisitAll(operands);
+            var hoisted = VisitAll(operands, expression as InvocationExpression);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
@@ -307,7 +318,7 @@ internal static class UnitHoisting
             return true;
         }
 
-        public bool VisitAll(List<Operand> operands)
+        public bool VisitAll(List<Operand> operands, InvocationExpression? call = null)
         {
             var hoisted = false;
             var starts = new int[operands.Count + 1];
@@ -326,9 +337,11 @@ internal static class UnitHoisting
 
             starts[operands.Count] = Steps.Count;
 
+            var bindsArguments = last > 0 && call is not null && BodyEmitter.BindsCallOperands(call);
             for(var i = last - 1; i >= 0; i--)
             {
-                Steps.InsertRange(starts[i + 1], Spills(operands[i], operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression))));
+                var preserveRead = bindsArguments || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
+                Steps.InsertRange(starts[i + 1], Spills(operands[i], captureLocal: preserveRead));
             }
 
             return hoisted;

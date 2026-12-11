@@ -12,7 +12,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsConditionalBranch(InvocationExpression call)
     {
         return call.Receiver is MemberAccessExpression { IsConditional: true }
-            && (CompletesPromoted(call) || SlotBindings(call).Count > 0
+            && (CompletesPromoted(call) || BindsCallOperands(call)
                 || RoutesExtensionReceiver(call)
                 || Unconsumed(call).Any(Evaluates));
     }

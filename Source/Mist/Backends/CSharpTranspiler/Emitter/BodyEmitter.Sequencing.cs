@@ -82,7 +82,7 @@ internal static partial class BodyEmitter
     {
         return !UnitHoisting.Plan(value, discarded).IsEmpty
             || (discarded && (EvaluatesCaptures(value)
-                || (value is InvocationExpression call && (NeedsConditionalBranch(call) || SlotBindings(call).Count > 0))));
+                || (value is InvocationExpression call && (NeedsConditionalBranch(call) || BindsCallOperands(call)))));
     }
 
     internal static UnitHoisting.Hoisting EmitHoisted(

@@ -1,14 +1,27 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static List<Expression> SlotBindings(InvocationExpression invocation)
+    private readonly record struct CallBinding(Expression Part, ByRefDirection Direction = ByRefDirection.None)
     {
-        var bindings = new List<Expression>();
+        public bool ByLocation => Direction != ByRefDirection.None;
+
+        public bool ReadOnly => Direction == ByRefDirection.In;
+    }
+
+    internal static bool BindsCallOperands(InvocationExpression call)
+    {
+        return SlotBindings(call).Count > 0;
+    }
+
+    private static List<CallBinding> SlotBindings(InvocationExpression invocation)
+    {
+        var bindings = new List<CallBinding>();
 
         if(CallTypeArguments(invocation) is not var (typeArguments, parameters, method))
         {
@@ -51,28 +64,55 @@ internal static partial class BodyEmitter
         if(held is not (null or TypeReferenceExpression))
         {
             var reading = Held(held);
-            bindings.AddRange(carriers.Contains(held) && RunsInPlace(held)
+            var ahead = carriers.Contains(held) && RunsInPlace(held)
                 ? [held]
-                : BoundAhead(held, reading, includeReads: last >= 0 && reading == Reading.Value));
+                : BoundAhead(held, reading, includeReads: last >= 0 && reading == Reading.Value);
+            foreach(var part in ahead)
+            {
+                add(part);
+            }
         }
 
         for(var i = 0; i <= last; i++)
         {
-            var byReference = invocation.Parameters is { } declared && i < declared.Count && ArgumentKeywords.For(declared[i]).Length > 0;
+            var current = arguments[i];
+            var parameter = invocation.Parameters is { } declared && i < declared.Count ? declared[i] : null;
+            var byReference = parameter is not null && ArgumentKeywords.For(parameter).Length > 0;
 
-            bindings.AddRange(BoundAhead(invocation.Arguments[i], byReference ? Reading.Reference : Reading.Value, includeReads: true)
-                .Where(part => !EvaluatesNothing(part) && !bindings.Contains(part)));
+            if(byReference && current is not LocalReferenceExpression && IsDirectLocation(current))
+            {
+                var direction = parameter!.Modifier.Direction == ByRefDirection.In ? ByRefDirection.In : ByRefDirection.Ref;
+                add(current, direction);
+                continue;
+            }
+
+            foreach(var part in BoundAhead(current, byReference ? Reading.Reference : Reading.Value, includeReads: true))
+            {
+                if(!EvaluatesNothing(part))
+                {
+                    add(part);
+                }
+            }
         }
 
         foreach(var carrier in carriers)
         {
-            if(!ReferenceEquals(carrier, held) && !IsPlainRead(carrier) && !bindings.Contains(carrier) && boundParts?.ContainsKey(carrier) != true)
+            if(!ReferenceEquals(carrier, held) && !IsPlainRead(carrier))
             {
-                bindings.Add(carrier);
+                add(carrier);
             }
         }
 
-        return bindings.Any(part => !IsPlainRead(part)) ? bindings : [];
+        return bindings.Exists(binding => binding.ByLocation || !IsPlainRead(binding.Part)) ? bindings : [];
+
+        void add(Expression part, ByRefDirection direction = ByRefDirection.None)
+        {
+            if(!bindings.Exists(binding => ReferenceEquals(binding.Part, part))
+                && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true)
+            {
+                bindings.Add(new CallBinding(part, direction));
+            }
+        }
     }
 
     private static bool EvaluatesNothing(Expression part)
@@ -95,10 +135,16 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var parts = PrepareBindings(bindings, AssignmentPrecedence, diagnostics);
-        foreach(var part in parts)
+        var parts = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        foreach(var binding in bindings)
         {
-            writer.WriteLine($"var {part.Name} = {part.Rendered};");
+            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
+                : RenderBoundPart(binding.Part, AssignmentPrecedence, diagnostics);
+            var name = TemporaryName();
+            parts.Add(binding.Part, name);
+            var modifier = RefKeywords.For(binding.ByLocation, binding.ReadOnly);
+            var initializer = binding.ByLocation ? $"ref {rendered}" : rendered;
+            writer.WriteLine($"{modifier}var {name} = {initializer};");
         }
 
         return new BoundCallScope(parts);
@@ -108,13 +154,13 @@ internal static partial class BodyEmitter
     {
         private readonly Dictionary<Expression, string>? enclosing;
 
-        public BoundCallScope(List<(Expression Expression, string Rendered, string Name)> parts)
+        public BoundCallScope(Dictionary<Expression, string> parts)
         {
             enclosing = boundParts;
             boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
-            foreach(var part in parts)
+            foreach(var (part, replacement) in parts)
             {
-                boundParts[part.Expression] = part.Name;
+                boundParts[part] = replacement;
             }
         }
 
@@ -124,21 +170,54 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitBoundCall(List<Expression> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitBoundCall(List<CallBinding> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var precedence = bindings.Count == 1 ? SwitchPrecedence + 1 : AssignmentPrecedence;
-        var parts = PrepareBindings(bindings, precedence, diagnostics);
-        using var bound = new BoundCallScope(parts);
-        writer.Append(parts.Count == 1
-            ? $"({parts[0].Rendered} switch {{ var {parts[0].Name} => "
-            : $"(({string.Join(", ", parts.Select(part => part.Rendered))}) switch {{ ({string.Join(", ", parts.Select(part => "var " + part.Name))}) => ");
+        // A location carrier is a ref struct and cannot be a tuple element.
+        var sequential = bindings.Count == 1 || bindings.Exists(binding => binding.ByLocation);
+        var precedence = sequential ? SwitchPrecedence + 1 : AssignmentPrecedence;
+        var replacements = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        var parts = new List<(string Rendered, string Name)>();
+
+        foreach(var binding in bindings)
+        {
+            var part = binding.Part;
+            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics) : RenderBoundPart(part, precedence, diagnostics);
+            var name = TemporaryName();
+            if(binding.ByLocation)
+            {
+                var reference = binding.ReadOnly ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {rendered})" : rendered;
+                var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type));
+                parts.Add(($"new {carrier}(ref {reference})", name));
+                replacements.Add(part, $"{carrier}.Reference({name})");
+            }
+            else
+            {
+                parts.Add((rendered, name));
+                replacements.Add(part, name);
+            }
+        }
+
+        using var bound = new BoundCallScope(replacements);
+        if(sequential)
+        {
+            foreach(var (rendered, name) in parts)
+            {
+                writer.Append($"({rendered} switch {{ var {name} => ");
+            }
+        }
+        else
+        {
+            writer.Append($"(({string.Join(", ", parts.Select(part => part.Rendered))}) switch {{ ({string.Join(", ", parts.Select(part => "var " + part.Name))}) => ");
+        }
+
         emit();
-        writer.Append(" })");
+        writer.Append(string.Concat(Enumerable.Repeat(" })", sequential ? parts.Count : 1)));
     }
 
-    private static List<(Expression Expression, string Rendered, string Name)> PrepareBindings(
-        List<Expression> bindings, int precedence, DiagnosticBag diagnostics)
+    private static string RenderBoundLocation(CallBinding binding, DiagnosticBag diagnostics)
     {
-        return [.. bindings.Select(part => (part, RenderBoundPart(part, precedence, diagnostics), TemporaryName()))];
+        var writer = new CSharpWriter();
+        EmitLocation(binding.Part, writer, diagnostics, binding.ReadOnly);
+        return writer.ToString();
     }
 }

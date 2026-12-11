@@ -21,6 +21,42 @@ public sealed class StaticHolderInheritedEmissionTests
     [InlineData("M", false, true)]
     [InlineData("N", true, true)]
     [InlineData("M", true, true)]
+    public void AQualifiedInheritedStaticCallPassesItsOwnersSlotValue(string name, bool chain, bool isClass)
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = type("Base<>", "N");
+        var middle = type("Middle<>", "K");
+        var outer = type("Outer<>", name);
+        var closedBase = slots.Closed(ancestor, slots.Literal(5));
+        middle.BaseType = closedBase;
+        outer.BaseType = chain ? slots.Closed(middle, slots.Literal(7)) : closedBase;
+        var method = new Method("S", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(outer, slots.Literal(15)));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.Int);
+        var invocation = new InvocationExpression(HandBuiltModel.Node(), access, [], slots.Int, method, null);
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0], middle.TypeParametersList[0], outer.TypeParametersList[0]]);
+        var diagnostics = new DiagnosticBag();
+
+        var arguments = BodyEmitter.CallSlotArguments(invocation, diagnostics);
+
+        Assert.Equal("5", Assert.Single(arguments));
+        Assert.False(diagnostics.HasErrors);
+
+        ConcreteType type(string typeName, string parameter)
+        {
+            return (ConcreteType)HandBuiltSlots.Generic(isClass ? HandBuiltModel.Class(typeName) : HandBuiltModel.Struct(typeName), parameter, slots.Int);
+        }
+    }
+
+    [Theory]
+    [InlineData("N", false, false)]
+    [InlineData("M", false, false)]
+    [InlineData("N", true, false)]
+    [InlineData("M", true, false)]
+    [InlineData("N", false, true)]
+    [InlineData("M", false, true)]
+    [InlineData("N", true, true)]
+    [InlineData("M", true, true)]
     public void HeldMembersKeepTheirBaseClosingWhileOwnMembersKeepTheirSlot(string name, bool routedBase, bool deferred)
     {
         var slots = new HandBuiltSlots();

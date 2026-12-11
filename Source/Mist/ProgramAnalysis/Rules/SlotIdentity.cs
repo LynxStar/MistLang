@@ -101,7 +101,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
         }
 
         if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument)
-            || SlotReads.Receiving(Receiver.Type) is not ConstructedType { Definition: ClassType or StructType } closing || closing.Definition is not IHasTypeParameters declared)
+            || SlotReads.Receiving(Receiver.Type) is not ConstructedType { Definition: ClassType or StructType or AbstractType } closing || closing.Definition is not IHasTypeParameters declared)
         {
             return null;
         }

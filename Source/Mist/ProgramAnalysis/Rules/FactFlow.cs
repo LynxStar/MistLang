@@ -163,7 +163,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
 
         if(term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne && SlotReads.HasSlots(local.Type))
         {
-            state = SlotReads.Carry(state, source, value);
+            state = SlotReads.Carry(state, source, value, expression!, local.Type);
         }
 
         if(trusted)
@@ -199,7 +199,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
             if(term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne && SlotReads.HasSlots(assignment.Target.Type))
             {
-                state = SlotReads.Carry(state, source, value);
+                state = SlotReads.Carry(state, source, value, assignment.Value, assignment.Target.Type);
             }
         }
 

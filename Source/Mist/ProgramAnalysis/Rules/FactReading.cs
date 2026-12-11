@@ -115,7 +115,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
         return pinned && state.Results.TryGetValue(receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
-            ? Held(ref state, read, new MemberHolder(owner, slot))
+            ? Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot))
             : Read(ref state, read);
     }
 

@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,7 +14,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
 /// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
-/// literal's element typed by the tuple it initializes (<see cref="ProgramModel.Construction.Binding.TupleLiteralSlots"/>), an
+/// literal's element typed by the tuple it initializes (<see cref="TupleLiteralSlots"/>), an
 /// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
 /// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
@@ -42,6 +43,7 @@ internal sealed class ClosingSites
     public static ClosingSites Of(AnalysisContext context)
     {
         var sites = new ClosingSites();
+        var bound = new List<Expression>();
 
         foreach(var node in context.Nodes)
         {
@@ -110,6 +112,11 @@ internal sealed class ClosingSites
                         {
                             sites.calls[capture] = invocation;
                         }
+
+                        if(invocation is { Method.TypeParametersList: { Count: > 0 } inferred, ParameterTypes: not null })
+                        {
+                            bound.AddRange(invocation.Arguments.SelectMany(argument => MetByBinding(argument, inferred)));
+                        }
                     }
 
                     break;
@@ -130,6 +137,11 @@ internal sealed class ClosingSites
                     };
                 }
             }
+        }
+
+        foreach(var part in bound)
+        {
+            _ = sites.targets.Remove(part);
         }
 
         var registry = context.Model.ConstructorConstraintClosures;
@@ -237,6 +249,17 @@ internal sealed class ClosingSites
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => indexer.Type,
             _ => null,
         };
+    }
+
+    // A switch or ?? passed where a call infers the method's parameter is typed with that open parameter, so its arms and right
+    // operand meet the binding the call infers, through the argument's own operands (SlotIdentity.Judge), and not the open type.
+    private static IEnumerable<Expression> MetByBinding(Expression value, IReadOnlyList<TypeParameter> inferred)
+    {
+        var written = SlotReads.Written(value);
+
+        return written is SwitchExpression or CoalesceExpression && TypeParameterOccurrences.In(written.Type).Overlaps(inferred)
+            ? SlotIdentity.Parts(written).SelectMany(part => MetByBinding(part, inferred).Prepend(part))
+            : [];
     }
 
     private static Dictionary<TypeParameter, IMistType> Owned(IReadOnlyDictionary<TypeParameter, IMistType>? own, IReadOnlyDictionary<TypeParameter, IMistType> call)

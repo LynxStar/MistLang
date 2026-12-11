@@ -119,6 +119,27 @@ public sealed class SlotInferenceDecisionTests
     }
 
     [Fact]
+    public void TheUnknownSlotADerivedStructInheritsIsReadThroughItsBaseSoTheReadNamesTheAncestorsClosing()
+    {
+        var tag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Tag<>"), "N", slots.Int);
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var one = new Method("One", slots.Int, [new Parameter("t", slots.Closed(tag, n))], default) { Scope = new Scope(null) };
+        one.TypeParametersList.Add(n);
+        var unknown = new UnknownValueType(slots.Int);
+        var s = HandBuiltRefinements.Local(slots.Closed(sub, unknown), "s");
+
+        var (inferred, _, conflict) = Infer(one, s);
+
+        Assert.Null(conflict);
+        var read = Assert.IsType<MemberAccessExpression>(Assert.IsType<CapturedValue>(inferred[0]).Capture.Initializer);
+        var found = Assert.IsType<TypeResult>(read.Member);
+        Assert.Same(tag.TypeParametersList[0], found.Type);
+        Assert.Equal([sub.BaseType.FullyQualifiedName], found.BaseConstructions?.Select(step => step.FullyQualifiedName));
+        Assert.Equal(slots.Closed(tag, unknown).FullyQualifiedName, InstanceSlotRead.Closing(found, slots.Closed(sub, unknown), null)?.FullyQualifiedName);
+    }
+
+    [Fact]
     public void TheSecondArgumentWithAnUnknownSlotMakesNoCaptureOfItsOwn()
     {
         var blit = new Method("Blit", slots.Int, [new Parameter("source", slots.ArrayOf(n)), new Parameter("target", slots.ArrayOf(n))], default) { Scope = new Scope(null) };

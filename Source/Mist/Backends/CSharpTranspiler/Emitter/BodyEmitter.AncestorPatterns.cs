@@ -11,10 +11,34 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// type, null aside, and tests beside the pattern a copy converted as a value entering a place of the ancestor's closing
 /// is (<see cref="EnteringBase"/>). The whole pattern is emitted against that closing, and so is every conjunct after
 /// it, since the frontend narrows a conjunction's later operands. A test of that closing itself that binds and checks
-/// nothing needs no copy.
+/// nothing needs no copy, except in a switch arm (<see cref="ArmHead"/>), where C# would read the bare <c>{ }</c> as
+/// matching every struct value and refuse each arm after it as unreachable.
 /// </summary>
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static bool armHead;
+
+    internal static IDisposable ArmHead()
+    {
+        return new ArmScope();
+    }
+
+    private sealed class ArmScope : IDisposable
+    {
+        private readonly bool previous = armHead;
+
+        public ArmScope()
+        {
+            armHead = true;
+        }
+
+        public void Dispose()
+        {
+            armHead = previous;
+        }
+    }
+
     internal static bool TestsAncestor(Pattern pattern)
     {
         return AncestorPatterns.Tested(pattern, matchedSubject) is not null;
@@ -27,7 +51,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        if(Unchecked(pattern, ancestor))
+        if((hoisted is null || !armHead) && Unchecked(pattern, ancestor))
         {
             writer.Append("{ }");
             return true;

@@ -2057,6 +2057,7 @@ internal static partial class BodyEmitter
         string guardLead = " when ", bool includeGuard = true)
     {
         using var scrutinee = Subject(subject);
+        using var armed = ArmHead();
         var owned = Evaluated(arm.Pattern);
         var hoisted = new List<HoistedTest>();
         var evaluating = owned.Count > 0 ? TemporaryName() : null;

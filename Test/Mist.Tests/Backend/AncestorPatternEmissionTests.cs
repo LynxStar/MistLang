@@ -55,6 +55,25 @@ public sealed class AncestorPatternEmissionTests
     }
 
     [Fact]
+    public void ASwitchArmThatBindsNothingStillTestsTheCopySoTheArmsAfterItStayReachable()
+    {
+        var arms = new[]
+        {
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), root, null), null, HandBuiltModel.Literal(slots.Int, 1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), leaf, null), null, HandBuiltModel.Literal(slots.Int, 2)),
+        };
+        var switched = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(leaf, "k"), arms, slots.Int);
+        var tuple = new TuplePattern(HandBuiltModel.Node(),
+            [new TypeTestPattern(HandBuiltModel.Node(), root, null), new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null)],
+            new TupleType([leaf, slots.Int]), null, null);
+        var pair = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(new TupleType([leaf, slots.Int]), "t"),
+            [new SwitchArm(HandBuiltModel.Node(), tuple, null, HandBuiltModel.Literal(slots.Int, 1))], slots.Int);
+
+        Assert.Equal("k switch { { } __e1 when (((Root)__e1) is Root) => 1, var _ => 2 }", PropertyPatternEmissionTests.Emit(switched));
+        Assert.Equal("t switch { ({ } __e1, var _) when (((Root)__e1) is Root) => 1 }", PropertyPatternEmissionTests.Emit(pair));
+    }
+
+    [Fact]
     public void EveryConjunctAfterTheTestAndAPropertyPatternHeadedByItTestTheConvertedCopy()
     {
         var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), root,

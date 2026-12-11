@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -292,6 +293,60 @@ public sealed class ClosingRestatedDefaultTests
         Assert.Equal(["where T : IShown", "where U : T", "{", "return ((T)(u));"], lines[(lift + 1)..(lift + 5)]);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void EveryFormWhereAReleasedParametersValueMeetsTheClosingEntersItThroughObjectAndATestOrMemberAccessNeedsNone(bool valueRouted, bool structure, bool chained)
+    {
+        var shown = new AbstractType("IShown", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var show = new Method("Show", slots.Refinements.String, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = shown, Scope = shown.Scope };
+        shown.MethodsList.Add(show);
+        var bound = Bounded(shown);
+        bound.MethodsList.Clear();
+        bound.MethodsList.Add(Forms(bound, show, chained));
+        var c = HandBuiltModel.Class("C");
+        c.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        c.BaseAbstractTypes.Add(slots.Closed(bound, Refusing(structure), slots.Literal(3)));
+
+        using var routes = SlotRoutes.Enter(valueRouted ? [bound.TypeParametersList[1]] : []);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var lines = TypeBody(c);
+        var copy = lines.FindIndex(line => line.StartsWith($"public Leaf Forms{Mark}Restated{Mark}", StringComparison.Ordinal));
+        var v = chained ? "u" : "x";
+
+        Assert.True(copy >= 0, string.Join("\n", lines));
+        var body = string.Join("\n", lines[(copy + 1)..lines.IndexOf("}", copy)]);
+        Assert.Equal(
+            [
+                "where T : IShown",
+                "where U : T",
+                "{",
+                $"Leaf z = ((Leaf)(object){v});",
+                $"Leaf c = ((Leaf)(object)({v}));",
+                $"z = ((Leaf)(object){v});",
+                $"b.V = ((Leaf)(object){v});",
+                $"t.Item1 = ((Leaf)(object){v});",
+                $"Leaf[] r = new Leaf[] {{ ((Leaf)(object){v}) }};",
+                $"r[0] = ((Leaf)(object){v});",
+                $"System.Func<Leaf> f = () => ((Leaf)(object){v});",
+                $"b.Take(((Leaf)(object){v}));",
+                $"bool i = {v} is Leaf;",
+                $"bool j = {v} is Leaf k;",
+                $"Leaf s = {v} switch {{ var _ => ((Leaf)(object){v}) }};",
+                $"string q = $\"{{MistInvariant.Text({v})}}\";",
+                $"string w = {v}.Show();",
+                $"return ((Leaf)(object){v});",
+            ],
+            body.Split('\n'));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ACallOnTheTypeThatReachesAnotherAbstractsDefaultIsRefusedWithNoSlotHeldByValue()
@@ -365,6 +420,67 @@ public sealed class ClosingRestatedDefaultTests
             Scope = bound.Scope,
             Body = HandBuiltModel.Block(new ReturnStatement(
                 cast ? new CastExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(u, "u"), type, [], type) : HandBuiltRefinements.Local(u, "u"), type)),
+        };
+        method.TypeParametersList.Add(t);
+        method.TypeParametersList.Add(u);
+        t.DeclaringMethod = method;
+        u.DeclaringMethod = method;
+        return method;
+    }
+
+    /// <summary>
+    /// A tuple literal holding the value, <c>as</c>, <c>==</c> and a <c>ref</c> argument are deliberately absent from
+    /// these forms: the frontend refuses the first two, and C# the last two in any generic method, restated or not.
+    /// </summary>
+    private Method Forms(AbstractType bound, Method show, bool chained)
+    {
+        var a = bound.TypeParametersList[0];
+        var t = new TypeParameter("T", 0, bound.Scope, null);
+        t.ConstraintsList.Add(new TypeConstraint(a));
+        var u = new TypeParameter("U", 1, bound.Scope, null);
+        u.ConstraintsList.Add(new TypeConstraint(t));
+        var x = new LocalVariable("x", t);
+        var held = new LocalVariable("u", u);
+        var value = chained ? held : x;
+        Expression read()
+        {
+            return HandBuiltRefinements.Read(value);
+        }
+
+        var box = HandBuiltModel.Class("Box");
+        var take = new Method("Take", slots.Int, [new Parameter("value", a)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = box, Scope = box.Scope };
+        var b = new LocalVariable("b", box);
+        var z = new LocalVariable("z", a);
+        var tuple = new TupleType([a, slots.Int]);
+        var tupled = new LocalVariable("t", tuple);
+        var array = SizedSequenceTypes.ArrayOf(a, null);
+        var r = new LocalVariable("r", array);
+        var function = new FunctionType([], a);
+        var text = slots.Refinements.String;
+        var truth = slots.Refinements.Bool;
+
+        var method = new Method("Forms", a, [new Parameter("x", t), new Parameter("u", u)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = bound,
+            Scope = bound.Scope,
+            Body = HandBuiltModel.Block(
+                new LocalDeclarationStatement(z, read()),
+                new LocalDeclarationStatement(new LocalVariable("c", a), new CastExpression(HandBuiltModel.Node(), read(), a, [], a)),
+                HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(z), read())),
+                HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(b), "V", a), read())),
+                HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(tupled), "Item1", a), read())),
+                new LocalDeclarationStatement(r, new ArrayLiteralExpression(HandBuiltModel.Node(), a, [read()], array)),
+                HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(r), HandBuiltModel.Literal(slots.Int, 0L), a), read())),
+                new LocalDeclarationStatement(new LocalVariable("f", function), new LambdaExpression(HandBuiltModel.Node(), [], read(), null, false, function)),
+                HandBuiltRefinements.Evaluate(new InvocationExpression(
+                    HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(b), "Take", slots.Int), [read()], slots.Int, take, [a])),
+                new LocalDeclarationStatement(new LocalVariable("i", truth), new IsPatternExpression(HandBuiltModel.Node(), read(), new TypeTestPattern(HandBuiltModel.Node(), a, null), truth)),
+                new LocalDeclarationStatement(new LocalVariable("j", truth), new IsPatternExpression(HandBuiltModel.Node(), read(), new TypeTestPattern(HandBuiltModel.Node(), a, new LocalVariable("k", a)), truth)),
+                new LocalDeclarationStatement(new LocalVariable("s", a), new SwitchExpression(HandBuiltModel.Node(), read(), [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), value.Type, null), null, read())], a)),
+                new LocalDeclarationStatement(new LocalVariable("q", text), new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(read())], text)),
+                new LocalDeclarationStatement(new LocalVariable("w", text), new InvocationExpression(
+                    HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), read(), "Show", text), [], text, show, [])),
+                new ReturnStatement(read(), a)),
         };
         method.TypeParametersList.Add(t);
         method.TypeParametersList.Add(u);

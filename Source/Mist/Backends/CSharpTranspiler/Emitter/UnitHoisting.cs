@@ -242,7 +242,7 @@ internal static class UnitHoisting
             or TypeReferenceExpression
             or TypeLiteralExpression
             or LambdaExpression
-            or DefaultExpression
+            or DefaultExpression { Captures.Count: 0 }
             or RegexLiteralExpression
             or FunctionReferenceExpression { Receiver: null }
             || ConstantConversion.IntegerConstant(expression) is not null;

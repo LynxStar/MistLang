@@ -123,6 +123,22 @@ public sealed class LaterSlotCallEmissionTests
     }
 
     [Fact]
+    public void ADependentDefaultReadsItsCaptureBeforeALaterUnitCall()
+    {
+        var nothing = slots.Refinements.Built.Type("Void");
+        var seed = HandBuiltSlots.Generic(HandBuiltModel.Class("Seed<>"), "Number", slots.Int);
+        var capture = ValueRouteProbes.Capture(slots, ValueRouteProbes.Count(slots));
+        var closing = slots.Closed(seed, capture.Value);
+        var defaulted = new DefaultExpression(HandBuiltModel.Node(), closing) { Captures = [capture] };
+        var (call, slot) = LaterCall(defaulted, closing, slots.Int,
+            wrapCarrier: carrier => HandBuiltRefinements.Local(carrier.Type, "array"), trailing: StaticCall("Mark", nothing));
+        using var routes = SlotRoutes.Enter([slot, seed.TypeParametersList[0]]);
+
+        Assert.Equal("Probe.Seed __e1 = Probe.Seed.__CreateDefault(p.Count);\nint[] __e2 = array;\nMark();\n"
+            + "int result = Use(__e2.Length, __e1, __e2, Standard.Void.Instance);", Statement(CallStatement(call, valued: true)));
+    }
+
+    [Fact]
     public void EarlierSpanValueIsBoundInItsOwnSwitch()
     {
         var definition = new StructType("Span<>", "System", new Scope(null), null, null!);

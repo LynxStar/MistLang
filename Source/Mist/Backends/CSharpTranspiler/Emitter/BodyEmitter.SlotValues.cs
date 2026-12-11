@@ -67,9 +67,23 @@ internal static partial class BodyEmitter
 
     internal static bool Compared(IMistType tested)
     {
-        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
-                || AbstractClosingEmitter.Closing(tested) is not null)
-            && (!SlotSensitivity.AdmitsOnly(patternSubject, tested) || CrossedBack(patternSubject, tested));
+        var shared = SharesUnionEntry(patternSubject, tested);
+        return (NeedsClosingComparison(tested, shared) || WitnessAsked(tested))
+            && (shared || !SlotSensitivity.AdmitsOnly(patternSubject, tested) || CrossedBack(patternSubject, tested));
+    }
+
+    private static bool SharesUnionEntry(IMistType? subject, IMistType tested)
+    {
+        return subject is not null && Unaliased(TypeNameEmitter.Closed(subject)) is UnionType union
+            && !OptionalUnion.IsOptional(union) && UnionStorage.Shared(union, TypeNameEmitter.Closed(tested));
+    }
+
+    private static bool NeedsClosingComparison(IMistType tested, bool checksTupleSlots)
+    {
+        return RuntimeSlots(tested).Count > 0 || AbstractClosingEmitter.Closing(tested) is not null
+            || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
+            || (checksTupleSlots && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple
+                && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => NeedsClosingComparison(element, checksTupleSlots)));
     }
 
     private static bool CrossedBack(IMistType? subject, IMistType tested)
@@ -237,7 +251,32 @@ internal static partial class BodyEmitter
 
     private static List<string> RuntimeComparisons(IMistType tested, string bound, DiagnosticBag diagnostics)
     {
+        return ClosingComparisons(tested, bound, diagnostics, SharesUnionEntry(patternSubject, tested));
+    }
+
+    private static List<string> ClosingComparisons(IMistType tested, string bound, DiagnosticBag diagnostics, bool checksTupleSlots)
+    {
         var comparisons = new List<string>();
+
+        if(checksTupleSlots && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple)
+        {
+            var elements = TypeNameEmitter.Expand(tuple.ElementTypes);
+
+            for(var i = 0; i < elements.Count; i++)
+            {
+                var element = elements[i];
+                var read = $"{bound}.{ValueTupleNesting.Path(i)}";
+                var nested = ClosingComparisons(element, read, diagnostics, checksTupleSlots);
+                if(nested.Count > 0 && !TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(element)))
+                {
+                    comparisons.Add($"{read} is not null");
+                }
+
+                comparisons.AddRange(nested);
+            }
+
+            return comparisons;
+        }
 
         foreach(var (slot, argument) in RuntimeSlots(tested))
         {

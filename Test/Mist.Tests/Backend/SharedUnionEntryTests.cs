@@ -102,6 +102,76 @@ public sealed class SharedUnionEntryTests
         Assert.Equal($"({carrier}, int)", TypeNameEmitter.Emit(new TupleType([union, slots.Int])));
     }
 
+    [Theory]
+    [InlineData(0, 9, 11, 19)]
+    [InlineData(11, 19, 0, 9)]
+    public void TupleNarrowingChecksTheTestedRefinementOnTheCarriedElement(long low, long high, long otherLow, long otherHigh)
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var predicates = SlotPredicates.Enter(new SlotRefinements());
+        var refinement = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, low, high, "Tested"), null);
+        var otherRefinement = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, otherLow, otherHigh, "Other"), null);
+        var tested = new TupleType([slots.Closed(ring, refinement), slots.Int]);
+        var other = new TupleType([slots.Closed(ring, otherRefinement), slots.Int]);
+        var tupleUnion = new UnionType([tested, other]);
+        var read = HandBuiltRefinements.Local(tupleUnion, "u");
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("r", tested), tested);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), read, pattern, slots.Refinements.Bool);
+
+        Assert.Equal($"(u.AsTuple_2_Ring_1_Int32_Int32OrNull is System.ValueTuple<Probe.Ring, int> r && r.Item1 is not null && r.Item1.__N >= {low} && r.Item1.__N <= {high})", Emit(test));
+    }
+
+    [Fact]
+    public void AnInvariantGenericHasAConversionForEachAnchoredArgument()
+    {
+        var cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        using var routes = SlotRoutes.Enter(cell.TypeParametersList);
+        var left = slots.Closed(box, slots.Closed(cell, slots.Literal(5)));
+        var right = slots.Closed(box, slots.Closed(cell, slots.Literal(7)));
+        var boxes = new UnionType([left, right]);
+        var name = UnionCarrierNames.CarrierName(boxes);
+
+        var carrier = Carrier(name, boxes, new Dictionary<string, UnionType> { [name] = boxes });
+
+        Assert.Contains($"implicit operator {name}(Probe.Box<Probe.Cell<Const_5>> value)", carrier, StringComparison.Ordinal);
+        Assert.Contains($"implicit operator {name}(Probe.Box<Probe.Cell<Const_7>> value)", carrier, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DisambiguatedPurityLayoutsKeepTheirPrintedName()
+    {
+        var pure = new UnionType([new FunctionType([], slots.Int, isPure: true), slots.Refinements.String]);
+        var impure = new UnionType([new FunctionType([], slots.Int), slots.Refinements.String]);
+        const string displayName = "Union_Func_1_Int32_String";
+        Assert.Equal(displayName, UnionCarrierNames.CarrierName(pure));
+
+        using var names = UnionCarrierNames.Disambiguating([pure, impure]);
+        var pureName = UnionCarrierNames.CarrierName(pure);
+        var impureName = UnionCarrierNames.CarrierName(impure);
+        var carriers = new Dictionary<string, UnionType> { [pureName] = pure, [impureName] = impure };
+
+        Assert.NotEqual(pureName, impureName);
+        Assert.Contains($"public override string ToString() => \"{displayName}\";", Carrier(pureName, pure, carriers), StringComparison.Ordinal);
+        Assert.Contains($"public override string ToString() => \"{displayName}\";", Carrier(impureName, impure, carriers), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IsNotNegatesThePureAdmissionTag()
+    {
+        var pure = new FunctionType([], slots.Int, isPure: true);
+        var functions = new UnionType([new FunctionType([], slots.Int), pure]);
+        var inner = new TypeTestPattern(HandBuiltModel.Node(), pure, null, pure);
+        var pattern = new NegatedPattern(HandBuiltModel.Node(), functions, inner);
+        var read = HandBuiltRefinements.Local(functions, "u");
+
+        var emitted = Emit(new IsPatternExpression(HandBuiltModel.Node(), read, pattern, slots.Refinements.Bool));
+
+        Assert.Contains("&& !((", emitted, StringComparison.Ordinal);
+        Assert.Contains(".AsPureFunc_1_Int32OrNull is System.Func<int>", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WideningCanDeclareAnOperatorForEachNamespaceSpecificCarrier()
     {

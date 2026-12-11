@@ -61,7 +61,7 @@ internal static class UnionCarrierNames
         return ambiguousCarriers?.Contains(name) == true ? $"{name}ǀ{OverloadNames.Encoded(LayoutKey(union))}" : name;
     }
 
-    private static string DefaultCarrierName(UnionType union)
+    public static string DefaultCarrierName(UnionType union)
     {
         var entries = UnionStorage.Members(union);
         var names = entries
@@ -96,8 +96,13 @@ internal static class UnionCarrierNames
             return name;
         }
 
-        var qualified = Spelled(constituent, keepsRefinements, qualifies: true);
-        return Unique(members, member => Spelled(member, keepsRefinements, qualifies: true))
+        if(Unique(members, member => Spelled(member, keepsRefinements, keepsPurity: true)))
+        {
+            return Spelled(constituent, keepsRefinements, keepsPurity: true);
+        }
+
+        var qualified = Spelled(constituent, keepsRefinements, qualifies: true, keepsPurity: true);
+        return Unique(members, member => Spelled(member, keepsRefinements, qualifies: true, keepsPurity: true))
             ? qualified
             : OverloadNames.Encoded(UnionTypeKey.Of(constituent));
     }
@@ -112,11 +117,11 @@ internal static class UnionCarrierNames
         return Spelled(type, keepsRefinements: false);
     }
 
-    public static string Spelled(IMistType type, bool keepsRefinements, bool qualifies = false)
+    public static string Spelled(IMistType type, bool keepsRefinements, bool qualifies = false, bool keepsPurity = false)
     {
         string spelled(IMistType part)
         {
-            return Spelled(part, keepsRefinements, qualifies);
+            return Spelled(part, keepsRefinements, qualifies, keepsPurity);
         }
 
         return type switch
@@ -137,7 +142,7 @@ internal static class UnionCarrierNames
             UnionType union => "Choice_" + string.Join("_", union.Constituents.Select(part => ConstituentName(part, union))),
             ITupleType tuple => $"Tuple_{tuple.ElementTypes.Count}_" + string.Join("_", tuple.ElementTypes.Select(spelled)),
             IFunctionType function
-                => $"{(function.IsPure ? "PureFunc" : "Func")}_{function.ParameterTypes.Count + 1}_"
+                => $"{(keepsPurity && function.IsPure ? "PureFunc" : "Func")}_{function.ParameterTypes.Count + 1}_"
                     + string.Join("_", function.ParameterTypes.Append(function.ReturnType).Select(spelled)),
             TypeAlias { AliasedType: { } aliased } => spelled(aliased),
             _ => Declaration(type, qualifies),

@@ -21,6 +21,12 @@ internal static class UnionStorage
         return union.Constituents.Count(member => UnionTypeKey.Of(member) == key) > 1;
     }
 
+    public static bool DistinguishesPurity(UnionType union)
+    {
+        return Members(union).GroupBy(entry => UnionTypeKey.Of(entry.Member, keepsPurity: false), StringComparer.Ordinal)
+            .Any(group => group.Skip(1).Any());
+    }
+
     public static IReadOnlyList<Entry> AdmittedPurityVariants(UnionType union, IMistType tested)
     {
         var key = UnionTypeKey.Of(tested);

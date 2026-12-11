@@ -109,7 +109,7 @@ internal static partial class BodyEmitter
     private static bool IsUnionCombination(Pattern pattern, UnionType union)
     {
         return pattern is NegatedPattern or DisjunctionPattern
-            && UnionStorage.Members(union).Count < union.Constituents.Count
+            && (UnionStorage.Members(union).Count < union.Constituents.Count || UnionStorage.DistinguishesPurity(union))
             && CanRenderUnionCondition(pattern);
     }
 

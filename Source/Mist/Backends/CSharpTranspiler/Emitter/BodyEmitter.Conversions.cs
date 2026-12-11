@@ -95,7 +95,15 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
+        using var subjectType = Subject(asExpression.Operand.Type);
+        var erasedTuple = accessor is not null && Unaliased(TypeNameEmitter.Closed(asExpression.TargetType)) is ITupleType
+            && TypeNameEmitter.ErasesDifferently(asExpression.TargetType);
+        string tested;
+        using(erasedTuple ? TypeNameEmitter.Erasing() : null)
+        {
+            tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
+        }
+
         var bound = $"__as{asExpression.Node.Span.Start}";
         var subject = owned.Count > 0 ? TemporaryName() : null;
 
@@ -106,6 +114,7 @@ internal static partial class BodyEmitter
 
         using var prelude = subject is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
         var compared = SlotSensitivity.AdmitsOnly(asExpression.Operand.Type, asExpression.TargetType)
+            && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
             ? new List<string>()
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
         var narrowed = subject is null ? "" : $" && {subject}{accessor}";
@@ -121,6 +130,11 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(erasedTuple)
+        {
+            answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
+        }
+
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 

@@ -29,6 +29,12 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine("_value = value;");
             }
 
+            if(UnionCarrierNames.DefaultCarrierName(union) is var displayName && displayName != name)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"public override string ToString() => \"{displayName}\";");
+            }
+
             ResultDropEmitter.Emit(union, writer);
             UnionDropEmitter.Emit(union, writer);
 

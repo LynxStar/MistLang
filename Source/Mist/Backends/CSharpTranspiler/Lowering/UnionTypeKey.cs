@@ -8,9 +8,14 @@ internal static class UnionTypeKey
 {
     public static string Of(IMistType type, bool keepsRoutedSlots = false, bool keepsPurity = true, bool keepsRefinements = true)
     {
+        return Of(type, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors: true);
+    }
+
+    private static string Of(IMistType type, bool keepsRoutedSlots, bool keepsPurity, bool keepsRefinements, bool erasesAnchors)
+    {
         string part(IMistType nested)
         {
-            return Of(nested, keepsRoutedSlots, keepsPurity, keepsRefinements);
+            return Of(nested, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors);
         }
 
         return type switch
@@ -18,7 +23,7 @@ internal static class UnionTypeKey
             TypeAlias { AliasedType: { } aliased } => part(aliased),
             RefinedType refined when keepsRefinements => $"refined({part(refined.BaseType)},{refined.FullyQualifiedName},{RefinedConstituentNames.Of(refined)})",
             RefinedType refined => part(refined.BaseType),
-            ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements),
+            ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors),
             ITupleType tuple => $"({string.Join(",", tuple.ElementTypes.Select(part))})",
             IFunctionType function => $"{(keepsPurity && function.IsPure ? "pure " : "")}func<{string.Join(",", function.ParameterTypes.Append(function.ReturnType).Select(part))}>",
             UnionType union => $"union({string.Join(",", union.Constituents.Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)))})",
@@ -32,21 +37,26 @@ internal static class UnionTypeKey
         };
     }
 
-    private static string Construction(ConstructedType constructed, bool keepsRoutedSlots, bool keepsPurity, bool keepsRefinements)
+    private static string Construction(ConstructedType constructed, bool keepsRoutedSlots, bool keepsPurity, bool keepsRefinements, bool erasesAnchors)
     {
         var head = constructed.Enclosing is { } enclosing
-            ? $"{Of(enclosing, keepsRoutedSlots, keepsPurity, keepsRefinements)}+{constructed.Definition.Name}"
+            ? $"{Of(enclosing, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors: false)}+{constructed.Definition.Name}"
             : Of(constructed.Definition, keepsRoutedSlots, keepsPurity, keepsRefinements);
         var arguments = constructed.TypeArguments.Select((argument, ordinal) =>
         {
             if(!keepsRoutedSlots && SlotRoutes.ValueRoutedSlot(constructed.Definition, ordinal) is { } slot)
             {
-                return !SlotRoutes.IsAnchored(slot) || TypeNameEmitter.IsWholeCase(constructed)
-                    ? "routed"
-                    : Of(argument, keepsRoutedSlots, keepsPurity, keepsRefinements: true);
+                if(!SlotRoutes.IsAnchored(slot) || (erasesAnchors && TypeNameEmitter.IsWholeCase(constructed)))
+                {
+                    return "routed";
+                }
+
+                var carrier = SlotAnchors.Whole(constructed) ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, argument);
+                return $"anchor({carrier})";
             }
 
-            return Of(argument, keepsRoutedSlots, keepsPurity, keepsRefinements);
+            // Entering a constructed type suspends the anchor erasure used by a carrier's payload.
+            return Of(argument, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors: false);
         });
 
         return $"{head}<{string.Join(",", arguments)}>";

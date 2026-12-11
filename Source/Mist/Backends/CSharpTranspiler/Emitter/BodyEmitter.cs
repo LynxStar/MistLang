@@ -971,7 +971,7 @@ internal static partial class BodyEmitter
             if(initDecl.Initializer is not null)
             {
                 writer.Append(" = ");
-                EmitExpression(initDecl.Initializer, writer, diagnostics);
+                EmitEntering(initDecl.Initializer, initDecl.Local.Type, writer, diagnostics);
             }
         }
         else if(initializer is ExpressionStatement initExpr)
@@ -1256,7 +1256,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{extensionProperty.CarrierName}.get_{extensionProperty.Property.Name}(");
                 if(!extensionProperty.Property.Modifiers.IsStatic)
                 {
-                    EmitExpression(extensionProperty.Receiver, writer, diagnostics);
+                    _ = EmitReceiverEntering(extensionProperty.Receiver, extensionProperty.Block?.ResolvedReceiverType, writer, diagnostics);
                 }
 
                 writer.Append(")");
@@ -1265,12 +1265,7 @@ internal static partial class BodyEmitter
             case CoalesceExpression coalesce:
                 EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
                 writer.Append(" ?? ");
-
-                if(!EmitReencoded(coalesce.Right, Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type, writer, diagnostics))
-                {
-                    EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
-                }
-
+                EmitFallback(coalesce, writer, diagnostics);
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
@@ -1431,7 +1426,7 @@ internal static partial class BodyEmitter
                 }
 
                 writer.Append(assignment.IsCoalescing ? " ??= " : " = ");
-                EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+                EmitEntering(assignment.Value, assignment.IsCoalescing ? OptionalUnion.InnerType(assignment.Target.Type) ?? assignment.Target.Type : assignment.Target.Type, writer, diagnostics);
                 break;
 
             case IndexExpression elementAccess
@@ -2808,7 +2803,7 @@ internal static partial class BodyEmitter
 
         if(constructionFactory is not null && newExpression.Initializer.Count > 0 && initialized is null)
         {
-            writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics)));
+            writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics)));
             return;
         }
 
@@ -2868,7 +2863,7 @@ internal static partial class BodyEmitter
 
             foreach(var entry in newExpression.Initializer)
             {
-                writer.Append(UnsafeReach.Entry(newExpression, entry, entries.Target, Render(entry.Value, diagnostics)) + " ");
+                writer.Append(UnsafeReach.Entry(newExpression, entry, entries.Target, RenderInitialized(entry, diagnostics)) + " ");
             }
 
             writer.Append("})");
@@ -2897,13 +2892,51 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(member)} = ");
             }
 
-            if(assignment.MemberName is null || !EmitReencoded(assignment.Value, assignment.TargetType, writer, diagnostics))
-            {
-                EmitExpression(assignment.Value, writer, diagnostics);
-            }
+            EmitEntering(assignment.Value, InitializedSlot(assignment), writer, diagnostics);
         });
 
         writer.Append(" }");
+    }
+
+    private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var fallback = Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type;
+
+        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
+        {
+            return;
+        }
+
+        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
+        EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
+    }
+
+    /// <summary>
+    /// The place an initializer entry's value enters: the member it assigns, or the parameter of the <c>Add</c> its
+    /// element resolved to, or that parameter's element when <c>Add</c> collects its arguments one by one.
+    /// </summary>
+    internal static IMistType? InitializedSlot(ObjectInitializerAssignment entry)
+    {
+        if(entry.MemberName is not null || entry.Add is not { } add || entry.AddParameterTypes is not { Count: > 0 } parameterTypes)
+        {
+            return entry.TargetType;
+        }
+
+        return Collected([entry.Value], add.ParametersList, parameterTypes) is var (slot, element) && slot == 0 ? element : parameterTypes[0];
+    }
+
+    internal static string RenderInitialized(ObjectInitializerAssignment entry, DiagnosticBag diagnostics)
+    {
+        var scratch = new CSharpWriter();
+        EmitEntering(entry.Value, InitializedSlot(entry), scratch, diagnostics);
+        return scratch.ToString();
     }
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)

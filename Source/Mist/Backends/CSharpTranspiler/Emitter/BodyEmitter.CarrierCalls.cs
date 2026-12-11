@@ -32,16 +32,10 @@ internal static partial class BodyEmitter
                 writer.Append("ref ");
                 EmitLocation(callee.Receiver, writer, diagnostics);
             }
-            else if(BaseEntering(callee.Receiver.Type, (call.Method.SourceDeclaration ?? call.Method).DeclaringBlock?.ResolvedReceiverType) is { } entering)
-            {
-                writer.Append($"(({entering})(object)");
-                EmitSubExpression(callee.Receiver, PrefixPrecedence, writer, diagnostics);
-                writer.Append(")");
-            }
             else
             {
-                EmitExpression(callee.Receiver, writer, diagnostics);
-                if(ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
+                if(!EmitReceiverEntering(callee.Receiver, (call.Method.SourceDeclaration ?? call.Method).DeclaringBlock?.ResolvedReceiverType, writer, diagnostics)
+                    && ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
                 {
                     writer.Append("!");
                 }
@@ -71,5 +65,19 @@ internal static partial class BodyEmitter
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])
             : ([.. block.TypeParametersList, .. reference.TypeArguments], ExtensionBlockEmitter.CarrierTypeParameters(method, block));
         EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments);
+    }
+
+    private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(EnteringBase(receiver.Type, extended) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return true;
+        }
+
+        EmitExpression(receiver, writer, diagnostics);
+        return false;
     }
 }

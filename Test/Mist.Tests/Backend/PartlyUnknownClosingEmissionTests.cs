@@ -539,31 +539,73 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
     }
 
-    [Fact]
-    public void ADerivedValueIsConvertedWhereItEntersAnIndexACastAnAsALoopVariableAndADeconstructionTarget()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADerivedValueOfEitherKindIsConvertedWhereverItEntersAPlaceOfItsAncestorsClosing(bool asClass)
     {
-        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
-        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
-        derivedTag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
-        TypeParameterDomainResolver.ProjectValues(derivedTag);
+        var ancestor = asClass ? HandBuiltSlots.Generic(HandBuiltModel.Class("Cell<>"), "N", slots.Int) : tag;
+        var derivedType = asClass
+            ? HandBuiltSlots.Generic(HandBuiltModel.Class("Sub<>"), "M", slots.Int)
+            : HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        var derivedDefinition = (ConcreteType)derivedType;
+        derivedDefinition.BaseType = slots.Closed(ancestor, derivedType.TypeParametersList[0]);
+        foreach(var type in new[] { ancestor, derivedType })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
 
-        using var routes = SlotRoutes.Enter([tag.TypeParametersList[0]]);
-        using var bases = SlotBases.Enter([derivedTag], []);
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0]]);
+        using var bases = SlotBases.Enter(asClass ? [ancestor, derivedType] : [derivedType], []);
         var built = slots.Refinements.Built;
-        var unknownTag = slots.Closed(tag, UnknownType.Instance);
-        var unknownSub = slots.Closed(derivedTag, UnknownType.Instance);
-        var derived = HandBuiltRefinements.Local(unknownSub, "s");
-        const string converted = "((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)";
-        var loop = new ForEachStatement(new LocalVariable("b", unknownTag),
-            HandBuiltRefinements.Local(built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [unknownSub]), "ds"), HandBuiltModel.Block());
-        var deconstruction = new TupleDeconstructionStatement([new LocalVariable("a", unknownTag), new LocalVariable("n", slots.Int)],
-            HandBuiltRefinements.Local(new TupleType([unknownSub, slots.Int]), "t"));
+        var unknownBase = slots.Closed(ancestor, UnknownType.Instance);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedType, UnknownType.Instance), "s");
+        var optional = built.Interner.GetOrCreateUnionType([unknownBase, built.Type("Void")]);
+        var bag = HandBuiltModel.Class("Bag");
+        bag.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var add = new Method("Add", built.Type("Void"), [new Parameter("item", unknownBase)], default) { DeclaringType = bag };
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "CellExtensions",
+            ResolvedReceiverType = unknownBase,
+            Receiver = new LocalVariable("self", unknownBase) { IsReceiver = true },
+        };
+        var twice = new Method("Twice", slots.Int, [], default) { DeclaringBlock = block };
+        var triple = new Property("Triple", slots.Int, default);
+        var collected = new NewExpression(HandBuiltModel.Node(), bag, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), null, derived, null, add) { AddParameterTypes = [unknownBase] }], null);
+        var assigned = new NewExpression(HandBuiltModel.Node(), bag, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Item", derived, unknownBase)], null);
+        var loop = new ForStatement(new LocalDeclarationStatement(new LocalVariable("b", unknownBase), derived),
+            HandBuiltModel.Literal(slots.Refinements.Bool, false), null, HandBuiltModel.Block());
+        var each = new ForEachStatement(new LocalVariable("b", unknownBase),
+            HandBuiltRefinements.Local(built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [derived.Type]), "ds"), HandBuiltModel.Block());
+        var deconstruction = new TupleDeconstructionStatement([new LocalVariable("a", unknownBase), new LocalVariable("n", slots.Int)],
+            HandBuiltRefinements.Local(new TupleType([derived.Type, slots.Int]), "t"));
 
-        Assert.Equal($"m[{converted}]", Emitted(new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Int, "m"), derived, slots.Int) { ParameterType = unknownTag }));
-        Assert.Equal(converted, Emitted(new CastExpression(HandBuiltModel.Node(), derived, unknownTag, [], unknownTag)));
-        Assert.Equal(converted, Emitted(new AsExpression(HandBuiltModel.Node(), derived, unknownTag, AsConversionKind.Widening, null, unknownTag)));
-        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> b = ((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)__", Emitted(loop));
-        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> a = ((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)__tuple", Emitted(deconstruction));
+        var spelled = asClass ? "Probe.Cell" : "Probe.Tag<Anchor_Integral_Min_Max>";
+        string entered(string value)
+        {
+            return asClass ? $"(({spelled})(object){value})" : $"(({spelled})((Probe.Subǀ1ǀAny)(object){value}).ǀTo_ProbeǀTagǀ1)";
+        }
+
+        var value = entered(asClass ? "s" : "s.ǀCopy");
+
+        Assert.Equal($"m[{value}]", Emitted(new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Int, "m"), derived, slots.Int) { ParameterType = unknownBase }));
+        Assert.Equal(value, Emitted(new CastExpression(HandBuiltModel.Node(), derived, unknownBase, [], unknownBase)));
+        Assert.Equal(value, Emitted(new AsExpression(HandBuiltModel.Node(), derived, unknownBase, AsConversionKind.Widening, null, unknownBase)));
+        Assert.Contains($"{spelled} b = {entered("__e1")};", Emitted(each));
+        Assert.Contains($"{spelled} a = {entered("__tuple0.Item1")};", Emitted(deconstruction));
+        Assert.Equal($"new Bag() {{ {value} }}", Emitted(collected));
+        Assert.Equal($"new Bag() {{ Item = {value} }}", Emitted(assigned));
+        Assert.Equal($"CellExtensions.Twice({value})", Emitted(CloneFragments.Call(twice, derived, 0)));
+        Assert.Equal($"CellExtensions.get_Triple({value})",
+            Emitted(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), derived, triple, "CellExtensions", slots.Int) { Block = block }));
+        Assert.Equal($"o ?? {value}", Emitted(new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "o"), derived, unknownBase)));
+        Assert.Equal($"o ??= {value}",
+            Emitted(new AssignmentExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "o"), derived, unknownBase, isCoalescing: true)));
+        Assert.StartsWith($"for ({spelled} b = {value}; false; )", Emitted(loop));
     }
 
     private static string Emitted(Expression expression)

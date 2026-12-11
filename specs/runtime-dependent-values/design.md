@@ -788,11 +788,15 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   values), an indexer's key, an array element store or literal, a lambda's
   return, each element of a tuple, written as a literal or converted from a
   tuple value, each target of a typed deconstruction, an explicit cast, a
-  widening `as`, a `foreach` variable declared with the base, and each
-  argument a `params` collection gathers, which enters the collection's
-  element. A value entering an optional of the base enters the base and then
-  the optional, and one entering a union enters the constituent it reaches
-  and then the carrier. A tuple element that enters a value-routed class's
+  widening `as`, a `foreach` variable or a `for` loop's variable declared
+  with the base, each argument a `params` collection gathers, which enters
+  the collection's element, a collection initializer's element, which enters
+  its `Add`'s parameter, an object initializer's member, the receiver of an
+  extension method or property declared for the base, the fallback of `??`
+  and the value of `??=`, which enter the optional's present type. A value
+  entering an optional of the base enters the base and then the optional,
+  and one entering a union enters the constituent it reaches and then the
+  carrier. A tuple element that enters a value-routed class's
   or abstract's closing is cast through `object`, as an argument is
   (MIST-2608).
 - A closing a reached member yields is spelled as its declaration's base.

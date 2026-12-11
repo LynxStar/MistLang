@@ -9,9 +9,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The slots of a member's signature that are the receiver's own where the receiver's class or struct
+/// The slots of a member's signature that are the receiver's own where the receiver's class, struct or abstract
 /// closes them with <c>unknown</c> (runtime-dependent-values Requirement 7.6). An object is one closing
-/// of its own class, so such a slot still holds one value, the receiver's own read. The binder leaves the
+/// of its own class, and a value held as an abstract holds one of its object's closings of that abstract
+/// (Requirement 11.2), so such a slot still holds one value, the receiver's own read. The binder leaves the
 /// slot <c>unknown</c>, and one <c>unknown</c> stands for every unknown value of a domain, so which slot is
 /// the receiver's is read from where the declared signature names the receiver's own parameter, or the
 /// base's parameter its class closes with that one, or the extension block's parameter its receiver type
@@ -24,7 +25,7 @@ internal static class OwnSlots
     public static IMistType Mark(Expression? receiver, IMistType? declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned)
     {
         return declared is not null && receiver is not (null or TypeReferenceExpression or ThisExpression)
-            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType } closing
+            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType or AbstractType } closing
                 ? Marked(receiver, declared, closed, closing, owned)
                 : closed;
     }
@@ -44,7 +45,7 @@ internal static class OwnSlots
     public static (Expression Receiver, TypeParameter Own)? Slot(Expression value, int ordinal)
     {
         return Reached(value) is var (receiver, declared) && receiver is not (TypeReferenceExpression or ThisExpression)
-            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType } closing
+            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType or AbstractType } closing
             && SlotReads.Receiving(declared) is ConstructedType open && ordinal < open.TypeArguments.Count
             && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named && Own(named, closing) is { } own
                 ? (receiver, own)

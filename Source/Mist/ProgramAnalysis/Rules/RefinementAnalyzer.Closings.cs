@@ -99,6 +99,7 @@ internal sealed partial class RefinementAnalyzer
             {
                 LiftedType lifted => DependentDomains.Spell(lifted.Value),
                 ParameterValue held => held.Parameter.Name,
+                CapturedValue captured => captured.WrittenName,
                 _ => TypeDisplay.Mist(argument),
             }),
             relation, new NameValue(parameter.Name));
@@ -117,7 +118,8 @@ internal sealed partial class RefinementAnalyzer
             {
                 var proof = ClosingRelations.Judge(
                     state, factReading, parameter, argument, closing,
-                    filled => filled.Any(argument => argument is CapturedValue named && ReferenceEquals(named.Capture, capture))
+                    filled => (filled[0] is not CapturedValue own || !ReferenceEquals(own.Capture, capture))
+                        && filled.Any(argument => argument is CapturedValue named && ReferenceEquals(named.Capture, capture))
                         && filled.All(argument => argument is not CapturedValue other || ReferenceEquals(other.Capture, capture) || Readable(state, other.Capture)),
                     (ref FactState at, TypeParameter sibling, IMistType filled) => filled is CapturedValue named && ReferenceEquals(named.Capture, capture)
                         ? factReading.Read(ref at, capture.Initializer)
@@ -126,7 +128,8 @@ internal sealed partial class RefinementAnalyzer
 
                 if(proof is not null and not Proven)
                 {
-                    ReportRelation(context, parameter, argument, sites.SiteOf(capture) ?? capture.Initializer.Node);
+                    var argued = argument is CapturedValue own ? own.Capture : capture;
+                    ReportRelation(context, parameter, argument, sites.SiteOf(argued) ?? argued.Initializer.Node);
                 }
             }
         }
@@ -139,7 +142,7 @@ internal sealed partial class RefinementAnalyzer
                 {
                     var proof = ClosingRelations.Judge(
                         state, factReading, parameter, argument, closing,
-                        filled => filled.Any(argument => argument is CapturedValue named && !sites.Declares(named.Capture))
+                        filled => filled[0] is not CapturedValue && filled.Any(argument => argument is CapturedValue named && !sites.Declares(named.Capture))
                             && filled.All(argument => argument is not CapturedValue other || Readable(state, other.Capture)),
                         Sibling, budget);
 
@@ -149,6 +152,12 @@ internal sealed partial class RefinementAnalyzer
                     }
                 }
             }
+        }
+
+        private bool Later(FactState state, SlotCapture capture, SymbolicBound bound)
+        {
+            return sites.ClosingOf(capture) is { } closing && ClosingRelations.Named(bound).Exists(name => closing.TryGetValue(name, out var filled)
+                && filled is CapturedValue other && !ReferenceEquals(other.Capture, capture) && !Readable(state, other.Capture));
         }
 
         private bool Readable(FactState state, SlotCapture capture)

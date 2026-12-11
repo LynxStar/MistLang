@@ -2,19 +2,19 @@
 
 ## Introduction
 
-This document specifies the requirements for adding dependent type parameters to the Mist programming language. Dependent type parameters allow a generic type parameter position to accept a compile-time constant value instead of a type, making that value part of the type identity. This enables types like `Array<5>` where `5` is a value embedded in the type itself, distinct from `Array<6>`.
+This document specifies the requirements for adding dependent type parameters to the Mist programming language. Dependent type parameters allow a generic type parameter position to accept a value instead of a type. A compile-time constant becomes part of the type identity; a value known only when the program runs closes the type with the refinement the facts prove for it, and the object created there with the exact value. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 1.)* This enables types like `Array<5>` where `5` is a value embedded in the type itself, distinct from `Array<6>`.
 
-Mist already supports generics with type parameters, type arguments, generic constraints, type aliases, classes, interfaces, traits, and pattern matching. This spec extends the type parameter system so that any type parameter can be "lifted" to a dependent type parameter by annotating it with a type constraint using the `:Type` syntax (e.g., `<Size:int>`). The value passed as a dependent type argument becomes an implicit public static get property on the type, accessible as `TypeName<Value>.ParamName`.
+Mist already supports generics with type parameters, type arguments, generic constraints, type aliases, classes, interfaces, traits, and pattern matching. This spec extends the type parameter system so that any type parameter can be "lifted" to a dependent type parameter by annotating it with a type constraint using the `:Type` syntax (e.g., `<Size:int>`). The value passed as a dependent type argument becomes an implicit get-only property on the type, accessible as `TypeName<Value>.ParamName` and through an instance as `instance.ParamName`, which reads the exact value the object was created with. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 7.)*
 
-Dependent type parameters can appear on classes, structs, interfaces, traits, type aliases, and methods. When placed on a method, the dependent value is available in the method's lexical scope as a constant.
+Dependent type parameters can appear on classes, structs, interfaces, traits, type aliases, and methods. When placed on a method, the dependent value is available in the method's lexical scope as a value fixed for the call, typed by its domain. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 8.2.)*
 
 **Key design decisions addressed in this spec:**
-- Allowed types for dependent parameters: primitive integral types, `bool`, and `char` only (no `string`, no floating-point, no enums, no class/struct/interface/trait types)
-- Only literals and const references are supported as dependent type arguments
-- Type equality semantics (types with different dependent values are distinct)
+- Allowed types for dependent parameters: primitive integral types, `bool`, `char`, and any other type that is readonly and stampable (no `string`, no floating-point, no enums, no class/interface/trait types) *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 6.)*
+- Literals, const references and names of values known only when the program runs are supported as dependent type arguments; no other expression is *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 1 and 5.)*
+- Type equality semantics (types with different literal dependent values are distinct; a closing fits another where what is provable about each slot lies inside the other's refinement) *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 2.)*
 - No refinement types or value constraints (any value valid for the annotated type is accepted)
 - No type argument inference (all dependent type arguments must be provided explicitly)
-- Pattern matching against closed dependent types is supported
+- Pattern matching against closed dependent types is supported, and against a closing whose slot is a name or a dependent parameter in scope *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 9.)*
 - Interaction with existing generics and inheritance
 - C# transpilation strategy: static abstract interface members with carrier structs targeting .NET 10 / C# 14
 
@@ -63,11 +63,11 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 #### Acceptance Criteria
 
-1. THE Grammar SHALL extend the `TypeArgumentList` rule so that each type argument position can accept either a type reference (for regular type parameters) or a Compile_Time_Constant (for Dependent_Type_Parameters).
+1. THE Grammar SHALL extend the `TypeArgumentList` rule so that each type argument position can accept either a type reference (for regular type parameters) or, for Dependent_Type_Parameters, a Compile_Time_Constant or a name: a local, a parameter, a field, a dependent parameter in scope, or a member reached by a dotted path of names, whose value may be known only when the program runs. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 1 and 5.1.)*
 2. THE Grammar SHALL support integer literals, boolean literals, and character literals as dependent type arguments.
 3. THE Grammar SHALL support negated integer literals (e.g., `-1`) as dependent type arguments.
 4. THE Grammar SHALL support `const`-qualified identifier references as dependent type arguments, allowing named constants to be used as dependent values.
-5. WHEN a type argument is a Compile_Time_Constant, THE Parser SHALL produce an AST node that captures the value as a dependent value argument, distinct from a type reference argument.
+5. WHEN a type argument is a Compile_Time_Constant, THE Parser SHALL produce an AST node that captures the value as a dependent value argument, distinct from a type reference argument. Whether a name in an argument list is a type or a value SHALL be decided by the slot it fills, and in a dependent slot a value in scope wins over a type of the same name. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 5.3 and 5.4.)*
 6. THE Grammar SHALL support dependent type arguments in object creation expressions (e.g., `new Array<5>()`), type references (e.g., `Array<5> foo`), and method invocations (e.g., `obj.Resize<10>()`).
 
 ### Requirement 3: Pretty-Printer Support for Dependent Types
@@ -89,11 +89,11 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 #### Acceptance Criteria
 
-1. THE Compiler SHALL allow the following types as Dependent_Type_Annotations: `int`, `uint`, `long`, `ulong`, `short`, `ushort`, `byte`, `sbyte`, `bool`, `char`.
+1. THE Compiler SHALL allow the following types as Dependent_Type_Annotations: `int`, `uint`, `long`, `ulong`, `short`, `ushort`, `byte`, `sbyte`, `bool`, `char`, and any other type that is readonly and stampable, whose value and identity are one. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 6.)*
 2. THE Compiler SHALL NOT allow `string` as a Dependent_Type_Annotation.
 3. THE Compiler SHALL NOT allow `float`, `double`, or `decimal` as Dependent_Type_Annotations because floating-point equality is unreliable for type identity.
 4. THE Compiler SHALL NOT allow enum types as Dependent_Type_Annotations.
-5. THE Compiler SHALL NOT allow class types, struct types (other than the listed primitives), interface types, or trait types as Dependent_Type_Annotations.
+5. THE Compiler SHALL NOT allow class types, struct types that are not readonly and stampable, interface types, or trait types as Dependent_Type_Annotations. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 6.)*
 6. IF a Dependent_Type_Annotation references a type that is not in the allowed set, THEN THE Semantic_Model_Builder SHALL emit a diagnostic error of the form: "Type '{Type}' cannot be used as a dependent type parameter. Only primitive integral types, bool, and char are allowed."
 
 ### Requirement 5: Compile-Time Constant Requirement
@@ -102,9 +102,9 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 #### Acceptance Criteria
 
-1. THE Type_Checker SHALL require that every dependent type argument is a Compile_Time_Constant.
-2. THE Type_Checker SHALL accept integer literals, boolean literals, character literals, and references to `const` declarations as valid dependent type arguments.
-3. IF a dependent type argument contains a variable, method call, property access, or any expression that is not a literal or `const` reference, THEN THE Type_Checker SHALL emit a diagnostic error of the form: "Dependent type argument must be a compile-time constant. '{Expression}' cannot be evaluated at compile time."
+1. THE Type_Checker SHALL require that every dependent type argument is a Compile_Time_Constant or a name whose value may be known only when the program runs, which closes the type with the refinement the facts prove for that value. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 1 and 5.)*
+2. THE Type_Checker SHALL accept integer literals, boolean literals, character literals, references to `const` declarations, and names (a local, a parameter, a field, a dependent parameter in scope, or a dotted path of names) as valid dependent type arguments. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 5.1.)*
+3. IF a dependent type argument is a method call, an operator, or any other expression that is not a literal, a `const` reference or a name, THEN THE Compiler SHALL refuse it with the diagnostic of Requirement 15.6. A program that needs such a value gives it to a variable and names the variable. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 5.2.)*
 
 ### Requirement 6: Dependent Type Parameter Registration in the Semantic Model
 
@@ -127,7 +127,7 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 1. FOR EACH Dependent_Type_Parameter on a type, THE Semantic_Model_Builder SHALL generate an implicit public static get-only property with the same name as the parameter and the same type as the Dependent_Type_Annotation.
 2. WHEN a Constructed_Dependent_Type is accessed with the dependent parameter name (e.g., `Array<5>.Size`), THE Type_Checker SHALL resolve the access to the generated Dependent_Property and evaluate it to the dependent value.
-3. THE Dependent_Property SHALL be a property of the type itself (the constructed type), not of instances of the type. It is accessed via `TypeName<Value>.ParamName`, not via `instance.ParamName`.
+3. THE Dependent_Property SHALL be accessible through the type itself, `TypeName<Value>.ParamName`, and through an instance, `instance.ParamName`. The read through an instance SHALL be the exact value the object was created with, SHALL yield that value for the life of the object, and SHALL NOT be assignable. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 7.1, 7.2 and 7.5.)*
 4. THE Type_Checker SHALL treat the Dependent_Property as read-only. Attempts to assign to it SHALL produce a diagnostic error.
 5. WHEN a type alias has a Dependent_Type_Parameter (e.g., `type Foo<T:int> = string | bool;`), THE Semantic_Model_Builder SHALL generate the Dependent_Property on the alias so that `Foo<7>.T` returns `7`.
 
@@ -137,7 +137,7 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 #### Acceptance Criteria
 
-1. THE Type_Checker SHALL treat two Constructed_Dependent_Types as equal only when they have the same base generic type AND all dependent type arguments have identical values.
+1. THE Type_Checker SHALL treat two Constructed_Dependent_Types closed with literals as equal only when they have the same base generic type AND all dependent type arguments have identical values. A closing whose slot holds a value known only when the program runs, or a refinement, SHALL be usable where another closing of the same declaration is expected when what is provable about each slot lies inside the expected refinement. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 2.)*
 2. THE Type_Checker SHALL treat `Array<5>` and `Array<6>` as distinct, incompatible types. Assignment from one to the other SHALL produce a type mismatch error.
 3. Dependent_Type_Parameters SHALL follow identical scoping and closure rules to regular type parameters. A dependent type parameter declared on a method is open within the method body and closed at the call site. A dependent type parameter declared on a type is open within the type body and closed when the type is constructed.
 4. WHEN a method declares a Dependent_Type_Parameter (e.g., `void Process<N:int>(Array<N> arr)`), THE Type_Checker SHALL allow `N` to be used in parameter types, local variable types, and the return type within the method body, without requiring a concrete value — the value is supplied at the call site.
@@ -153,8 +153,8 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 1. THE Type_Checker SHALL support pattern matching against Closed_Dependent_Types using the `is` operator (e.g., `if (x is Array<5>)`).
 2. THE Type_Checker SHALL support pattern matching against Closed_Dependent_Types in `match` expressions with type patterns.
-3. THE Type_Checker SHALL NOT allow pattern matching against Open_Dependent_Types. IF a pattern uses an unresolved dependent type parameter (e.g., `if (x is Array<N>)` where `N` is a type parameter), THEN THE Type_Checker SHALL emit a diagnostic error of the form: "Cannot pattern match against open dependent type 'Array<N>'. Pattern matching requires concrete dependent values."
-4. WHEN a function has an open dependent type parameter (e.g., `void Foo<T:int>(Array<T> arr)`), THE Type_Checker SHALL allow the parameter `T` to be used in expressions within the lexical scope but SHALL NOT allow it in pattern match positions.
+3. THE Type_Checker SHALL allow pattern matching against a dependent type whose slot is a dependent parameter in scope (e.g., `if (x is Array<N>)` where `N` is a dependent type parameter). The test SHALL compare the value `x` carries in the slot with `N`'s value when the program runs. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 9.4.)*
+4. WHEN a function has an open dependent type parameter (e.g., `void Foo<T:int>(Array<T> arr)`), THE Type_Checker SHALL allow the parameter `T` to be used in expressions and in pattern match positions within the lexical scope, and SHALL allow a value whose type is closed with `T` to be tested: `arr is Array<5>` compares `T` with 5, and the branch it selects gains `T == 5`. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 9.4.)*
 5. THE Type_Checker SHALL allow pattern matching against multiple closed dependent types in the same match expression (e.g., matching `Array<1>`, `Array<2>`, `Array<3>` as separate cases).
 
 ### Requirement 10: Dependent Types on Interfaces and Traits
@@ -178,7 +178,7 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 1. THE Grammar SHALL support Dependent_Type_Parameters on method declarations (e.g., `void Repeat<N:int>(string text)`).
 2. WHEN a method has a Dependent_Type_Parameter, THE Semantic_Model_Builder SHALL make the parameter name available as a compile-time constant in the method's lexical scope.
 3. WHEN a method with a Dependent_Type_Parameter is invoked with a dependent type argument (e.g., `Repeat<3>("hello")`), THE Type_Checker SHALL bind the parameter to the provided value within the method body.
-4. THE Type_Checker SHALL enforce that method dependent type arguments are Compile_Time_Constants, following the same rules as type-level dependent arguments.
+4. THE Type_Checker SHALL hold method dependent type arguments to the same rules as type-level dependent arguments: a Compile_Time_Constant or a name, whose value may be known only when the program runs. Such a value is evaluated once, before the regular arguments, and inside the method it is a value fixed for the call, typed by its domain. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 1 and 8.2.)*
 5. WHEN a method has both regular type parameters and Dependent_Type_Parameters (e.g., `T Create<T, N:int>()`), THE Type_Checker SHALL handle each parameter according to its kind.
 
 ### Requirement 12: Inheritance and Dependent Type Propagation
@@ -226,13 +226,13 @@ Dependent type parameters can appear on classes, structs, interfaces, traits, ty
 
 #### Acceptance Criteria
 
-1. WHEN a dependent type argument is not a compile-time constant, THE Compiler SHALL emit a diagnostic error of the form: "Dependent type argument must be a compile-time constant. '{Expression}' cannot be evaluated at compile time."
+1. A dependent type argument need not be a compile-time constant: a name whose value is known only when the program runs is admitted, and THE Compiler SHALL emit no diagnostic for it. An expression that is not a literal, a `const` reference or a name is refused under criterion 6. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirements 1 and 5.)*
 2. WHEN a dependent type argument's type does not match the Dependent_Type_Annotation (e.g., passing a boolean where `int` is expected), THE Compiler SHALL emit a diagnostic error of the form: "Dependent type argument '{Value}' of type '{ActualType}' is not assignable to dependent parameter '{ParamName}' of type '{ExpectedType}'."
 3. WHEN a Dependent_Type_Parameter name conflicts with a member name, THE Compiler SHALL emit a diagnostic error of the form: "Dependent type parameter '{Name}' conflicts with member '{Name}' declared in type '{Type}'. Rename either the parameter or the member."
 4. WHEN an unsupported type is used as a Dependent_Type_Annotation, THE Compiler SHALL emit a diagnostic error of the form: "Type '{Type}' cannot be used as a dependent type parameter. Only primitive integral types, bool, and char are allowed."
 5. WHEN a type with dependent parameters is used without providing the dependent arguments, THE Compiler SHALL emit a diagnostic error of the form: "Type '{Type}' requires {N} dependent type argument(s) but none were provided."
 6. WHEN an expression (arithmetic, bitwise, logical, or otherwise) is used in a dependent type argument position, THE Compiler SHALL emit a diagnostic error of the form: "Expressions are not supported in dependent type argument positions. Use a literal value or a const reference."
-7. WHEN a pattern match is attempted against an Open_Dependent_Type, THE Compiler SHALL emit a diagnostic error of the form: "Cannot pattern match against open dependent type '{Type}'. Pattern matching requires concrete dependent values."
+7. A pattern match against a dependent type whose slot is a dependent parameter in scope is admitted, and THE Compiler SHALL emit no diagnostic for it. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 9.4.)*
 
 ### Requirement 16: TextMate Grammar Update
 

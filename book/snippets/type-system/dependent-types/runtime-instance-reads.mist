@@ -1,0 +1,27 @@
+using Standard;
+
+public class Ring<Capacity:ZeroOrPositiveInt>
+{
+    public int[Capacity] Slots = new int[Capacity];
+    public int Size() { return Capacity; }
+}
+
+public class Program
+{
+    public static void Reads(Ring<unknown> ring)
+    {
+        Console.WriteLine($"ring holds {ring.Capacity}");
+        Console.WriteLine($"its slots: {ring.Slots.Length}");
+        if (ring.Capacity == 4)
+        {
+            Ring<4> same = ring;
+            Console.WriteLine($"a Ring<4>: {same.Size()}");
+        }
+    }
+
+    public static void Main()
+    {
+        Reads(new Ring<4>());
+        Reads(new Ring<9>());
+    }
+}

@@ -222,7 +222,7 @@ internal static class SlotReads
         {
             if(OwnSlots.Slot(expression, parameter.Ordinal) is var (receiver, own)
                 && state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [var owner] } read && read.Multipliers[0].IsOne
-                && state.Bindings.Get(new MemberHolder(owner, own)) is { } value)
+                && state.Bindings.Get(new MemberHolder(owner, Member(Read(receiver, own)) ?? own)) is { } value)
             {
                 state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, parameter), value) };
             }
@@ -252,6 +252,31 @@ internal static class SlotReads
     public static bool HasSlots(IMistType type)
     {
         return Receiving(type) is ConstructedType { Definition: IHasTypeParameters declared } && declared.TypeParametersList.Exists(parameter => parameter.IsDependent);
+    }
+
+    public static FactState Carry(FactState state, Value from, Value to, Expression value, IMistType type)
+    {
+        return Kept(Carry(state, from, to), from, to, Written(value), type);
+    }
+
+    private static FactState Kept(FactState state, Value from, Value to, Expression source, IMistType type)
+    {
+        if(ConversionClassifier.IntoAbstract(source.Type, type, source is NewExpression) is not { Kind: not AbstractConversionKind.Same, Closings: [var kept] } into
+            || Closing(Receiving(type), into.Target.Definition) is not { Definition: IHasTypeParameters declared } target)
+        {
+            return state;
+        }
+
+        foreach(var parameter in declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal < kept.Open.TypeArguments.Count))
+        {
+            if(kept.Open.TypeArguments[parameter.Ordinal] is TypeParameter { IsDependent: true, IsPack: false, DeclaringType: ClassType or StructType } own
+                && state.Bindings.Get(new MemberHolder(from, own)) is { } value)
+            {
+                state = state with { Bindings = state.Bindings.Set(new MemberHolder(to, new AbstractSlot(parameter, target.FullyQualifiedName)), value) };
+            }
+        }
+
+        return state;
     }
 
     public static FactState Carry(FactState state, Value from, Value to)

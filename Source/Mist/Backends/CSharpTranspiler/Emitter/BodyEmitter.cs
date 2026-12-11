@@ -2057,6 +2057,7 @@ internal static partial class BodyEmitter
         string guardLead = " when ", bool includeGuard = true)
     {
         using var scrutinee = Subject(subject);
+        using var armed = ArmHead();
         var owned = Evaluated(arm.Pattern);
         var hoisted = new List<HoistedTest>();
         var evaluating = owned.Count > 0 ? TemporaryName() : null;
@@ -2318,6 +2319,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics))
+        {
+            return;
+        }
+
         var parenthesize = PatternPrecedence(pattern) < combinatorPrecedence;
 
         if(parenthesize)
@@ -2346,6 +2352,9 @@ internal static partial class BodyEmitter
             case NegatedPattern negated:
                 writer.Append("not ");
                 EmitPattern(negated.Operand, NegationPrecedence, hoisted: null, writer, diagnostics);
+                break;
+
+            case ConjunctionPattern conjunction when EmitAncestorConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
@@ -2574,6 +2583,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            using var held = Subject(null, element.ScrutineeType);
             EmitPattern(positional, 0, hoisted, writer, diagnostics);
         }
 
@@ -2758,7 +2768,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"{ArrayLowering.Stamp()}({keyword} {TypeNameEmitter.Emit(element)}[");
-        EmitExpression(size, writer, diagnostics);
+        EmitSize(keyword, size, writer, diagnostics);
         writer.Append($"], {stamp})");
     }
 
@@ -3313,7 +3323,7 @@ internal static partial class BodyEmitter
             : IdentifierSpelling.Of(declaredName);
     }
 
-    private static string EmitTypeArguments(
+    internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
         if(typeArguments.Count == 0 || TypeNameEmitter.SpecializedCallName(typeArguments, parameters) is not null)
@@ -3331,10 +3341,10 @@ internal static partial class BodyEmitter
         }
 
         var spelled = typeArguments
-            .Select((argument, ordinal) => (Argument: argument, Parameter: parameters is not null && ordinal < parameters.Count ? parameters[ordinal] : null))
+            .Select((argument, ordinal) => (Argument: argument, Closed: closed[ordinal], Parameter: parameters is not null && ordinal < parameters.Count ? parameters[ordinal] : null))
             .Where(slot => slot.Parameter is null || !SlotRoutes.IsValueRouted(slot.Parameter))
             .Select(slot =>
-            slot.Argument is LiftedType lifted
+            slot.Closed is LiftedType lifted
                 && slot.Parameter?.Domain is { } domain
                 && DependentCarrierNames.Carrier(domain, lifted) is { } carrier
                     ? carrier

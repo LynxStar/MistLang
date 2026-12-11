@@ -246,7 +246,7 @@ internal sealed class SlotBases : IDisposable
         return ($"(({(routed ? TypeNameEmitter.Emit(converted.Target) : Spelled(converted.Target))}){opening}", closing);
     }
 
-    private static IMistType? Inherited(IMistType? type, MemberType target)
+    internal static IMistType? Inherited(IMistType? type, MemberType target)
     {
         var (derived, receiver) = type switch
         {

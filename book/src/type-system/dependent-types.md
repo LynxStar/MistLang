@@ -2,9 +2,9 @@
 
 > **⚠️ Unvetted Content:** From this chapter onward, the book content is auto-generated from spec documents and sample code using Opus and has not been manually reviewed for accuracy. Descriptions may be incorrect or misleading. All code snippets are at least valid compilable Mist, and the `samples/` directory in the repository contains working programs that fully demonstrate each feature end-to-end — trust the code over the prose when in doubt.
 
-Dependent types let you parameterize a type by a compile-time constant value rather than another type. Where generics say "this works for any type T," dependent types say "this is specifically sized to 5" or "this has exactly 3 rows." The value becomes part of the type's identity, giving you stronger compile-time guarantees about dimensions, capacities, and configurations without runtime overhead.
+Dependent types let you parameterize a type by a value rather than another type. Where generics say "this works for any type T," dependent types say "this is specifically sized to 5" or "this has exactly 3 rows." The value may be a literal or a value known only when the program runs. A literal becomes part of the type's identity; a value known only at run time closes the type with what the compiler can prove about it, and the object carries the value itself (see [Values Known Only When the Program Runs](#values-known-only-when-the-program-runs)). Either way you get compile-time guarantees about dimensions, capacities, and configurations.
 
-Mist dependent types are related to but distinct from refinement types. Refinement types constrain the *range* of values an existing type can hold (e.g., "an int that is positive"). Dependent types parameterize the *type itself* by a constant value, creating a family of distinct types indexed by that value.
+Mist dependent types are related to but distinct from refinement types. Refinement types constrain the *range* of values an existing type can hold (e.g., "an int that is positive"). Dependent types parameterize the *type itself* by a value, creating a family of types indexed by that value.
 
 ## Dependent Parameter Syntax
 
@@ -23,11 +23,11 @@ A dependent type parameter uses the `Name:ValueType` syntax inside the type para
 {{#endtab }}
 {{#endtabs }}
 
-In the emitted C#, the dependent parameter `Size:int` becomes a generic type parameter `TSize` constrained to the `IConstIntegral` witness interface. The compiler generates a public static property `Size` that reads the value through the carrier type and converts it to the declared `int`. This encoding preserves type identity at the .NET level while giving Mist the ability to treat the value as a compile-time constant.
+In the emitted C#, the dependent parameter `Size:int` becomes a generic type parameter `TSize` constrained to the `IConstIntegral` witness interface. The compiler generates a public static property `Size` that reads the value through the carrier type and converts it to the declared `int`. For a literal closing, this encoding preserves type identity at the .NET level.
 
 ## Allowed Value Types
 
-Dependent parameters support all integral types, `bool`, and `char`. These are the types that can serve as compile-time constants:
+Dependent parameters support all integral types, `bool`, and `char`. These are the types a slot's value may have:
 
 - `int`, `uint`, `long`, `ulong`
 - `short`, `ushort`, `byte`, `sbyte`
@@ -97,7 +97,7 @@ A dependent parameter read as a value has its declared type, so `var doubled = S
 
 ## Reading a Dependent Value from Outside the Type
 
-Each dependent parameter of a class, struct or abstract type is also a public static get-only property of that type, named after the parameter and typed by its annotation. Read it through a constructed type, through an alias of one, or through any type deriving from one:
+Each dependent parameter of a class, struct or abstract type is also a get-only property of that type, named after the parameter and typed by its annotation. Read it through a constructed type, through an alias of one, or through any type deriving from one. An instance answers it too: `buffer.Size` is the exact value the object was created with, whatever its type proves about that value ([Reading the slot through a value](#reading-the-slot-through-a-value) below).
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -112,14 +112,14 @@ Each dependent parameter of a class, struct or abstract type is also a public st
 {{#endtab }}
 {{#endtabs }}
 
-The read is spelled on the construction that declares the property, so `SmallBuffer.Size` becomes `FixedBuffer<Const_10>.Size`. An abstract type's property is read the same way through a type implementing it. The property belongs to the type rather than to its instances, and it cannot be assigned:
+The read is spelled on the construction that declares the property, so `SmallBuffer.Size` becomes `FixedBuffer<Const_10>.Size`. An abstract type's property is read the same way through a type implementing it. The value never changes for the life of the object, and it cannot be assigned, through the type or through an instance:
 
 ```text
-error MIST0301: 'FixedBuffer<5>' has no member named 'Size'.
 error MIST0215: Cannot assign to 'FixedBuffer.Size': it has no 'set' or 'init' accessor.
+error MIST0210: Cannot assign to a computed value: the left-hand side of an assignment must be a variable, a field, a property, an indexer, an array or span element, or a result returned by ref.
 ```
 
-The first is `buffer.Size` on an instance, the second `FixedBuffer<5>.Size = 6;`. An ordinary type parameter has no such property, a dependent parameter may not share its name with a member of its own type (`MIST0282`), and two parameters of one list may not share a name (`MIST0408`).
+The first is `FixedBuffer<5>.Size = 6;`, the second `buffer.Size = 6;`. An ordinary type parameter has no such property, a dependent parameter may not share its name with a member of its own type (`MIST0282`), and two parameters of one list may not share a name (`MIST0408`).
 
 A type alias projects its own dependent parameters too, under the names the alias declares. `Sized<6>.Count` is `6`, and so is `Tagged<7>.Count` though the alias stands for `string` and never names the value: the read is the value the use supplies, so it is emitted as that value, `((int)6)`, rather than as a member of the target. The alias is still transparent everywhere else -- `Sized<6>` is `FixedBuffer<6>`, whose own `Size` reads through it -- and an alias forwarding to another keeps only its own names, so `type Outer<P:int> = Sized<P>;` answers `Outer<4>.P` and not `Outer<4>.Count`.
 
@@ -182,7 +182,7 @@ When a class implements an abstract type with a dependent parameter, it supplies
 
 ## Dependent Types on Methods
 
-Methods can declare their own dependent type parameters, independent of the enclosing class. This is useful for operations that need a compile-time constant without requiring the entire class to be parameterized.
+Methods can declare their own dependent type parameters, independent of the enclosing class. This is useful for operations that need a value in their types without requiring the entire class to be parameterized.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -197,7 +197,7 @@ Methods can declare their own dependent type parameters, independent of the encl
 {{#endtab }}
 {{#endtabs }}
 
-At the call site, you supply the constant value as a type argument: `DependentMethods.Repeat<3>("hello")`. The compiler resolves `3` to the carrier struct `Const_3`. The `Process` method demonstrates forwarding a dependent parameter — it accepts any `FixedBuffer<N>` and the `N` flows through as a type parameter.
+At the call site, you supply the value as a type argument: `DependentMethods.Repeat<3>("hello")`. The compiler resolves `3` to the carrier struct `Const_3`. The argument may also be a value known only at run time, as `Zeroes<count>()` in [A relation through a signature](#a-relation-through-a-signature) below. The `Process` method demonstrates forwarding a dependent parameter — it accepts any `FixedBuffer<N>` and the `N` flows through as a type parameter.
 
 ## Forwarding and Widening
 
@@ -230,7 +230,7 @@ Dependent types and refinement types serve different purposes:
 
 - **Refinement types** constrain the *values* a variable can hold at runtime. A `int where > 0` is still an `int`, but the compiler and runtime enforce that it's always positive. Arithmetic on a refined type produces the base type.
 
-- **Dependent types** parameterize the *type itself* by a compile-time constant. A `FixedBuffer<5>` is a fundamentally different type from `FixedBuffer<10>` — they cannot be assigned to each other. The constant is baked into the type's identity.
+- **Dependent types** parameterize the *type itself* by a value. A `FixedBuffer<5>` is a different type from `FixedBuffer<10>` — they cannot be assigned to each other. A closing whose slot is a value known only at run time is typed by a refinement of the slot's domain, so the two features meet there: `FixedBuffer<n>` with `n` a `Range` is a `FixedBuffer<Range>`, which a `FixedBuffer<15>` fits.
 
 Use refinement types when you want to restrict what values flow through a variable. Use dependent types when the constant should be part of the type's structure — dimensions, capacities, protocol versions, or any value that distinguishes one instantiation from another at the type level.
 
@@ -238,7 +238,7 @@ Use refinement types when you want to restrict what values flow through a variab
 
 While the previous section explained the *conceptual* difference between refinement types and dependent types, there is a direct syntactic connection between the two: you can use a refinement type as a dependent parameter constraint.
 
-When you write `Count:int`, you're saying "Count is a compile-time int." But you can also write `Count:PositiveInt` where `PositiveInt` is a refinement type alias — the compiler resolves the refinement's base type and uses that as the dependent parameter's value type. This lets you document intent at the type-parameter level: the parameter isn't just any int, it's specifically a positive int.
+When you write `Count:int`, you're saying "Count is an int." But you can also write `Count:PositiveInt` where `PositiveInt` is a refinement type alias — the compiler resolves the refinement's base type and uses that as the dependent parameter's value type. This lets you document intent at the type-parameter level: the parameter isn't just any int, it's specifically a positive int.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -257,7 +257,7 @@ The refinement type's base type must be in the set of allowed dependent value ty
 
 ## Type Identity Semantics
 
-Different dependent values produce distinct types. `FixedBuffer<5>` and `FixedBuffer<10>` are not interchangeable — you cannot assign one to the other, and a function expecting `FixedBuffer<5>` will not accept a `FixedBuffer<10>`.
+Different literal values produce distinct types. `FixedBuffer<5>` and `FixedBuffer<10>` are not interchangeable — you cannot assign one to the other, and a function expecting `FixedBuffer<5>` will not accept a `FixedBuffer<10>`. Two literal closings are the same type exactly when their values are equal. A slot that is not a literal is judged by refinement instead: a value fits where what is provable about its slot lies inside the expected one ([A closing fits by refinement](#a-closing-fits-by-refinement) below).
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -272,9 +272,9 @@ Different dependent values produce distinct types. `FixedBuffer<5>` and `FixedBu
 {{#endtab }}
 {{#endtabs }}
 
-The function `AcceptFive` only accepts `FixedBuffer<5>`. Passing a `FixedBuffer<10>` would be a compile-time error because `Const_5` and `Const_10` are different types — the .NET type system enforces the distinction. This gives you compile-time guarantees about dimensions and capacities that would otherwise require runtime checks.
+The function `AcceptFive` only accepts `FixedBuffer<5>`. Passing a `FixedBuffer<10>` is a compile-time error: 5 and 10 are different values, and the literal closings are emitted as different C# types, `Const_5` and `Const_10`. Passing a `FixedBuffer<n>` is accepted only where the facts prove `n == 5`. This gives you compile-time guarantees about dimensions and capacities that would otherwise require runtime checks.
 
-You can also use pattern matching to check dependent type identity at runtime:
+You can also use pattern matching to check a value's slot at runtime:
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -307,3 +307,206 @@ Arrays and spans are dependent on their length too: `int[3]` is `Array<int, 3>`,
 {{#endtabs }}
 
 The same check reaches a length inside a tuple, `(int[3], string)`, as `{ Item1: { Length: 3 } }`, and `as int[3]` answers `void` for any other length. A test of a sequence whose elements carry their own length, such as `int[3][2]`, is refused (`MIST0013`): no C# pattern can check every element.
+
+## Values Known Only When the Program Runs
+
+A dependent slot can take a value the program computes. The compiler cannot know that value, so it types the slot by what it can prove about it where the type is written: its bounds, a constant, and the values it is known not to be, including what a condition on the current path adds. That is the slot's *refinement*. The object created there carries the exact value. A literal is the refinement with one member, so `new int[3]` is an `Array<int, 3>` as before.
+
+Every example below uses `type Range = int > 10 and < 30;`.
+
+### A slot takes what is provable about a value
+
+With `n` a `Range`, `new int[n]` is an `Array<int, Range>`, and the facts record `a.Length == n`, so `a[n - 1]` is proven in bounds. Inside `if (n > 20)` the facts know more, and `b` is an `Array<int, int > 20 and < 30>`. After `var seven = 7;` they prove the value is 7, so `c` is an `Array<int, 7>` and assigns to an `int[7]` with no test.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-sizes.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-sizes.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+The value still owes the slot's own contract where the type is written. `Length` is a `ZeroOrPositiveInt`, so a `Range` proves it, and a plain `int` does not:
+
+```text
+error MIST0272: Cannot assign 'int' to 'ZeroOrPositiveInt' without proving its refinement '>= 0' (fails when k <= -1): narrow the value with a pattern first.
+```
+
+No guard is emitted: the length is erased in C#, as for any array, and the proof is the compiler's.
+
+### A closing fits by refinement
+
+A value of one closing is used as another where what is provable about each slot lies inside the other's refinement. Both arrays below are `Array<int, Range>`, so `a = new int[m]` is accepted whatever `n` and `m` hold. `new Cell<n>()` is a `Cell<Range>`, but the creation records that its slot holds `n`'s value, so inside `if (n == 15)` it is a `Cell<15>`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-fits.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-fits.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+Outside that test, `Cell<15> x = cell;` is refused, with a value the proof fails for. Nothing is checked when the program runs except a test the program writes:
+
+```text
+error MIST0626: 'Cell<n>' is not proven to be 'Cell<15>': 'n' and '15' are not proven identical (fails when n <= 14).
+```
+
+A type argument never widens. A `List<Cell<15>>` is not a `List<Cell<Range>>`, or adding a `Cell<20>` through the wider list would put a 20 where a `Cell<15>` is read. A `ref` or `out` argument and a `ref` local meet the same way. In the emitted C#, a struct closed with a refinement is one C# type for that refinement, `Cell<Anchor_Integral_11_29>`, and becomes the literal closing through a conversion where the proof holds.
+
+### What is written in a slot
+
+A slot takes a literal or a name: a local, a parameter, a field, a dependent parameter in scope, or a member reached by a dotted path of names, such as `source.Length`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-slot-names.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-slot-names.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+No other expression is written in a slot. `new Array<string, n + 1>(...)` does not compile: give the value to a variable and name the variable, as `size` above. `new T[e]` still takes any expression. Where a name in a dependent slot is both a value in scope and a type, the value wins, and the type is written by its fully qualified name.
+
+### Reading the slot through a value
+
+Every type answers its dependent parameters through an instance. `ring.Capacity` is the exact value the ring was created with, and never changes. `Ring<unknown>` admits every capacity, and a value of it narrows like any other: inside `if (ring.Capacity == 4)` it is a `Ring<4>`. A field typed with the parameter, `int[Capacity] Slots`, has `Slots.Length == Capacity`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-instance-reads.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-instance-reads.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+Through a value, a member's signature reads that value's own slot. With `t` a `Taker<Range>`, a method `void Take(int[N] a)` takes an `int[t.N]`, not any `int[Range]`, so an array of one length cannot reach an object closed with another. `t.Take(new int[n])` is refused unless the facts prove `n == t.N`:
+
+```text
+error MIST0626: 'int[n]' is not proven to be 'int[t.N]': 'n' and 't.N' are not proven identical (fails when n <= t.N - 1 and t.N >= 11 and t.N <= 29).
+```
+
+### A relation through a signature
+
+A method's dependent parameter takes a value known at run time: `Zeroes<count>()` is an `Array<int, ZeroOrPositiveInt>` whose `Length` is `count`. An array's length slot in a return type may name a `readonly` value parameter, so `Ones(count)` carries the same relation through an ordinary argument. `Blit(a, b)` infers `N` from `a` and proves `b`'s length equal to it, because both are `count`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-signatures.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-signatures.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A shared refinement is not enough. Two `Array<int, ZeroOrPositiveInt>` values fit each other but may hold different lengths, so `Blit(p, q)` with `p = Zeroes<count>()` and `q = Zeroes<other>()` is refused:
+
+```text
+error MIST0626: 'int[other]' is not proven to be 'int[p.Length]': 'other' and 'p.Length' are not proven identical (fails when count <= other - 1).
+```
+
+### Testing a value against a closing
+
+A name in a test's slot stands for the refinement the facts prove for it where the test is written. `thing is Ring<n>` passes for a `Ring<20>`, because 20 lies in `Range`. Inside `n == 15 &&` the same test asks for a capacity of 15. `Ring<unknown>` admits every closing of `Ring`, and a value that is not a `Ring` at all, such as a string, fails it.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-tests.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-tests.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+The emitted test compares the object's slot with the refinement's predicate, `__Capacity >= 11 && __Capacity <= 29`. Where the test passes, its binding's read lies inside the refinement; it is not proven equal to `n`. Compare them with `found.Capacity == n` when you need that.
+
+### Static storage by value
+
+Each closing with an exact value has its own static storage, whether the value is a literal or known only at run time. `Counter<n>.hits` with `n` equal to 1 is `Counter<1>.hits`, and `Counter<n>.slots` has length `n`.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-statics.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-statics.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A closing written with a refinement, `Counter<ZeroOrPositiveInt>`, names no single value. A static method that reads no dependent parameter and no static field, as `Twice`, is reached through it; a static field is refused:
+
+```text
+error MIST0629: 'Counter<ZeroOrPositiveInt>' names no single value of 'N', so it cannot be created, defaulted or have its static field or auto-property 'hits' reached. Name a value instead.
+```
+
+### An abstract at more than one value
+
+A class may implement one abstract at several values. A value held as the abstract holds exactly one of those closings and keeps it, so `b.N` has one answer. `ISized<Above1> b = new Both();` holds `ISized<2>`, the only closing of `Both` above 1, and `Use(b)` infers `N` from it. A test asks the object: `o is ISized<1>` passes, and `o is ISized<ZeroOrPositiveInt>` fails, because two closings fit.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-abstracts.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-abstracts.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A conversion that two closings fit is refused, and an abstract's slot never widens: with `b` an `ISized<Above1>`, `ISized<ZeroOrPositiveInt> a = b;` is refused too.
+
+```text
+error MIST0631: 'Both' converts to 'ISized<ZeroOrPositiveInt>' through more than one of its closings: 'ISized<1>', 'ISized<2>'.
+```
+
+### Closings in containers
+
+A closing written with a value known at run time is an ordinary type argument. A `List<Cell<x>>` gives back `Cell<x>` values, and a test reads a `Ring<x>` back out of a `List<Ring<x>>`. A closing's default is the closing with its own slot value, so `new Cell<x>[2]` with `x` equal to 15 stamps two `Cell<15>` values.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-containers.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-containers.cs}}
+```
+{{#endtab }}
+{{#endtabs }}

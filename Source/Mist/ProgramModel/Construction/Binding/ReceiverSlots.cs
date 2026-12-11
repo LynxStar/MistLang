@@ -21,7 +21,7 @@ internal static class ReceiverSlots
 {
     public static (ConstructedType? Closing, IReadOnlyList<SlotCapture> Captures) Own(Expression receiver, ConstructedType? closing, TypeInterner interner)
     {
-        if(closing is not { Definition: ClassType or StructType } || closing.Definition is not IHasTypeParameters declared || !Readable(receiver))
+        if(closing is not { Definition: ClassType or StructType or AbstractType } || closing.Definition is not IHasTypeParameters declared || !Readable(receiver))
         {
             return (closing, []);
         }

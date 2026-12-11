@@ -36,6 +36,11 @@ internal sealed class ReceiverScope(Scope parent, IMistType receiver) : Scope(pa
         var definition = (MistType)((receiver as ConstructedType)?.Definition ?? receiver);
         var found = TypeMemberLookup.Find(definition, request with { Visibility = MemberVisibility.InstanceOnly });
 
+        if(found is TypeResult { Type: TypeParameter parameter } && definition is IHasTypeParameters generic && generic.TypeParametersList.Contains(parameter))
+        {
+            return new NotFoundResult();
+        }
+
         return receiver is ConstructedType construction ? ConstructionScope.Through(found, construction) : found;
     }
 }

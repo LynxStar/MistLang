@@ -104,6 +104,70 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: true, "an attribute argument, which is a constant");
     }
 
+    public static IDisposable? OfInherited(IReadOnlyList<InheritedSlot> inherited)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in inherited.Where(slot => slot.Name != SlotRoutes.Hidden(slot.Slot)))
+        {
+            sources[slot.Slot] = slot.Name;
+        }
+
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it");
+    }
+
+    public static IDisposable? OfInheritedStatics(IReadOnlyList<InheritedSlot> inherited)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in inherited)
+        {
+            _ = sources.TryAdd(slot.Slot, slot.Value);
+        }
+
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the static storage of the struct absorbing it");
+    }
+
+    public static IDisposable? OfAbsorbedStatic(Method method, MemberType absorbing)
+    {
+        if(absorbing is not StructType || method is not { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } || ReferenceEquals(declaring, absorbing))
+        {
+            return null;
+        }
+
+        var carried = SlotRoutes.Carried(declaring);
+
+        if(carried.Count == 0)
+        {
+            return null;
+        }
+
+        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in carried)
+        {
+            sources[slot] = SlotRoutes.Hidden(slot);
+        }
+
+        foreach(var slot in carried)
+        {
+            if(SlotRoutes.Argument(closing, slot) is TypeParameter passed && !sources.ContainsKey(passed))
+            {
+                sources[passed] = SlotRoutes.Hidden(slot);
+            }
+        }
+
+        foreach(var own in SlotRoutes.Carried(absorbing))
+        {
+            _ = sources.TryAdd(own, null);
+        }
+
+        return new SlotReach(
+            sources, every: false,
+            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
+    }
+
     public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)
     {
         var routed = SlotRoutes.Carried(method.DeclaringType);

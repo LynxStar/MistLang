@@ -303,7 +303,9 @@ internal sealed class ClosingSites
             WithBlockStatement ambient => [ambient.KeyType],
             FunctionReferenceExpression reference => [.. reference.ClosedParameterTypes, .. reference.ClosedReturnType is { } returned ? [returned] : Array.Empty<IMistType>()],
             MemberAccessExpression { Receiver: TypeReferenceExpression typed } => [typed.ReferencedType],
-            InvocationExpression call => [.. call.ParameterTypes ?? [], .. (call.Receiver as MemberAccessExpression)?.TypeArguments ?? []],
+            InvocationExpression call => [
+                .. call.Receiver is MemberAccessExpression { Receiver: TypeReferenceExpression owner } ? [owner.ReferencedType] : Array.Empty<IMistType>(),
+                .. call.ParameterTypes ?? [], .. (call.Receiver as MemberAccessExpression)?.TypeArguments ?? []],
             _ => [],
         };
 

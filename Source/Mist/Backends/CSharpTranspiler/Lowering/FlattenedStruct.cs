@@ -80,6 +80,11 @@ internal sealed record FlattenedField(
     public string Name => Field.Name;
 
     public required StructType DeclaringStruct { get; init; }
+
+    /// <summary>
+    /// As <see cref="FlattenedStruct.MethodPaths"/>, for the initializer: <see cref="Type"/> is already substituted.
+    /// </summary>
+    public IReadOnlyList<ConstructedType> Path { get; init; } = [];
 }
 
 /// <param name="Reference">

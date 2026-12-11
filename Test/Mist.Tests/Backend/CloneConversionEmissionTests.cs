@@ -215,6 +215,26 @@ public sealed class CloneConversionFixture
             }
         }
 
+        public class Tally<N:long> : IClonable<Tally<N>>
+        {
+            private long count;
+
+            public Tally()
+            {
+            }
+
+            private Tally(long count)
+            {
+                this.count = count;
+            }
+
+            public Tally<N> Clone()
+            {
+                var step = N;
+                return new Tally<N>(this.count + step);
+            }
+        }
+
         public type Jaguar = new Tiger;
         public type Puma = new Lion;
         public type IntCell = new Cell<int>;
@@ -225,6 +245,7 @@ public sealed class CloneConversionFixture
         public type Caracal = new Serval;
         public type Chain = new Link;
         public type Twig<T> = new Branch<T>;
+        public type Score = new Tally<3>;
         """;
 
     private const string Casts = """
@@ -246,6 +267,8 @@ public sealed class CloneConversionFixture
         var link = (Link)chain;
         var twig = (Twig<int>)new Branch<int>(1, void);
         var branch = (Branch<int>)twig;
+        var score = (Score)new Tally<3>();
+        var tally = (Tally<3>)score;
         """;
 
     private readonly ProgramModel.Model.ProgramModel model;
@@ -452,5 +475,15 @@ public sealed class CloneConversionEmissionTests(CloneConversionFixture declarat
     public void AConversionNoCastCalls_IsNotEmitted()
     {
         Assert.DoesNotContain("explicit operator", declarations.Emit("Puma"));
+    }
+
+    [Fact]
+    public void ACastOfACloneOfALiteralClosing_ReadsTheSlotAtTheClosingInBothDirections()
+    {
+        var emitted = declarations.Emit("Score");
+
+        Assert.Equal(3, emitted.Split("long step = ((long)3);").Length - 1);
+        Assert.DoesNotContain("TN.Value", emitted);
+        Assert.Contains("return __Out_Probe_Tally_Access<Const_3>.__new(@this.count + step);", emitted);
     }
 }

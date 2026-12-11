@@ -387,6 +387,7 @@ internal sealed class SlotBases : IDisposable
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
         var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
+        var subjects = new MatchedSubjects(matched);
 
         foreach(var root in SourceBodies.Of(model))
         {
@@ -403,7 +404,7 @@ internal sealed class SlotBases : IDisposable
                 }
                 else if(node is ConjunctionPattern conjunction)
                 {
-                    MatchedSubjects.Record(conjunction, matched);
+                    subjects.Record(conjunction);
                 }
 
                 lent.UnionWith(LentWhole(node));

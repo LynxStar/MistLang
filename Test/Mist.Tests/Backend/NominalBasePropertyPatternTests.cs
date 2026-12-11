@@ -80,6 +80,34 @@ public sealed class NominalBasePropertyPatternTests
         Assert.Empty(SlotBases.Forwards(leaf));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void DiscoveryFollowsTheTestedSubjectAcrossGroupedConjuncts(bool isStruct)
+    {
+        var ancestor = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Ancestor<>") : HandBuiltModel.Class("Ancestor<>"));
+        var derived = (ConcreteType)Generic(isStruct ? HandBuiltModel.Struct("Derived<>") : HandBuiltModel.Class("Derived<>"));
+        var inherited = slots.Closed(ancestor, derived.TypeParametersList[0]);
+        derived.BaseType = inherited;
+        var first = new Field("First", slots.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        var second = new Field("Second", slots.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = ancestor };
+        ancestor.FieldsList.AddRange([first, second]);
+        var tested = slots.Closed(ancestor, UnknownType.Instance);
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var inside = new PropertyPattern(HandBuiltModel.Node(), subject, [Read(first.Name, new FieldResult(first, ancestor, [inherited]))]);
+        var after = new PropertyPattern(HandBuiltModel.Node(), subject, [Read(second.Name, new FieldResult(second, ancestor, [inherited]))]);
+        var group = new ConjunctionPattern(HandBuiltModel.Node(), subject, [new TypeTestPattern(HandBuiltModel.Node(), tested, null), inside]);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), subject, [group, after]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, conjunction).Model);
+
+        Assert.Same(tested, SlotBases.Matched(inside));
+        Assert.Same(isStruct ? subject : tested, SlotBases.Matched(after));
+        Assert.Equal(isStruct ? [first] : new[] { first, second }, SlotBases.Forwards(ancestor).Select(forward => forward.Member));
+        Assert.Equal(isStruct ? [second] : Array.Empty<Field>(), SlotBases.Forwards(derived).Select(forward => forward.Member));
+    }
+
     private MemberType Generic(MemberType type)
     {
         type.Modifiers = DeclarationFragments.Public;

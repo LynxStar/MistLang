@@ -1953,8 +1953,7 @@ capture, `r.Take(r)` for `Ring<x>` with `Take(Object)` beside it printed
 `Take(Object)`. `ConversionRelation` declines a `CapturedValue`, so overload
 resolution sets the `Ring<N>` member aside once a second candidate exists,
 though with `Take(Ring<N>)` alone the call binds to it. After this change the
-call reaches the binder's member and prints `object`. Filed with
-MIST-2529's report.
+call reaches the binder's member and prints `object`. Filed as MIST-2542.
 
 ### Where the C# backend falls short
 

@@ -100,14 +100,15 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
             return owned;
         }
 
-        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument)
-            || SlotReads.Receiving(Receiver.Type) is not ConstructedType { Definition: ClassType or StructType or AbstractType } closing || closing.Definition is not IHasTypeParameters declared)
+        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument))
         {
             return null;
         }
 
-        return declared.TypeParametersList.Find(parameter => parameter is { IsDependent: true, IsPack: false }
-            && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot));
+        return SlotReads.Holdings(Receiver.Type).SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
+            ? declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
+                && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot))
+            : []).FirstOrDefault();
     }
 }
 

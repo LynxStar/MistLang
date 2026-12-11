@@ -727,12 +727,14 @@ literal closing*'s `Ring__Any`. It is an interface for every kind, which a
 class with its own base class can also take, and each carrier answers it
 explicitly (MIST-2253). The backend adds the base and every member it
 declares, so each name holds U+01C0, which no Mist declaration can be spelled
-with: `PǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits`, each forwarder and each
-struct conversion `ǀTo_NǀBase`.
+with: `Pǀ2ǀAny`, its getter `ǀB`, `ǀCopy`, `ǀFits`, each forwarder and each
+struct conversion `ǀTo_NǀBaseǀ1`. The base's name carries the declaration's
+arity, here `P<A, B>`'s 2, so declarations of one name and different
+arities, `S<N>` and `S<N, M>`, take distinct bases.
 
 - The test is a test against the base. A slot holding a literal or a
   refinement is checked through the base's getter for it, so
-  `o is P<unknown, 3>` is `o is PǀAny { ǀB: 3 }`. A value with no nominal
+  `o is P<unknown, 3>` is `o is Pǀ2ǀAny { ǀB: 3 }`. A value with no nominal
   relation to the declaration fails it.
 - For an abstract the base also answers how many of the object's closings
   fit, and the test passes on exactly one (Requirement 11.6).
@@ -752,11 +754,12 @@ struct conversion `ǀTo_NǀBase`.
   `Base<unknown>`, is converted there, since the two bases are unrelated
   interfaces. A class's or an abstract's value is cast through `object` to
   the target's base, which its object implements. A struct, unrelated in C#
-  to the struct it inherits, is converted by `ǀTo_NǀBase`, which the derived
+  to the struct it inherits, is converted by `ǀTo_NǀBaseǀ1`, which the derived
   struct's base declares for each ancestor whose base is answered, and which
   copies as Mist's struct conversion does. The name joins the ancestor's
-  namespace, here `N`, and its name with U+01C0, so two ancestors of one name
-  in different namespaces take distinct conversions. A struct of a known closing is
+  namespace, here `N`, its name and its arity with U+01C0, so two ancestors
+  of one name in different namespaces or of different arities take distinct
+  conversions. A struct of a known closing is
   first converted to its ancestor's closing by its own operator, since C#
   applies no user-defined conversion on the way to an interface (MIST-2254).
 - A closing a reached member yields is spelled as its declaration's base.
@@ -1892,7 +1895,7 @@ back to one C# type when one of its closings, written with a dependent
 parameter of a value-routed declaration, sits nested in a member's signature,
 since CLR generics are invariant and struct arrays do not convert. `Rr` is
 carrier-routed, so `Tag<N>[]` did not trigger the fallback, but the test
-`o is Rr<unknown>` reaches `Ts` through `RrǀAny`, whose forwarder is spelled
+`o is Rr<unknown>` reaches `Ts` through `Rrǀ1ǀAny`, whose forwarder is spelled
 with the struct's general form. The fallback now also counts a closing nested
 in the signature of a member the nominal base forwards, written with the
 forwarded declaration's own dependent parameter. Making the crossing convert

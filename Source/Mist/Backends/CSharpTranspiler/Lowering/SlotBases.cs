@@ -195,7 +195,8 @@ internal sealed class SlotBases : IDisposable
     /// the target's base, which its object implements, and a struct, unrelated in C# to the struct it inherits, is
     /// first converted to that struct by its <see cref="Slicer"/>, a copy, as a struct is. A struct's base declares a
     /// slicer for each ancestor whose closings are answered, as <see cref="Sliced"/> gives them, named by the ancestor's
-    /// namespace and name joined by U+01C0, so ancestors of one name in different namespaces take distinct slicers. A
+    /// namespace, name and arity joined by U+01C0, so ancestors of one name in different namespaces or of different
+    /// arities take distinct slicers, as each declaration's base is named by its name and arity (<see cref="Name"/>). A
     /// struct of a known closing converts to its ancestor's closing by its own operator, which C# applies on the way
     /// to no interface.
     /// </summary>
@@ -230,7 +231,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Slicer(MemberType ancestor)
     {
-        return $"ǀTo_{string.Join("ǀ", [.. ancestor.NamespaceName.Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor)])}";
+        return $"ǀTo_{string.Join("ǀ", [.. ancestor.NamespaceName.Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor), ancestor.TypeParametersList.Count])}";
     }
 
     public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)
@@ -265,7 +266,7 @@ internal sealed class SlotBases : IDisposable
 
     public static string Name(MemberType definition)
     {
-        return $"{TypeEmitter.CleanName(definition)}ǀAny";
+        return $"{TypeEmitter.CleanName(definition)}ǀ{definition.TypeParametersList.Count}ǀAny";
     }
 
     public static string Declared(MemberType definition)

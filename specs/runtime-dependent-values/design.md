@@ -714,8 +714,8 @@ returned leaves its declaration there, still spelled `dynamic`.
 and a read through one, route nothing (Requirement 9.7, ruled 2026-12-05).
 The carrier route emitted `x is dynamic` for the test, true of every value
 that is not null; routing the declaration by value answered it but met the
-value route's shortfalls, so overloads `Name(R<3>)` and `Name(R<4>)` beside
-`o is R<unknown>` were refused with MIST0497. Instead every carrier type of
+value route's shortfalls, among them overloads `Name(R<3>)` and `Name(R<4>)`
+beside `o is R<unknown>`, which coincided in C#. Instead every carrier type of
 the declaration shares a nominal base, the first piece of *A type for every
 literal closing*'s `Ring__Any`. It is an interface for every kind, which a
 class with its own base class can also take, and each carrier answers it
@@ -738,9 +738,9 @@ explicitly (MIST-2253).
 - A closing holding an unknown value that sits where a base cannot stand,
   an array element, a type argument, a tuple element, a union member or a
   function's parameter or result, routes its declaration by value as before,
-  since CLR generics are invariant and struct arrays do not convert. Beside
-  overloads that differ only in that declaration's slot this is MIST0497, a
-  stand-in the owner accepted on 2026-12-06 ("Land it, fix later"; MIST-2255).
+  since CLR generics are invariant and struct arrays do not convert.
+  Overloads that differ only in that declaration's slot take distinct C#
+  names (*Identity by value: overloads that differ only in a slot*).
 
 A declaration value-routed for another reason already has one C# type, which
 the test uses. The `AllFeaturesV2` baseline holds no such closing.
@@ -833,7 +833,7 @@ are shown to the owner before it is dispatched. In order:
 2. A slot inferred from a closing nested in an argument (MIST0498). The caller
    knows the argument's type, so it passes the closing's value: the literal,
    the capture or the parameter. Nothing is read back from the object.
-3. Overloads that differ only in a slot (MIST0497). The binder has already
+3. Overloads that differ only in a slot. The binder has already
    chosen the overload, so the coinciding members take distinct C# names.
 4. An array or a stack allocation of a struct closing (MIST0496). The elements
    are built with the value.
@@ -1059,8 +1059,8 @@ struct value.
 
 ### Identity by value: the first delivery
 
-Items 1 to 4. Each program was run at afd43acab and is refused there with the
-diagnostic its comment names. After the delivery it prints what the comment
+Items 1 to 4. Each program was run at afd43acab and is refused there, items 1,
+2 and 4 with the diagnostic the comment names. After the delivery it prints what the comment
 says.
 
 **A test under `not` or `or`.**
@@ -1111,7 +1111,7 @@ with the CLR container limit above.
 
 ```mist
 static string Name(Ring<3> r) { return "three"; }
-static string Name(Ring<4> r) { return "four"; }    // MIST0497
+static string Name(Ring<4> r) { return "four"; }
 
 Name(new Ring<3>())    // three
 Name(new Ring<4>())    // four
@@ -1124,9 +1124,7 @@ C# names. A name is derived from the member's own Mist signature, so it does
 not change when another overload is added. Every reference to the member
 spells that name: a call, a method group, an implementing type's member for an
 abstract's, and a restated default. A constructor and an indexer cannot be
-renamed in C#: a constructor takes a discriminating parameter, and an indexer
-is emitted as its accessor methods. `ReportCoincidingOverloads` finds the
-coinciding sets today.
+renamed in C#, so each takes a discriminating parameter.
 
 **An array or a stack allocation of a struct closing.**
 
@@ -1189,7 +1187,8 @@ with the hidden slot values filled in; `MistArray.Stamp` copies it into every
 element of the array or the span. MIST0498 stays for what the frontend does
 not infer: a slot stated as `unknown`, a method group converted against a
 type with a slot nested under `unknown`, and an extension block's receiver.
-Item 3 is MIST-1371.
+Item 3 landed with MIST-2329 (*Identity by value: overloads that differ only
+in a slot*).
 
 ### Identity by value: static storage
 
@@ -1761,6 +1760,105 @@ Nothing here is a choice visible in a program: the conversion runs its body
 at the closing it converts to, and the operand is only borrowed, so the
 caller reads it afterwards.
 
+### Identity by value: overloads that differ only in a slot
+
+Item 3. Written 2026-12-10 for MIST-2329, before the delivery is judged
+against it. Each program was run at d0e6f237. MIST-2255's programs are s2c and
+s2d.
+
+| Program | At d0e6f237 | After |
+|---|---|---|
+| s2a: `Name(Ring<3>)` beside `Name(Ring<4>)`, with `Ring` closed at a runtime refinement elsewhere | MIST0497 | `15`, `three`, `four` |
+| s2b: `Size(int[3])` beside `Size(int[4])` | MIST0497 | `three`, `four` |
+| s2c: `Name(Tag<3>)` beside `Name(Tag<4>)` for a struct `Tag`, with `o is Rr<unknown>` over a class `Rr<N>` holding a `Tag<N>[]` | MIST0003 in C# | `1`, `3` |
+| s2d: as s2c, with a class `Holder<N>` in place of the struct | MIST0497 | `1`, `three` |
+
+**The rule.** The binder chooses the overload from the Mist types, so a call
+never needs the slot's value to choose. Members whose emitted C# signatures
+coincide take distinct C# names, and every reference spells the name of the
+member the binder chose (*Identity by value: an abstract at more than one
+value, member by member*):
+
+- A set coincides when two or more members of one family have the same C#
+  signature: the hidden slot parameters and witnesses, the `ref` kinds, the
+  parameters' C# spellings and the number of C# type parameters. A family is
+  the methods of one name a type or an extension block declares, the
+  operators of one type, and the conversions of one type to one C# target.
+- Each member of a coinciding set is named from its own Mist signature: its
+  name, then U+01C0 and each parameter's Mist type, escaped into letters,
+  digits and `_` by a map no two spellings share. `Name(Ring<3>)` is
+  `NameǀRing_l3_g` and `Size(int[4])` is `Sizeǀint_a4_z`. The name does not
+  change when another overload is added. Where two members' Mist types spell
+  alike, as types of one name from different namespaces, each also takes its
+  place in the set.
+- A member in no coinciding set keeps the name it has today, so a program
+  with no such set emits the C# it emits at d0e6f237.
+- A constructor and an indexer cannot be renamed in C#. Each member of a
+  coinciding set takes a leading parameter of its own empty struct, declared
+  in `__Overloads.g.cs` under a name holding U+01C0, and each use passes
+  `default` of it. This replaces the accessor methods item 3 proposed for an
+  indexer: an indexer stays an indexer, so assignment and compound
+  assignment through it are unchanged.
+
+**The places it touches.**
+
+- **The declaration and its C# name.** Done for a static or instance method
+  of a class or a struct, a generic type's method and a generic method
+  (`OverloadNames`, entered once for the whole program beside `SlotRoutes`).
+  A slot erased inside another type's argument, `Name(Holder<Ring<3>>)`, and
+  a slot carried as a hidden parameter, `Len<N>(int[N])` beside
+  `Len(int, int[])`, are found by the same comparison.
+- **Each call site.** Done: a call on a type or an instance, an implicit
+  `this`, a call through a nominal slot base's forwarder, a call through a
+  carrier, and an `UnsafeAccessor` to a member out of reach.
+- **Method groups and delegate conversion.** Done: a method group, a
+  delegate conversion and a lambda calling the member spell the name the
+  call spells.
+- **Constructors.** Done: `new`, a target-typed `new`, a `this` or `base`
+  chain, a struct's constructor, the compatibility constructor a value-routed
+  type keeps, and an `UnsafeAccessor` constructor take or pass the marker.
+  Left, with its reason: a struct's constructor chain lowered through its
+  init method, and a constructor-constraint factory, each fail in C# at
+  d0e6f237 as they do after. Neither is a place this delivery opens.
+- **Operators and conversions.** Done: an operator or a conversion in a
+  coinciding set becomes a static method named from its own signature, as a
+  value-routed type's operators already are, and each use, an implicit
+  conversion and a compound assignment, calls it by that name.
+- **Indexers.** Done: getting, setting and compound assignment pass the
+  marker. Left, with its reason: an indexer an abstract declares, and an
+  indexer reached through a slot base's forwarder or an `UnsafeAccessor`,
+  fail in C# at d0e6f237 as they do after.
+- **Extension methods.** Done: an extension block's members are declared
+  under their names, and an extension call and an extension method group
+  spell them.
+- **Members that answer an abstract.** Done. A member of a coinciding set
+  that answers a slot of a plain abstract no longer matches it in C#, so the
+  slot is implemented explicitly and forwards to it:
+  `int ITake.Take(Ring r) => this.TakeǀRing_l3_g(r);`. On the value route
+  every slot is explicit already (step 8 d); a renamed slot, a restated
+  default, a copy and a route take their names from the renamed member. A
+  coinciding set in the abstract itself is renamed in the interface and
+  answered the same way. Left, with its reason: a generic abstract method on
+  the type route, and a coinciding member a struct takes by flattening its
+  base, fail in C# at d0e6f237 as they do after.
+
+**s2c.** Since step 8 e a value-routed struct whose closings are written with
+different refinements has a C# type for each refinement, `Tag<TN>`. It falls
+back to one C# type when one of its closings, written with a dependent
+parameter of a value-routed declaration, sits nested in a member's signature,
+since CLR generics are invariant and struct arrays do not convert. `Rr` is
+carrier-routed, so `Tag<N>[]` did not trigger the fallback, but the test
+`o is Rr<unknown>` reaches `Ts` through `Rr__Any`, whose forwarder is spelled
+with the struct's general form. The fallback now also counts a closing nested
+in the signature of a member the nominal base forwards, written with the
+forwarded declaration's own dependent parameter. Making the crossing convert
+was the other choice; it needs a copy of the array, which a field read by
+reference cannot be.
+
+Nothing here is a choice visible in a program: the binder has already chosen
+the member, and the emitted names are not the contract. MIST0497 is retired
+as a tombstone.
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until
@@ -1792,8 +1890,6 @@ cannot be answered:
   value-routed struct, MIST0496, or a struct that holds one by value,
   MIST0503. The elements start from the CLR zero, the hidden field with them.
   Both retired by item 4 of *Identity by value*.
-- Overloads that differ only in a slot the backend does not carry in the type,
-  MIST0497. `Name(int[3])` beside `Name(int[4])` is one of them.
 - A method's slot inferred from a closing nested in another type's argument,
   MIST0498. No member reads the value back. Item 2 of *Identity by value*
   carries a capture in a local; the number stays for a slot nested under

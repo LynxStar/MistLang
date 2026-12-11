@@ -60,6 +60,21 @@ internal sealed class TypeInterner
         return GetOrCreateLifted(domain, value);
     }
 
+    /// <summary>
+    /// What reading a dependent slot closed by <paramref name="argument"/> yields: the value lifted in the
+    /// slot's own primitive, not the literal's. An integral literal lifts as an int whatever it closes, and a
+    /// long slot's read is still a long; the closing itself keeps the literal's lift, which is its identity.
+    /// </summary>
+    public IMistType ReadOf(TypeParameter slot, IMistType argument)
+    {
+        return slot is { IsDependent: true, IsPack: false, Domain: { } domain }
+            && argument is LiftedType lifted
+            && DependentDomains.Primitive(domain) is { } primitive
+            && DependentDomains.Holds(primitive, lifted.Value)
+                ? GetOrCreateLifted(primitive, lifted.Value)
+                : argument;
+    }
+
     private LiftedType GetOrCreateLifted(IMistType type, object value)
     {
         var key = new LiftedTypeKey(type, value);

@@ -300,6 +300,30 @@ public sealed class ValueRouteSpecializationTests
         Assert.Equal("Probe.Bundle_2<int, string>", MonomorphReference.Emit(closing, TypeNameEmitter.Emit));
     }
 
+    [Fact]
+    public void AVariadicReferenceSpellsALiteralClosedSlotAsItsCarrierWhereverTheSlotSits()
+    {
+        var elements = new LiftedType(slots.Refinements.Built.Type("Type"), new TypePackValue([slots.Int, text]));
+        var leading = Bundle("Lead<>", packFirst: false);
+        var trailing = Bundle("Trail<>", packFirst: true);
+
+        Assert.Equal("Probe.Lead_2<Const_3, int, string>", MonomorphReference.Emit(slots.Closed(leading, slots.Literal(3), elements), TypeNameEmitter.Emit));
+        Assert.Equal("Probe.Trail_2<int, string, Const_3>", MonomorphReference.Emit(slots.Closed(trailing, elements, slots.Literal(3)), TypeNameEmitter.Emit));
+        Assert.Equal("<Const_3, int, string>", MonomorphReference.SpecializedArguments([slots.Literal(3), elements], leading.TypeParametersList, TypeNameEmitter.Emit));
+        Assert.Equal("<int, string, Const_3>", MonomorphReference.SpecializedArguments([elements, slots.Literal(3)], trailing.TypeParametersList, TypeNameEmitter.Emit));
+    }
+
+    private ClassType Bundle(string name, bool packFirst)
+    {
+        var bundle = HandBuiltModel.Class(name);
+        bundle.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var slot = new TypeParameter("N", packFirst ? 1 : 0, bundle.Scope, bundle) { IsDependent = true, Domain = (MistType)slots.Int };
+        var pack = new TypeParameter("Ts", packFirst ? 0 : 1, bundle.Scope, bundle) { PackKind = TypePackKind.Unbracketed };
+        bundle.TypeParametersList.AddRange(packFirst ? [pack, slot] : [slot, pack]);
+
+        return bundle;
+    }
+
     private UnionType Union(params IMistType[] constituents)
     {
         return (UnionType)slots.Refinements.Built.Interner.GetOrCreateUnionType(constituents);

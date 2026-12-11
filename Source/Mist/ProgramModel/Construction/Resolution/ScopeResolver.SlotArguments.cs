@@ -169,7 +169,7 @@ internal sealed partial class ScopeResolver
         return new ParameterValue(parameter, slot.Domain is { } domain ? ConversionRelation.Unrefined(domain) : LookupWellKnown(WellKnownTypes.Int32), name);
     }
 
-    private IMistType ResolveNamedLength(NamedSizedArrayRankArrayRankSuffixNode rank, IMistType elementType, Scope scope)
+    internal IMistType ResolveNamedLength(NamedSizedArrayRankArrayRankSuffixNode rank, IMistType elementType, Scope scope)
     {
         var definition = LookupWellKnown(WellKnownTypes.Array);
 
@@ -180,7 +180,7 @@ internal sealed partial class ScopeResolver
         }
 
         var parameters = returnLength is { } own && ReferenceEquals(own.Rank, rank) ? own.Parameters : null;
-        var length = SlotValue(rank.Length, rank.Length, slot, scope, parameters) ?? ResolveNamed(rank.Length, null, scope, rank.Length);
+        var length = SlotValue(rank.Length, rank.Length, slot, scope, parameters) ?? ResolveNamedRefinement(rank.Length, slot, scope);
 
         if(length is ErrorType && rank.Length.IDENTIFIERs.Length == 0
             && parameters?.Any(parameter => string.Equals(parameter.Name, rank.Length.IDENTIFIER.Lexeme, StringComparison.Ordinal)) == true)
@@ -194,5 +194,12 @@ internal sealed partial class ScopeResolver
         }
 
         return ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
+    }
+
+    private IMistType ResolveNamedRefinement(QualifiedIdentifierNode name, TypeParameter slot, Scope scope)
+    {
+        var written = ResolveNamed(name, null, scope, name);
+
+        return RefinementClosings.Argument(written, slot, context.ProgramModel.TypeInterner) ?? written;
     }
 }

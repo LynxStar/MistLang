@@ -116,6 +116,7 @@ internal sealed class StructFlattener
             fields.Add(new FlattenedField(field, field.Type, Remap(field.Modifiers.Accessibility))
             {
                 DeclaringStruct = structType,
+                Path = path,
             });
         }
 

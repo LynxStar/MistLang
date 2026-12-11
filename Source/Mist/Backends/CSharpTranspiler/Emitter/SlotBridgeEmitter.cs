@@ -60,8 +60,8 @@ internal static class SlotBridgeEmitter
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 writer.WriteLine(
                     $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))}"
-                    + $" {interfaceName}.{IdentifierSpelling.Of(method.Name)}({Parameters(method, substitution)})"
-                    + $" => this.{IdentifierSpelling.Of(method.Name)}({Arguments(method)}){completion};");
+                    + $" {interfaceName}.{OverloadNames.Spelled(method)}({Parameters(method, substitution)})"
+                    + $" => this.{OverloadNames.Spelled(source ?? method)}({Arguments(method)}){completion};");
             }
         }
     }

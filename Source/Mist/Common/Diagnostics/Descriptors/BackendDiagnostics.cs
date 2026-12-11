@@ -330,16 +330,6 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("signature", SlotKind.Sequence, SlotKind.Type)]);
 
-    public static readonly MistDiagnostic CoincidingOverloads = new(
-        DiagnosticNumber.Mint("MIST0497"),
-        Title: "Overloads coincide in emitted C#",
-        Template: "'{member}' is declared again with C# parameters that coincide with '{earlier}': the two differ only in '{parameter}' of '{type}', which the C# backend does not carry in the type.",
-        Description: "Two overloads of one name differ in Mist by a slot value that the C# backend erases from the type, a length or a dependent parameter closed somewhere with a runtime value, so their emitted parameter lists are the same and C# refuses the second. Give the overloads different names or different parameter types, or close the type only with literals everywhere; the limit is the backend's, not the language's.",
-        Category: DiagnosticCategory.Bck,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("member", SlotKind.Name), new Slot("earlier", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("type", SlotKind.Type)]);
-
     public static readonly MistDiagnostic InferredSlotNestedInArgument = new(
         DiagnosticNumber.Mint("MIST0498"),
         Title: "Inferred slot nested in an argument",

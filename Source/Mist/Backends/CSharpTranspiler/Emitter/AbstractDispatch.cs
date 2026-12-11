@@ -94,21 +94,13 @@ internal static class AbstractDispatch
             return $"{method!.Name}{SlotAnchors.Stored}";
         }
 
-        if(method is not { Modifiers.IsStatic: false, DeclaringType: ConcreteType owner } || !Answers(owner, method))
-        {
-            return null;
-        }
-
-        var spelled = ValueRouteEmitter.Spelled(method);
-        var coinciding = owner.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name && ValueRouteEmitter.Spelled(other) == spelled);
-
-        return coinciding ? Unspellable([method.Name, .. method.ParametersList.Select(parameter => Mangled(TypeDisplay.Mist(parameter.Type)))]) : null;
+        return OverloadNames.Of(method);
     }
 
     public static string? RestatedName(Method member)
     {
         return Dispatched(member) && (member.SourceDeclaration ?? member).DeclaringType is AbstractType definition
-            ? Unspellable([member.Name, "Restated", Mangled(definition.FullyQualifiedName)])
+            ? Unspellable([Own(member), "Restated", Mangled(definition.FullyQualifiedName)])
             : null;
     }
 
@@ -401,7 +393,7 @@ internal static class AbstractDispatch
 
         using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), [.. AbstractClosingEmitter.Slots(member.DeclaringType)])))
         {
-            signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{IdentifierSpelling.Of(member.Name)}");
+            signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{OverloadNames.Spelled(member)}");
             keptAt = kept.ConvertAll(TypeNameEmitter.Emit);
         }
 
@@ -613,17 +605,22 @@ internal static class AbstractDispatch
 
     public static string DefaultName(Method member)
     {
-        return Unspellable([member.Name, "Default"]);
+        return Unspellable([Own(member), "Default"]);
     }
 
     private static string CopyName(Method member, string spelled)
     {
-        return Unspellable([member.Name, "Default", Mangled(spelled)]);
+        return Unspellable([Own(member), "Default", Mangled(spelled)]);
     }
 
     private static string RouteName(Method member, string spelled)
     {
-        return Unspellable([member.Name, "Dispatch", Mangled(spelled)]);
+        return Unspellable([Own(member), "Dispatch", Mangled(spelled)]);
+    }
+
+    private static string Own(Method member)
+    {
+        return OverloadNames.Of(member) ?? member.Name;
     }
 
     private static string Unspellable(IEnumerable<string> parts)
@@ -655,11 +652,6 @@ internal static class AbstractDispatch
         return returning.Length == 0 ? "return;" : $"{returning}default!;";
     }
 
-    private static bool Answers(ConcreteType owner, Method method)
-    {
-        return SlotFillers.Answers(owner).Any(each => ReferenceEquals(each.Filler, method) && Dispatched(each.Slot));
-    }
-
     private static string Mangled(string spelled)
     {
         var letters = spelled.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray();
@@ -678,7 +670,8 @@ internal static class AbstractDispatch
         {
             var declared = valueRouted ? [] : Declared(owner, member.Name);
 
-            return new Answering(member, answers, declared.Count > 0 && answers.Exists(each => Collides(member, each.Closing, each.Answer, declared)));
+            return new Answering(member, answers, (!valueRouted && (OverloadNames.Of(member) is not null || answers.Exists(each => OverloadNames.Of(each.Answer) is not null)))
+                || (declared.Count > 0 && answers.Exists(each => Collides(member, each.Closing, each.Answer, declared))));
         }
 
         private static bool Collides(Method member, ConstructedType closing, Method? answer, List<(Method Method, string Spelled)> declared)

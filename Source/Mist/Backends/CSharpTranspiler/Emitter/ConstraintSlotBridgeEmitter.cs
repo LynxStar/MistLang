@@ -46,7 +46,7 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var renaming = SlotSignatures.Closing(slot, source, substitution);
 
-                if(SameConstraints(slot, source, renaming, filler.Substitution) && SameChannels(slot, source, renaming))
+                if(!Bridges(slot, source, substitution, filler.Substitution))
                 {
                     continue;
                 }
@@ -55,7 +55,7 @@ internal static class ConstraintSlotBridgeEmitter
 
                 using(TypeNameEmitter.Substituting(substitution))
                 {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
+                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{OverloadNames.Spelled(slot)}");
                 }
 
                 if(!bridged.Add(signature))
@@ -67,9 +67,15 @@ internal static class ConstraintSlotBridgeEmitter
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 writer.WriteLine(
-                    $"{signature} => {reference}this.{IdentifierSpelling.Of(source.Name)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)});");
+                    $"{signature} => {reference}this.{OverloadNames.Spelled(source)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)});");
             }
         }
+    }
+
+    public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        var renaming = SlotSignatures.Closing(slot, source, substitution);
+        return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming);
     }
 
     private static bool SameConstraints(Method slot, Method answer, TypeSubstitution renaming, TypeSubstitution inherited)

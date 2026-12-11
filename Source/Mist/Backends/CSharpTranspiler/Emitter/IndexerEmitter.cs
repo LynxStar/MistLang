@@ -25,6 +25,11 @@ internal static class IndexerEmitter
         var type = TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
 
+        if(OverloadNames.Marker(indexer) is { } marker)
+        {
+            parameters = $"{OverloadNames.MarkerParameter(marker)}, {parameters}";
+        }
+
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{type} this[{parameters}]");
         using(writer.Block())

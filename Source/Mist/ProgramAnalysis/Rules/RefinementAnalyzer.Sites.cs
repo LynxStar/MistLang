@@ -18,28 +18,28 @@ internal sealed partial class RefinementAnalyzer
         // Every site judged by Judge must participate here; nested bodies own independent entry facts.
         private bool NeedsFacts(FlowGraph graph)
         {
-            return graph.Blocks.SelectMany(block => block.Steps).Any(step => (step.Node is Expression met && sites.TargetOf(met) is { } target && SlotIdentity.Owes(met, target)) || step.Node switch
+            return graph.Blocks.SelectMany(block => block.Steps).Any(step => (step.Node is Expression met && sites.TargetOf(met) is { } target && SlotIdentity.OwesThroughOperands(met, target)) || step.Node switch
             {
                 ForEachStatement loop => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 TupleDeconstructionStatement deconstruction => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
                 LocalDeclarationStatement { Local: SlotCapture } => true,
-                LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.Owes(declaration.Initializer, declaration.Local.Type)
+                LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
-                AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.Owes(assignment.Value, assignment.Target.Type)
+                AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
                     || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
                     || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target)),
                 SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.Owes(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target))),
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target))),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
-                ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.Owes(returned.Value, returned.TargetType),
+                ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
                 InvocationExpression call => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
                     || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i))).Any() == true,
                 NewExpression creation => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
                 ObjectInitializerAssignment entry => Refined(entry.TargetType) || Targets(entry.AddParameterTypes)
-                    || SlotIdentity.Owes(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
-                CastExpression cast => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.Owes(cast.Operand, cast.ParameterType ?? cast.TargetType),
+                    || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
+                CastExpression cast => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
                 FunctionReferenceExpression { Type: IFunctionType function } reference => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i))).Any(),
                 _ => false,
@@ -159,7 +159,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool Owed(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types)
         {
-            return types is not null && arguments.Any(argument => types.Any(type => SlotIdentity.Owes(argument, type)));
+            return types is not null && arguments.Any(argument => types.Any(type => SlotIdentity.OwesThroughOperands(argument, type)));
         }
 
         private static bool Targets(IReadOnlyList<IMistType>? types)

@@ -81,6 +81,35 @@ public sealed class ReceiverOwnSlotDecisionTests
     }
 
     [Fact]
+    public void AMethodGroupTakingTheReceiversOwnSlotDoesNotFitAFunctionTypeOverACapturesRefinement()
+    {
+        var written = slots.Capture(new LocalVariable("m", slots.Int));
+        var own = slots.Capture(new LocalVariable("u", slots.Int));
+        var state = FactState.Empty with { Bindings = Bindings.Empty.Set(written, m).Set(own, m) };
+
+        var unproven = SlotIdentity.Judge(state, slots.ArrayOf(written.Value), slots.ArrayOf(own.Value), through: null, reading, meeting: new SlotMeeting([own]));
+
+        Assert.Equal(("m", "u"), (unproven?.Left, unproven?.Right));
+    }
+
+    [Fact]
+    public void AMethodGroupTakingTheReceiversOwnSlotFitsAFunctionTypeWhoseSlotAdmitsOnlyThatValue()
+    {
+        var written = slots.Capture(new LocalVariable("m", slots.Int));
+        var own = slots.Capture(new LocalVariable("u", slots.Int));
+        var state = FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(written, m).Set(own, m),
+            Kept = ImmutableDictionary<SlotCapture, IntegralSet>.Empty.SetItem(written, new IntegralSet([new IntegralInterval(16, 16)])),
+        };
+        state = state with { Bag = state.Bag.Add(new Fact(new Term(m).Subtract(new Term(16)), Relation.Equal)) };
+
+        Assert.Null(SlotIdentity.Judge(state, slots.ArrayOf(written.Value), slots.ArrayOf(own.Value), through: null, reading, meeting: new SlotMeeting([own])));
+        Assert.Null(SlotIdentity.Judge(state, slots.ArrayOf(slots.Literal(16)), slots.ArrayOf(own.Value), through: null, reading, meeting: new SlotMeeting([own])));
+        Assert.NotNull(SlotIdentity.Judge(state, slots.ArrayOf(slots.Literal(15)), slots.ArrayOf(own.Value), through: null, reading, meeting: new SlotMeeting([own])));
+    }
+
+    [Fact]
     public void AReceiverReachedByOptionalChainingMeetsItsOwnSlotAsAPlainReceiverDoes()
     {
         var known = HandBuiltRefinements.Local(Optional(slots.Closed(ring, first.Value)), "u");

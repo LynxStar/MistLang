@@ -229,6 +229,43 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void ADerivedStructEntersAValueRoutedAncestorAtAnotherClosingByItsOperatorAndThenReclosesToTheTargetsCarriers()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var fixedSub = HandBuiltModel.Struct("Fixed");
+        fixedSub.BaseType = slots.Closed(tag, slots.Literal(5));
+        var nine = slots.Closed(tag, slots.Literal(9));
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([], []))
+            {
+                var reclosed = SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), nine);
+                Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, reclosed?.Ancestor?.FullyQualifiedName);
+                Assert.Equal(nine.FullyQualifiedName, reclosed?.Target.FullyQualifiedName);
+                Assert.Null(reclosed?.Slicer);
+                Assert.EndsWith($")).{SlotAnchors.Reencode}<Const_9>()", SlotBases.Entering(reclosed!).Closing);
+
+                var literal = SlotBases.Converting(fixedSub, nine);
+                Assert.Equal(slots.Closed(tag, slots.Literal(5)).FullyQualifiedName, literal?.Ancestor?.FullyQualifiedName);
+
+                var same = SlotBases.Converting(slots.Closed(sub, slots.Literal(9)), nine);
+                Assert.Equal(nine.FullyQualifiedName, same?.Ancestor?.FullyQualifiedName);
+                Assert.DoesNotContain(SlotAnchors.Reencode, SlotBases.Entering(same!).Closing, StringComparison.Ordinal);
+
+                Assert.Null(SlotBases.Converting(slots.Closed(tag, slots.Literal(4)), nine));
+                Assert.Null(SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), slots.Closed(sub, slots.Literal(9))));
+            }
+        }
+
+        using(SlotBases.Enter([], []))
+        {
+            Assert.Null(SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), nine));
+        }
+    }
+
+    [Fact]
     public void ATupleElementEnteringAnAncestorsClosingOfUnknownTakesTheElementsOwnSlot()
     {
         var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);

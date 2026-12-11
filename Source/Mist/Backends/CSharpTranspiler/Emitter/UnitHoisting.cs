@@ -337,10 +337,10 @@ internal static class UnitHoisting
 
             starts[operands.Count] = Steps.Count;
 
-            var bindsArguments = last > 0 && call is not null && BodyEmitter.BindsCallOperands(call);
+            var readsSlots = last > 0 && call is not null && BodyEmitter.ReadsSlotsFromOperands(call);
             for(var i = last - 1; i >= 0; i--)
             {
-                var preserveRead = bindsArguments || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
+                var preserveRead = readsSlots || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
                 Steps.InsertRange(starts[i + 1], Spills(operands[i], captureLocal: preserveRead));
             }
 

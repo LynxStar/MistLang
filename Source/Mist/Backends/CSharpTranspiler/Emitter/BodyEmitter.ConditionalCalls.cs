@@ -27,6 +27,8 @@ internal static partial class BodyEmitter
     internal static void EmitConditionalBranch(
         InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics, string? lead = null, IMistType? slot = null)
     {
+        var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
+        using var hoisted = EmitHoisted(receiver, writer, diagnostics);
         var (present, test) = PresentCall(call, diagnostics);
         writer.WriteLine($"if ({test})");
         using(writer.Block())

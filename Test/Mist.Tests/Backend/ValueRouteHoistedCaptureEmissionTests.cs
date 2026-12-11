@@ -102,14 +102,19 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void APromotedConditionalUnitCallEvaluatesItsCaptureOnceInsideTheGuard(bool inTuple)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void APromotedConditionalUnitCallEvaluatesItsCaptureOnceInsideTheGuard(bool inTuple, bool computedReceiver)
     {
         var built = slots.Refinements.Built;
         var service = HandBuiltModel.Class("Svc");
         var touch = new Method("Touch", nothing, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = service, Scope = service.Scope };
-        var receiver = HandBuiltRefinements.Local(built.Interner.GetOrCreateUnionType([service, nothing]), "o");
+        var optional = built.Interner.GetOrCreateUnionType([service, nothing]);
+        var receiver = computedReceiver
+            ? (Expression)Call(Static("Find", optional, new Parameter("ignored", nothing)), [], [Call(Static("Mark", nothing), [], [], [])], [nothing])
+            : HandBuiltRefinements.Local(optional, "o");
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Touch", nothing, [closing], isConditional: true);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [], nothing, touch, []) { Captures = [capture] };
         built.Model.TaskDrops.RecordDrop(touch);
@@ -123,9 +128,12 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
                     HandBuiltModel.Node(), [call, HandBuiltModel.Literal(slots.Int, 1L)], [], built.Interner.GetOrCreateTupleType([nothing, slots.Int]))))
             : Statements(HandBuiltRefinements.Evaluate(Call(Static("Use", nothing, new Parameter("v", nothing)), [], [call], [nothing])));
 
+        string[] receiverPrefix = computedReceiver ? ["Mark();"] : [];
+        var receiverValue = computedReceiver ? "Find(Standard.Void.Instance)" : "o";
         Assert.Equal(
             [
-                "if (o is { } __e1)",
+                .. receiverPrefix,
+                $"if ({receiverValue} is {{ }} __e1)",
                 "{",
                 "_ = p.Count;",
                 "await __e1.Touch<Probe.Ring>();",

@@ -1067,13 +1067,13 @@ public sealed class ValueRouteEmissionTests
         var tag = HandBuiltRefinements.Local(slots.Int, "tag");
 
         Assert.Equal(
-            "((Pick(), Say(), (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
+            "(Pick() switch { var __e1 => (Say() switch { var __e2 => ((new int[n]) switch { var __e3 => __e1.Len(__e3.Length, __e2, __e3) }) }) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [Call(say, [], [], []), plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "((Pick(), tag, (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
+            "(Pick() switch { var __e1 => (tag switch { var __e2 => ((new int[n]) switch { var __e3 => __e1.Len(__e3.Length, __e2, __e3) }) }) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [tag, plain], [slots.Int, plain.Type])));
         Assert.Equal(
-            "((m, tag, (new int[n])) switch { (var __e1, var __e2, var __e3) => __e1.Len(__e3.Length, __e2, __e3) })",
+            "(m switch { var __e1 => (tag switch { var __e2 => ((new int[n]) switch { var __e3 => __e1.Len(__e3.Length, __e2, __e3) }) }) })",
             Emit(Through(HandBuiltRefinements.Local(meter, "m"), len, [length], [tag, plain], [slots.Int, plain.Type])));
     }
 
@@ -1171,11 +1171,38 @@ public sealed class ValueRouteEmissionTests
         var length = ((ConstructedType)plain.Type).TypeArguments[1];
 
         Assert.Equal(
-            "((Pick(), (new int[n])) switch { (var __e1, var __e2) => Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) })",
+            "(Pick() switch { var __e1 => ((new int[n]) switch { var __e2 => Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) }) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [plain], [plain.Type])));
         Assert.Equal(
             "Probe.MeterExtensions.Len(m, a.Length, a)",
             Emit(Through(HandBuiltRefinements.Local(meter, "m"), len, [length], [HandBuiltRefinements.Local(plain.Type, "a")], [plain.Type])));
+    }
+
+    [Fact]
+    public void AConditionalExtensionHoistsTheReceiversUnitArgumentBeforeTheGuard()
+    {
+        var (block, meter) = MeterBlock();
+        var built = slots.Refinements.Built;
+        var nothing = built.Type("Void");
+        var optional = built.Interner.GetOrCreateUnionType([meter, nothing]);
+        var n = slots.Dependent("N");
+        var fill = new Method("Fill", nothing, [new Parameter("items", slots.ArrayOf(n))], default) { DeclaringBlock = block, Scope = new Scope(null) };
+        fill.TypeParametersList.Add(n);
+        n.DeclaringMethod = fill;
+        block.MethodsList.Add(fill);
+        var array = slots.Create(slots.Capture(new LocalVariable("m", slots.Int)));
+        var length = ((ConstructedType)array.Type).TypeArguments[1];
+        var pick = ValueRouteProbes.Static("Pick", optional, new Parameter("ignored", nothing));
+        var mark = Call(ValueRouteProbes.Static("Mark", nothing), [], [], []);
+        var receiver = Call(pick, [], [mark], [nothing]);
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, fill.Name, nothing, [length], isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [array], nothing, fill, [array.Type]);
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Equal(
+            ["Mark();", "if (Pick(Standard.Void.Instance) is { } __e1)", "{",
+                "var __e2 = __e1;", "var __e3 = (new int[m]);", "Probe.MeterExtensions.Fill(__e2, __e3.Length, __e3);", "}"],
+            Statements(new ExpressionStatement(call)));
     }
 
     [Fact]

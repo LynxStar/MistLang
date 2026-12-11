@@ -19,16 +19,18 @@ internal static partial class BodyEmitter
         return SlotBindings(call).Count > 0;
     }
 
-    private static List<CallBinding> SlotBindings(InvocationExpression invocation)
+    internal static bool ReadsSlotsFromOperands(InvocationExpression call)
     {
-        var bindings = new List<CallBinding>();
+        return SlotCarriers(call).Count > 0;
+    }
 
+    private static List<Expression> SlotCarriers(InvocationExpression invocation)
+    {
+        var carriers = new List<Expression>();
         if(CallTypeArguments(invocation) is not var (typeArguments, parameters, method))
         {
-            return bindings;
+            return carriers;
         }
-
-        var carriers = new List<Expression>();
 
         if(invocation.Receiver is MemberAccessExpression { Receiver: var dispatched and not TypeReferenceExpression } && AbstractDispatch.ReadsReceiver(method, dispatched))
         {
@@ -51,12 +53,19 @@ internal static partial class BodyEmitter
             }
         }
 
+        return carriers;
+    }
+
+    private static List<CallBinding> SlotBindings(InvocationExpression invocation)
+    {
+        var bindings = new List<CallBinding>();
+        var carriers = SlotCarriers(invocation);
         if(carriers.Count == 0)
         {
             return bindings;
         }
 
-        var held = method.Modifiers.IsStatic ? null : (invocation.Receiver as MemberAccessExpression)?.Receiver;
+        var held = invocation.Method is { Modifiers.IsStatic: false } ? (invocation.Receiver as MemberAccessExpression)?.Receiver : null;
 
         var arguments = invocation.Arguments.ToList();
         var last = carriers.Max(carrier => arguments.FindIndex(argument => ReferenceEquals(argument, carrier)));
@@ -172,46 +181,32 @@ internal static partial class BodyEmitter
 
     private static void EmitBoundCall(List<CallBinding> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        // A location carrier is a ref struct and cannot be a tuple element.
-        var sequential = bindings.Count == 1 || bindings.Exists(binding => binding.ByLocation);
-        var precedence = sequential ? SwitchPrecedence + 1 : AssignmentPrecedence;
+        // A tuple cannot hold ref-like operands or location carriers.
         var replacements = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
-        var parts = new List<(string Rendered, string Name)>();
 
         foreach(var binding in bindings)
         {
             var part = binding.Part;
-            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics) : RenderBoundPart(part, precedence, diagnostics);
+            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics) : RenderBoundPart(part, SwitchPrecedence + 1, diagnostics);
             var name = TemporaryName();
             if(binding.ByLocation)
             {
                 var reference = binding.ReadOnly ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {rendered})" : rendered;
                 var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type));
-                parts.Add(($"new {carrier}(ref {reference})", name));
+                rendered = $"new {carrier}(ref {reference})";
                 replacements.Add(part, $"{carrier}.Reference({name})");
             }
             else
             {
-                parts.Add((rendered, name));
                 replacements.Add(part, name);
             }
+
+            writer.Append($"({rendered} switch {{ var {name} => ");
         }
 
         using var bound = new BoundCallScope(replacements);
-        if(sequential)
-        {
-            foreach(var (rendered, name) in parts)
-            {
-                writer.Append($"({rendered} switch {{ var {name} => ");
-            }
-        }
-        else
-        {
-            writer.Append($"(({string.Join(", ", parts.Select(part => part.Rendered))}) switch {{ ({string.Join(", ", parts.Select(part => "var " + part.Name))}) => ");
-        }
-
         emit();
-        writer.Append(string.Concat(Enumerable.Repeat(" })", sequential ? parts.Count : 1)));
+        writer.Append(string.Concat(Enumerable.Repeat(" })", bindings.Count)));
     }
 
     private static string RenderBoundLocation(CallBinding binding, DiagnosticBag diagnostics)

@@ -73,7 +73,8 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(group, groupType, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.StartsWith("((((System.Func<int[], int>)(reader.Read)), (new int[m])) switch", Render(call), StringComparison.Ordinal);
+        Assert.Equal("(((System.Func<int[], int>)(reader.Read)) switch { var __e1 => ((new int[m]) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })",
+            Render(call));
         Assert.Equal("var __e1 = ((System.Func<int[], int>)(reader.Read));\nvar __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
             Statement(new ExpressionStatement(call)));
     }
@@ -102,6 +103,35 @@ public sealed class LaterSlotCallEmissionTests
         var text = Statement(loop);
         Assert.Contains("var __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);\nwhile (true)", text, StringComparison.Ordinal);
         Assert.Contains("var __e2 = (new int[m]);\nUse(__e2.Length, 2, __e2);", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EarlierValueIsReadBeforeALaterUnitCallWithAPlainCarrier(bool valued)
+    {
+        var nothing = slots.Refinements.Built.Type("Void");
+        var prior = HandBuiltRefinements.Local(slots.Int, "prior");
+        var (call, slot) = LaterCall(prior, slots.Int, slots.Int,
+            wrapCarrier: carrier => HandBuiltRefinements.Local(carrier.Type, "array"), trailing: StaticCall("Change", nothing));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued));
+
+        Assert.Equal("int __e1 = prior;\nint[] __e2 = array;\nChange();\n"
+            + (valued ? "int result = " : "") + "Use(__e2.Length, __e1, __e2, Standard.Void.Instance);", text);
+    }
+
+    [Fact]
+    public void EarlierSpanValueIsBoundInItsOwnSwitch()
+    {
+        var definition = new StructType("Span<>", "System", new Scope(null), null, null!);
+        definition.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(null), null));
+        var span = slots.Closed(definition, slots.Int);
+        var (call, slot) = LaterCall(HandBuiltRefinements.Local(span, "buffer"), span, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.Equal("(buffer switch { var __e1 => ((new int[m]) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })", Render(call));
     }
 
     [Theory]
@@ -180,20 +210,27 @@ public sealed class LaterSlotCallEmissionTests
     }
 
     private (InvocationExpression Call, TypeParameter Slot) LaterCall(
-        Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default, Func<Expression, Expression>? wrapCarrier = null)
+        Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default,
+        Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null)
     {
         var n = slots.Dependent("N");
-        var method = new Method("Use", result, [new Parameter("first", target, firstModifier), new Parameter("array", slots.ArrayOf(n))],
-            new MemberModifiers { IsStatic = true })
-        { Scope = new Scope(null) };
+        var parameters = new List<Parameter> { new("first", target, firstModifier), new("array", slots.ArrayOf(n)) };
+        if(trailing is not null)
+        {
+            parameters.Add(new Parameter("trailing", trailing.Type));
+        }
+
+        var method = new Method("Use", result, parameters, new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
         method.TypeParametersList.Add(n);
         n.DeclaringMethod = method;
         var capture = slots.Capture(new LocalVariable("m", slots.Int));
         var array = slots.Create(capture);
         var carrier = wrapCarrier?.Invoke(array) ?? array;
         var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), method, [capture.Value]);
+        var arguments = trailing is null ? new[] { first, carrier } : [first, carrier, trailing];
+        var parameterTypes = trailing is null ? new[] { target, carrier.Type } : [target, carrier.Type, trailing.Type];
 
-        return (new InvocationExpression(HandBuiltModel.Node(), receiver, [first, carrier], result, method, [target, carrier.Type]), n);
+        return (new InvocationExpression(HandBuiltModel.Node(), receiver, arguments, result, method, parameterTypes), n);
     }
 
     private static string Render(Expression expression)

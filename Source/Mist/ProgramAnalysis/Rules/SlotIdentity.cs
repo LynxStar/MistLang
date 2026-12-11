@@ -28,6 +28,8 @@ internal sealed record UnprovenSlot(IMistType Source, IMistType Target, string L
     public IReadOnlyList<ConstructedType> Closings { get; init; } = [];
 
     public string? Suggestion { get; init; }
+
+    public NestedHolding? Holding { get; init; }
 }
 
 /// <summary>
@@ -185,11 +187,46 @@ internal static partial class SlotIdentity
                     Spelled(state, fitting.Held), Spelled(state, constituent),
                     Shown(state, pair.Argument, pair.Parameter, via),
                     meeting.ReceiverSlot(pair.Slot) is { } own ? RefinementFindings.Display(SlotReads.Read(meeting.Receiver!, own)) : Shown(state, pair.Slot, pair.Parameter, null),
-                    proof, refinement);
+                    proof, refinement)
+                {
+                    Holding = Holding(pair, meeting, closing),
+                };
             }
         }
 
         return null;
+    }
+
+    private static NestedHolding? Holding(Pair pair, SlotMeeting meeting, ConstructedType closing)
+    {
+        if(!pair.Nested || pair.Parameter.DeclaringType is not { } element)
+        {
+            return null;
+        }
+
+        var container = OwnedTypeArguments.IsArray(closing.Definition) ? null : TypeDisplay.Mist(closing.Definition);
+
+        return (CallsOwn(meeting, pair.Argument), CallsOwn(meeting, pair.Slot)) switch
+        {
+            ({ } own, null) when WrittenRefinement(meeting, pair.Slot) is { } written => new NestedHolding(own, Returned: true, TypeDisplay.Mist(element), written, container),
+            (null, { } own) when WrittenRefinement(meeting, pair.Argument) is { } written => new NestedHolding(own, Returned: false, TypeDisplay.Mist(element), written, container),
+            _ => null,
+        };
+    }
+
+    private static SlotCapture? CallsOwn(SlotMeeting meeting, IMistType slot)
+    {
+        return slot is CapturedValue captured && meeting.Values.Contains(captured.Capture) ? captured.Capture : null;
+    }
+
+    private static string? WrittenRefinement(SlotMeeting meeting, IMistType slot)
+    {
+        return slot switch
+        {
+            RefinementArgument => TypeDisplay.Mist(slot),
+            CapturedValue captured when !meeting.IsExact(slot) && SlotReads.Written(captured.Capture.Initializer) is LocalReferenceExpression read => TypeDisplay.Mist(read.Type),
+            _ => null,
+        };
     }
 
     public static bool Compares(IMistType source, IMistType tested)

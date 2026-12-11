@@ -195,12 +195,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ClosingNotProven = new(
         DiagnosticNumber.Mint("MIST0626"),
         Title: "Closing not proven",
-        Template: "'{source}' is not proven to be '{target}': '{left}' and '{right}' are not proven identical{case}.",
-        Description: "The value's type and the type it meets differ only in the values of dependent slots, and nothing on this path proves the two values identical. Close both types with the same value, or declare the variable with the type that admits every value of the slot.",
+        Template: "'{source}' is not proven to be '{target}': '{left}' and '{right}' are not proven identical{case}{holding}.",
+        Description: "The value's type and the type it meets differ only in the values of dependent slots, and nothing on this path proves the two values identical. A slot nested in an array's element or a type argument must match exactly, because the container is shared, so a call's own value, which is exactly the value its dependent parameter had at the call, never fits a slot written with a name that stands for every value of its refinement. Close both types with the same value, or declare the variable with the type that admits every value of the slot; where a call's result meets a written type, declare the variable with 'var'.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("right", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("right", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name), new Slot("holding", SlotKind.Optional, SlotKind.Name)]);
 
     public static readonly MistDiagnostic ClosingRefinementNotProven = new(
         DiagnosticNumber.Mint("MIST0627"),

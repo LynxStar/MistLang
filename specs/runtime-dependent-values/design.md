@@ -1879,7 +1879,15 @@ New, numbered from MIST0486 in the order they land. Main had also issued MIST048
 so merging it re-minted `ClosingNotProven` as MIST0626:
 
 - `ClosingNotProven`, Stage 5: "'{source}' is not proven to be '{target}':
-  '{left}' and '{right}' are not proven identical{case}."
+  '{left}' and '{right}' are not proven identical{case}{holding}." `{holding}`
+  is present only where a slot nested in an array's element or a type argument
+  meets a call's own value on one side and a name written for its refinement
+  on the other, as `Cell<x>[] a = Mk.Many<x>();` does, so the two sides spell
+  the slot alike. It says what each holds (exactly the value `x` had at the
+  call; any value in `Range`), that a nested slot must match exactly because
+  the container is shared (Requirement 2.5), and the fix: `var` for a call's
+  result, or for an argument an array a call closed with the same value
+  produced.
 - `SlotValueOutsideBody`, Stage 4: "A type written here cannot name the value
   '{name}'. Declare a dependent parameter and pass '{name}' between angle
   brackets."

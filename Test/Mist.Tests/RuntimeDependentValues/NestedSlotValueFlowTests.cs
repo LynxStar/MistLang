@@ -97,6 +97,46 @@ public sealed class NestedSlotValueFlowTests
     }
 
     [Fact]
+    public void ACallsOwnValueMeetingANameWrittenForItsRefinementSaysWhatEachSideHolds()
+    {
+        var returned = slots.Capture(m, slots.Int);
+        var make = new Method("Make", Rings(capacity), [], new MemberModifiers { IsStatic = true });
+        var made = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [returned.Value]), [], Rings(returned.Value), make, [])
+        {
+            Captures = [returned],
+        };
+        var written = slots.Capture(n, slots.Int);
+
+        Refused(
+            Analyze(HandBuiltSlots.Declare(new LocalVariable("made", Rings(written.Value)), made, written)),
+            "'List<Ring<m>>' is not proven to be 'List<Ring<n>>': 'm' and 'n' are not proven identical: the result of 'Make<m>()' holds 'Ring's of exactly the value 'm' "
+            + "had at the call, while 'List<Ring<n>>' as written holds 'Ring's of any value in 'Range', and a slot nested in a type argument must match exactly "
+            + "because the 'List' is shared. Declare the local with 'var' to keep the call's own type.");
+
+        ExpressionStatement run(Expression rings)
+        {
+            var taking = slots.Capture(m, slots.Int);
+            var taken = slots.Closed(list, slots.Closed(ring, taking.Value));
+            var method = new Method("Run", Void, [new Parameter("rings", taken)], new MemberModifiers { IsStatic = true });
+            var callee = new MethodReferenceExpression(HandBuiltModel.Node(), method, [taking.Value]);
+            return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [rings], Void, method, [taken]) { Captures = [taking] });
+        }
+
+        var (rings, declared) = RingsOf(n);
+        var literal = new LocalVariable("fifteen", Rings(slots.Literal(15)));
+
+        Refused(
+            Analyze(declared, run(HandBuiltRefinements.Read(rings))),
+            "'List<Ring<n>>' is not proven to be 'List<Ring<m>>': 'n' and 'm' are not proven identical: 'Run<m>(rings)' takes 'Ring's of exactly the value 'm' had "
+            + "at the call, while 'List<Ring<n>>' as written holds 'Ring's of any value in 'Range', and a slot nested in a type argument must match exactly because "
+            + "the 'List' is shared. Pass a 'List' that a call closed with 'm' produced, directly or through a local declared with 'var'.");
+        var fifteen = Assert.Single(Analyze(new LocalDeclarationStatement(literal, HandBuiltRefinements.Local(literal.Type, "made")), run(HandBuiltRefinements.Read(literal)))).Message;
+
+        Assert.StartsWith("'List<Ring<15>>' is not proven to be 'List<Ring<m>>': '15' and 'm' are not proven identical (fails when m <= 14", fifteen, StringComparison.Ordinal);
+        Assert.DoesNotContain("holds", fifteen, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ACreationsOwnCaptureNestedInAConstructorArgumentIsMetByItsValue()
     {
         var constructor = new Constructor("Ring", ring, [new Parameter("rings", Rings(capacity))], new MemberModifiers());

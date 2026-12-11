@@ -86,10 +86,26 @@ internal sealed partial class RefinementAnalyzer
                     return;
             }
 
+            var (source, target) = (DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target));
+
+            if(unproven.Refinement is { } refinement)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ClosingRefinementNotProven, at, about, source, target, new NameValue(unproven.Left), new NameValue(refinement), RefinementFindings.Case(unproven.Proof));
+                return;
+            }
+
             context.Report(
-                unproven.Refinement is null ? ProgramAnalysisDiagnostics.ClosingNotProven : ProgramAnalysisDiagnostics.ClosingRefinementNotProven, at, about,
-                DiagnosticSnapshot.Type(unproven.Source), DiagnosticSnapshot.Type(unproven.Target),
-                new NameValue(unproven.Left), new NameValue(unproven.Refinement ?? unproven.Right), RefinementFindings.Case(unproven.Proof));
+                ProgramAnalysisDiagnostics.ClosingNotProven, at, about, source, target, new NameValue(unproven.Left), new NameValue(unproven.Right), RefinementFindings.Case(unproven.Proof),
+                Held(unproven, about, unproven.Holding?.Returned == true ? target : source));
+        }
+
+        private OptionalValue Held(UnprovenSlot unproven, IReadOnlyList<Expression> about, TypeValue written)
+        {
+            return unproven.Holding is { } holding && sites.CallOf(holding.Own) is { } call && about is [var value]
+                && (holding.Returned ? ReferenceEquals(SlotReads.Written(value), call) : call.Arguments.Any(argument => ReferenceEquals(argument, value)))
+                ? holding.Explain(call, written.Spelling)
+                : NestedHolding.Absent;
         }
 
         private static IEnumerable<(IMistType Element, LocalVariable Target)> Deconstructed(TupleDeconstructionStatement deconstruction)

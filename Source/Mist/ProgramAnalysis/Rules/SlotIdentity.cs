@@ -113,7 +113,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 /// stand for one value and are met by equality. A pair nested in a type argument, and every pair of an
 /// <see cref="SlotMeeting.Alike"/> site, is met by refinement equality, since a type argument never
 /// widens. Without a value the source slot is only what its type admits; without a reading there are no
-/// facts and only the same slot argument fits. A slot the target leaves <c>unknown</c> owes nothing.
+/// facts and only the same slot argument fits. A slot the target leaves <c>unknown</c> owes nothing, unless it
+/// is nested or the site is alike, where it is the slot's whole domain and fits only the whole domain.
 /// </summary>
 internal static partial class SlotIdentity
 {
@@ -419,7 +420,8 @@ internal static partial class SlotIdentity
         return argument switch
         {
             CapturedValue captured => captured.Domain,
-            UnknownValueType unknown => unknown.Domain,
+            RefinementArgument refined => refined.Domain,
+            UnknownValueType unknown => parameter.Domain ?? unknown.Domain,
             _ => parameter.Domain ?? argument,
         };
     }
@@ -455,7 +457,7 @@ internal static partial class SlotIdentity
 
     private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, bool Nested = false);
 
-    private static IEnumerable<Pair> Pairs(ConstructedType source, ConstructedType target, SlotMeeting? meeting = null, ConstructedType? open = null)
+    private static IEnumerable<Pair> Pairs(ConstructedType source, ConstructedType target, SlotMeeting? meeting = null, ConstructedType? open = null, bool nested = false)
     {
         for(var i = 0; i < source.TypeArguments.Count && i < target.TypeArguments.Count; i++)
         {
@@ -469,12 +471,13 @@ internal static partial class SlotIdentity
             }
 
             var whole = slot is UnknownType or (UnknownValueType and not RefinementArgument);
+            var both = nested || meeting is { Alike: true };
 
             if(own || ConversionClassifier.OwesProof(argument, slot, target.Definition, i)
-                || (meeting is { Alike: true } && whole && target.Definition is IHasTypeParameters { TypeParametersList: var declared }
+                || (both && whole && target.Definition is IHasTypeParameters { TypeParametersList: var declared }
                     && declared.Exists(parameter => parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal == i)))
             {
-                if(meeting is { Alike: true } || !whole)
+                if(both || !whole)
                 {
                     var ordinal = i;
                     yield return new Pair(
@@ -486,9 +489,9 @@ internal static partial class SlotIdentity
             else if(SlotReads.Plain(argument) is ConstructedType inner && SlotReads.Plain(slot) is ConstructedType outer
                 && SlotReads.Closing(inner, outer.Definition) is { } reaching && reaching.TypeArguments.Count == outer.TypeArguments.Count)
             {
-                foreach(var nested in Pairs(reaching, outer, meeting))
+                foreach(var deeper in Pairs(reaching, outer, meeting, nested: true))
                 {
-                    yield return nested with { Nested = true };
+                    yield return deeper with { Nested = true };
                 }
             }
         }
@@ -519,6 +522,7 @@ internal static partial class SlotIdentity
             LiftedType lifted => lifted.Name,
             ParameterValue held => held.Parameter.Name,
             UnknownType or UnknownValueType when through is not null => RefinementFindings.Display(SlotReads.Read(through, parameter)),
+            UnknownValueType and not RefinementArgument => "unknown",
             _ => TypeDisplay.Mist(slot),
         };
     }

@@ -3,7 +3,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -76,6 +78,20 @@ public sealed class TestedRefinementHandoffTests
         Assert.Equal(Values((7, 7)), Handed(capture,
             new LocalDeclarationStatement(seven, slots.Refinements.Literal(7L)),
             HandBuiltRefinements.Evaluate(test)));
+    }
+
+    [Fact]
+    public void AFieldReadThroughAStructLocalHandsTheCaptureItOwnsTheRefinement()
+    {
+        var holder = HandBuiltModel.Struct("Holder");
+        var capture = slots.Capture(n, slots.Int);
+        var field = new Field("f", slots.Closed(ring, capture.Value), OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = holder };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "r"), "f", field.Type, member: new FieldResult(field, holder, []))
+        {
+            Captures = [capture],
+        };
+
+        Assert.Equal(Values((11, 29)), Handed(capture, HandBuiltRefinements.Evaluate(read)));
     }
 
     private (IsPatternExpression Test, SlotCapture Capture) Test(LocalVariable name)

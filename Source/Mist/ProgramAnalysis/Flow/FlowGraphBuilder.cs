@@ -443,7 +443,7 @@ internal sealed partial class FlowGraphBuilder
         switch(expression)
         {
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
-                current = Expression(access.Receiver, current, isStorageReceiver: true);
+                current = Expression(access.Receiver, Captured(access, current), isStorageReceiver: true);
                 break;
 
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }

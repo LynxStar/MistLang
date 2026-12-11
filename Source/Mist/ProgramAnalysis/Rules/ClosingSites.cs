@@ -18,7 +18,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
 /// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
 /// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
-/// except one written inside a type the call states.
+/// except one written inside a type the call states, and which call each of a call's own belongs to (<see cref="CallOf"/>).
 /// </summary>
 internal sealed class ClosingSites
 {
@@ -28,6 +28,7 @@ internal sealed class ClosingSites
     private readonly Dictionary<SlotCapture, IReadOnlyDictionary<TypeParameter, IMistType>> closings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, InvocationExpression> calls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, Storm.Runtime.SyntaxNode> at = new(ReferenceEqualityComparer.Instance);
 
     public IReadOnlySet<SlotCapture> Values => values;
@@ -78,12 +79,22 @@ internal sealed class ClosingSites
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
                     var owned = SlotCapture.Of(node);
-                    sites.values.UnionWith(owned.Except(SlotMeeting.Inside(owned, node switch
+                    var held = owned.Except(SlotMeeting.Inside(owned, node switch
                     {
                         InvocationExpression call => Stated(call),
                         FunctionReferenceExpression reference => reference.TypeArguments,
                         _ => null,
-                    })));
+                    })).ToList();
+                    sites.values.UnionWith(held);
+
+                    if(node is InvocationExpression invocation)
+                    {
+                        foreach(var capture in held)
+                        {
+                            sites.calls[capture] = invocation;
+                        }
+                    }
+
                     break;
             }
 
@@ -136,6 +147,11 @@ internal sealed class ClosingSites
     public static IReadOnlyList<IMistType>? Stated(NewExpression creation)
     {
         return (SlotReads.Plain(creation.Type) as ConstructedType)?.TypeArguments;
+    }
+
+    public InvocationExpression? CallOf(SlotCapture capture)
+    {
+        return calls.GetValueOrDefault(capture);
     }
 
     public IReadOnlyDictionary<TypeParameter, IMistType>? ClosingOf(SlotCapture capture)

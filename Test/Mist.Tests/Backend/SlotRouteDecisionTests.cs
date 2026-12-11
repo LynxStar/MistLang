@@ -130,6 +130,21 @@ public sealed class SlotRouteDecisionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ACreationRoutesClosingsHoldingUnknownInItsEnclosingType(bool unknown)
+    {
+        var shape = HandBuiltSlots.Generic(new AbstractType("IShape<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var host = HandBuiltModel.Class("Host<>");
+        host.TypeParametersList.Add(new TypeParameter("T", 0, host.Scope, host));
+        var nested = new ClassType("Nested", "Probe", host.Scope, host, declarationNode: null);
+        var enclosing = slots.Closed(host, slots.Closed(shape, unknown ? UnknownType.Instance : slots.Literal(4)));
+        var type = new ConstructedType(nested, [], enclosing);
+
+        Assert.Equal(unknown ? shape.TypeParametersList : [], SlotRoutes.Unspelled(new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ACreationNamingATupleRoutesItsClosingOnlyWhenTheSlotHoldsUnknown(bool unknown)
     {
         var closing = slots.Closed(ring, unknown ? UnknownType.Instance : slots.Literal(4));

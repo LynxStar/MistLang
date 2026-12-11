@@ -94,6 +94,11 @@ internal sealed partial class SlotRoutes
             case ConstructedType constructed:
                 var nested = constructed.TypeArguments.SelectMany(Holding);
 
+                if(constructed.Enclosing is { } enclosing)
+                {
+                    nested = nested.Concat(Holding(enclosing));
+                }
+
                 return constructed is { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters declared } && constructed.TypeArguments.Any(HoldsUnknown)
                     ? nested.Concat(declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
                     : nested;

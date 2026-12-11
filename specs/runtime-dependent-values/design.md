@@ -2044,6 +2044,42 @@ closing fits by refinement above).
 | `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 
+### Identity by value: a union of two closings of one type
+
+A carrier groups constituents when they close the same declaration and
+their C# representations coincide after removing value-routed slots. An
+entry stores the value once and has one storage tag, one set of accessors
+and one entry conversion. The value itself carries its slots. Closings
+with different C# carriers, including struct closings with different
+anchors, keep their own entries.
+
+The representation key records the full declaration name and the structure
+of its arguments, including nested tuples, functions and type arguments. Its
+delimiters distinguish a name from adjacent names and from enclosing type
+constructors. The usual entry name is retained where unique. Colliding
+names first qualify the declarations by namespace, then use an escaped
+structural key where qualification still leaves a collision. Separate
+declarations have separate entries and tests.
+
+| Site | Lowering |
+|---|---|
+| Conversion into a union | The binder's constituent selects the storage entry. The value enters that constituent before the carrier wraps it, including via a factory where C# requires one. A shared entry accepts a value from any of its closings without recording which closing admitted it. |
+| `is` and a pattern binding | Read the entry's narrowing accessor, then apply Requirement 9 to the payload. Where the test passes, the binding has the tested closing. |
+| `is not` | Negate the whole test, including the slot predicates. |
+| `as` | Read the same accessor and apply the same test, yielding the tested closing or absence. |
+| Switch arm | Test the entry as a property pattern and apply the slot predicates before the arm's guard. The original scrutinee is evaluated once. |
+| Assignment between unions | Widen by mapping each source entry to its destination entry. The payload keeps its slot values through the move. |
+| Union nested in another type | The enclosing type contains the union carrier. Entry conversions and tests use that carrier when a value is stored or read. |
+| Drop, clone and owned copy | Dispatch once per storage entry, using the payload representation used by that entry. |
+
+A carrier that holds function types distinguished by purity keeps the
+admitting function type in its tag. The owner's December 11 ruling was
+“Pure by tag”. A pure test accepts an entry whose type converts to the
+tested pure type. An impure test can also accept a pure entry when the
+binder admits that conversion under the function type rules, including
+parameter and return positions through nested functions. Union widening
+preserves the admission tag.
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until
@@ -2086,7 +2122,6 @@ cannot be answered:
   type and a nested type were retired from it by item 7 of *Identity by
   value*.
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
-- A union that holds two closings of one value-routed type, MIST0501.
 
 Merging main's ownership v3 (MIST-2239) added MIST0628, a conversion of a
 value-routed type that borrows a `linear` or `affine` struct by location. It is

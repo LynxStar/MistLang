@@ -47,7 +47,11 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
             return null;
         }
 
-        var read = new MemberAccessExpression(argument.Node, argument, slot.Name, type, member: new TypeResult(slot));
+        var held = Ancestry.Unwrap(argument.Type);
+        var path = ((held as ConstructedType)?.Definition ?? held) is MistType own && closing.Definition is MemberType ancestor && !ReferenceEquals(own, ancestor)
+            ? Ancestry.PathTo(own, ancestor)
+            : null;
+        var read = new MemberAccessExpression(argument.Node, argument, slot.Name, type, member: new TypeResult(slot, path));
         var spelled = $"{SlotValueBinder.Written(Spanning(argument), "argument")}.{slot.Name}";
 
         if(SlotValueBinder.Capture(read, parameter, spelled, interner) is not { } capture)

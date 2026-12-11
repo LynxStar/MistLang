@@ -90,6 +90,19 @@ public sealed class ProgramModelBuilder
         // needs the alias's target already in place when the signature is resolved.
         context.Resolver.AliasCompleter = typeAliasBuilder.Build;
 
+        var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
+        var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();
+
+        void completeDomain(TypeParameter parameter)
+        {
+            if(pendingDomains.Remove(parameter))
+            {
+                context.Domains.Resolve(parameter, DeclarationOf(parameter.DeclaringType));
+            }
+        }
+
+        context.Resolver.DomainCompleter = completeDomain;
+
         foreach(var typeDef in sourceTypes)
         {
             if(typeDef is TypeAlias typeAliasDef)
@@ -98,13 +111,14 @@ public sealed class ProgramModelBuilder
             }
         }
 
-        // Type-level parameters were created in Phase 1, before Standard existed to resolve a
-        // domain against, so theirs is filled in here instead. After the aliases above, because a
-        // dependent parameter may name a refinement alias as its domain; before the signatures
-        // below, because resolving one can ask what a length's domain is.
-        foreach(var typeDef in sourceTypes.OfType<IHasTypeParameters>())
+        // A domain can name an alias and an alias body can need a slot's domain. Take the slot
+        // out of the pending set before resolving it so this dependency cannot re-enter it.
+        foreach(var typeDef in parameterizedTypes)
         {
-            context.Domains.Resolve(typeDef.TypeParametersList, DeclarationOf(typeDef));
+            foreach(var parameter in typeDef.TypeParametersList)
+            {
+                completeDomain(parameter);
+            }
 
             if(typeDef is MemberType memberType)
             {
@@ -115,6 +129,8 @@ public sealed class ProgramModelBuilder
                 TypeParameterDomainResolver.ProjectValues(alias);
             }
         }
+
+        context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
@@ -141,6 +157,7 @@ public sealed class ProgramModelBuilder
         }
 
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        context.Domains.Settle();
 
         foreach(var clone in clones)
         {
@@ -213,7 +230,7 @@ public sealed class ProgramModelBuilder
     /// The syntax a type was declared by, for a diagnostic that has a type in hand and needs a
     /// place to point. Null for a type with no Mist declaration, which is every ambient one.
     /// </summary>
-    private static Storm.Runtime.SyntaxNode? DeclarationOf(IHasTypeParameters type)
+    private static Storm.Runtime.SyntaxNode? DeclarationOf(MistType? type)
     {
         return type switch
         {

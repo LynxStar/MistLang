@@ -120,6 +120,14 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter:
+                foreach(var capture in UncarriedReads(getter))
+                {
+                    yield return capture;
+                }
+
+                break;
+
             case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held when HeldOwner(held) is { } holderOwner:
                 foreach(var capture in ReadTwice(WrittenClosing(holderOwner, heldThrough)))
                 {

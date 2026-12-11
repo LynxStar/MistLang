@@ -32,7 +32,7 @@ internal static class StaticHolderEmitter
         using var building = StaticHolders.Building(type);
         using var within = BodyEmitter.Within(type);
         using var construction = ConstructorWitnesses.NativeScope();
-        var hosted = new List<StatementHost.Hosted>();
+        var hosted = new List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)>();
 
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine($"public sealed class {StaticHolders.Holder}");
@@ -51,11 +51,13 @@ internal static class StaticHolderEmitter
 
             foreach(var field in held)
             {
+                using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, field));
                 EmitField(field, inReadonlyType, writer, diagnostics);
             }
 
             foreach(var property in heldProperties)
             {
+                using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, property));
                 writer.WriteBlankLine();
                 EmitProperty(property, writer, diagnostics);
             }
@@ -82,12 +84,16 @@ internal static class StaticHolderEmitter
 
                 foreach(var field in held)
                 {
-                    Initialize(IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, hosted, writer, diagnostics);
+                    var path = StaticHolders.InheritedPath(flattened, field);
+                    using var inherited = TypeEmitter.Substituting(path);
+                    Initialize(IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, path, hosted, writer, diagnostics);
                 }
 
                 foreach(var property in heldProperties.Where(property => property.Initializer is not null || property.HasBackingStorage))
                 {
-                    Initialize(BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name), property.Name, property.Initializer, property.Type, hosted, writer, diagnostics);
+                    var path = StaticHolders.InheritedPath(flattened, property);
+                    using var inherited = TypeEmitter.Substituting(path);
+                    Initialize(BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name), property.Name, property.Initializer, property.Type, path, hosted, writer, diagnostics);
                 }
 
                 foreach(var constructor in bodies.Where(constructor => constructor.Body is not null))
@@ -96,7 +102,11 @@ internal static class StaticHolderEmitter
                 }
             }
 
-            StatementHost.EmitMethods(hosted, writer, diagnostics, instance: true);
+            foreach(var (method, path) in hosted)
+            {
+                using var inherited = TypeEmitter.Substituting(path);
+                StatementHost.EmitMethods([method], writer, diagnostics, instance: true);
+            }
         }
 
         var key = StaticHolders.KeyType(slots);
@@ -211,7 +221,8 @@ internal static class StaticHolderEmitter
 
     private static void Initialize(
         string target, string name, ProgramModel.Model.Expressions.Expression? initializer, ProgramModel.Contracts.Types.IMistType type,
-        List<StatementHost.Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<ConstructedType>? path, List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)> hosted,
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(initializer is null)
         {
@@ -227,7 +238,7 @@ internal static class StaticHolderEmitter
 
         if(StatementHost.Emit(initializer, $"__Initialize{name}", type, [], writer, diagnostics) is { } host)
         {
-            hosted.Add(host);
+            hosted.Add((host, path));
         }
 
         writer.Append(";");

@@ -475,6 +475,37 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Contains("object ǀTo_ProbeǀTagǀ1 { get; }", body);
     }
 
+    [Fact]
+    public void AValueEnteringAValueRoutedAncestorsClosingOfUnknownIsConvertedToThatStructAndATupleElementEntersItsOwnSlot()
+    {
+        var derivedTag = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        derivedTag.BaseType = slots.Closed(tag, derivedTag.TypeParametersList[0]);
+        var derivedRing = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Wide<>"), "M", slots.Int);
+        derivedRing.BaseType = slots.Closed(ring, derivedRing.TypeParametersList[0]);
+
+        foreach(var type in new MemberType[] { derivedTag, derivedRing })
+        {
+            type.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+            TypeParameterDomainResolver.ProjectValues(type);
+        }
+
+        using var routes = SlotRoutes.Enter([tag.TypeParametersList[0], ring.TypeParametersList[0]]);
+        using var bases = SlotBases.Enter([derivedTag, derivedRing], []);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var derived = HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s");
+        var wide = HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w");
+        var entered = new TupleType([unknownTag, slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [derived, wide, HandBuiltModel.Literal(slots.Int, 1)], [null, null, null],
+            new TupleType([derived.Type, wide.Type, slots.Int]));
+
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(derived, unknownTag));
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), unknownTag));
+        Assert.Equal("(((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1), ((Probe.R)(object)w), 1)", Entering(tuple, entered));
+        var body = TypeBody(derivedTag);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
+    }
+
     private static string Entering(Expression value, IMistType slot)
     {
         var writer = new CSharpWriter();

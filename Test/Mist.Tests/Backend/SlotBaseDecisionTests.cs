@@ -186,6 +186,74 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void AValueEntersAValueRoutedAncestorsClosingByTheStructConversionWhichYieldsThatClosingOrByItsOwnOperatorFirst()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([sub], []))
+            {
+                var ancestor = Assert.Single(SlotBases.Sliced(sub));
+                Assert.Equal("ǀTo_ProbeǀTagǀ1", SlotBases.Slicer(ancestor.Definition));
+                Assert.Equal(unknownTag.FullyQualifiedName, SlotBases.Slice(ancestor)?.FullyQualifiedName);
+
+                var sliced = SlotBases.Converting(unknownSub, unknownTag);
+                Assert.Equal("ǀTo_ProbeǀTagǀ1", sliced?.Slicer);
+                Assert.Equal(unknownSub.FullyQualifiedName, sliced?.Source?.FullyQualifiedName);
+                Assert.Equal(unknownTag.FullyQualifiedName, sliced?.Target.FullyQualifiedName);
+
+                var known = SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), unknownTag);
+                Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, known?.Ancestor?.FullyQualifiedName);
+                Assert.Null(known?.Slicer);
+
+                Assert.Null(SlotBases.Converting(slots.Closed(tag, slots.Literal(4)), unknownTag));
+                Assert.Null(SlotBases.Converting(unknownSub, slots.Closed(tag, slots.Literal(4))));
+            }
+
+            using(SlotBases.Enter([], []))
+            {
+                Assert.Empty(SlotBases.Sliced(sub));
+            }
+        }
+
+        using(SlotBases.Enter([sub], []))
+        {
+            Assert.Empty(SlotBases.Sliced(sub));
+            Assert.Null(SlotBases.Converting(unknownSub, unknownTag));
+        }
+    }
+
+    [Fact]
+    public void ATupleElementEnteringAnAncestorsClosingOfUnknownTakesTheElementsOwnSlot()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+        var entered = new TupleType([unknownTag, slots.Int]);
+
+        using(SlotBases.Enter([tag, sub], []))
+        {
+            var derived = Tuple(HandBuiltRefinements.Local(unknownSub, "s"), new TupleType([unknownSub, slots.Int]));
+            Assert.Equal([unknownTag, slots.Int], UnionEntry.Elements(entered, derived));
+            Assert.NotNull(UnionEntry.Decomposed(new TupleType([unknownSub, slots.Int]), entered, "p"));
+
+            var same = Tuple(HandBuiltRefinements.Local(unknownTag, "t"), entered);
+            Assert.Null(UnionEntry.Elements(entered, same));
+            Assert.Null(UnionEntry.Decomposed(entered, entered, "p"));
+        }
+    }
+
+    private TupleLiteralExpression Tuple(Expression first, TupleType type)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(slots.Int, 1)], [null, null], type);
+    }
+
+    [Fact]
     public void AncestorsOfOneNameInDifferentNamespacesTakeDistinctStructConversions()
     {
         var first = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NA", new Scope(null), null, null), "N", slots.Int);

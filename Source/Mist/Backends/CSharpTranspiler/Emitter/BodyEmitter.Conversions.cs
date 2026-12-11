@@ -196,20 +196,14 @@ internal static partial class BodyEmitter
 
         if(SlotBases.Converting(value.Type, slot) is { } converted)
         {
-            var (opening, closing) = converted switch
-            {
-                { Slicer: { } slicer, Source: { } source } => ($"(({SlotBases.Spelled(source)})(object)", $").{slicer})"),
-                { Ancestor: { } ancestor } => ($"(object)({TypeNameEmitter.Emit(ancestor)})(", "))"),
-                _ => ("(object)", ")"),
-            };
-
-            writer.Append($"(({SlotBases.Spelled(converted.Target)}){opening}");
+            var (opening, closing) = SlotBases.Entering(converted);
+            writer.Append(opening);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(closing);
             return;
         }
 
-        if(BaseEntering(value, slot) is { } entering)
+        if(BaseEntering(value.Type, slot) is { } entering)
         {
             writer.Append($"(({entering})(object)");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);

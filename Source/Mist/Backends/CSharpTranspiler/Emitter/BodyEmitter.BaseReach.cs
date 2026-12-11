@@ -177,9 +177,9 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
-    private static string? BaseEntering(Expression value, IMistType? slot)
+    internal static string? BaseEntering(IMistType? from, IMistType? slot)
     {
-        return slot is not null && SlotBases.Answered(value.Type) is not null && SlotBases.Answered(slot) is null
+        return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null
             && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;

@@ -84,6 +84,17 @@ internal static class UnionEntry
                 parts[i] = nested;
                 entered = true;
             }
+            else if(SlotBases.Converting(elements[i], slots[i]) is { } converted)
+            {
+                var (opening, closing) = SlotBases.Entering(converted);
+                parts[i] = $"{opening}{read}{closing}";
+                entered = true;
+            }
+            else if(BodyEmitter.BaseEntering(elements[i], slots[i]) is { } unboxed)
+            {
+                parts[i] = $"(({unboxed})(object){read})";
+                entered = true;
+            }
             else
             {
                 parts[i] = read;
@@ -104,6 +115,8 @@ internal static class UnionEntry
     private static bool Enters(Expression value, IMistType slot)
     {
         return Factory(value.Type, slot) is not null
+            || SlotBases.Converting(value.Type, slot) is not null
+            || BodyEmitter.BaseEntering(value.Type, slot) is not null
             || (value is TupleLiteralExpression literal ? Elements(slot, literal) is not null : Decomposed(value.Type, slot, "") is not null);
     }
 

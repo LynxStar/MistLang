@@ -32,24 +32,36 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static IMistType? patternSubject;
 
+    [ThreadStatic]
+    private static IMistType? matchedSubject;
+
     internal static IDisposable Subject(IMistType? type)
     {
-        return new PatternSubject(type);
+        return new PatternSubject(type, type);
+    }
+
+    internal static IDisposable Subject(IMistType? type, IMistType? matched)
+    {
+        return new PatternSubject(type, matched);
     }
 
     private sealed class PatternSubject : IDisposable
     {
         private readonly IMistType? previous;
+        private readonly IMistType? previousMatched;
 
-        public PatternSubject(IMistType? type)
+        public PatternSubject(IMistType? type, IMistType? matched)
         {
             previous = patternSubject;
+            previousMatched = matchedSubject;
             patternSubject = type;
+            matchedSubject = matched;
         }
 
         public void Dispose()
         {
             patternSubject = previous;
+            matchedSubject = previousMatched;
         }
     }
 

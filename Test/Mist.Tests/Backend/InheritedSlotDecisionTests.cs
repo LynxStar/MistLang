@@ -1,0 +1,218 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// The members <see cref="InheritedSlots"/> gives a flattened struct for its ancestors' value-routed slots, and
+/// where <see cref="SlotReach.OfInherited"/> sends an absorbed member's read of one, or, in a static, where
+/// <see cref="SlotReach.OfAbsorbedStatic"/> and <see cref="SlotReach.OfInheritedStatics"/> send it.
+/// </summary>
+[Trait("Tier", "1")]
+public sealed class InheritedSlotDecisionTests
+{
+    private readonly HandBuiltSlots slots = new();
+
+    [Fact]
+    public void AStructPassingItsSlotToItsBaseCarriesItOnceAndTheBaseMembersReadIt()
+    {
+        var baseType = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "N");
+        outer.BaseType = slots.Closed(baseType, outer.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([baseType.TypeParametersList[0], outer.TypeParametersList[0]]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(baseType.TypeParametersList[0], "__N", "__N", Written: false)], inherited);
+        Assert.Null(SlotReach.OfInherited(inherited));
+        Assert.Equal("__N", SlotReach.Read(baseType.TypeParametersList[0]));
+    }
+
+    [Fact]
+    public void AChainOfThreePassingOneSlotDownCarriesItOnce()
+    {
+        var a = Struct("A<>", "N");
+        var b = Struct("B<>", "N");
+        var c = Struct("C<>", "N");
+        b.BaseType = slots.Closed(a, b.TypeParametersList[0]);
+        c.BaseType = slots.Closed(b, c.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([a.TypeParametersList[0], b.TypeParametersList[0], c.TypeParametersList[0]]);
+
+        var inherited = InheritedSlots.Of(c, new DiagnosticBag());
+
+        Assert.Equal(
+            [
+                new InheritedSlot(a.TypeParametersList[0], "__N", "__N", Written: false),
+                new InheritedSlot(b.TypeParametersList[0], "__N", "__N", Written: false),
+            ],
+            inherited);
+    }
+
+    [Fact]
+    public void ABaseSlotOfAnotherNameIsAnsweredUnderItsOwnName()
+    {
+        var baseType = Struct("Base<>", "M");
+        var outer = Struct("Outer<>", "N");
+        outer.BaseType = slots.Closed(baseType, outer.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([baseType.TypeParametersList[0], outer.TypeParametersList[0]]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(baseType.TypeParametersList[0], "__M", "__N", Written: true)], inherited);
+        Assert.Null(SlotReach.OfInherited(inherited));
+    }
+
+    [Fact]
+    public void ABaseSlotWhoseNameHoldsAnotherValueTakesAFreshNameThatOnlyTheBaseReadsFind()
+    {
+        var baseType = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "N");
+        outer.BaseType = slots.Closed(baseType, slots.Literal(5));
+        var baseN = baseType.TypeParametersList[0];
+        var outerN = outer.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([baseN, outerN]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(baseN, "__Nǀ0", "5", Written: true)], inherited);
+
+        using(SlotReach.OfInherited(inherited))
+        {
+            Assert.Equal("__Nǀ0", SlotReach.Read(baseN));
+            Assert.Equal("__N", SlotReach.Read(outerN));
+        }
+
+        Assert.Equal("__N", SlotReach.Read(baseN));
+    }
+
+    [Fact]
+    public void SlotsPassedToTheBaseInSwappedOrderEachReadTheOther()
+    {
+        var baseType = Struct("Base<,>", "N", "M");
+        var outer = Struct("Outer<,>", "N", "M");
+        outer.BaseType = slots.Closed(baseType, outer.TypeParametersList[1], outer.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([.. baseType.TypeParametersList, .. outer.TypeParametersList]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        Assert.Equal(
+            [
+                new InheritedSlot(baseType.TypeParametersList[0], "__Nǀ0", "__M", Written: true),
+                new InheritedSlot(baseType.TypeParametersList[1], "__Mǀ0", "__N", Written: true),
+            ],
+            inherited);
+    }
+
+    [Fact]
+    public void AncestorsAgreeingOnAValueShareOneMemberAndDisagreeingOnesTakeTheNextFreeName()
+    {
+        var first = slots.Dependent("N");
+        var second = slots.Dependent("N");
+        var third = slots.Dependent("N");
+
+        var inherited = InheritedSlots.Plan(["__N"], [(first, "5"), (second, "5"), (third, "6")]);
+
+        Assert.Equal(
+            [
+                new InheritedSlot(first, "__Nǀ0", "5", Written: true),
+                new InheritedSlot(second, "__Nǀ0", "5", Written: false),
+                new InheritedSlot(third, "__Nǀ1", "6", Written: true),
+            ],
+            inherited);
+    }
+
+    [Fact]
+    public void AnAbsorbedStaticReadsTheParameterItIsGivenRatherThanTheRenamedMember()
+    {
+        var baseType = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "N");
+        outer.BaseType = slots.Closed(baseType, slots.Literal(5));
+        var baseN = baseType.TypeParametersList[0];
+        var outerN = outer.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([baseN, outerN]);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
+
+        var inherited = InheritedSlots.Of(outer, diagnostics);
+
+        using(SlotReach.OfInherited(inherited))
+        {
+            using(SlotReach.OfAbsorbedStatic(Static("S", baseType), outer))
+            {
+                Assert.Equal("__N", SlotReach.Read(baseN));
+                Assert.Equal("default", SlotReach.Read(outerN));
+            }
+
+            Assert.Null(SlotReach.OfAbsorbedStatic(Static("Mine", outer), outer));
+            Assert.Null(SlotReach.OfAbsorbedStatic(new Method("Size", slots.Int, [], default) { DeclaringType = baseType }, outer));
+            Assert.Equal("__Nǀ0", SlotReach.Read(baseN));
+        }
+
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0499", refusal.Number.Value);
+        Assert.Contains("'N' of 'Outer' cannot be read in the static 'S' absorbed from 'Base'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAbsorbedStaticReadsTheStructsSlotsItsBaseIsClosedWithFromTheParametersHoldingThem()
+    {
+        var baseType = Struct("Base<,>", "N", "M");
+        var outer = Struct("Outer<,>", "N", "M");
+        outer.BaseType = slots.Closed(baseType, outer.TypeParametersList[1], outer.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([.. baseType.TypeParametersList, .. outer.TypeParametersList]);
+
+        using(SlotReach.OfInherited(InheritedSlots.Of(outer, new DiagnosticBag())))
+        using(SlotReach.OfAbsorbedStatic(Static("S", baseType), outer))
+        {
+            Assert.Equal("__N", SlotReach.Read(baseType.TypeParametersList[0]));
+            Assert.Equal("__M", SlotReach.Read(baseType.TypeParametersList[1]));
+            Assert.Equal("__M", SlotReach.Read(outer.TypeParametersList[0]));
+            Assert.Equal("__N", SlotReach.Read(outer.TypeParametersList[1]));
+        }
+    }
+
+    [Fact]
+    public void TheStaticStorageOfAStructReadsEachInheritedSlotsValue()
+    {
+        var a = Struct("A<>", "N");
+        var b = Struct("B<>", "M");
+        var outer = Struct("Outer<>", "N");
+        b.BaseType = slots.Closed(a, slots.Literal(5));
+        outer.BaseType = slots.Closed(b, outer.TypeParametersList[0]);
+        using var routes = SlotRoutes.Enter([a.TypeParametersList[0], b.TypeParametersList[0], outer.TypeParametersList[0]]);
+
+        var inherited = InheritedSlots.Of(outer, new DiagnosticBag());
+
+        using(SlotReach.OfInherited(inherited))
+        using(SlotReach.OfInheritedStatics(inherited))
+        {
+            Assert.Equal("5", SlotReach.Read(a.TypeParametersList[0]));
+            Assert.Equal("__N", SlotReach.Read(b.TypeParametersList[0]));
+            Assert.Equal("__N", SlotReach.Read(outer.TypeParametersList[0]));
+        }
+
+        Assert.Null(SlotReach.OfInheritedStatics([]));
+    }
+
+    private Method Static(string name, MemberType declaring)
+    {
+        return new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring };
+    }
+
+    private StructType Struct(string name, params string[] parameters)
+    {
+        var type = HandBuiltModel.Struct(name);
+
+        for(var ordinal = 0; ordinal < parameters.Length; ordinal++)
+        {
+            type.TypeParametersList.Add(new TypeParameter(parameters[ordinal], ordinal, type.Scope, type) { IsDependent = true, Domain = (MistType)slots.Int });
+        }
+
+        return type;
+    }
+}

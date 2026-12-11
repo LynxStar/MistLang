@@ -81,8 +81,9 @@ internal static class SlotBaseEmitter
 
         foreach(var ancestor in SlotBases.Sliced(type))
         {
+            var sliced = Sliced(ancestor);
             using var inherited = TypeEmitter.Substituting(ancestor.Path);
-            writer.WriteLine($"object {SlotBases.Declared(type)}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
+            writer.WriteLine($"{sliced} {SlotBases.Declared(type)}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
         }
 
         if(SlotBases.Forwards(type).Count > 0)
@@ -132,7 +133,7 @@ internal static class SlotBaseEmitter
 
             foreach(var ancestor in SlotBases.Sliced(type))
             {
-                writer.WriteLine($"object {SlotBases.Slicer(ancestor.Definition)} {{ get; }}");
+                writer.WriteLine($"{Sliced(ancestor)} {SlotBases.Slicer(ancestor.Definition)} {{ get; }}");
             }
 
             foreach(var forward in SlotBases.Forwards(type))
@@ -302,6 +303,11 @@ internal static class SlotBaseEmitter
     {
         return DependentCarrierNames.ValueOf(TypeNameEmitter.Closed(closing.TypeArguments[slot.Ordinal]), slot.Domain!)
             ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(closing)}.{slot.Name}", "default");
+    }
+
+    private static string Sliced(AbsorbedAncestor ancestor)
+    {
+        return SlotBases.Slice(ancestor) is { } slice ? TypeNameEmitter.Emit(slice) : "object";
     }
 
     private static bool Emits(MemberType type)

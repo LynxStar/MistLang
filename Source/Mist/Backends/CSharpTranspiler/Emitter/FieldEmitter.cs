@@ -18,6 +18,7 @@ internal static class FieldEmitter
         FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var modifiers = field.Field.Modifiers with { Accessibility = field.Accessibility };
+        using var inherited = TypeEmitter.Substituting(field.Path);
         Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics);
     }
 

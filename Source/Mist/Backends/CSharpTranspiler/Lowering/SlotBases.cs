@@ -136,6 +136,16 @@ internal sealed class SlotBases : IDisposable
         return current?.copied.Contains(local) == true || (Answered(local.Type) is { } based && IsCopied(based));
     }
 
+    /// <summary>
+    /// Whether a read of a local is a copy: the local is read as one, or a <c>??=</c> narrowed an optional of a
+    /// struct's closing the base answers, which holds the struct boxed as the base, a reference, rather than in a
+    /// Nullable whose Value would copy it.
+    /// </summary>
+    public static bool Copies(LocalReferenceExpression reference)
+    {
+        return Copies(reference.Local) || (reference.IsNarrowed && Answered(reference.Type) is { } based && IsCopied(based));
+    }
+
     public static bool Binds(LocalVariable local)
     {
         return current?.bound.Contains(local) == true;
@@ -198,13 +208,16 @@ internal sealed class SlotBases : IDisposable
     /// namespace, name and arity joined by U+01C0, so ancestors of one name in different namespaces or of different
     /// arities take distinct slicers, as each declaration's base is named by its name and arity (<see cref="Name"/>). A
     /// struct of a known closing converts to its ancestor's closing by its own operator, which C# applies on the way
-    /// to no interface.
+    /// to no interface. A value-routed struct ancestor's closing holding <c>unknown</c> is a struct of its own, so a
+    /// value enters it by the same slicer, which yields that struct at the derived struct's ordinary arguments
+    /// (<see cref="Slice"/>) where an answered ancestor's yields <c>object</c>, or by its own operator and then the
+    /// ancestor's to that struct, since C# chains no two user-defined conversions.
     /// </summary>
     public static Converted? Converting(IMistType? from, IMistType? to)
     {
         if(Answered(to) is not { Definition: MemberType target } closing)
         {
-            return null;
+            return Routed(from, to);
         }
 
         if(Answered(from) is { Definition: MemberType source } value)
@@ -215,7 +228,35 @@ internal sealed class SlotBases : IDisposable
         return target is StructType && Inherited(Unwrapped(from), target) is { } ancestor ? new Converted(closing, Source: null, Slicer: null, ancestor) : null;
     }
 
-    private static IMistType? Inherited(IMistType? type, MemberType target)
+    private static Converted? Routed(IMistType? from, IMistType? to)
+    {
+        if(Asked(to) is not { Definition: StructType target } closing || !IsRouted(target))
+        {
+            return null;
+        }
+
+        if(Answered(from) is { Definition: StructType source } value)
+        {
+            return Sliced(source).Any(ancestor => ReferenceEquals(ancestor.Definition, target)) ? new Converted(closing, value, Slicer(target), Ancestor: null) : null;
+        }
+
+        return Inherited(Unwrapped(from), target) is { } inherited ? new Converted(closing, Source: null, Slicer: null, inherited) : null;
+    }
+
+    public static (string Opening, string Closing) Entering(Converted converted)
+    {
+        var routed = Answered(converted.Target) is null;
+        var (opening, closing) = converted switch
+        {
+            { Slicer: { } slicer, Source: { } source } => ($"(({Spelled(source)})(object)", $").{slicer})"),
+            { Ancestor: { } ancestor } => ($"{(routed ? "" : "(object)")}({TypeNameEmitter.Emit(ancestor)})(", "))"),
+            _ => ("(object)", ")"),
+        };
+
+        return ($"(({(routed ? TypeNameEmitter.Emit(converted.Target) : Spelled(converted.Target))}){opening}", closing);
+    }
+
+    internal static IMistType? Inherited(IMistType? type, MemberType target)
     {
         var (derived, receiver) = type switch
         {
@@ -237,8 +278,21 @@ internal sealed class SlotBases : IDisposable
     public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)
     {
         return type is StructType derived && Has(type)
-            ? StructFlattener.CollectAncestors(derived).Where(ancestor => Has(ancestor.Definition) && !ancestor.Definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+            ? StructFlattener.CollectAncestors(derived).Where(ancestor => IsRouted(ancestor.Definition) ? Eligible(ancestor.Definition) : Has(ancestor.Definition))
             : [];
+    }
+
+    public static IMistType? Slice(AbsorbedAncestor ancestor)
+    {
+        var definition = ancestor.Definition;
+        var open = new ConstructedType(definition, [.. definition.TypeParametersList.Select(parameter => parameter.IsDependent ? UnknownType.Instance : (IMistType)parameter)]);
+
+        return IsRouted(definition) ? TypeSubstitution.ForPath(null, ancestor.Path, null).Apply(open, null) : null;
+    }
+
+    private static bool IsRouted(MemberType definition)
+    {
+        return definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted);
     }
 
     public static ConstructedType? Asked(IMistType? type)

@@ -32,6 +32,25 @@ internal static class TupleLiteralSlots
         return tuples is [var only] ? only.ElementTypes : null;
     }
 
+    /// <summary>
+    /// A tuple literal written as an element meets the expected element as a literal written there would, so a
+    /// literal nested under a union's tuple, which binds with no target, is typed by that tuple's element too.
+    /// </summary>
+    public static Expression Entering(Expression element, IMistType? expected, TypeInterner interner)
+    {
+        if(element is not TupleLiteralExpression literal || Expected(expected, literal.Elements.Count, interner) is not { } inner)
+        {
+            return element;
+        }
+
+        var elements = literal.Elements.Select((each, i) => Entering(each, inner[i], interner)).ToList();
+        var type = interner.GetOrCreateTupleType([.. elements.Select((each, i) => ElementType(each, inner[i], interner))]);
+
+        return ReferenceEquals(type, literal.Type) && elements.SequenceEqual(literal.Elements)
+            ? literal
+            : new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, type) { IsTargetTyped = literal.IsTargetTyped };
+    }
+
     public static IMistType ElementType(Expression element, IMistType? expected, TypeInterner interner)
     {
         return expected is not null

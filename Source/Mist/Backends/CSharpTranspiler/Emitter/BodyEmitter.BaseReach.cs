@@ -73,7 +73,7 @@ internal static partial class BodyEmitter
 
     private static void EmitBaseReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local.Local))
+        if(receiver is LocalReferenceExpression local && SlotBases.Copies(local))
         {
             writer.Append(LocalNames.Of(local.Local));
             return;
@@ -131,6 +131,21 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    internal static string LocalRead(LocalReferenceExpression reference)
+    {
+        if(SlotBases.Copies(reference))
+        {
+            return Copied(reference);
+        }
+
+        var name = LocalNames.Of(reference.Local);
+        return reference.IsNarrowed
+            && OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type))
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type))
+                ? $"{name}.Value"
+                : name;
+    }
+
     private static string Copied(LocalReferenceExpression reference)
     {
         var name = LocalNames.Of(reference.Local);
@@ -143,8 +158,9 @@ internal static partial class BodyEmitter
         }
 
         // Cast through object, since a cast from a local spelled dynamic would bind at run time.
-        var based = SlotBases.Answered(reference.Local.Type)!;
-        return TypeNameEmitter.Emit(reference.Local.Type) == SlotBases.Spelled(based)
+        var based = SlotBases.Answered(reference.Type)!;
+        var present = OptionalUnion.InnerType(TypeNameEmitter.Closed(reference.Local.Type)) ?? reference.Local.Type;
+        return TypeNameEmitter.Emit(present) == SlotBases.Spelled(based)
             ? $"{name}.{SlotBases.Copy}"
             : $"(({SlotBases.Spelled(based)})(object){name}).{SlotBases.Copy}";
     }
@@ -164,7 +180,7 @@ internal static partial class BodyEmitter
             return LocatingElement(Unlocated(argument));
         }
 
-        if(Unlocated(argument) is not LocalReferenceExpression { Local: var local } top || (!SlotBases.Copies(local) && BoxedTuples.Copied(top) is null))
+        if(Unlocated(argument) is not LocalReferenceExpression top || (!SlotBases.Copies(top) && BoxedTuples.Copied(top) is null))
         {
             return null;
         }
@@ -204,9 +220,37 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
-    private static string? BaseEntering(Expression value, IMistType? slot)
+    /// <summary>
+    /// How a value of a based place, or a derived struct's closing, enters a place of its base: by the
+    /// conversion <see cref="SlotBases"/> decides, through object to a type the base converts to nothing else,
+    /// or, entering an optional or a union, to the type present or the constituent it reaches, which C#
+    /// converts into the optional or the carrier.
+    /// </summary>
+    internal static (string Opening, string Closing)? EnteringBase(IMistType? from, IMistType? slot)
     {
-        return slot is not null && SlotBases.Answered(value.Type) is not null && SlotBases.Answered(slot) is null
+        if(SlotBases.Converting(from, slot) is { } converted)
+        {
+            return SlotBases.Entering(converted);
+        }
+
+        if(from is not null && slot is not null && OptionalUnion.InnerType(from) is null && OptionalUnion.InnerType(slot) is { } present)
+        {
+            return EnteringBase(from, present) is var (opening, closing)
+                ? Entered(slot) is { } optional ? ($"(({optional})({opening}", $"{closing}))") : (opening, closing)
+                : null;
+        }
+
+        if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
+        {
+            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
+        }
+
+        return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : null;
+    }
+
+    internal static string? BaseEntering(IMistType? from, IMistType? slot)
+    {
+        return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null
             && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;

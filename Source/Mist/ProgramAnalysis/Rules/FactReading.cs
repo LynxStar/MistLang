@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -115,7 +116,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
         return pinned && state.Results.TryGetValue(receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
-            ? Held(ref state, read, new MemberHolder(owner, slot))
+            ? Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot))
             : Read(ref state, read);
     }
 
@@ -169,7 +170,27 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         AddSymbols(ref state, value, contract, (expression as MemberAccessExpression)?.Receiver);
+        if(stable && holder is TypeParameter { IsDependent: true } dependent)
+        {
+            Relate(ref state, dependent);
+        }
+
         return new Term(value);
+    }
+
+    // Every closing of the declaration proves all its wheres together, so a where on a sibling that names this
+    // slot holds wherever the slot is read (flow-sensitive-refinement-inference Requirement 1.1).
+    private void Relate(ref FactState state, TypeParameter dependent)
+    {
+        var siblings = ((IHasTypeParameters?)dependent.DeclaringMethod ?? dependent.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
+        foreach(var sibling in siblings)
+        {
+            if(!ReferenceEquals(sibling, dependent) && state.Bindings.Get(sibling) is null
+                && ClosingRelations.Of(sibling) is { } relation && relation.Bounds.Any(bound => ClosingRelations.Named(bound).Contains(dependent)))
+            {
+                _ = Symbol(ref state, new SymbolicBound(sibling.Name, ComparisonKind.Equal) { Named = sibling });
+            }
+        }
     }
 
     public static void CarryLength(ref FactState state, Term source, IMistType sourceType, Value target, IMistType targetType)
@@ -360,6 +381,8 @@ internal sealed class FactReading(LiftedReturns lifted)
                         }
                     }
                 }
+
+                Relate(ref state, dependent);
             }
 
             return new Term(value);

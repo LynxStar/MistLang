@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -183,6 +184,158 @@ public sealed class SlotBaseDecisionTests
             Assert.Null(SlotBases.Converting(slots.Closed(sub, UnknownType.Instance), unknownTag));
             Assert.Empty(SlotBases.Sliced(sub));
         }
+    }
+
+    [Fact]
+    public void AValueEntersAValueRoutedAncestorsClosingByTheStructConversionWhichYieldsThatClosingOrByItsOwnOperatorFirst()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([sub], []))
+            {
+                var ancestor = Assert.Single(SlotBases.Sliced(sub));
+                Assert.Equal("ǀTo_ProbeǀTagǀ1", SlotBases.Slicer(ancestor.Definition));
+                Assert.Equal(unknownTag.FullyQualifiedName, SlotBases.Slice(ancestor)?.FullyQualifiedName);
+
+                var sliced = SlotBases.Converting(unknownSub, unknownTag);
+                Assert.Equal("ǀTo_ProbeǀTagǀ1", sliced?.Slicer);
+                Assert.Equal(unknownSub.FullyQualifiedName, sliced?.Source?.FullyQualifiedName);
+                Assert.Equal(unknownTag.FullyQualifiedName, sliced?.Target.FullyQualifiedName);
+
+                var known = SlotBases.Converting(slots.Closed(sub, slots.Literal(4)), unknownTag);
+                Assert.Equal(slots.Closed(tag, slots.Literal(4)).FullyQualifiedName, known?.Ancestor?.FullyQualifiedName);
+                Assert.Null(known?.Slicer);
+
+                Assert.Null(SlotBases.Converting(slots.Closed(tag, slots.Literal(4)), unknownTag));
+                Assert.Null(SlotBases.Converting(unknownSub, slots.Closed(tag, slots.Literal(4))));
+            }
+
+            using(SlotBases.Enter([], []))
+            {
+                Assert.Empty(SlotBases.Sliced(sub));
+            }
+        }
+
+        using(SlotBases.Enter([sub], []))
+        {
+            Assert.Empty(SlotBases.Sliced(sub));
+            Assert.Null(SlotBases.Converting(unknownSub, unknownTag));
+        }
+    }
+
+    [Fact]
+    public void ATupleElementEnteringAnAncestorsClosingOfUnknownTakesTheElementsOwnSlot()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+        var entered = new TupleType([unknownTag, slots.Int]);
+
+        using(SlotBases.Enter([tag, sub], []))
+        {
+            var derived = Tuple(HandBuiltRefinements.Local(unknownSub, "s"), new TupleType([unknownSub, slots.Int]));
+            Assert.Equal([unknownTag, slots.Int], UnionEntry.Elements(entered, derived));
+            Assert.NotNull(UnionEntry.Decomposed(new TupleType([unknownSub, slots.Int]), entered, "p"));
+
+            var same = Tuple(HandBuiltRefinements.Local(unknownTag, "t"), entered);
+            Assert.Null(UnionEntry.Elements(entered, same));
+            Assert.Null(UnionEntry.Decomposed(entered, entered, "p"));
+        }
+    }
+
+    [Fact]
+    public void ADerivedValueEntersAnOptionalOrAUnionOfItsAncestorsClosingThroughThatClosingAndNoOtherValueIsConverted()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownSub = slots.Closed(sub, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var optional = built.Interner.GetOrCreateUnionType([unknownTag, built.Type("Void")]);
+        var union = built.Interner.GetOrCreateUnionType([unknownTag, slots.Refinements.String]);
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([sub], []))
+            {
+                var direct = BodyEmitter.EnteringBase(unknownSub, unknownTag);
+                Assert.Equal(SlotBases.Entering(SlotBases.Converting(unknownSub, unknownTag)!), direct);
+
+                var present = BodyEmitter.EnteringBase(unknownSub, optional);
+                Assert.Equal(("((Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
+
+                var arm = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, union));
+                Assert.EndsWith("(" + direct.Value.Opening, arm.Opening);
+                Assert.Equal(direct.Value.Closing + ")", arm.Closing);
+
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, unknownTag));
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, optional));
+                Assert.Null(BodyEmitter.EnteringBase(unknownTag, union));
+                Assert.Null(BodyEmitter.EnteringBase(slots.Refinements.String, union));
+            }
+        }
+    }
+
+    [Fact]
+    public void ANarrowedReadOfAnOptionalOfAnAnsweredStructClosingIsACopyOfTheBoxAndOfAValueRoutedOneIsItsValue()
+    {
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var unknownPair = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var o = new LocalVariable("o", built.Interner.GetOrCreateUnionType([unknownTag, built.Type("Void")]));
+        var p = new LocalVariable("p", built.Interner.GetOrCreateUnionType([unknownPair, built.Type("Void")]));
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), o, unknownTag);
+        var whole = HandBuiltRefinements.Read(o);
+        var narrowedClass = new LocalReferenceExpression(HandBuiltModel.Node(), p, unknownPair);
+
+        using(SlotBases.Enter([tag, pair], []))
+        {
+            Assert.True(SlotBases.Copies(narrowed));
+            Assert.Equal("o.ǀCopy", BodyEmitter.LocalRead(narrowed));
+            Assert.False(SlotBases.Copies(whole));
+            Assert.Equal("o", BodyEmitter.LocalRead(whole));
+            Assert.False(SlotBases.Copies(narrowedClass));
+            Assert.Equal("p", BodyEmitter.LocalRead(narrowedClass));
+        }
+
+        using(SlotRoutes.Enter([tag.TypeParametersList[0]]))
+        {
+            using(SlotBases.Enter([tag], []))
+            {
+                Assert.False(SlotBases.Copies(narrowed));
+                Assert.Equal("o.Value", BodyEmitter.LocalRead(narrowed));
+            }
+        }
+    }
+
+    [Fact]
+    public void AnArgumentPassedOneByOneToAParamsCollectionEntersItsElementAndACollectionHandedWholeEntersTheCollection()
+    {
+        var sub = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Sub<>"), "M", slots.Int);
+        sub.BaseType = slots.Closed(tag, sub.TypeParametersList[0]);
+        var unknownTag = slots.Closed(tag, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [unknownTag]);
+        var first = new Parameter("k", slots.Int);
+        var collecting = new Parameter("xs", collection) { IsFlattened = true };
+        var derived = HandBuiltRefinements.Local(slots.Closed(sub, UnknownType.Instance), "d");
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+
+        Assert.Equal((1, unknownTag), BodyEmitter.Collected([one, derived, derived], [first, collecting], [slots.Int, collection]));
+        Assert.Equal((1, unknownTag), BodyEmitter.Collected([one, derived], [first, collecting], null));
+        Assert.Null(BodyEmitter.Collected([one, HandBuiltRefinements.Local(collection, "all")], [first, collecting], [slots.Int, collection]));
+        Assert.Null(BodyEmitter.Collected([one, derived], [first, new Parameter("x", unknownTag)], [slots.Int, unknownTag]));
+    }
+
+    private TupleLiteralExpression Tuple(Expression first, TupleType type)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(slots.Int, 1)], [null, null], type);
     }
 
     [Fact]

@@ -22,21 +22,10 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// </summary>
 internal sealed class TypeParameterDomainResolver
 {
-    /// <summary>
-    /// The domains whose values can carry type identity. The line is drawn at EQUALITY, since a
-    /// construction is identified by its argument: a domain whose equality is partial or
-    /// approximate would make type identity so too, which is what rules the floating-point types
-    /// out however reasonable they look. String is excluded by the spec without stated reason.
-    /// </summary>
-    private static readonly HashSet<string> CarryableDomains =
-    [
-        "Standard.Int32", "Standard.UInt32", "Standard.Int64", "Standard.UInt64",
-        "Standard.Int16", "Standard.UInt16", "Standard.Byte", "Standard.SByte",
-        "Standard.Boolean", "Standard.Char",
-    ];
-
     private readonly BuilderContext context;
     private readonly ScopeResolver resolver;
+    private readonly List<(IMistType Domain, SyntaxNode Annotation)> unsettled = [];
+    private bool settled;
 
     public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver)
     {
@@ -63,13 +52,45 @@ internal sealed class TypeParameterDomainResolver
 
             // A pack is exempt because its domain is Type[] by construction rather than by
             // annotation, and what carries its identity is the element types it holds.
-            if(annotation is not null
-                && typeParameter.IsDependent
-                && typeParameter.PackKind == TypePackKind.None
-                && !CarryableDomains.Contains(Underlying(domain).FullyQualifiedName))
+            if(annotation is null || !typeParameter.IsDependent || typeParameter.PackKind != TypePackKind.None)
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
+                continue;
             }
+
+            if(!settled && Underlying(domain) is StructType structType
+                && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
+            {
+                unsettled.Add((domain, annotation));
+            }
+            else
+            {
+                Judge(domain, annotation);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Judges the domains whose answer needed a struct's modifiers and fields, which exist only once every
+    /// type's members are built (runtime-dependent-values Requirement 6). Every domain resolved after this is
+    /// judged where it is resolved.
+    /// </summary>
+    public void Settle()
+    {
+        settled = true;
+
+        foreach(var (domain, annotation) in unsettled)
+        {
+            Judge(domain, annotation);
+        }
+
+        unsettled.Clear();
+    }
+
+    private void Judge(IMistType domain, SyntaxNode annotation)
+    {
+        if(DependentDomains.Primitive(domain) is null)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DisallowedDependentDomain, annotation, null, DiagnosticSnapshot.Type(domain, domain.Name));
         }
     }
 

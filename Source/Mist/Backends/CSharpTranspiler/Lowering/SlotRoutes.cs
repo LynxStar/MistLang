@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -15,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which dependent parameters leave the C# type parameter list and carry their value in the instance or
 /// the call, decided once over the whole program (runtime-dependent-values design, <em>Two routes</em>). A
-/// parameter is value-routed when, to a fixed point, some closing fills it with a capture, a value-routed
+/// parameter is value-routed when its domain is a readonly stampable type, which no literal names and no
+/// C# type argument carries, or when, to a fixed point, some closing fills it with a capture, a value-routed
 /// parameter is forwarded into it, its slot is read through <c>unknown</c> where <see cref="SlotBases"/>
 /// cannot answer the read, or another dependent
 /// parameter of its declaration is value-routed. Whole-program rather than per declaration because a
@@ -605,6 +607,19 @@ internal sealed class SlotRoutes : IDisposable
             for(var i = 0; i < arguments.Count; i++)
             {
                 if(arguments[i] is CapturedValue or RefinementArgument)
+                {
+                    _ = route(definition, i);
+                }
+            }
+        }
+
+        foreach(var definition in siblings)
+        {
+            for(var i = 0; i < definition.TypeParametersList.Count; i++)
+            {
+                if(definition.TypeParametersList[i].Domain is { } domain
+                    && DependentDomains.Primitive(domain) is { } primitive
+                    && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable)
                 {
                     _ = route(definition, i);
                 }

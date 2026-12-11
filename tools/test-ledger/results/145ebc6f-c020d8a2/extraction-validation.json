@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "projection": "Lossless JSON of standalone probe; no TRX or XML is produced",
+  "validations": [
+    {
+      "attempt": "decisive-1",
+      "exact_json_roundtrip": true,
+      "all_fields_retained": true,
+      "captures": 8,
+      "measurement_rows": 504,
+      "input_graph_rows": [
+        1971,
+        1971
+      ],
+      "raw": {
+        "path": "TestResults/survey2509/decisive-1/probe.json",
+        "bytes": 6566503,
+        "sha256": "76eeaca3129c8986dc91a1b0d8cc7c87faa18f6216167a5f5eef61fadcfa2ddf"
+      },
+      "normalized": {
+        "path": "decisive-1.json.gz",
+        "bytes": 169620,
+        "sha256": "7808c2716970335ae464eb00f2a716cbbb5599f1db38f6c9a32c32337857f262",
+        "schema": "mist-survey-ownership-v1",
+        "extractor": {
+          "path": "tools/test-ledger/results/145ebc6f-c020d8a2/audit.py",
+          "bytes": 17773,
+          "sha256": "e1ea98d2eb47ba1c14d001dd73d07d9e3ada0838f89dceaaa2a09684f1fd2e23"
+        }
+      }
+    },
+    {
+      "attempt": "decisive-final",
+      "exact_json_roundtrip": true,
+      "all_fields_retained": true,
+      "captures": 8,
+      "measurement_rows": 504,
+      "input_graph_rows": [
+        1007,
+        1007
+      ],
+      "raw": {
+        "path": "TestResults/survey2509/decisive-final/probe.json",
+        "bytes": 6423658,
+        "sha256": "6fae316b1d6a88ba00958f2edfd07a84c4507da29f73bacb1410c66e1f5a309a"
+      },
+      "normalized": {
+        "path": "decisive-final.json.gz",
+        "bytes": 145637,
+        "sha256": "0ee7e0ae54df1568868c073ab3ab4eaee3a8e0fa8985d160c1d5f1786c3257ec",
+        "schema": "mist-survey-ownership-v1",
+        "extractor": {
+          "path": "tools/test-ledger/results/145ebc6f-c020d8a2/audit.py",
+          "bytes": 17773,
+          "sha256": "e1ea98d2eb47ba1c14d001dd73d07d9e3ada0838f89dceaaa2a09684f1fd2e23"
+        }
+      }
+    }
+  ]
+}

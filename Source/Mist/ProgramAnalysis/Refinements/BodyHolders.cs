@@ -69,12 +69,22 @@ internal sealed class BodyHolders
                 _ => storage.GetValueOrDefault(holder) ?? WriteReach.Nothing,
             }).Or(WriteReach.Shared(shared.GetValueOrDefault(holder) ?? []))),
             FieldReferenceExpression { Field: var field } => WriteReach.Field(field),
+            // The flow ends the exact holder for a direct tuple write. Ref-return summaries still need field reach.
+            MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } when IsByValueTupleLocal(receiver) =>
+                WriteReach.Storage(field.Type),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => Member(field, receiver),
             IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
             IndexExpression element => WriteReach.Storage(element.Type, anyField: element.Indexer?.Modifiers.IsRef == true),
             InvocationExpression call when ReturnsRef(call) => ReturnedStorage.Of(call, this),
             _ => WriteReach.Nothing,
         };
+    }
+
+    private static bool IsByValueTupleLocal(Expression receiver)
+    {
+        return receiver is LocalReferenceExpression
+        { Local: { IsRef: false, IsReceiver: false, Parameter: null or { Modifier: { IsRef: false, Direction: ByRefDirection.None } } } local }
+            && Requirement.Unrefined(local.Type) is ITupleType;
     }
 
     public WriteReach Member(Field field, Expression receiver, bool nested = false)

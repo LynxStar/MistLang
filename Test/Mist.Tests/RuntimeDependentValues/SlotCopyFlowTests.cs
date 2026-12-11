@@ -75,22 +75,45 @@ public sealed class SlotCopyFlowTests
     public void CopyingFromATupleElementCarriesItsSlotAcrossBothElementNames(string kind)
     {
         var (type, slot, method) = Receiver(kind);
-        var pair = Pair(type);
+        var tuple = PairType(type);
+        var pair = new LocalVariable("pair", tuple) { Parameter = new Parameter("pair", tuple) };
         var copy = new LocalVariable("v", type);
         var other = new LocalVariable("other", type);
+        var alias = new LocalVariable("alias", pair.Type) { IsRef = true };
         var copied = Copy(copy, Element(pair));
         var take = Take(Read(copy), slot, method, Slot(Element(pair, named: true), slot));
 
         Assert.Empty(Analyze(copied, take));
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(pair), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(alias), Read(other)), take)).Number.Value);
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(pair.Type, Read(other))), take)).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    public void WritingAnotherTupleElementPreservesTheCopiedSlot(string kind, bool secondIsParameter)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var tuple = PairType(type);
+        var pair = new LocalVariable("pair", tuple) { Parameter = new Parameter("pair", tuple) };
+        var second = new LocalVariable("second", tuple) { Parameter = secondIsParameter ? new Parameter("second", tuple) : null };
+        var copy = new LocalVariable("v", type);
+        var initial = new LocalVariable("initial", type);
+        var other = new LocalVariable("other", type);
+        Statement[] declarations = secondIsParameter ? [] : [Copy(second, Tuple(tuple, Read(initial)))];
+
+        Assert.Empty(Analyze([.. declarations, Copy(copy, Element(pair)), Write(Element(second, named: true), Read(other)),
+            Take(Read(copy), slot, method, Slot(Element(pair), slot))]));
     }
 
     [Fact]
     public void CopyingThroughATupleLiteralUsesTheOriginalSourceSlot()
     {
         var (type, slot, method) = Receiver("struct");
-        var pair = Pair(type);
+        var pair = new LocalVariable("pair", PairType(type));
         var source = new LocalVariable("t", type);
         var copy = new LocalVariable("v", type);
         var other = new LocalVariable("other", type);
@@ -135,10 +158,10 @@ public sealed class SlotCopyFlowTests
         return (generic, slot, method);
     }
 
-    private LocalVariable Pair(IMistType type)
+    private NamedTupleType PairType(IMistType type)
     {
         var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([type, slots.Int]);
-        return new LocalVariable("pair", new NamedTupleType(pair, ["value", null]));
+        return new NamedTupleType(pair, ["value", null]);
     }
 
     private TupleLiteralExpression Tuple(IMistType type, Expression element)

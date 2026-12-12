@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
@@ -213,6 +214,46 @@ internal static class SlotReads
             : [];
     }
 
+    public static FactState LearnStamped(FactState state, Term term, RefinementArgument argument)
+    {
+        if(term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
+        {
+            return state;
+        }
+
+        var known = state.Details.GetValueOrDefault(value) ?? Knowledge.Unknown;
+        var refinements = AddRefinements(known.StampedRefinements, argument.Refinement);
+        if(argument.Contract is { } contract)
+        {
+            refinements = AddRefinements(refinements, contract);
+        }
+
+        return ReferenceEquals(refinements, known.StampedRefinements)
+            ? state : state with { Details = state.Details.SetItem(value, known with { StampedRefinements = refinements }) };
+    }
+
+    private static ImmutableHashSet<RefinedType> AddRefinements(ImmutableHashSet<RefinedType> known, IMistType type)
+    {
+        while(Requirement.Refined(type) is RefinedType refinement)
+        {
+            if(!refinement.IsAnonymous)
+            {
+                known = known.Add(refinement);
+            }
+
+            type = refinement.BaseType;
+        }
+
+        return known;
+    }
+
+    public static bool ProvesStamped(FactState state, Term? term, IMistType target)
+    {
+        return Requirement.Refined(target) is RefinedType refinement
+            && term is { Constant.IsZero: true, Variables: [var value] } && term.Multipliers[0].IsOne
+            && state.Details.GetValueOrDefault(value)?.StampedRefinements.Any(known => ContractImplication.IncludesRefinement(known, refinement)) == true;
+    }
+
     private static List<IMistType>? StampedTypes(IMistType argument, TypeParameter parameter)
     {
         return argument switch
@@ -425,6 +466,10 @@ internal static class SlotReads
             else if(Refinement(state, slot) is { IsEverything: false } admitted)
             {
                 state = state with { Bag = state.Bag.AddAlternatives(ContractReader.Intervals(admitted, read)) };
+            }
+            else if(slot is RefinementArgument named && IsStamped(parameter))
+            {
+                state = LearnStamped(state, read, named);
             }
         }
 

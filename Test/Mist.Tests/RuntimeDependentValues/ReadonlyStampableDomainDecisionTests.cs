@@ -110,6 +110,29 @@ public sealed class ReadonlyStampableDomainDecisionTests
         Assert.Null(RefinementClosings.Argument(domain, slot, interner));
     }
 
+    [Fact]
+    public void ARefinementOfThePendingStructBindsBeforeItsStorageIsResolved()
+    {
+        var pending = HandBuiltModel.Struct("Pending");
+        var slot = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = Alias("Domain", pending) };
+        var right = Alias("Right", HandBuiltModel.Refined(pending, "Positive"));
+        var other = HandBuiltModel.Refined(HandBuiltModel.Struct("Other"), "OtherPositive");
+        var interner = new HandBuiltModel().Interner;
+
+        Assert.Null(RefinementClosings.Argument(right, slot, interner));
+        var argument = RefinementClosings.Argument(right, slot, interner, domainsPending: true);
+
+        Assert.NotNull(argument);
+        Assert.Same(right, argument.Refinement);
+        Assert.Null(RefinementClosings.Argument(pending, slot, interner, domainsPending: true));
+        Assert.Null(RefinementClosings.Argument(other, slot, interner, domainsPending: true));
+
+        pending.Modifiers = new MemberModifiers { IsReadonly = true };
+        pending.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = pending });
+
+        Assert.Same(argument, RefinementClosings.Argument(right, slot, interner));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

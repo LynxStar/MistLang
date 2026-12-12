@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -147,6 +148,42 @@ public sealed class ReadonlyStampableClosingFlowTests
         {
             Assert.Equal("MIST0627", Assert.Single(diagnostics).Number.Value);
         }
+    }
+
+    [Fact]
+    public void ThePatternBindingAndItsScrutineeProveTheSlotReadOnlyOnThePassingPath()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var upper = PointWithPositiveField("Upper", 1);
+        var subject = new LocalVariable("subject", slots.Closed(marker, new UnknownValueType(point)));
+        var bound = new LocalVariable("bound", slots.Closed(marker, new RefinementArgument(point, right, point)));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(subject),
+            new TypeTestPattern(HandBuiltModel.Node(), bound.Type, bound), slots.Refinements.Bool);
+        var slot = marker.TypeParametersList[0];
+        var copy = new LocalVariable("copy", point);
+        var read = SlotReads.Read(HandBuiltRefinements.Read(bound), slot);
+        var original = SlotReads.Read(HandBuiltRefinements.Read(subject), slot);
+
+        Assert.Empty(Analyze(HandBuiltRefinements.If(test,
+            new LocalDeclarationStatement(copy, read),
+            new LocalDeclarationStatement(new LocalVariable("fromCopy", right), HandBuiltRefinements.Read(copy)),
+            new LocalDeclarationStatement(new LocalVariable("fromSubject", right), original),
+            new LocalDeclarationStatement(new LocalVariable("narrowed", bound.Type), HandBuiltRefinements.Read(subject)))));
+        Assert.Equal("MIST0272", Assert.Single(Analyze(HandBuiltRefinements.If(test,
+            new LocalDeclarationStatement(new LocalVariable("unrelated", upper), read)))).Number.Value);
+        Assert.Equal("MIST0272", Assert.Single(Analyze(HandBuiltRefinements.If(test),
+            new LocalDeclarationStatement(new LocalVariable("outside", right), original))).Number.Value);
+        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(test),
+            new LocalDeclarationStatement(new LocalVariable("outside", bound.Type), HandBuiltRefinements.Read(subject)))).Number.Value);
+    }
+
+    private RefinedType PointWithPositiveField(string name, int ordinal)
+    {
+        var type = HandBuiltModel.Refined(point, name);
+        var field = point.FieldsList[ordinal];
+        var positive = slots.Refinements.Compare(field.Type, ComparisonKind.GreaterThan, 0L);
+        type.Predicate = PatternFragments.Members(point, null, PatternFragments.On(field, point, positive));
+        return type;
     }
 
     [Theory]

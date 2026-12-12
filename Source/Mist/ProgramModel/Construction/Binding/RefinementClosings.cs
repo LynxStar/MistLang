@@ -16,7 +16,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 internal static class RefinementClosings
 {
     public static RefinementArgument? Argument(
-        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null)
+        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null, bool domainsPending = false)
     {
         if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null } || Requirement.Refined(written) is null)
         {
@@ -28,7 +28,15 @@ internal static class RefinementClosings
             completeDomain?.Invoke(slot);
         }
 
-        if(slot.Domain is not { } domain || !DependentDomains.Forwards(written, domain))
+        if(slot.Domain is not { } domain)
+        {
+            return null;
+        }
+
+        // The domain resolver validates struct storage after all member signatures are available.
+        var samePendingStruct = domainsPending && Requirement.Unrefined(domain) is StructType structure
+            && ReferenceEquals(Requirement.Unrefined(written), structure);
+        if(!samePendingStruct && !DependentDomains.Forwards(written, domain))
         {
             return null;
         }

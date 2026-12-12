@@ -404,6 +404,15 @@ internal static partial class SlotIdentity
 
             if(!invariant && pair.Slot is RefinementArgument refinement)
             {
+                if(through is not null)
+                {
+                    var stored = SlotReads.Value(ref state, reading, pair.Argument, through, pair.Read ?? pair.Parameter);
+                    if(SlotReads.ProvesStamped(state, stored, refinement.Refinement))
+                    {
+                        return (new Proven(), null);
+                    }
+                }
+
                 return (null, TypeDisplay.Mist(refinement.Refinement));
             }
         }

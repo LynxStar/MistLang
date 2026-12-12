@@ -42,6 +42,13 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
     public IMistType? ResultType(UnboundLambdaExpression lambda, IReadOnlyList<IMistType> parameterTypes)
     {
+        return BindWithParameters(lambda, parameterTypes) is LambdaExpression { Type: IFunctionType function } bound
+            ? InferredResult(bound, function)
+            : ErrorType.Instance;
+    }
+
+    private Expression BindWithParameters(UnboundLambdaExpression lambda, IReadOnlyList<IMistType> parameterTypes)
+    {
         var existing = byParameters.Find(entry => ReferenceEquals(entry.Lambda, lambda)
             && entry.Parameters.Count == parameterTypes.Count
             && entry.Parameters.Zip(parameterTypes).All(pair => ReferenceEquals(pair.First, pair.Second)));
@@ -54,11 +61,11 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             byParameters.Add((lambda, parameterTypes, trial));
         }
 
-        if(trial.Bound is not LambdaExpression { Type: IFunctionType function } bound)
-        {
-            return ErrorType.Instance;
-        }
+        return trial.Bound;
+    }
 
+    private IMistType InferredResult(LambdaExpression bound, IFunctionType function)
+    {
         // A boundary that adapts a task reads the callable's result as the task it hands back, where an
         // ordinary sync context would have awaited that task down to its value. Only the result the
         // callable itself returns is kept whole: an auto-await inside a larger result expression still
@@ -94,19 +101,76 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             : ConversionRelation.IsImplicit(bound.Type, parameterType);
     }
 
-    public IMistType ComparedType(UnboundLambdaExpression lambda, IMistType left, IMistType right)
+    public int Compare(UnboundLambdaExpression lambda, IMistType left, IMistType right)
+    {
+        var (source, tupleOrder) = ComparisonSource(lambda, left, right);
+        return tupleOrder ?? OverloadResolution.CompareConversions(source, left, right);
+    }
+
+    internal (IMistType Source, int? TupleOrder) ComparisonSource(UnboundLambdaExpression lambda, IMistType left, IMistType right)
     {
         var interner = context.ProgramModel.TypeInterner;
 
         if(ContextualLambdaTarget.Of(left, interner) is { } leftShape
             && ContextualLambdaTarget.Of(right, interner) is { } rightShape
             && Same(leftShape.ParameterTypes, rightShape.ParameterTypes)
-            && ResultType(lambda, leftShape.ParameterTypes) is { } result and not ErrorType)
+            && BindWithParameters(lambda, leftShape.ParameterTypes) is LambdaExpression { Type: IFunctionType function } bound
+            && InferredResult(bound, function) is var result and not ErrorType)
         {
-            return interner.GetOrCreateFunctionType(leftShape.ParameterTypes, result, leftShape.IsPure || rightShape.IsPure);
+            var source = interner.GetOrCreateFunctionType(leftShape.ParameterTypes, result, leftShape.IsPure || rightShape.IsPure);
+            return (source, CompareTupleResults(bound, leftShape.ReturnType, rightShape.ReturnType, interner));
         }
 
-        return UnboundLambdaType.Instance;
+        return (UnboundLambdaType.Instance, null);
+    }
+
+    private static int? CompareTupleResults(LambdaExpression lambda, IMistType left, IMistType right, TypeInterner interner)
+    {
+        left = ResultTarget(lambda, left);
+        right = ResultTarget(lambda, right);
+        var leftIsTuple = ConversionClassifier.Normalized(left, interner) is ITupleType;
+        var rightIsTuple = ConversionClassifier.Normalized(right, interner) is ITupleType;
+        // Two union results compare as whole types because their other constituents can differ.
+        if(!leftIsTuple && !rightIsTuple)
+        {
+            return null;
+        }
+
+        var better = 0;
+        foreach(var result in Results(lambda))
+        {
+            if(result is not TupleLiteralExpression tuple)
+            {
+                return null;
+            }
+
+            var leftTarget = leftIsTuple ? left : TupleLiteralConversion.Target(tuple, left, interner) ?? left;
+            var rightTarget = rightIsTuple ? right : TupleLiteralConversion.Target(tuple, right, interner) ?? right;
+            var comparison = CompareTupleResult(tuple, leftTarget, rightTarget, interner);
+            if(comparison != 0)
+            {
+                if(better != 0 && better != comparison)
+                {
+                    return 0;
+                }
+
+                better = comparison;
+            }
+        }
+
+        return better == 0 ? null : better;
+    }
+
+    private static int CompareTupleResult(TupleLiteralExpression tuple, IMistType left, IMistType right, TypeInterner interner)
+    {
+        var leftDiscards = OptionalUnion.IsVoid(left);
+        var rightDiscards = OptionalUnion.IsVoid(right);
+        if(leftDiscards != rightDiscards)
+        {
+            return leftDiscards ? 1 : -1;
+        }
+
+        return TupleLiteralConversion.Compare(tuple, left, right, interner);
     }
 
     private static bool Same(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
@@ -169,20 +233,28 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
     private static bool Produces(LambdaExpression lambda, IMistType returnType, TypeInterner interner)
     {
-        var expected = lambda.IsAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
+        var expected = ResultTarget(lambda, returnType);
 
         if(OptionalUnion.IsVoid(expected))
         {
             return true;
         }
 
-        var results = lambda.Result is { } result
-            ? Enumerable.Repeat(result, 1)
-            : LambdaBinder.Returns(lambda.Body!).Select(returned => returned.Value).OfType<Expression>();
-
-        return results.All(value => value is ImplicitConversionExpression
+        return Results(lambda).All(value => value is ImplicitConversionExpression
             || (value.Type is not ErrorType && ConversionClassifier.IsImplicit(value.Type, expected, interner))
             || ConstantConversion.Fits(value, expected)
             || TupleLiteralConversion.Fits(value, expected, interner));
+    }
+
+    private static IMistType ResultTarget(LambdaExpression lambda, IMistType returnType)
+    {
+        return lambda.IsAsync ? TaskResult.Of(returnType) ?? returnType : returnType;
+    }
+
+    private static IEnumerable<Expression> Results(LambdaExpression lambda)
+    {
+        return lambda.Result is { } result
+            ? [result]
+            : LambdaBinder.Returns(lambda.Body!).Select(returned => returned.Value).OfType<Expression>();
     }
 }

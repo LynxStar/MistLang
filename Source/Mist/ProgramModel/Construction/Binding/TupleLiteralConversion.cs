@@ -37,7 +37,55 @@ internal static class TupleLiteralConversion
 
         var candidates = union.Constituents.Where(part => FitsSlots(literal, part, interner, decideElement)).ToList();
         return candidates.Find(part => ConversionRelation.IsIdentity(literal.Type, part))
-            ?? (candidates is [var only] ? only : null);
+            ?? candidates.Find(part => candidates.All(other => ReferenceEquals(part, other)
+                || Compare(literal, part, other, interner) < 0));
+    }
+
+    public static int Compare(
+        TupleLiteralExpression tuple, IMistType left, IMistType right, TypeInterner interner, ILambdaTrials? lambdas = null)
+    {
+        if(ConversionRelation.IsIdentity(tuple.Type, left) || ConversionRelation.IsIdentity(tuple.Type, right)
+            || Slots(tuple, left, interner) is not { } leftSlots
+            || Slots(tuple, right, interner) is not { } rightSlots)
+        {
+            return OverloadResolution.CompareConversions(tuple.Type, left, right);
+        }
+
+        var better = 0;
+        for(var i = 0; i < tuple.Elements.Count; i++)
+        {
+            var element = tuple.Elements[i];
+            var comparison = element switch
+            {
+                TupleLiteralExpression nested => Compare(nested, leftSlots[i], rightSlots[i], interner, lambdas),
+                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftSlots[i], rightSlots[i]),
+                _ => CompareElement(element.Type, leftSlots[i], rightSlots[i], interner),
+            };
+            if(comparison != 0)
+            {
+                if(better != 0 && better != comparison)
+                {
+                    return 0;
+                }
+
+                better = comparison;
+            }
+        }
+
+        return better;
+    }
+
+    private static int CompareElement(IMistType argument, IMistType left, IMistType right, TypeInterner interner)
+    {
+        var comparison = OverloadResolution.CompareConversions(argument, left, right);
+        if(comparison != 0 || (left is not TypeParameter && right is not TypeParameter))
+        {
+            return comparison;
+        }
+
+        var leftReachesRight = ConversionClassifier.IsFree(left, right, interner);
+        var rightReachesLeft = ConversionClassifier.IsFree(right, left, interner);
+        return leftReachesRight == rightReachesLeft ? 0 : leftReachesRight ? -1 : 1;
     }
 
     private static bool FitsSlots(
@@ -65,7 +113,6 @@ internal static class TupleLiteralConversion
     {
         slot = ConversionClassifier.Normalized(slot, interner);
 
-        // A conversion to another union arm does not prevent entry through the refined arm.
         return FitsRefinementBase(element, slot, interner)
             && (slot is UnionType || !ConversionClassifier.IsImplicit(element.Type, slot, interner))
                 ? slot

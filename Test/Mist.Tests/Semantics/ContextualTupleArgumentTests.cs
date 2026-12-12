@@ -323,6 +323,84 @@ public sealed class ContextualTupleArgumentTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    public void AKnownIncompatibleLambdaResultRemainsInapplicableInsideATuple()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var bound = HandBuiltModel.Class("Base");
+        var source = new TypeParameter("T", 0, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        _ = f.Local("api", owner);
+        _ = f.Local("value", source);
+        _ = f.Local("text", text);
+        var callback = f.Built.Interner.GetOrCreateFunctionType([integer], f.Built.Type("Int64"));
+        _ = Member(owner, "Pick", integer, new TupleType([bound, callback]));
+        _ = Member(owner, "Pick", integer, new TupleType([text, text]));
+        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Expression(Identifier("text")), "Int32") };
+
+        _ = Assert.IsType<ErrorExpression>(f.Bind(Identifier("api"), Call(Tuple(Expression(Identifier("value")), lambda))));
+
+        Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, "tuple", false)]
+    [InlineData(false, "tuple", true)]
+    [InlineData(true, "tuple", false)]
+    [InlineData(true, "tuple", true)]
+    [InlineData(true, "delegate", false)]
+    [InlineData(true, "delegate", true)]
+    [InlineData(false, "optional", false)]
+    [InlineData(false, "optional", true)]
+    [InlineData(false, "void", false)]
+    [InlineData(false, "void", true)]
+    [InlineData(false, "unknown", false)]
+    [InlineData(false, "unknown", true)]
+    public void ABoundTupleResultSelectsTheMoreSpecificCallback(bool nested, string competitor, bool useBoundLocal)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+
+        var interner = f.Built.Interner;
+        var target = interner.GetOrCreateFunctionType([], interner.GetOrCreateTupleType([bound, integer]));
+        var widerTuple = interner.GetOrCreateTupleType([UnknownType.Instance, integer]);
+        IMistType other = competitor switch
+        {
+            "delegate" => new ClassType("Delegate", "System", null, null, null),
+            "optional" => interner.GetOrCreateFunctionType([], interner.GetOrCreateUnionType([widerTuple, f.Built.Type("Void")])),
+            "void" => interner.GetOrCreateFunctionType([], f.Built.Type("Void")),
+            "unknown" => interner.GetOrCreateFunctionType([], UnknownType.Instance),
+            _ => interner.GetOrCreateFunctionType([], widerTuple),
+        };
+        _ = Member(owner, "Pick", f.Built.Type("String"), nested ? new TupleType([other, integer]) : other);
+        var selected = Member(owner, "Pick", integer, nested ? new TupleType([target, integer]) : target);
+        var number = Expression(Identifier("number"));
+        var syntax = Lambda(Tuple(Expression(Identifier("value")), number));
+        syntax.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        var lambda = new LambdaFormExpressionNode { Lambda = syntax };
+        var argument = nested ? Tuple(lambda, Expression(Identifier("number"))) : lambda;
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var actual = Assert.Single(call.Arguments);
+        var callback = Assert.IsType<LambdaExpression>(nested ? Assert.IsType<TupleLiteralExpression>(actual).Elements[0] : actual);
+        var result = Assert.IsType<TupleLiteralExpression>(callback.Result);
+
+        Assert.Same(selected, call.Method);
+        Assert.Same(target.ReturnType, Assert.IsAssignableFrom<IFunctionType>(callback.Type).ReturnType);
+        Assert.Same(bound, result.ContextualSlots?[0] ?? result.Elements[0].Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

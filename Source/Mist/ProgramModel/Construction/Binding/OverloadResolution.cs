@@ -125,14 +125,6 @@ internal static class OverloadResolution
 
         var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
 
-        if(applicable.Count == 0 && lambdas is not null
-            && arguments.Any(argument => argument is TupleLiteralExpression && TupleArgumentConversion.IsDeferred(argument)))
-        {
-            applicable = closed.FindAll(candidate => IsApplicable(
-                candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask,
-                admitLambdaResultConversion: true));
-        }
-
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -388,8 +380,7 @@ internal static class OverloadResolution
         TypeInterner interner,
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
-        Func<IMistType, IMistType>? constructTask,
-        bool admitLambdaResultConversion = false)
+        Func<IMistType, IMistType>? constructTask)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -439,7 +430,7 @@ internal static class OverloadResolution
 
             if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask, admitLambdaResultConversion))
+                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask))
                 {
                     return false;
                 }
@@ -449,7 +440,7 @@ internal static class OverloadResolution
 
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !(arguments[i] is TupleLiteralExpression literal
-                    && TupleArgumentConversion.Fits(literal, parameter, interner, lambdas, contextual, constructTask, admitLambdaResultConversion)))
+                    && TupleArgumentConversion.Fits(literal, parameter, interner, lambdas, contextual, constructTask)))
             {
                 return false;
             }
@@ -468,13 +459,12 @@ internal static class OverloadResolution
         {
             var leftParameter = ParameterType(left, i, arguments, interner);
             var rightParameter = ParameterType(right, i, arguments, interner);
-            var argument = arguments[i] is UnboundLambdaExpression lambda && lambdas is not null
-                ? lambdas.ComparedType(lambda, leftParameter, rightParameter)
-                : arguments[i].Type;
-
-            var comparison = arguments[i] is TupleLiteralExpression tuple
-                ? TupleArgumentConversion.Compare(tuple, leftParameter, rightParameter, interner)
-                : CompareConversions(argument, leftParameter, rightParameter);
+            var comparison = arguments[i] switch
+            {
+                TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
+                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
+                var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
+            };
 
             if(comparison > 0)
             {

@@ -109,7 +109,7 @@ public sealed class TupleLiteralAssignabilityTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void UnionEntryUsesTheOnlyMatchingTupleConstituent(bool optional, bool competing)
+    public void UnionEntryChoosesTheBestApplicableTupleConstituent(bool optional, bool competing)
     {
         var model = new HandBuiltModel();
         var owner = HandBuiltModel.Class("G");
@@ -123,9 +123,26 @@ public sealed class TupleLiteralAssignabilityTests
             : model.Type(optional ? "Void" : "String");
         var target = model.Interner.GetOrCreateUnionType([tuple, other]);
 
-        Assert.Same(competing ? null : tuple, TupleLiteralConversion.Target(literal, target, model.Interner));
-        Assert.Same(competing ? ProgramAnalysisDiagnostics.NoImplicitConversion : null, Assignability.Judge(literal, target, model.Interner));
-        Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(Local(literal.Type), target, model.Interner));
+        Assert.Same(tuple, TupleLiteralConversion.Target(literal, target, model.Interner));
+    }
+
+    [Fact]
+    public void UnionEntryRefusesEquallyGoodTupleConstituents()
+    {
+        var model = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("G");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var number = HandBuiltModel.Literal(model.Type("Int32"), 1);
+        var wider = model.Type("Int64");
+        var pair = Tuple(model, number, number);
+        var literal = Tuple(model, Local(source), pair);
+        var first = model.Interner.GetOrCreateTupleType([bound, model.Interner.GetOrCreateTupleType([number.Type, wider])]);
+        var second = model.Interner.GetOrCreateTupleType([bound, model.Interner.GetOrCreateTupleType([wider, number.Type])]);
+        var target = model.Interner.GetOrCreateUnionType([first, second]);
+
+        Assert.Null(TupleLiteralConversion.Target(literal, target, model.Interner));
     }
 
     private static LocalReferenceExpression Local(IMistType type)

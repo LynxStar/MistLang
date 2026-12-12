@@ -8,10 +8,14 @@ internal static class NullableLocations
     [field: ThreadStatic]
     public static bool StorageUsed { get; private set; }
 
+    [field: ThreadStatic]
+    public static bool SharedStorageUsed { get; private set; }
+
     public static void Reset()
     {
         Used = false;
         StorageUsed = false;
+        SharedStorageUsed = false;
     }
 
     public static string Value(string local)
@@ -20,8 +24,13 @@ internal static class NullableLocations
         return $"(global::MistNullable.Value(ref {local}))";
     }
 
-    public static string StoredValue(string storage, bool canSuspend, bool hasLoans, bool usesNativeStorage)
+    public static string StoredValue(string storage, bool canSuspend, bool hasLoans, bool usesNativeStorage, bool sharesNativeStorage)
     {
+        if(sharesNativeStorage)
+        {
+            return $"{storage}.Checked().Slot.Item";
+        }
+
         if(usesNativeStorage)
         {
             return $"{storage}.Borrow().Place()";
@@ -34,6 +43,12 @@ internal static class NullableLocations
     {
         StorageUsed = true;
         return $"global::MistNullableStorage<{payload}>";
+    }
+
+    public static string SharedStorage(string payload)
+    {
+        SharedStorageUsed = true;
+        return $"global::MistSharedNullableStorage<{payload}>";
     }
 
     public static void EmitRuntime(CSharpWriter writer)

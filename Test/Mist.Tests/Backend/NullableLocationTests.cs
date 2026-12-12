@@ -26,14 +26,16 @@ public sealed class NullableLocationTests
     }
 
     [Theory]
-    [InlineData(true, true, false, "s.Checked().Item")]
-    [InlineData(false, false, false, "s.Checked().Item")]
-    [InlineData(false, true, false, "s.Place()")]
-    [InlineData(false, true, true, "s.Borrow().Place()")]
+    [InlineData(true, true, false, false, "s.Checked().Item")]
+    [InlineData(false, false, false, false, "s.Checked().Item")]
+    [InlineData(false, true, false, false, "s.Place()")]
+    [InlineData(false, true, true, false, "s.Borrow().Place()")]
+    [InlineData(true, false, false, true, "s.Checked().Slot.Item")]
+    [InlineData(false, false, false, true, "s.Checked().Slot.Item")]
     public void StoredLocationsUseTheFieldThatCanHoldThePayload(
-        bool canSuspend, bool hasLoans, bool usesNativeStorage, string expected)
+        bool canSuspend, bool hasLoans, bool usesNativeStorage, bool sharesNativeStorage, string expected)
     {
-        Assert.Equal(expected, NullableLocations.StoredValue("s", canSuspend, hasLoans, usesNativeStorage));
+        Assert.Equal(expected, NullableLocations.StoredValue("s", canSuspend, hasLoans, usesNativeStorage, sharesNativeStorage));
     }
 
     [Fact]

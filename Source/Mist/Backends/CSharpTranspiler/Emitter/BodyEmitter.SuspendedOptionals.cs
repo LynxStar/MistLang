@@ -48,6 +48,7 @@ internal static partial class BodyEmitter
 
                     break;
                 case LocalFunctionStatement function:
+                    plan.Register(function);
                     register(function.Parameters, function.Body, state.Callable);
                     break;
                 case LambdaExpression { Body: { } lambdaBody } lambda:
@@ -255,6 +256,7 @@ internal static partial class BodyEmitter
 
     private static string OptionalStorageType(LocalVariable local)
     {
-        return NullableLocations.Storage(TypeNameEmitter.Emit(OptionalUnion.InnerType(TypeNameEmitter.Closed(local.Type))!));
+        var payload = TypeNameEmitter.Emit(OptionalUnion.InnerType(TypeNameEmitter.Closed(local.Type))!);
+        return suspendedOptionals!.UsesSharedStorage(local) ? NullableLocations.SharedStorage(payload) : NullableLocations.Storage(payload);
     }
 }

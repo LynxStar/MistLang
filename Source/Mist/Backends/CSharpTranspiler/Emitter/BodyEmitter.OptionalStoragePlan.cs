@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -14,6 +15,10 @@ internal static partial class BodyEmitter
         private readonly HashSet<LocalReferenceExpression> loans = [];
         private readonly HashSet<LocalVariable> borrowed = [];
         private readonly HashSet<LocalReferenceExpression> nativeLocations = [];
+        private readonly HashSet<LocalVariable> shared = [];
+        private readonly Dictionary<Method, IReadOnlyList<LocalVariable>> localParameters = [];
+
+        public bool HasSharedStorage => shared.Count != 0;
 
         public string? StorageName(LocalVariable local)
         {
@@ -30,9 +35,36 @@ internal static partial class BodyEmitter
             return nativeLocations.Contains(reference);
         }
 
+        public bool UsesSharedStorage(LocalVariable local)
+        {
+            return shared.Contains(local);
+        }
+
+        public bool IsSharedLoan(LocalReferenceExpression reference)
+        {
+            return UsesSharedStorage(reference.Local) && loans.Contains(reference);
+        }
+
+        public void Register(LocalFunctionStatement function)
+        {
+            localParameters[function.Function] = function.Parameters;
+        }
+
+        public string ParameterName(Method? method, Parameter parameter, int index)
+        {
+            return method is not null && localParameters.TryGetValue(method, out var parameters)
+                ? LocalNames.Of(parameters[index]) : IdentifierSpelling.Of(parameter.Name);
+        }
+
         public string? Loan(LocalReferenceExpression reference)
         {
-            return loans.Contains(reference) ? $"{StorageName(reference.Local)}.Borrow().Native" : null;
+            if(!loans.Contains(reference))
+            {
+                return null;
+            }
+
+            var storage = StorageName(reference.Local);
+            return UsesSharedStorage(reference.Local) ? $"{storage}.Native" : $"{storage}.Borrow().Native";
         }
 
         public void Add(LocalVariable local, OptionalCandidate entry, Block? home, bool parameter)
@@ -40,19 +72,25 @@ internal static partial class BodyEmitter
             if(entry.Loans.Count > 0)
             {
                 var loanFrames = entry.Loans.Select(loan => loan.Site.Frame).ToHashSet();
-                // A loan can share a synchronous expression with a payload address only if both use the native slot.
-                if(entry.HasAlias || DropInsertion.ReleasesInstalled(local.Type) || loanFrames.Contains(null)
-                    || entry.Loans.Any(loan => loan.Site.Callable != entry.Callable)
-                    || entry.Locations.Any(location => location.Site.Awaits == true
-                        && (location.Site.Callable != entry.Callable || loanFrames.Contains(location.Site.Frame))))
+                if(entry.HasAlias || DropInsertion.ReleasesInstalled(local.Type))
                 {
                     return;
                 }
 
-                nativeLocations.UnionWith(entry.Locations
-                    .Where(location => location.Site.Callable == entry.Callable && loanFrames.Contains(location.Site.Frame))
-                    .Select(location => location.Reference));
-                _ = borrowed.Add(local);
+                if(loanFrames.Contains(null) || entry.Loans.Any(loan => loan.Site.Callable != entry.Callable)
+                    || entry.Locations.Any(location => location.Site.Awaits == true
+                        && (location.Site.Callable != entry.Callable || loanFrames.Contains(location.Site.Frame))))
+                {
+                    _ = shared.Add(local);
+                }
+                else
+                {
+                    nativeLocations.UnionWith(entry.Locations
+                        .Where(location => location.Site.Callable == entry.Callable && loanFrames.Contains(location.Site.Frame))
+                        .Select(location => location.Reference));
+                    _ = borrowed.Add(local);
+                }
+
                 loans.UnionWith(entry.Loans.Select(loan => loan.Reference));
             }
 

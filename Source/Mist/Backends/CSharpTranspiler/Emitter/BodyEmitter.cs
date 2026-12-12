@@ -573,6 +573,10 @@ internal static partial class BodyEmitter
         }
 
         var collected = Collected(arguments, parameters, parameterTypes);
+        if(collected is null && EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, writer, diagnostics))
+        {
+            return;
+        }
 
         for(var i = 0; i < arguments.Count; i++)
         {

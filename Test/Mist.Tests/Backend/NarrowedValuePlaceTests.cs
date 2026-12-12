@@ -125,6 +125,67 @@ public sealed class NarrowedValuePlaceTests
         Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "Keep(ref s.Native) + await Read()")]
+    [InlineData(false, "await Read() + Keep(ref s.Native)")]
+    public void AWholeOptionalLoanAndAwaitingReceiverShareStorage(bool loanFirst, string orderedArguments)
+    {
+        var integer = built.Type("Int32");
+        var loan = Keep(integer);
+        var awaited = AwaitedRead(integer);
+        var argument = new BinaryExpression(HandBuiltModel.Node(), loanFirst ? loan : awaited, BinaryOperatorKind.Add,
+            loanFirst ? awaited : loan, integer);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(Set(argument));
+        Assert.Contains("new global::MistSharedNullableStorage<Point>(", emitted, StringComparison.Ordinal);
+        Assert.Contains($"s.Checked().Slot.Item.Set({orderedArguments});", emitted, StringComparison.Ordinal);
+        Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALocalFunctionCanBorrowTheSameOptionalThatTheCallerWritesAcrossAwait()
+    {
+        var integer = built.Type("Int32");
+        var function = new Method("KeepLocal", integer, [], new MemberModifiers())
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(Keep(integer), integer)),
+        };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), function),
+            [], integer, function, []);
+        var write = Set(AwaitedRead(integer));
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(new LocalFunctionStatement(function, []), new ExpressionStatement(call), write);
+        Assert.Contains("return Keep(ref s.Native);", emitted, StringComparison.Ordinal);
+        Assert.Contains("s.Checked().Slot.Item.Set(await Read());", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWholeOptionalAddressCanBeTakenAfterTheRemainingArgumentsAwait()
+    {
+        var integer = built.Type("Int32");
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var keep = new Method("Keep", integer, [parameter, new Parameter("next", integer)], new MemberModifiers());
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep),
+            [new LocalReferenceExpression(HandBuiltModel.Node(), local), AwaitedRead(integer)], integer, keep, []);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        Assert.Contains("s.Checked().Slot.Item.Set(Keep(next: await Read(), value: ref s.Native));",
+            EmitWithOptional(Set(call)), StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Keep(IMistType result)
+    {
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var keep = new Method("Keep", result, [parameter], new MemberModifiers());
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep),
+            [new LocalReferenceExpression(HandBuiltModel.Node(), local)], result, keep, []);
+    }
+
     [Fact]
     public void ADeconstructedOptionalGetsSuspensionStorage()
     {

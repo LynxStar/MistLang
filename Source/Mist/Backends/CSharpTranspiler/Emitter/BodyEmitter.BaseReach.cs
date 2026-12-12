@@ -170,7 +170,8 @@ internal static partial class BodyEmitter
         }
 
         return NullableLocations.StoredValue(storage, LocationCanSuspend(emitted, blockingAwaits),
-            suspendedOptionals!.HasLoans(reference.Local), suspendedOptionals.UsesNativeLocation(reference));
+            suspendedOptionals!.HasLoans(reference.Local), suspendedOptionals.UsesNativeLocation(reference),
+            suspendedOptionals.UsesSharedStorage(reference.Local));
     }
 
     private static bool HoldsValue(LocalReferenceExpression reference)

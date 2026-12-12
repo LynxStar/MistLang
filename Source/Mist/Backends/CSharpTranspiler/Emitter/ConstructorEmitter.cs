@@ -175,7 +175,7 @@ internal static class ConstructorEmitter
                 // Through the same entry a method's body takes: a constructor carries `with` clauses
                 // and owned parameters like any other callable, and emitting its block directly would
                 // leave both silently undone.
-                BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: declaringType);
+                BodyEmitter.EmitConstructorBody(constructor, declaringType, writer, diagnostics);
             }
         }
 

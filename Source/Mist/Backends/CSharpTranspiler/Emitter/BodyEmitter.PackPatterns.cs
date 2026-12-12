@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
 
         if(tuple.Binding is { } whole)
         {
-            writer.Append($" {LocalNames.Of(whole)}");
+            writer.Append($" {LocalNames.Designation(whole)}");
         }
 
         if(widthMissed)

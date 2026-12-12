@@ -87,18 +87,24 @@ internal static partial class BodyEmitter
         EmitLocation(argument, PlanLocation(argument), writer, diagnostics, readOnly);
     }
 
+    internal static Expression LocationOperand(Expression source)
+    {
+        while(InnerLocationOperand(source) is { } inner)
+        {
+            source = inner;
+        }
+
+        return source;
+    }
+
+    private static Expression? InnerLocationOperand(Expression source)
+    {
+        return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
+    }
+
     private static LentLocation PlanLocation(Expression source, IMistType? target = null)
     {
-        if(source is CloneExpression clone && CloneDemand.IsSkipped(clone))
-        {
-            return PlanLocation(clone.Source, target);
-        }
-
-        if(SameValueConversion(source) is { } converted)
-        {
-            return PlanLocation(converted, target);
-        }
-
+        source = LocationOperand(source);
         var (kind, mayHoldSource) = source switch
         {
             SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
@@ -170,15 +176,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(argument is CloneExpression clone && CloneDemand.IsSkipped(clone))
+        if(InnerLocationOperand(argument) is { } operand)
         {
-            EmitLocation(clone.Source, location, writer, diagnostics, readOnly);
-            return;
-        }
-
-        if(SameValueConversion(argument) is { } converted)
-        {
-            EmitLocation(converted, location, writer, diagnostics, readOnly);
+            EmitLocation(operand, location, writer, diagnostics, readOnly);
             return;
         }
 

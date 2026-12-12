@@ -1,29 +1,37 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static (string Box, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
+    private static (string Binding, Expression? Location, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
     {
-        if(reference.Receiver is not { } receiver || Unlocated(receiver) is not LocalReferenceExpression local
-            || CapturedReceivers.TargetBox(local.Local) is not { } box || BaseMembers.Of(reference) is not { } reach
+        if(reference.Receiver is not { } receiver || BaseMembers.Of(reference) is not { } reach
             || !BaseMembers.UsesConstraint(receiver.Type, reach))
         {
             return null;
         }
 
-        return (box, reach);
+        if(Unlocated(receiver) is LocalReferenceExpression local && CapturedReceivers.TargetBox(local.Local) is var (box, borrowed))
+        {
+            return borrowed ? ($"{box}.BindBorrowed", local, reach) : ($"{box}.Bind", null, reach);
+        }
+
+        return CapturedReceivers.ArrayLocation(receiver) is { } element
+            ? ($"{CapturedReceivers.BoxType(receiver.Type)}.BindElement", element, reach)
+            : null;
     }
 
     private static bool EmitCapturedMethodGroup(
-        FunctionReferenceExpression reference, CSharpWriter writer, string? unitFunction = null)
+        FunctionReferenceExpression reference, CSharpWriter writer, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(CapturedMethodGroup(reference) is not var (box, reach))
+        if(CapturedMethodGroup(reference) is not var (binding, location, reach))
         {
             return false;
         }
@@ -37,7 +45,18 @@ internal static partial class BodyEmitter
                 RespelledGroups.BoundLambda(reference, value, reference.Receiver!.Type, unitFunction is not null));
 
         // Keep a method group so a projected CLR parameter can supply a nominal delegate type.
-        writer.Append($"{box}.Bind<{function}>({constrained} => {structure}, {value} => {target})");
+        writer.Append($"{binding}<{function}>(");
+        if(location is IndexExpression element)
+        {
+            EmitArrayLocation(element, writer, diagnostics);
+            writer.Append(", ");
+        }
+        else if(location is LocalReferenceExpression local)
+        {
+            writer.Append($"{LocalRead(local)}, ");
+        }
+
+        writer.Append($"{constrained} => {structure}, {value} => {target})");
         if(unitFunction is null)
         {
             writer.Append(".Invoke");
@@ -75,26 +94,54 @@ internal static partial class BodyEmitter
 
     private static bool EmitCapturedRebind(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(assignment.IsCoalescing || assignment.Target is not LocalReferenceExpression { Local: var local })
+        if(assignment.IsCoalescing)
         {
             return false;
         }
 
-        if(CapturedReceivers.TargetBox(local) is { } box)
+        if(assignment.Target is LocalReferenceExpression { Local: var local } && CapturedReceivers.TargetBox(local) is (var box, false))
         {
             writer.Append($"{box}.Rebind(");
         }
-        else if(CapturedReceivers.CanRebindByRef(local))
+        else if(assignment.Target is LocalReferenceExpression { Local: var alias } && CapturedReceivers.CanRebindByRef(alias))
         {
-            writer.Append($"{CapturedReceivers.BoxType(local)}.Rebind(ref {LocalNames.Binding(local)}, ");
+            writer.Append($"{CapturedReceivers.BoxType(alias)}.Rebind(ref {LocalNames.Of(alias)}, ");
+        }
+        else if(CapturedReceivers.ArrayLocation(assignment.Target) is { } element
+            && SlotReads.Holdings(element.Type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null))
+        {
+            writer.Append($"{CapturedReceivers.BoxType(element.Type)}.RebindElement(");
+            EmitArrayLocation(element, writer, diagnostics);
+            writer.Append(", ");
         }
         else
         {
             return false;
         }
 
-        EmitEntering(assignment.Value, local.Type, writer, diagnostics);
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
         writer.Append(")");
         return true;
+    }
+
+    private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(parameter is null || !CapturedReceivers.NeedsSharedStorage(parameter)
+            || CapturedReceivers.ArrayLocation(argument, throughArgument: true) is not { } element)
+        {
+            return false;
+        }
+
+        writer.Append($"{CapturedReceivers.BoxType(element.Type)}.TrackElement(");
+        EmitArrayLocation(element, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static void EmitArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitExpression(element.Receiver, writer, diagnostics);
+        writer.Append(", ");
+        EmitEntering(element.Index, element.ParameterType, writer, diagnostics);
     }
 }

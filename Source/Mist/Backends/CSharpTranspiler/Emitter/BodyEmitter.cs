@@ -98,8 +98,9 @@ internal static partial class BodyEmitter
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             EmitContextBindings(method, writer);
-            CapturedReceivers.EmitParameters(method, spell, writer);
-            EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
+            var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
+            writeBacks.AddRange(Held(method, body, spell, holder, writer));
+            EmitWrapped(writeBacks, 0, () => EmitBlock(body, writer, diagnostics), writer);
         }
         finally
         {
@@ -624,6 +625,11 @@ internal static partial class BodyEmitter
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
+
+        if(EmitTrackedArgument(argument, parameter, writer, diagnostics))
+        {
+            return;
+        }
 
         if(parameter is not null && LendingConvention.ByLocation(parameter))
         {
@@ -1590,7 +1596,7 @@ internal static partial class BodyEmitter
                 writer.Append(reachedFunction);
                 break;
 
-            case FunctionReferenceExpression functionRef when EmitCapturedMethodGroup(functionRef, writer):
+            case FunctionReferenceExpression functionRef when EmitCapturedMethodGroup(functionRef, writer, diagnostics):
                 break;
 
             case FunctionReferenceExpression respelledGroup when RespelledGroups.Applies(respelledGroup):

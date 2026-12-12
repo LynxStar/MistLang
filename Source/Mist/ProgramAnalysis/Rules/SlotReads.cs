@@ -36,7 +36,7 @@ internal static class SlotReads
     {
         return Parameter(access) switch
         {
-            { DeclaringType: AbstractType definition } parameter => new AbstractSlot(parameter, Reaching(access.Receiver.Type, definition)?.FullyQualifiedName ?? ""),
+            { DeclaringType: AbstractType } parameter => new AbstractSlot(parameter, Reaching(access, parameter)?.FullyQualifiedName ?? ""),
             { } parameter => parameter,
             null => IsStringLength(access) ? "Length" : null,
         };
@@ -55,9 +55,10 @@ internal static class SlotReads
                 : null;
     }
 
-    public static MemberAccessExpression Read(Expression receiver, TypeParameter parameter)
+    public static MemberAccessExpression Read(Expression receiver, TypeParameter parameter, ConstructedType? closing = null)
     {
-        return new MemberAccessExpression(receiver.Node, receiver, parameter.Name, parameter.Domain ?? receiver.Type, member: new TypeResult(parameter));
+        return new MemberAccessExpression(receiver.Node, receiver, parameter.Name, parameter.Domain ?? receiver.Type,
+            member: new TypeResult(parameter, closing is null ? null : [closing]));
     }
 
     public static IMistType? Contract(Expression expression)
@@ -72,9 +73,17 @@ internal static class SlotReads
 
     public static IMistType? Argument(MemberAccessExpression access, TypeParameter parameter)
     {
-        return parameter.DeclaringType is { } definition && Reaching(access.Receiver.Type, definition) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
+        return Reaching(access, parameter) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
             ? closing.TypeArguments[parameter.Ordinal]
             : null;
+    }
+
+    private static ConstructedType? Reaching(MemberAccessExpression access, TypeParameter parameter)
+    {
+        var receiver = Receiving(access.Receiver.Type);
+        return access.Member is TypeResult { BaseConstructions.Count: > 0 } found
+            ? InstanceSlotRead.Closing(found, receiver as ConstructedType, interner: null)
+            : parameter.DeclaringType is { } definition ? Reaching(receiver, definition) : null;
     }
 
     // A value typed by a type parameter is a value of each of its constraints, and a member reached through it is found
@@ -248,9 +257,9 @@ internal static class SlotReads
 
         foreach(var parameter in closing.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
         {
-            if(OwnSlots.Slot(expression, parameter.Ordinal) is var (receiver, own)
-                && state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [var owner] } read && read.Multipliers[0].IsOne
-                && state.Bindings.Get(new MemberHolder(owner, Member(Read(receiver, own)) ?? own)) is { } value)
+            if(OwnSlots.Read(expression, parameter.Ordinal) is { } slot && Member(slot) is { } key
+                && state.Results.GetValueOrDefault(slot.Receiver) is { Constant.IsZero: true, Variables: [var owner] } read && read.Multipliers[0].IsOne
+                && state.Bindings.Get(new MemberHolder(owner, key)) is { } value)
             {
                 state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, parameter), value) };
             }

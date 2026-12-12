@@ -35,13 +35,13 @@ internal sealed partial class RefinementAnalyzer
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
                 InvocationExpression call => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
-                    || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i))).Any() == true,
+                    || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i), call.ReceiverPath)).Any() == true,
                 NewExpression creation => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
                 ObjectInitializerAssignment entry => Refined(entry.TargetType) || Targets(entry.AddParameterTypes)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 CastExpression cast => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
                 FunctionReferenceExpression { Type: IFunctionType function } reference => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
-                    || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i))).Any(),
+                    || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i), reference.ReceiverPath)).Any(),
                 _ => false,
             });
         }
@@ -49,7 +49,7 @@ internal sealed partial class RefinementAnalyzer
         public void NeedArguments(
             FactState state, IReadOnlyList<Expression> arguments,
             IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<Parameter>? parameters, Expression? receiver = null, Method? callee = null,
-            IReadOnlyCollection<SlotCapture>? exact = null, IEnumerable<IMistType>? stated = null)
+            IReadOnlyCollection<SlotCapture>? exact = null, IEnumerable<IMistType>? stated = null, IReadOnlyList<ConstructedType>? path = null)
         {
             if(parameterTypes is null)
             {
@@ -86,8 +86,8 @@ internal sealed partial class RefinementAnalyzer
                     state, arguments[i], target, arguments[i], onConstraint: parameter?.Name ?? RefinementFindings.Display(arguments[i]), measured: Measured(receiver),
                     reading: reading,
                     meeting: parameter is { Modifier.Direction: ByRefDirection.Ref }
-                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared }
-                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared });
+                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared, ReceiverPath = path }
+                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared, ReceiverPath = path });
             }
         }
 

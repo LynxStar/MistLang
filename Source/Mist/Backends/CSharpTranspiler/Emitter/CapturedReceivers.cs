@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -41,6 +42,18 @@ internal sealed class CapturedReceivers : IDisposable
             {
                 captures.Add(owner);
             }
+
+            if(node is InvocationExpression { Parameters: { } parameters } call)
+            {
+                foreach(var (argument, parameter) in call.Arguments.Zip(parameters))
+                {
+                    if(NeedsSharedStorage(parameter) && BodyEmitter.Unlocated(argument) is LocalReferenceExpression location
+                        && StorageOwner(location.Local) is { } storage && CanPromote(storage))
+                    {
+                        captures.Add(storage);
+                    }
+                }
+            }
         }
 
         foreach(var local in captures.Distinct())
@@ -68,8 +81,42 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static bool Captures(LocalVariable local, Reach reach)
     {
-        return !local.IsRef && (local.Parameter is null || !LendingConvention.PassesLocation(local.Parameter))
+        return (BorrowsStorage(local) || (!local.IsRef && (local.Parameter is null || !LendingConvention.PassesLocation(local.Parameter))))
             && ValueCapableParameter(local.Type) && BaseMembers.UsesConstraint(local.Type, reach);
+    }
+
+    private static bool BorrowsStorage(LocalVariable local)
+    {
+        return local.Parameter is not null && CanRebindByRef(local);
+    }
+
+    internal static IndexExpression? ArrayLocation(Expression receiver, bool throughArgument = false)
+    {
+        return BodyEmitter.Unlocated(receiver) is IndexExpression { Indexer: null, FromEnd: null, Slice: null } index
+            && (ValueCapableParameter(index.Type) || (throughArgument && HasValueStorage(index.Type)))
+            && Indexability.ArrayElement(TypeNameEmitter.Closed(index.Receiver.Type)) is not null
+                ? index
+                : null;
+    }
+
+    public static bool NeedsSharedStorage(Parameter parameter)
+    {
+        return parameter.Modifier is { IsRef: true, IsReadonly: false, Direction: not ByRefDirection.Out }
+            && ValueCapableParameter(parameter.Type)
+            && SlotReads.Holdings(parameter.Type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null);
+    }
+
+    private static bool CanPromote(LocalVariable local)
+    {
+        return !local.IsRef && (local.Parameter is null || !LendingConvention.PassesLocation(local.Parameter))
+            && (ValueCapableParameter(local.Type) || HasValueStorage(local.Type));
+    }
+
+    private static bool HasValueStorage(IMistType type)
+    {
+        return TypeNameEmitter.IsValueKind(type)
+            && TypeNameEmitter.Closed(type) is not (StructType { IsRef: true } or ConstructedType { Definition: StructType { IsRef: true } })
+            && SlotBases.Answered(type) is null;
     }
 
     private static bool ValueCapableParameter(IMistType type)
@@ -79,7 +126,7 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static LocalVariable? StorageOwner(LocalVariable local)
     {
-        while(local.IsRef)
+        while(local.IsRef && local.Parameter is null)
         {
             if(local.Referent is not { } referent || BodyEmitter.Unlocated(referent) is not LocalReferenceExpression origin)
             {
@@ -105,20 +152,32 @@ internal sealed class CapturedReceivers : IDisposable
         return current?.boxes.GetValueOrDefault(local);
     }
 
-    public static string? TargetBox(LocalVariable local)
+    public static (string Name, bool Borrowed)? TargetBox(LocalVariable local)
     {
-        return current is not null && StorageOwner(local) is { } owner ? Box(owner) : null;
+        return current is not null && StorageOwner(local) is { } owner && Box(owner) is { } box
+            ? (box, BorrowsStorage(owner))
+            : null;
     }
 
     public static string BoxType(LocalVariable local)
     {
+        return BoxType(local.Type);
+    }
+
+    public static string BoxType(IMistType type)
+    {
         Used = true;
-        return $"global::MistǀReceiver<{TypeNameEmitter.Emit(local.Type)}>";
+        return $"global::MistǀReceiver<{TypeNameEmitter.Emit(type)}>";
     }
 
     public static string? Read(LocalVariable local)
     {
-        return Box(local) is { } box ? $"{box}.Value" : null;
+        return Box(local) is not { } box ? null : BorrowsStorage(local) ? BorrowedLocation(box) : $"{box}.Value";
+    }
+
+    private static string BorrowedLocation(string box)
+    {
+        return $"{box}ǀlocation";
     }
 
     public static string? ParameterRead(Parameter parameter)
@@ -135,21 +194,34 @@ internal sealed class CapturedReceivers : IDisposable
         }
     }
 
-    public static void EmitParameters(Method method, Func<Parameter, string>? spell, CSharpWriter writer)
+    public static List<(string? Flag, string Release)> EmitParameters(Method method, Func<Parameter, string>? spell, CSharpWriter writer)
     {
+        var writeBacks = new List<(string?, string)>();
         if(current is null)
         {
-            return;
+            return writeBacks;
         }
 
-        foreach(var local in current.boxes.Keys)
+        foreach(var (local, box) in current.boxes)
         {
             if(local.Parameter is { } parameter && method.ParametersList.Contains(parameter))
             {
                 var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-                EmitBinding(local, name, writer);
+                if(BorrowsStorage(local))
+                {
+                    var writeBack = BodyEmitter.TemporaryName();
+                    writer.WriteLine($"var {box} = {BoxType(local)}.Borrow(ref {name}, out var {writeBack});");
+                    writer.WriteLine($"ref var {BorrowedLocation(box)} = ref ({writeBack} ? ref {box}.Value : ref {name});");
+                    writeBacks.Add((writeBack, $"{name} = {box}.Value;"));
+                }
+                else
+                {
+                    EmitBinding(local, name, writer);
+                }
             }
         }
+
+        return writeBacks;
     }
 
     public void Dispose()
@@ -165,16 +237,58 @@ internal sealed class CapturedReceivers : IDisposable
     public static void EmitRuntime(CSharpWriter writer)
     {
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine("internal sealed class MistǀReceiver<T>(T value)");
+        writer.WriteLine("internal sealed class MistǀReceiver<T>");
         using(writer.Block())
         {
             writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MistǀReceiver<T>, Target> targets = new();");
-            writer.WriteLine("public T Value = value;");
+            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MistǀReceiver<T>, object> locations = new();");
+            writer.WriteLine("private static readonly object present = new();");
+            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<T[], System.Collections.Generic.Dictionary<int, MistǀReceiver<T>>> elements = new();");
+            writer.WriteLine("private T local;");
+            writer.WriteLine("private readonly T[]? array;");
+            writer.WriteLine("private readonly int index;");
+            writer.WriteLine("public MistǀReceiver(T value) { local = value; if (typeof(T).IsValueType) locations.Add(this, present); }");
+            writer.WriteLine("private MistǀReceiver(T[] array, int index) { local = default!; this.array = array; this.index = index; locations.Add(this, present); }");
+            writer.WriteLine("public ref T Value => ref (array is { } items ? ref items[index] : ref local);");
+            writer.WriteLine("private static MistǀReceiver<T> Element(T[] items, int index)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var map = elements.GetOrCreateValue(items);");
+                writer.WriteLine("lock (map)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("if (!map.TryGetValue(index, out var receiver)) map.Add(index, receiver = new MistǀReceiver<T>(items, index));");
+                    writer.WriteLine("return receiver;");
+                }
+            }
+
+            writer.WriteLine("public static ref T TrackElement(T[] items, int index)");
+            using(writer.Block())
+            {
+                writer.WriteLine("ref var location = ref items[index];");
+                writer.WriteLine("if (typeof(T).IsValueType) _ = Element(items, index);");
+                writer.WriteLine("return ref location;");
+            }
+
+            writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, int index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var value = items[index];");
+                writer.WriteLine("if (!typeof(T).IsValueType) return reference(value);");
+                writer.WriteLine("return Element(items, index).Bind(structure, reference);");
+            }
+
             writer.WriteLine("public TDelegate Bind<TDelegate>(System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("if (!typeof(T).IsValueType) return reference(Value);");
                 writer.WriteLine("return structure(targets.GetValue(this, receiver => new Target(receiver)));");
+            }
+
+            writer.WriteLine("public TDelegate BindBorrowed<TDelegate>(T value, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return typeof(T).IsValueType ? Bind(structure, reference) : reference(value);");
             }
 
             writer.WriteLine("public T Rebind(T replacement)");
@@ -190,17 +304,39 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return Value = replacement;");
             }
 
+            writer.WriteLine("public static MistǀReceiver<T> Borrow(ref T location, out bool writeBack)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var valueType = typeof(T).IsValueType;");
+                writer.WriteLine("var receiver = valueType ? Find(ref location) : null;");
+                writer.WriteLine("writeBack = valueType && receiver is null;");
+                writer.WriteLine("return receiver ?? new MistǀReceiver<T>(location);");
+            }
+
+            writer.WriteLine("public static T RebindElement(T[] items, int index, T replacement)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (typeof(T).IsValueType) return Rebind(ref items[index], replacement);");
+                writer.WriteLine("return items[index] = replacement;");
+            }
+
             // A ref parameter can still alias Value after a replacement, so detach the delegate's target at the write.
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");
             using(writer.Block())
             {
-                writer.WriteLine("foreach (var entry in targets)");
+                writer.WriteLine("return Find(ref location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
+            }
+
+            writer.WriteLine("private static MistǀReceiver<T>? Find(ref T location)");
+            using(writer.Block())
+            {
+                writer.WriteLine("foreach (var entry in locations)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref entry.Key.Value, ref location)) return entry.Key.Rebind(replacement);");
+                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref entry.Key.Value, ref location)) return entry.Key;");
                 }
 
-                writer.WriteLine("return location = replacement;");
+                writer.WriteLine("return null;");
             }
 
             writer.WriteLine("public sealed class Target(MistǀReceiver<T> receiver)");

@@ -72,7 +72,7 @@ internal static class MethodGroupConversion
         List<IMistType> closedParameters = [.. ValuePack.Expand(match.Method.ParametersList, match.Substitution, interner).Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method, target)
+        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.ConstraintDeclaration ?? match.Method, target)
         {
             ReceiverPath = group.Paths?.GetValueOrDefault(match.Method) ?? [],
             CatchAdapter = match.Adapter,

@@ -228,6 +228,28 @@ public sealed class ConstrainedReceiverSlotDecisionTests
     }
 
     [Fact]
+    public void AnArgumentMustMeetTheSlotOfTheSelectedClosingOfTheSameAbstract()
+    {
+        var ordinary = new TypeParameter("A", 1, take.Scope, take);
+        take.TypeParametersList.Add(ordinary);
+        var numeric = slots.Closed(take, Unknown, slots.Int);
+        var text = slots.Closed(take, Unknown, slots.Refinements.String);
+        var t = new LocalVariable("t", Constrained(numeric, text));
+        var receiver = HandBuiltRefinements.Read(t);
+        var held = new Value(t.Type, "t", HandBuiltModel.Node());
+        var firstSlot = new MemberHolder(held, new AbstractSlot(own, numeric.FullyQualifiedName));
+        var secondSlot = new MemberHolder(held, new AbstractSlot(own, text.FullyQualifiedName));
+        var state = Evaluated(FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(first, n).Set(t, held).Set(firstSlot, n).Set(secondSlot, m),
+        }, receiver, held);
+        var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(own) };
+
+        Assert.Null(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { ReceiverPath = [numeric] }));
+        Assert.NotNull(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { ReceiverPath = [text] }));
+    }
+
+    [Fact]
     public void ARefinementSlotOfTheConstraintIsMetByTheReceiversOwnRead()
     {
         var range = Range;

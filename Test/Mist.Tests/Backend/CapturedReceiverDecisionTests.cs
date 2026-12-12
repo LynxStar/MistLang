@@ -59,6 +59,19 @@ public sealed class CapturedReceiverDecisionTests
         Assert.Equal(needsRebind, CapturedReceivers.CanRebindByRef(local));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IntrinsicGenericArrayElementsCanSupplyMethodGroupStorage(bool array)
+    {
+        var built = new HandBuiltModel();
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type(array ? "Array<,>" : "Span<,>"), [type]);
+        var items = Read(new LocalVariable("items", collection));
+        var element = new IndexExpression(HandBuiltModel.Node(), items, HandBuiltModel.Literal(built.Type("Int32"), 0), type);
+
+        Assert.Same(array ? element : null, CapturedReceivers.ArrayLocation(element));
+    }
+
     private static LocalReferenceExpression Read(LocalVariable local)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), local);

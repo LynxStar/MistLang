@@ -74,7 +74,7 @@ internal static partial class BodyEmitter
 
             case FunctionReferenceExpression group when group.Type is IFunctionType function:
                 var unitFunction = UnitResultSlots.Function(function);
-                if(EmitCapturedMethodGroup(group, writer, unitFunction))
+                if(EmitCapturedMethodGroup(group, writer, diagnostics, unitFunction))
                 {
                     return true;
                 }

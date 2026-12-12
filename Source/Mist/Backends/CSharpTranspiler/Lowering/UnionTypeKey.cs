@@ -20,7 +20,7 @@ internal static class UnionTypeKey
 
         string signature(IMistType nested)
         {
-            return Of(nested, keepsRoutedSlots: true, keepsPurity, keepsRefinements);
+            return Of(nested, keepsRoutedSlots: true, keepsPurity, keepsRefinements: true);
         }
 
         return type switch

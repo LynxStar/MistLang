@@ -378,6 +378,37 @@ public sealed class SharedUnionEntryTests
     }
 
     [Fact]
+    public void WideningToMixedPurityKeepsTheSourceDelegateReturnRefinement()
+    {
+        var small = slots.Refinements.Between(slots.Int, 0L, 9L, "Small");
+        var large = slots.Refinements.Between(slots.Int, 10L, 19L, "Large");
+        var returnsSmall = new FunctionType([], small);
+        var returnsLarge = new FunctionType([], large);
+        var pureReturnsSmall = new FunctionType([], small, isPure: true);
+        var text = slots.Refinements.String;
+        var first = new UnionType([returnsSmall, text]);
+        var second = new UnionType([returnsLarge, text]);
+        var target = new UnionType([returnsSmall, returnsLarge, pureReturnsSmall, text]);
+        using var names = UnionCarrierNames.Disambiguating([first, second, target]);
+        var firstName = UnionCarrierNames.CarrierName(first);
+        var secondName = UnionCarrierNames.CarrierName(second);
+        var targetName = UnionCarrierNames.CarrierName(target);
+        Assert.NotEqual(firstName, secondName);
+        var carriers = new Dictionary<string, UnionType> { [firstName] = first, [secondName] = second, [targetName] = target };
+
+        var widened = Carrier(targetName, target, carriers);
+
+        Assert.Contains(
+            $"implicit operator {targetName}({firstName} value){Environment.NewLine}"
+            + $"        => value.IsFunc_1_Int32 ? new {targetName}(1, value.AsFunc_1_Int32)",
+            widened, StringComparison.Ordinal);
+        Assert.Contains(
+            $"implicit operator {targetName}({secondName} value){Environment.NewLine}"
+            + $"        => value.IsFunc_1_Int32 ? new {targetName}(2, value.AsFunc_1_Int32)",
+            widened, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void IsNotNegatesThePureAdmissionTag()
     {
         var pure = new FunctionType([], slots.Int, isPure: true);

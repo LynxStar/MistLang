@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -41,6 +42,20 @@ public sealed class GlobalTypeNameEmissionTests
         var type = new ClassType("Console", "System", null, null, null) { Assembly = MistAssembly.Ambient };
 
         Assert.Equal("global::System.Console", TypeNameEmitter.Emit(type));
+    }
+
+    [Theory]
+    [InlineData("Console", "global::System.Console")]
+    [InlineData("Math", "global::System.Math")]
+    public void IntrinsicTypeIsRooted(string name, string expected)
+    {
+        var type = new ClassType(name, "Standard", null, null, null)
+        {
+            Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard),
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+
+        Assert.Equal(expected, TypeNameEmitter.Emit(type));
     }
 
     [Fact]

@@ -64,15 +64,6 @@ public sealed class ClrSpellingTests : IDisposable
 
     [Fact]
     [Trait("Tier", "3")]
-    public void AnIntrinsicTypeIsWrittenInFull()
-    {
-        var emitted = EmitBody("Console.WriteLine(Math.Abs(-1));");
-
-        Assert.Contains("global::System.Console.WriteLine(global::System.Math.Abs(-1).ToString(global::System.Globalization.CultureInfo.InvariantCulture))", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "3")]
     public void AKeywordAliasIsWrittenAsTheKeyword()
     {
         var emitted = EmitBody("Int32 n = 1;\nString s = \"a\";");

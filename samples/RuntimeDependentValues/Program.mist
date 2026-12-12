@@ -281,6 +281,7 @@ public class Program
         Console.WriteLine("--- 15. Closings through inheritance, tuples and storage ---");
         ClosingComposition.Shapes(15);
         ClosingComposition.Ancestors(15);
+        ClosingAncestorNames.Show(15);
         ClosingComposition.ForeachCopies();
         ClosingComposition.NarrowedOptionalCopy();
         ClosingComposition.Tuples(15);
@@ -300,8 +301,10 @@ public class Program
         ClosingOperations.OwnSlot();
         ClosingAsync.NarrowedOptional();
         ClosingEvaluation.Show();
+        ClosingEvaluation.BodyOrder();
         ClosingRoutedCalls.Locations(15);
         ClosingRoutedCalls.Result(15);
+        ClosingRoutedCalls.Evaluation(15);
         ClosingOperations.DefaultsAndWitnesses(15);
         ClosingDefaults.InheritedDefaults();
         ClosingDefaults.StructDefaults(15);

@@ -2869,8 +2869,8 @@ forwarded capture lambda: 45
 --- 12. Closings: arrays and initialized fields ---
 literal array elements: 15, 15, 15
 literal array factory: 15, 15, 15
-literal explicit array arguments: 15, 15, 15
-literal inferred array arguments: 15, 15, 15
+literal explicit array arguments: 4, 5, 6
+literal inferred array arguments: 4, 5, 6
 literal array writes: 7, 7
 literal initialized array fields: 15, 15, 15
 captured array elements: 15, 15, 15
@@ -2880,14 +2880,14 @@ refined array elements: 15, 15, 15
 refined initialized array fields: 15, 15, 15
 forwarded literal array elements: 15, 15, 15
 forwarded literal array factory: 15, 15, 15
-forwarded literal explicit array arguments: 15, 15, 15
-forwarded literal inferred array arguments: 15, 15, 15
+forwarded literal explicit array arguments: 4, 5, 6
+forwarded literal inferred array arguments: 4, 5, 6
 forwarded literal array writes: 7, 7
 forwarded literal initialized array fields: 15, 15, 15
 forwarded capture array elements: 15, 15, 15
 forwarded capture array factory: 15, 15, 15
-forwarded capture explicit array arguments: 15, 15, 15
-forwarded capture inferred array arguments: 15, 15, 15
+forwarded capture explicit array arguments: 4, 5, 6
+forwarded capture inferred array arguments: 4, 5, 6
 forwarded capture array writes: 7, 7
 forwarded capture initialized array fields: 15, 15, 15
 --- 13. Closings: holders, patterns and abstract results ---
@@ -2922,7 +2922,7 @@ inherited signature: 15, 2, 15
 abstract signature: 15
 guarded inherited result: 15
 constrained signature: 15
-return length expression: 16, 1
+return length expression: 16, 16, 1, 1 evaluation(s)
 argument: 16
 dependent argument evaluated first: 31, 16
 later closing: 20
@@ -2987,6 +2987,7 @@ class ancestor extension method and property: 30, 15
 class ancestor for initializer: 15, 15
 class ancestor coalesce fallback: 15, 15
 class ancestor coalesce assignment: 15, 15
+ancestor names across namespaces and arities: 15, 18, 25
 foreach boxed tuple copy: 9, 1
 foreach source value: 15
 foreach unfilled tuple slot: 0, 0
@@ -3027,10 +3028,15 @@ widening take: 15, 1, 15, 15
 slot borrow took: 16
 equal closing slot borrow: 17
 equal closing ref: 16
+routed field replacement: replacement slot (18, 21)
+routed field swap: slot length (17, 21)
+routed field take: slot (17, 0)
 typed foreach: 15
 typed deconstruction: 15, 7
 default and method group: 15, 15
 lambda capture per call: 15, 16
+returned method group captures: slot slot (15, 16, 15)
+nested default capture: slot (15, 16)
 typed with capture: 15
 receiver slot through optional and switch (True): 15, 15
 constructor and field relation: 15, 15
@@ -3048,13 +3054,33 @@ synchronous lambda beside await: 21, 19
 element capture before array length: slot length (2, 15, 15)
 hoisted unit call capture: slot touch use
 promoted conditional unit captures: slot async use | use
+promoted conditional unit in a tuple: slot async tuple 4 | tuple 4
+foreach capture before value: slot value (15)
+deconstruction capture before value: slot value (15, 4)
+with capture before value: slot value (15)
+stack element capture before length: slot length (2, 15, 16)
 routed receiver across await: select earlier await (17, 17, 0)
 routed ref argument across await: select await (19, 19, 8)
+routed readonly ref argument across await: select await (34, 1)
+routed field receiver across await: select earlier await (17, 0)
+routed static receiver across await: earlier await (17)
 routed ref result: earlier carry (17, 20)
-target types in a routed call: carry (27)
+routed ref-returning argument: place carry (35)
+target types in a routed call: earlier earlier carry (28)
+routed generic unit group: pick carry load 0/15 (15)
+routed generic unit group statement: pick carry load 0/15
+routed dependent default: slot carry touch (30)
+routed value before a unit in its carrier: earlier mark carry (17, 1)
+routed span before its carrier: 18 carry
+routed unit in loop headers and lambda: carry start/15 body carry step/15 carry lambda/15
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
+witnessed element storage: 7, 8, 15, 16
+witnessed stack element: 15, 16
+forwarded closing witness: True, False
 generic static storage: 5, 6
+witnessed constructor capture: slot (3, True, False)
+witnessed static constructor: True, False, 1, 1
 same default through diamond and constraint: 7, 8
 from-end index through one inherited closing: 3
 one inherited answer for two closings: 14

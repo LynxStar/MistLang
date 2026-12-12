@@ -34,6 +34,11 @@ public owned class LoanTag<N:ZeroOrPositiveInt>
     public int Read() { return N + Value; }
 }
 
+public class ExchangeLocations<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt>
+{
+    public static RoutedCell Stored = new RoutedCell { Value = N + M };
+}
+
 public abstract ILeftDefault<N:ZeroOrPositiveInt>
 {
     int ReadLeft() { return N; }
@@ -82,6 +87,44 @@ public class NestedWitness<T>
 public class PerClosing<T>
 {
     public static int Hits { get; set; }
+
+    static PerClosing() { Hits++; }
+}
+
+public stampable struct WitnessCell<N:ZeroOrPositiveInt>
+{
+    public int Value = N + 1;
+    public int Size() { return N; }
+}
+
+public stampable struct WitnessBox<T> where T : stampable
+{
+    public T Item;
+}
+
+public class WitnessWrapper<T>
+{
+    public TypeWitness<T> Tester = new TypeWitness<T>();
+}
+
+public class WitnessFactory<T> where T : new()
+{
+    public T Item;
+    public int Id;
+    public static T Shared { get; private set; }
+    public static int Runs;
+
+    public WitnessFactory(int id)
+    {
+        Item = new T();
+        Id = id;
+    }
+
+    static WitnessFactory()
+    {
+        Shared = new T();
+        Runs++;
+    }
 }
 
 public class ClosingOperations
@@ -109,6 +152,18 @@ public class ClosingOperations
 
         Bump(ref b);
         Console.WriteLine($"equal closing ref: {b.Value}");
+
+        var source = new CaptureSource();
+        var replaced = ExchangeLocations<source.CurrentSize, 3>.Stored.Value =: source.Replacement();
+        Console.WriteLine($"routed field replacement:{source.Trace} ({replaced}, {ExchangeLocations<15, 3>.Stored.Value})");
+
+        source.Trace = "";
+        ExchangeLocations<source.CurrentSize, 3>.Stored.Value :=: ExchangeLocations<15, source.Length>.Stored.Value;
+        Console.WriteLine($"routed field swap:{source.Trace} ({ExchangeLocations<15, 3>.Stored.Value}, {ExchangeLocations<15, 2>.Stored.Value})");
+
+        source.Trace = "";
+        var moved := ExchangeLocations<source.CurrentSize, 3>.Stored.Value;
+        Console.WriteLine($"routed field take:{source.Trace} ({moved}, {ExchangeLocations<15, 3>.Stored.Value})");
     }
 
     public static void Rotate(borrowed ref LoanTag<15> slot)
@@ -139,9 +194,26 @@ public class ClosingOperations
         func<Range, int> fresh = size => new GridCell<size>().Size();
         Console.WriteLine($"lambda capture per call: {fresh(15)}, {fresh(16)}");
 
+        var capture = new CaptureSource();
+        capture.Current = n;
+        func<func<Ring<Range>>> bind = () => MakeRing<capture.CurrentSize>;
+        var firstRead = bind();
+        capture.Current = 16;
+        var secondRead = bind();
+        var firstResult = firstRead().Size();
+        var secondResult = secondRead().Size();
+        var repeatedResult = firstRead().Size();
+        Console.WriteLine($"returned method group captures:{capture.Trace} ({firstResult}, {secondResult}, {repeatedResult})");
+
+        capture.Trace = "";
+        var nested = default(WitnessBox<WitnessCell<capture.Size>>);
+        Console.WriteLine($"nested default capture:{capture.Trace} ({nested.Item.Size()}, {nested.Item.Value})");
+
         with Ring<n> installed = ring;
         Console.WriteLine($"typed with capture: {installed.Size()}");
     }
+
+    private static Ring<N> MakeRing<N:Range>() { return new Ring<N>(); }
 
     public static void Receivers(Range n, bool first)
     {
@@ -200,10 +272,34 @@ public class ClosingOperations
         var inferred = TypeWitness<Ring<n>>.Build<ConstantTag<15>>();
         Console.WriteLine($"closing witness: {typed.Is(ring)}, {typed.Is("text")}, {inferred.Value}");
 
-        PerClosing<Ring<15>>.Hits = 5;
-        PerClosing<Ring<16>>.Hits = 6;
+        var seven = Blank<WitnessCell<7>>();
+        var captured = Blank<WitnessCell<n>>();
+        Console.WriteLine($"witnessed element storage: {seven[0].Size()}, {seven[1].Value}, {captured[0].Size()}, {captured[1].Value}");
+        var stack = BlankStack<WitnessCell<n>>();
+        Console.WriteLine($"witnessed stack element: {stack.Size()}, {stack.Value}");
+
+        Console.WriteLine($"forwarded closing witness: {ForwardWitness<Ring<15>>(ring)}, {ForwardWitness<Ring<16>>(ring)}");
+        PerClosing<Ring<15>>.Hits += 4;
+        PerClosing<Ring<16>>.Hits += 5;
         Console.WriteLine($"generic static storage: {PerClosing<Ring<15>>.Hits}, {PerClosing<Ring<16>>.Hits}");
+
+        var capture = new CaptureSource();
+        var factory = new WitnessFactory<WitnessWrapper<Ring<capture.Size>>>(3);
+        Console.WriteLine($"witnessed constructor capture:{capture.Trace} ({factory.Id}, {factory.Item.Tester.Is(ring)}, {factory.Item.Tester.Is(new Ring<16>())})");
+        Console.WriteLine($"witnessed static constructor: {WitnessFactory<WitnessWrapper<Ring<15>>>.Shared.Tester.Is(ring)}, {WitnessFactory<WitnessWrapper<Ring<16>>>.Shared.Tester.Is(ring)}, {WitnessFactory<WitnessWrapper<Ring<15>>>.Runs}, {WitnessFactory<WitnessWrapper<Ring<16>>>.Runs}");
     }
+
+    private static T[2] Blank<T>() where T : stampable { return new T[2]; }
+
+    private static T BlankStack<T>() where T : stampable
+    {
+        var stack = stackalloc T[2];
+        return stack[1];
+    }
+
+    private static bool ForwardWitness<T>(unknown value) { return TestWitness<T>(value); }
+
+    private static bool TestWitness<T>(unknown value) { return new TypeWitness<T>().Is(value); }
 
     public static void NestedWitnesses(Range n)
     {

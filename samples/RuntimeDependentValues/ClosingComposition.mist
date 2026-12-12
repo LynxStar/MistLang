@@ -192,7 +192,6 @@ public class ClosingComposition
 
     private static string AncestorLabel(ExtraTag<unknown, 3> input)
     {
-        // A boxed derived struct currently misses the unrefined ancestor pattern under Requirement 9.2.
         return input switch { BaseTag<15> => "fifteen", _ => "other" };
     }
 
@@ -350,7 +349,6 @@ public class ClosingComposition
             Console.WriteLine($"stampable refinement from a slot copy: {narrowed.Read()}");
         }
 
-        // MIST0193 rejects holder.P is PointAboveZero and PointBelowTen with type PointBelowTen = SlotPoint { X: < 10 };
         if (holder.P is PointAboveZero and SmallPositivePoint)
         {
             PointMark<PointAboveZero> positive = holder;

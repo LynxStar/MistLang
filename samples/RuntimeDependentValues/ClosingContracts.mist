@@ -170,10 +170,11 @@ public class ClosingContracts
 
     public static void Signatures(Range n, Range m)
     {
-        var first = S.Ones(n + 1);
+        var evaluations = 0;
+        var first = S.Ones(n + ++evaluations);
         var next = new int[n + 1];
         S.Blit(first, next);
-        Console.WriteLine($"return length expression: {next.Length}, {next[0]}");
+        Console.WriteLine($"return length expression: {first.Length}, {next.Length}, {next[0]}, {evaluations} evaluation(s)");
         int moving = n;
         var ordered = Ordered<moving>(Mark(++moving));
         Console.WriteLine($"dependent argument evaluated first: {ordered}, {moving}");

@@ -15,12 +15,13 @@ public class GridArrayBox<N:int> where N >= 0
     public void Arrays(string source)
     {
         var cells = new GridCell<N>[1];
-        var rings = new Array<GridRing<N>, 1>(i => new GridRing<N>());
-        var sizes = new Array<GridSized<N>, 1>(i => new GridFixed<N>());
+        cells[0].count = 4;
+        var rings = new Array<GridRing<N>, 1>(i => new GridRing<N> { count = 5 });
+        var sizes = new Array<GridSized<N>, 1>(i => new GridFixed<N> { Tag = 6 });
         GridArrays.Read<N>($"{source} array elements", cells, rings, sizes);
         GridArrays.Read<N>($"{source} array factory", GridCells.Many<N>(), GridRings.Many<N>(), GridSizedValues.Many<N>());
-        Console.WriteLine($"{source} explicit array arguments: {GridCells.FirstOf<N>(cells).Size()}, {GridRings.FirstOf<N>(rings).Size()}, {GridSizedValues.FirstOf<N>(sizes).Size()}");
-        Console.WriteLine($"{source} inferred array arguments: {GridCells.FirstOf(cells).Size()}, {GridRings.FirstOf(rings).Size()}, {GridSizedValues.FirstOf(sizes).Size()}");
+        Console.WriteLine($"{source} explicit array arguments: {GridCells.FirstOf<N>(cells).count}, {GridRings.FirstOf<N>(rings).count}, {GridSizedValues.FirstOf<N>(sizes).ReadTag()}");
+        Console.WriteLine($"{source} inferred array arguments: {GridCells.FirstOf(cells).count}, {GridRings.FirstOf(rings).count}, {GridSizedValues.FirstOf(sizes).ReadTag()}");
         GridCells.Poke<N>(cells);
         GridRings.Poke<N>(rings);
         GridArrays.ReadCounts<N>(source, cells, rings);
@@ -51,12 +52,13 @@ public class GridArrays
     public static void Literals()
     {
         var cells = new GridCell<15>[1];
-        var rings = new Array<GridRing<15>, 1>(i => new GridRing<15>());
-        var sizes = new Array<GridSized<15>, 1>(i => new GridFixed<15>());
+        cells[0].count = 4;
+        var rings = new Array<GridRing<15>, 1>(i => new GridRing<15> { count = 5 });
+        var sizes = new Array<GridSized<15>, 1>(i => new GridFixed<15> { Tag = 6 });
         Read<15>("literal array elements", cells, rings, sizes);
         Read<15>("literal array factory", GridCells.Many<15>(), GridRings.Many<15>(), GridSizedValues.Many<15>());
-        Console.WriteLine($"literal explicit array arguments: {GridCells.FirstOf<15>(cells).Size()}, {GridRings.FirstOf<15>(rings).Size()}, {GridSizedValues.FirstOf<15>(sizes).Size()}");
-        Console.WriteLine($"literal inferred array arguments: {GridCells.FirstOf(cells).Size()}, {GridRings.FirstOf(rings).Size()}, {GridSizedValues.FirstOf(sizes).Size()}");
+        Console.WriteLine($"literal explicit array arguments: {GridCells.FirstOf<15>(cells).count}, {GridRings.FirstOf<15>(rings).count}, {GridSizedValues.FirstOf<15>(sizes).ReadTag()}");
+        Console.WriteLine($"literal inferred array arguments: {GridCells.FirstOf(cells).count}, {GridRings.FirstOf(rings).count}, {GridSizedValues.FirstOf(sizes).ReadTag()}");
         GridCells.Poke<15>(cells);
         GridRings.Poke<15>(rings);
         ReadCounts<15>("literal", cells, rings);

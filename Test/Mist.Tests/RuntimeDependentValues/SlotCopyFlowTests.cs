@@ -149,6 +149,60 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData("struct", "none", true)]
+    [InlineData("struct", "source", true)]
+    [InlineData("struct", "copy", true)]
+    [InlineData("struct", "tuple", true)]
+    [InlineData("struct", "none", false)]
+    [InlineData("struct", "source", false)]
+    [InlineData("struct", "copy", false)]
+    [InlineData("struct", "tuple", false)]
+    [InlineData("class", "tuple", true)]
+    [InlineData("generic-abstract", "source", true)]
+    public void ACopyNeedsTheSameSlotOnEveryLoopExit(string kind, string replaced, bool breaks)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var tuple = PairType(type);
+        var pair = new LocalVariable("pair", tuple) { Parameter = new Parameter("pair", tuple) };
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        var other = new LocalVariable("other", type);
+        var boolean = slots.Refinements.Built.Type("Boolean");
+        var flag = new LocalVariable("flag", boolean);
+        var body = new List<Statement>();
+        switch(replaced)
+        {
+            case "source":
+                body.Add(Write(Read(source), Read(other)));
+                break;
+            case "copy":
+                body.Add(Write(Read(copy), Read(other)));
+                break;
+            case "tuple":
+                body.Add(Write(Read(pair), Tuple(tuple, Read(other))));
+                break;
+        }
+
+        body.Add(breaks ? new BreakStatement() : Write(Read(flag), slots.Refinements.Literal(false, boolean)));
+        var loop = new WhileStatement(Read(flag), HandBuiltModel.Block([.. body]));
+        var findings = Analyze(Copy(copy, original()), loop, Take(Read(copy), slot, method, Slot(original(), slot)));
+
+        if(replaced == "none")
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+
+        Expression original()
+        {
+            return replaced == "tuple" ? Element(pair) : Read(source);
+        }
+    }
+
+    [Theory]
     [InlineData("struct", false, true, true)]
     [InlineData("struct", true, true, true)]
     [InlineData("struct", false, false, false)]

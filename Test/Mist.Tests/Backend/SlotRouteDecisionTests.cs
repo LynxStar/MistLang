@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -278,6 +279,30 @@ public sealed class SlotRouteDecisionTests
     }
 
     [Fact]
+    public void AnExtensionPropertyReadClosesTheBlocksSlotThroughItsReceiverAsTheBlocksMethodsDo()
+    {
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var n = slots.Dependent("N");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { CarrierName = "WrapperExtensions", ResolvedReceiverType = slots.Closed(wrapper, n) };
+        block.TypeParametersList.Add(n);
+        var size = new Property("Size", slots.Int, default) { DeclaringBlock = block };
+        block.PropertiesList.Add(size);
+        var receiver = HandBuiltRefinements.Local(slots.Closed(wrapper, capture.Value), "w");
+        var closed = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, block.CarrierName, slots.Int)
+        {
+            Block = block,
+            BlockClosing = TypeSubstitution.ForParameters(block.TypeParametersList, [capture.Value]),
+        };
+        var unclosed = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, block.CarrierName, slots.Int) { Block = block };
+
+        var (found, arguments) = Assert.NotNull(SlotRoutes.ClosedThroughReceiver(closed));
+
+        Assert.Same(block, found);
+        Assert.Same(capture.Value, Assert.Single(arguments));
+        Assert.Null(SlotRoutes.ClosedThroughReceiver(unclosed));
+    }
+
+    [Fact]
     public void AMethodGroupClosesTheBlocksSlotAndASlotItsTargetLeavesUnknownIsInferred()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
@@ -301,6 +326,25 @@ public sealed class SlotRouteDecisionTests
         Assert.Empty(SlotRoutes.InferredByGroup(literal));
         Assert.Equal([len.TypeParametersList[0]], SlotRoutes.Discover([(len, [UnknownType.Instance])], [], [len], inferredFromUnknown: SlotRoutes.InferredByGroup(open)));
         Assert.Empty(SlotRoutes.Discover([(len, [UnknownType.Instance])], [], [len]));
+    }
+
+    [Fact]
+    public void AParameterOverAReadonlyStampableStructIsRoutedWithNoClosingAndTakesItsSiblingsWithIt()
+    {
+        var int32 = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true } };
+        var point = new StructType("Point", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = true } };
+        point.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = point });
+        var mutable = new StructType("Mut", "Probe", new Scope(null), null, null);
+        mutable.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = mutable });
+        var marker = HandBuiltSlots.Generic(HandBuiltModel.Class("Marker<,>"), "P", point);
+        marker.TypeParametersList.Add(new TypeParameter("N", 1, marker.Scope, marker) { IsDependent = true, Domain = (MistType)slots.Int });
+        var refused = HandBuiltSlots.Generic(HandBuiltModel.Class("Holder<>"), "M", mutable);
+
+        var routed = SlotRoutes.Discover([(marker, [UnknownType.Instance, slots.Literal(3)])], [], [marker, refused, ring]);
+
+        Assert.Equal(2, routed.Count);
+        Assert.Contains(marker.TypeParametersList[0], routed);
+        Assert.Contains(marker.TypeParametersList[1], routed);
     }
 
     private (Method Method, TypeParameter Parameter) Measure(string parameter)

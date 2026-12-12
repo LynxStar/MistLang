@@ -30,6 +30,24 @@ public class Both : ISized<1>, ISized<2>
 {
     public string Describe() { return "both"; }
 }
+public readonly stampable struct Point
+{
+    public int X;
+    public int Y;
+    public Point(int x, int y)
+    {
+        this.X = x;
+        this.Y = y;
+    }
+}
+public class Marker<P:Point>
+{
+    public int Sum() { return P.X + P.Y; }
+}
+public class PointCounter<P:Point>
+{
+    public static int hits;
+}
 public class S
 {
     public static void Sizes(Range n)
@@ -154,6 +172,22 @@ public class S
         var stamped = new Cell<x>[2];
         Console.WriteLine($"stamped: {stamped[1].Size()}");
     }
+    public static int Combine<P:Point>(Marker<P> a, Marker<P> b)
+    {
+        return a.Sum() + b.Sum();
+    }
+    public static void Domains(Point p, Point q, Point r)
+    {
+        var m = new Marker<p>();
+        Console.WriteLine($"m.Sum() = {m.Sum()}, m.P.X = {m.P.X}");
+        var n = new Marker<p>();
+        Console.WriteLine($"Combine(m, n) = {Combine(m, n)}");
+        Marker<p> other = new Marker<r>();
+        Console.WriteLine($"other.Sum() = {other.Sum()}");
+        PointCounter<p>.hits = 5;
+        Console.WriteLine($"PointCounter<q>.hits = {PointCounter<q>.hits}");
+        Console.WriteLine($"PointCounter<r>.hits = {PointCounter<r>.hits}");
+    }
 }
 
 public class Program
@@ -199,5 +233,8 @@ public class Program
 
         Console.WriteLine("--- 9. Boundary: closings in containers ---");
         S.Boundary(15);
+
+        Console.WriteLine("--- 10. Domains: a readonly stampable struct as a slot's domain ---");
+        S.Domains(new Point(1, 2), new Point(1, 2), new Point(3, 4));
     }
 }

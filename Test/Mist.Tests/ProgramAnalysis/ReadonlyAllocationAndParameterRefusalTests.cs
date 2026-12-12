@@ -64,11 +64,11 @@ public sealed class ReadonlyAllocationAndParameterRefusalTests
     }
 
     [Fact]
-    public void InAReadonlyMemberASlicedReadonlyParameterIsOneComplaintFromTheContext()
+    public void InAReadonlyMemberAMutableSliceNamesTheReadonlyParameterOnce()
     {
         var finding = Assert.Single(AnalyzeSlice(ParameterKind.Readonly, mutableSlice, throughInner: false, readonlyMember: true));
 
-        Assert.Equal("MIST0257", finding.Number.Value);
+        Assert.Equal("MIST0253: Cannot call 'Slice' on readonly parameter 's': it is not readonly.", $"{finding.Number.Value}: {finding.Message}");
     }
 
     [Theory]

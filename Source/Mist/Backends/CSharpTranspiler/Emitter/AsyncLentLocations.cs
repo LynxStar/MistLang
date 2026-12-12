@@ -17,6 +17,8 @@ internal sealed class AsyncLentLocations
     private readonly HashSet<LocalVariable> lenders = [];
     private readonly HashSet<Parameter> incoming = [];
 
+    public HashSet<LocalVariable> SuspendedPatterns { get; } = [];
+
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
 
     public static Method? AsyncBody(Method? method)
@@ -70,10 +72,17 @@ internal sealed class AsyncLentLocations
     {
         var locations = new AsyncLentLocations();
         locations.RegisterParameters(method);
+        var selected = new Dictionary<LocalVariable, SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
             switch(node)
             {
+                case IsPatternExpression test when BodyEmitter.LocationOperand(test.Scrutinee) is SwitchExpression choice:
+                    registerSelection(choice, BodyEmitter.WholeBindings(test.Pattern));
+                    break;
+                case SwitchExpression test when BodyEmitter.LocationOperand(test.Scrutinee) is SwitchExpression choice:
+                    registerSelection(choice, test.Arms.SelectMany(arm => BodyEmitter.WholeBindings(arm.Pattern)));
+                    break;
                 case InvocationExpression call:
                     locations.RegisterCall(call.Method, call.Arguments, call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call));
                     break;
@@ -97,8 +106,29 @@ internal sealed class AsyncLentLocations
             }
         }
 
+        if(selected.Count > 0)
+        {
+            locations.SuspendedPatterns.UnionWith(UnitHoisting.LocationsBeforeAwait(body)
+                .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
+                .Select(reference => reference.Local).Where(selected.ContainsKey));
+            var candidates = locations.SuspendedPatterns.Select(binding => Operands.Selected(selected[binding]).Select(Lender).ToArray())
+                .Where(leaves => leaves.All(local => local is not null)).SelectMany(leaves => leaves).OfType<LocalVariable>().ToHashSet();
+            locations.lenders.UnionWith(BodyWalker.DescendantsAndSelf(body).OfType<Block>()
+                .SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>())
+                .Select(declaration => declaration.Local).Where(candidates.Contains));
+        }
+
         locations.KeepOwners(body);
         return locations;
+
+        void registerSelection(SwitchExpression choice, IEnumerable<LocalVariable> bindings)
+        {
+            foreach(var binding in bindings.Where(binding => StructLeases.PatternUsesLocation(binding, LocalTiers.Current, switchHoldsValue: false)
+                && BodyEmitter.SameLocationType(choice.Type, binding.Type)))
+            {
+                selected[binding] = choice;
+            }
+        }
     }
 
     private void RegisterParameters(Method? method)

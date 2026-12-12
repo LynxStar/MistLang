@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
@@ -283,15 +284,52 @@ internal static class SlotReads
 
         foreach(var parameter in closing.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
         {
-            if(OwnSlots.Slot(expression, parameter.Ordinal) is var (receiver, own)
-                && state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne
-                && reading.Own(ref state, receiver, own) is { Constant.IsZero: true, Variables: [var value] } slot && slot.Multipliers[0].IsOne)
+            if(OwnSlots.Slot(expression, parameter.Ordinal) is not var (receiver, own))
             {
+                continue;
+            }
+
+            var known = state.Details.GetValueOrDefault(made) ?? Knowledge.Unknown;
+            state = state with { Details = state.Details.SetItem(made, known with { MemberResultSlots = known.MemberResultSlots.Add(parameter.Ordinal) }) };
+            if(state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne)
+            {
+                var slot = reading.Own(ref state, receiver, own);
+                var value = HeldValue(ref state, parameter, expression, slot);
                 state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
             }
         }
 
         return state;
+    }
+
+    public static ImmutableHashSet<int> MemberResultSlots(FactState state, Expression expression, IMistType? target = null)
+    {
+        var source = Written(expression);
+        if(target is not null && (Receiving(source.Type) is not ConstructedType from || Receiving(target) is not ConstructedType to
+            || !ReferenceEquals(from.Definition, to.Definition)))
+        {
+            return [];
+        }
+
+        var evaluated = state.Results.GetValueOrDefault(source);
+        var value = evaluated is { Constant.IsZero: true, Variables: [var result] } && evaluated.Multipliers[0].IsOne
+            ? result
+            : state.Bindings.Get(FactFlow.Holder(source) ?? source);
+
+        return value is not null && state.Details.GetValueOrDefault(value) is { } known ? known.MemberResultSlots : [];
+    }
+
+    private static Value HeldValue(ref FactState state, TypeParameter parameter, Expression expression, Term term)
+    {
+        if(term is { Constant.IsZero: true, Variables: [var held] } && term.Multipliers[0].IsOne)
+        {
+            return held;
+        }
+
+        var read = Read(expression, parameter);
+        var value = FactReading.Fresh(ref state, read.Type, RefinementFindings.Display(read), read.Node);
+        state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
+        return value;
     }
 
     private static FactState Returned(FactState state, IMistType declared, IMistType result, Value from, Value made)
@@ -317,6 +355,13 @@ internal static class SlotReads
         return Holdings(type).Any(closing => closing.Definition is IHasTypeParameters declared && declared.TypeParametersList.Exists(parameter => parameter.IsDependent));
     }
 
+    public static bool ChangesAbstractClosing(IMistType from, IMistType to)
+    {
+        return Receiving(from) is ConstructedType { Definition: AbstractType definition } source
+            && Receiving(to) is ConstructedType target && ReferenceEquals(definition, target.Definition) && HasSlots(target)
+            && source.FullyQualifiedName != target.FullyQualifiedName;
+    }
+
     public static FactState Carry(FactState state, Value from, Value to, Expression value, IMistType type)
     {
         return Kept(Carry(state, from, to), from, to, Written(value), type);
@@ -324,9 +369,29 @@ internal static class SlotReads
 
     private static FactState Kept(FactState state, Value from, Value to, Expression source, IMistType type)
     {
-        if(ConversionClassifier.IntoAbstract(source.Type, type, source is NewExpression) is not { Kind: not AbstractConversionKind.Same, Closings: [var kept] } into
+        if(ConversionClassifier.IntoAbstract(source.Type, type, source is NewExpression) is not { Closings: [var kept] } into
             || Closing(Receiving(type), into.Target.Definition) is not { Definition: IHasTypeParameters declared } target)
         {
+            return state;
+        }
+
+        if(into.Kind == AbstractConversionKind.Same)
+        {
+            if(kept.Closing.FullyQualifiedName == target.FullyQualifiedName)
+            {
+                return state;
+            }
+
+            // A same-abstract conversion keeps the selected closing, which is now read through the target's spelling.
+            foreach(var parameter in declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
+            {
+                var original = new AbstractSlot(parameter, kept.Closing.FullyQualifiedName);
+                if(state.Bindings.Get(new MemberHolder(from, original)) is { } held)
+                {
+                    state = state with { Bindings = state.Bindings.Set(new MemberHolder(to, new AbstractSlot(parameter, target.FullyQualifiedName)), held) };
+                }
+            }
+
             return state;
         }
 

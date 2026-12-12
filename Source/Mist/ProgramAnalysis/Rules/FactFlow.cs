@@ -297,6 +297,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         }
 
         return expression is LocalReferenceExpression or FieldReferenceExpression or MemberAccessExpression
+            && !SlotReads.ChangesAbstractClosing(expression.Type, type)
             && term is { Constant.IsZero: true, Variables.Length: 1 } && term.Multipliers[0].IsOne
             ? term.Variables[0] : null;
     }
@@ -328,6 +329,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             Slice = Range(state, expression, lifted),
             IndexValue = RangeBound.IsIndex(target) ? RangeKnowledge.Index(state, expression, lifted) : null,
             RefusedSlice = Refused(state, expression, lifted),
+            MemberResultSlots = SlotReads.MemberResultSlots(state, expression, target),
         };
     }
 

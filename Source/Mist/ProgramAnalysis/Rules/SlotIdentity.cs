@@ -247,8 +247,11 @@ internal static partial class SlotIdentity
 
         foreach(var pair in Pairs(reaching, closing, meeting, open))
         {
-            var via = pair.Nested || (meeting.Alike && !meeting.IsExact(pair.Slot)) ? null : fitting.Written;
-            var (proof, refinement) = Prove(ref state, pair, via, fitting.Reading, fitting.Budget, meeting);
+            var exact = !pair.Nested && ReceiverRead(state, pair.Slot, fitting.Written, (pair.Read ?? pair.Parameter).Ordinal) is { } capture
+                ? meeting with { Exact = [.. meeting.Exact, capture] }
+                : meeting;
+            var via = pair.Nested || (exact.Alike && !exact.IsExact(pair.Slot)) ? null : fitting.Written;
+            var (proof, refinement) = Prove(ref state, pair, via, fitting.Reading, fitting.Budget, exact);
 
             if(proof is not Proven)
             {
@@ -267,6 +270,15 @@ internal static partial class SlotIdentity
         }
 
         return null;
+    }
+
+    private static SlotCapture? ReceiverRead(FactState state, IMistType slot, Expression? value, int ordinal)
+    {
+        return slot is CapturedValue captured && SlotReads.Written(captured.Capture.Initializer) is MemberAccessExpression read
+            && SlotReads.Parameter(read) is not null && value is not null
+            && (SlotReads.MemberResultSlots(state, value).Contains(ordinal) || OwnSlots.Slot(value, ordinal) is not null)
+            ? captured.Capture
+            : null;
     }
 
     private static NestedHolding? Holding(Pair pair, SlotMeeting meeting, ConstructedType closing)
@@ -412,7 +424,7 @@ internal static partial class SlotIdentity
             ? reading.Own(ref state, from, reaching)
             : through is not null && OwnSlots.Slot(through, read.Ordinal) is { } member
                 ? reading.Own(ref state, member.Receiver, member.Own)
-            : through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, read);
+                : ReadSlot(ref state, pair, through, reading, meeting, read);
 
         if(SlotReads.StandsForOneValue(pair.Slot) || meeting.IsExact(pair.Slot) || SlotReads.Refinement(state, pair.Slot) is not { } admitted)
         {
@@ -436,6 +448,16 @@ internal static partial class SlotIdentity
         }
 
         return (Chain.Prove(state.Bag, [.. ContractReader.Intervals(admitted.Not(), left)], left.Variables.ToHashSet(), budget), shown);
+    }
+
+    private static Term? ReadSlot(ref FactState state, Pair pair, Expression? through, FactReading reading, SlotMeeting meeting, TypeParameter parameter)
+    {
+        if(through is not null && meeting.IsExact(pair.Slot) && SlotReads.MemberResultSlots(state, through).Contains(parameter.Ordinal))
+        {
+            return reading.Own(ref state, through, parameter);
+        }
+
+        return through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, parameter);
     }
 
     private static string Describe(IMistType domain, Admitted admitted)

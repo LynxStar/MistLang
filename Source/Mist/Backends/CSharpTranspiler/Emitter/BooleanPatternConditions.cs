@@ -9,36 +9,36 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class BooleanPatternConditions
 {
-    public static bool Requires(Pattern pattern)
+    public static bool Requires(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
     {
         return pattern switch
         {
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
-            NegatedPattern negated => ContainsCondition(negated.Operand),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsCondition),
+            NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
         };
     }
 
-    private static bool ContainsCondition(Pattern pattern)
+    public static bool ContainsCondition(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
     {
         return pattern switch
         {
-            TypeTestPattern or PropertyPattern when BodyEmitter.TestsAncestor(pattern) => true,
+            TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
-            TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType) => true,
+            TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
-            NegatedPattern negated => ContainsCondition(negated.Operand),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsCondition),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsCondition),
-            TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement),
-            PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern))
-                || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement))
-                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType)),
-            TuplePattern tuple => tuple.Elements.Any(ContainsCondition),
-            ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested)),
+            NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+            TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
+            PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
+                || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
+                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject)),
+            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
+            ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
     }
@@ -60,26 +60,60 @@ internal static class BooleanPatternConditions
     }
 
     // Boolean composition keeps a hoisted predicate inside its own not/or branch and preserves short circuiting.
-    public static string Render(Pattern pattern, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)
+    public static string Render(Pattern pattern, string value, IMistType? subject, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)
     {
         return pattern switch
         {
             TypeTestPattern carrierTest when UnknownUnions.Carrier(carrierTest.NarrowedType) is not null => UnknownUnions.Test(carrierTest, value, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
-            NegatedPattern negated => $"!({Render(negated.Operand, value, structural, expression, tested)})",
-            ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, structural, expression, tested)))})",
-            DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, structural, expression, tested)))})",
-            TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType) => Refined(typeTest, refinement, value, structural, expression, tested),
-            _ => structural(pattern, value),
+            NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
+            ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
+                => match(conjunction, value),
+            ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
+            DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
+            TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType)
+                => Refined(typeTest, refinement, BodyEmitter.BooleanPatternReceiver(typeTest, value, subject), structural, expression, tested),
+            PropertyPattern { TypeTest: null } property => matchProperty(property),
+            _ => match(pattern, value),
         };
+
+        string match(Pattern nested, string receiver)
+        {
+            return structural(nested, BodyEmitter.BooleanPatternReceiver(nested, receiver, subject));
+        }
+
+        string matchProperty(PropertyPattern property)
+        {
+            var narrowed = SlotBases.NarrowedSubject(property);
+            var nominal = SlotBases.Answered(narrowed);
+            if(narrowed is null || ReferenceEquals(narrowed, subject)
+                || (nominal is null && SlotBases.Answered(BodyEmitter.OptionalPatternSubject(subject) ?? subject) is null))
+            {
+                return match(property, value);
+            }
+
+            var testedType = TypeNameEmitter.EmitAsPatternType(narrowed);
+            var receiver = $"(({testedType})(object){value})";
+            if(nominal is null && TypeNameEmitter.IsValueKind(narrowed) && SlotBases.Answered(subject) is { Definition: StructType })
+            {
+                // C# matches a cast result by value. Retain getter updates to the shared working box even when the test fails.
+                var working = BodyEmitter.TemporaryName();
+                var condition = structural(property, working);
+                var passed = BodyEmitter.TemporaryName();
+                var storage = $"global::System.Runtime.CompilerServices.Unsafe.Unbox<{testedType}>((object){value})";
+                return $"({receiver} is var {working} && {condition} is var {passed} && ({storage} = {working}) is var _ && {passed})";
+            }
+
+            return nominal is null ? structural(property, receiver) : match(property, receiver);
+        }
     }
 
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)
     {
         var narrowed = BodyEmitter.TemporaryName();
         var binding = typeTest.Binding is { } local ? $" && {narrowed} is var {LocalNames.Of(local)}" : "";
-        return $"({value} is {tested(typeTest)} {narrowed} && {Render(refinement, narrowed, structural, expression, tested)}{binding})";
+        return $"({value} is {tested(typeTest)} {narrowed} && {Render(refinement, narrowed, typeTest.NarrowedType, structural, expression, tested)}{binding})";
     }
 
     private static string Symbol(ComparisonKind kind)

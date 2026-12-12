@@ -11,6 +11,7 @@ internal static partial class BodyEmitter
         var subject = TemporaryName();
         var narrowed = NarrowedUnion(selection);
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
+        var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
 
         for(var i = 0; i < arms.Length; i++)
         {
@@ -19,12 +20,13 @@ internal static partial class BodyEmitter
             writer.Append("(");
             if(i == 0)
             {
-                EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics);
+                EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
                 writer.Append($" is var {subject} && ");
             }
 
             writer.Append($"{subject} is ");
-            EmitArmHead(arm, selection.Scrutinee.Type, narrowed, writer, diagnostics, guardLead: " && ");
+            EmitArmHead(arm, selection.Scrutinee.Type, narrowed, writer, diagnostics,
+                guardLead: " && ", copyBindings: copyOptional, retainOptional: retainOptional);
             writer.Append(" ? ref ");
             EmitLocation(arm.Result, writer, diagnostics, readOnly);
             writer.Append(" : ref ");

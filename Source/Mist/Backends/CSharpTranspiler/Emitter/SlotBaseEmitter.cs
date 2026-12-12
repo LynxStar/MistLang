@@ -153,6 +153,12 @@ internal static partial class SlotBaseEmitter
                 using(Reading(type, forward.Path))
                 {
                     writer.WriteLine(Declared(type, forward, diagnostics));
+                    if(forward is { ReadInPattern: true, Member: Property property }
+                        && SlotBases.ConstraintMarker(type, property) is { } propertyMarker)
+                    {
+                        writer.WriteLine($"{TypeNameEmitter.Emit(property.Type)} {SlotBases.Forwarder(type, property)} => this[default({propertyMarker})];");
+                    }
+
                     if(forward is { ThroughConstraint: true, MethodGroup: true, Member: Method method } && type is AbstractType)
                     {
                         writer.WriteLine(DeclaredMethodGroup(type, method, diagnostics));
@@ -193,8 +199,8 @@ internal static partial class SlotBaseEmitter
         {
             Field field when name.StartsWith("ǀField_", StringComparison.Ordinal) =>
                 $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
-            Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name}();",
-            Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
+            Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name} {{ get; }}",
+            Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(forward.WritesProperty ? " set;" : "")} }}",
             Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: marker), .. MethodEmitter.ConstraintLines(method)])};",
             Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{Prefix(marker)}{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
             _ => "",
@@ -236,12 +242,12 @@ internal static partial class SlotBaseEmitter
                 var location = type is StructType && reached == "this"
                     ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
                     : $"{reached}.{IdentifierSpelling.Of(field.Name)}";
-                return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name}() => ref {location};";
+                return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name} => ref {location};";
 
             case Property property:
                 var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";
                 var getter = property.Getter is null ? "" : $" get => {held};";
-                var setter = property.Setter is null ? "" : $" set => {held} = {Cast(type, forward, property.Type)}value;";
+                var setter = forward.WritesProperty ? $" set => {held} = {Cast(type, forward, property.Type)}value;" : "";
                 return $"{Read(type, forward, property.Type)} {name} {{{getter}{setter} }}";
 
             case Method method:

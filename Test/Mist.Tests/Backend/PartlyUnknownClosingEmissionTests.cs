@@ -197,13 +197,13 @@ public sealed class PartlyUnknownClosingEmissionTests
             "x is object and Probe.Tagǀ1ǀAny and Probe.Tagǀ1ǀAny { ǀCopy: var t }",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
         Assert.Equal("t.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), t)));
-        Assert.Equal("t.ǀRef_Id()", PropertyPatternEmissionTests.Emit(read));
-        Assert.Equal("t.ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        Assert.Equal("t.ǀRef_Id", PropertyPatternEmissionTests.Emit(read));
+        Assert.Equal("t.ǀRef_Id = 5", PropertyPatternEmissionTests.Emit(write));
         var body = TypeBody(tag);
         Assert.Contains("Tagǀ1ǀAny Tagǀ1ǀAny.ǀCopy => this;", body);
         Assert.Contains("Tagǀ1ǀAny ǀCopy { get; }", body);
-        Assert.Contains("ref int Tagǀ1ǀAny.ǀRef_Id() => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
-        Assert.Contains("ref int ǀRef_Id();", body);
+        Assert.Contains("ref int Tagǀ1ǀAny.ǀRef_Id => ref System.Runtime.CompilerServices.Unsafe.AsRef(in Id);", body);
+        Assert.Contains("ref int ǀRef_Id { get; }", body);
     }
 
     [Fact]
@@ -299,14 +299,14 @@ public sealed class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], [], forwarded: Forwarding(ring, count, kept));
 
-        Assert.Equal("ref ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.Ref));
-        Assert.Equal("in ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.In));
-        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count()", Lent(access, ByRefDirection.None));
+        Assert.Equal("ref ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count", Lent(access, ByRefDirection.Ref));
+        Assert.Equal("in ((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count", Lent(access, ByRefDirection.In));
+        Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀRef_Count", Lent(access, ByRefDirection.None));
         var body = TypeBody(ring);
-        Assert.Contains("ref int Rǀ1ǀAny.ǀRef_Count() => ref this.Count;", body);
-        Assert.Contains("ref int ǀRef_Count();", body);
-        Assert.Contains("ref readonly int Rǀ1ǀAny.ǀRef_Kept() => ref this.Kept;", body);
-        Assert.Contains("ref readonly int ǀRef_Kept();", body);
+        Assert.Contains("ref int Rǀ1ǀAny.ǀRef_Count => ref this.Count;", body);
+        Assert.Contains("ref int ǀRef_Count { get; }", body);
+        Assert.Contains("ref readonly int Rǀ1ǀAny.ǀRef_Kept => ref this.Kept;", body);
+        Assert.Contains("ref readonly int ǀRef_Kept { get; }", body);
     }
 
     [Fact]
@@ -384,7 +384,7 @@ public sealed class PartlyUnknownClosingEmissionTests
 
         Assert.Equal("s.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), s)));
         Assert.Equal("u.ǀCopy", PropertyPatternEmissionTests.Emit(new LocalReferenceExpression(HandBuiltModel.Node(), u)));
-        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)s).ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(write));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)s).ǀRef_Id = 5", PropertyPatternEmissionTests.Emit(write));
         Assert.Equal("s = u.ǀCopy", PropertyPatternEmissionTests.Emit(copied));
     }
 
@@ -431,7 +431,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("a[0].ǀCopy", PropertyPatternEmissionTests.Emit(first));
         Assert.Equal("a[0] = u.ǀCopy", PropertyPatternEmissionTests.Emit(stored));
         Assert.Equal("ref a[1]", Lent(second, ByRefDirection.Ref));
-        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)a[1]).ǀRef_Id() = 6", PropertyPatternEmissionTests.Emit(written));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)a[1]).ǀRef_Id = 6", PropertyPatternEmissionTests.Emit(written));
         Assert.Equal("rs[0]", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), rs, HandBuiltModel.Literal(slots.Int, 0), slots.Closed(ring, UnknownType.Instance))));
     }
 
@@ -452,7 +452,7 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Equal("q = (p.Item1.ǀCopy, p.Item2)", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(q), Read(p), pair)));
         Assert.Equal("u = p.Item1.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), Read(u), First(pair, Read(p)), unknown)));
         Assert.Equal("p.Item1 = u.ǀCopy", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), First(pair, Read(p)), Read(u), unknown)));
-        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)q.Item1).ǀRef_Id() = 5", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), field, HandBuiltModel.Literal(slots.Int, 5), slots.Int)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)q.Item1).ǀRef_Id = 5", PropertyPatternEmissionTests.Emit(new AssignmentExpression(HandBuiltModel.Node(), field, HandBuiltModel.Literal(slots.Int, 5), slots.Int)));
         Assert.Equal("ref p", Lent(Read(p), ByRefDirection.Ref));
         Assert.Equal("(a[0] switch { var ǀt0 => (ǀt0.Item1.ǀCopy, ǀt0.Item2) })", PropertyPatternEmissionTests.Emit(new IndexExpression(HandBuiltModel.Node(), a, HandBuiltModel.Literal(slots.Int, 0), pair)));
     }

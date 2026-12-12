@@ -98,7 +98,7 @@ internal static class RespelledGroups
         var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType, absorbingArguments);
         var target = captured ?? (method.Modifiers.IsStatic
             ? method.DeclaringType is { } declaring
-                ? TypeNameEmitter.Emit(receiverType is null ? OpenOwner(declaring) : UnsafeReach.ClosedOwner(declaring, receiverType))
+                ? TypeNameEmitter.Emit(StaticOwner(declaring, receiverType))
                 : null
             : ReceiverSpelling.This);
 
@@ -166,6 +166,19 @@ internal static class RespelledGroups
             _ => $"({elements})",
         };
         return [.. arguments.Take(slot), tuple, .. arguments.Skip(slot + count)];
+    }
+
+    private static IMistType StaticOwner(MemberType declaring, IMistType? receiverType)
+    {
+        if(receiverType is not null)
+        {
+            return UnsafeReach.ClosedOwner(declaring, receiverType);
+        }
+
+        return declaring is ClassType && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is { } enclosing
+            && UnsafeReach.ClosedOwner(declaring, enclosing) is ConstructedType inherited
+            ? inherited
+            : OpenOwner(declaring);
     }
 
     private static IMistType OpenOwner(MemberType owner)

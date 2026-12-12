@@ -54,6 +54,7 @@ internal static partial class BodyEmitter
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
         using var names = LocalNames.Enter(block, parameterNames);
+        using var capturedReceivers = CapturedReceivers.Enter(block);
         using var lifetimes = LifetimeLowering.Enter(block);
         using var reach = UnitHoisting.Enter(block);
         using var locals = EnterCaptureLocals(block);
@@ -92,6 +93,7 @@ internal static partial class BodyEmitter
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []));
+            using var capturedReceivers = CapturedReceivers.Enter(body);
             var holder = owner is ConcreteType concrete && concrete.MethodsList.Contains(method) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
@@ -101,7 +103,9 @@ internal static partial class BodyEmitter
                 ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
                 : null;
             EmitContextBindings(method, writer);
-            EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
+            var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
+            writeBacks.AddRange(Held(method, body, spell, holder, writer));
+            EmitWrapped(writeBacks, 0, () => EmitBlock(body, writer, diagnostics), writer);
         }
         finally
         {
@@ -179,7 +183,8 @@ internal static partial class BodyEmitter
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
-            held.Add((flag, Released(spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name), parameter.Type)));
+            var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
+            held.Add((flag, Released(CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type)));
         }
 
         if(owner is not null)
@@ -627,6 +632,11 @@ internal static partial class BodyEmitter
     {
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
+        if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics))
+        {
+            return;
+        }
+
         if(parameter is not null && LendingConvention.ByLocation(parameter))
         {
             EmitLocation(argument, writer, diagnostics);
@@ -647,7 +657,19 @@ internal static partial class BodyEmitter
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
             // A projected CLR member may expect a nominal delegate where its Mist target is func.
+            var arrayStorage = parameter is not null && LendingConvention.PassesLocation(parameter)
+                ? null : CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType);
+            if(arrayStorage is not null)
+            {
+                writer.Append($"{CapturedReceivers.BoxType(arrayStorage)}.TrackArray(");
+            }
+
             EmitCoerced(argument, parameter?.Type, writer, diagnostics, entered: closedTarget);
+            if(arrayStorage is not null)
+            {
+                writer.Append(")");
+            }
+
             return;
         }
 
@@ -1402,6 +1424,11 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
+                if(EmitCapturedRebind(assignment, writer, diagnostics))
+                {
+                    break;
+                }
+
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {
                     writer.Append(LocalNames.Of(assigned.Local));
@@ -1424,6 +1451,11 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
                 EmitReachReceiver(elementAccess.Receiver, indexed, writer, diagnostics);
                 writer.Append("[");
+                if(BaseMembers.MarkerArgument(indexed) is { } marker)
+                {
+                    writer.Append($"{marker}, ");
+                }
+
                 EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 writer.Append("]");
                 break;
@@ -1562,6 +1594,9 @@ internal static partial class BodyEmitter
                 writer.Append(reachedFunction);
                 break;
 
+            case FunctionReferenceExpression functionRef when EmitCapturedMethodGroup(functionRef, writer, diagnostics):
+                break;
+
             case FunctionReferenceExpression respelledGroup when RespelledGroups.Applies(respelledGroup):
                 writer.Append(RespelledGroups.Lambda(
                     respelledGroup,
@@ -1579,7 +1614,7 @@ internal static partial class BodyEmitter
                 }
                 else if(functionRef.Receiver is { } reachedTarget && Based(functionRef) is { } reachedFunction)
                 {
-                    EmitReachReceiver(reachedTarget, reachedFunction, writer, diagnostics);
+                    EmitReachReceiver(reachedTarget, reachedFunction, writer, diagnostics, methodGroup: true);
                     writer.Append(".");
 
                     if(BaseMembers.Owner(reachedFunction) is null)
@@ -1734,6 +1769,7 @@ internal static partial class BodyEmitter
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.Capture(invocation);
+        string? marker = null;
 
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
@@ -1741,6 +1777,7 @@ internal static partial class BodyEmitter
         if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
+            marker = BaseMembers.MarkerArgument(reach);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
             && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
@@ -1764,7 +1801,12 @@ internal static partial class BodyEmitter
         }
 
         writer.Append("(");
-        EmitWitnesses(invocation, writer, diagnostics);
+        if(marker is not null)
+        {
+            writer.Append(marker);
+        }
+
+        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
         writer.Append(")");
     }

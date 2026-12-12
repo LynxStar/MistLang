@@ -39,6 +39,12 @@ internal static partial class BodyEmitter
         return SlotCarriers(call).Count > 0;
     }
 
+    internal static bool HasDependentCallSlot(InvocationExpression call)
+    {
+        return (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(parameter => parameter.IsDependent))
+            || ReadsSlotsFromOperands(call);
+    }
+
     private static List<Expression> SlotCarriers(InvocationExpression invocation)
     {
         var carriers = new List<Expression>();
@@ -68,11 +74,25 @@ internal static partial class BodyEmitter
             }
         }
 
+        foreach(var captured in FactoredCallCaptures(typeArguments, parameters))
+        {
+            if(!invocation.Captures.Contains(captured.Capture) && Owning(invocation, captured.Capture) is { } owner && !carriers.Contains(owner))
+            {
+                carriers.Add(owner);
+            }
+        }
+
         return carriers;
     }
 
     private static List<CallBinding> SlotBindings(InvocationExpression invocation)
     {
+        return SlotBindings(invocation, out _);
+    }
+
+    private static List<CallBinding> SlotBindings(InvocationExpression invocation, out int last)
+    {
+        last = -1;
         var bindings = new List<CallBinding>();
         var carriers = SlotCarriers(invocation);
         if(carriers.Count == 0)
@@ -83,7 +103,7 @@ internal static partial class BodyEmitter
         var held = invocation.Method is { Modifiers.IsStatic: false } ? (invocation.Receiver as MemberAccessExpression)?.Receiver : null;
 
         var arguments = invocation.Arguments.ToList();
-        var last = carriers.Max(carrier => arguments.FindIndex(argument => ReferenceEquals(argument, carrier)));
+        last = arguments.FindLastIndex(carriers.Contains);
 
         if(held is not (null or TypeReferenceExpression))
         {
@@ -163,7 +183,7 @@ internal static partial class BodyEmitter
 
     internal static bool CopiesExtensionReceiver(InvocationExpression call)
     {
-        return call.Method is { } method && ExtensionCalls.Carrier(method) is not null && !StructReceivers.ByLocation(method);
+        return call.Method is { Modifiers.IsStatic: false } method && ExtensionCalls.Carrier(method) is not null && !StructReceivers.ByLocation(method);
     }
 
     private static Reading CallReceiverReading(InvocationExpression call, Expression receiver)
@@ -294,8 +314,8 @@ internal static partial class BodyEmitter
             {
                 var saved = CaptureLocationRoot(root, binding.ReadOnly, diagnostics);
                 var storage = TemporaryName();
-                replacements.Add(part, RestoreLocation(part, root, storage, binding.ReadOnly, diagnostics));
-                writeBinding(saved, storage);
+                replacements.Add(part, saved.Restore(part, storage, binding.ReadOnly, diagnostics));
+                writeBinding(saved.Value, storage);
                 continue;
             }
 

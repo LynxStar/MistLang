@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -30,13 +31,15 @@ internal static class AccessorEmitter
             Indexer { Modifiers.IsStatic: false } indexer => indexer.DeclaringType,
             _ => null,
         };
+        var receiving = declaring is StructType source ? FieldReceiver.Emitting as StructType ?? source : null;
 
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
-                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body), writer);
+                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
+                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
                 BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -46,14 +49,16 @@ internal static class AccessorEmitter
         if(accessor.ExpressionBody is { } expression)
         {
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
-            var captured = SlotReach.StructClosureSlots(declaring, expression);
-            if(captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+            var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
+            var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
+            if(factories.Count > 0 || captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
                 using(writer.Block())
                 {
                     using var slots = SlotReach.OfStructClosures(captured, writer);
+                    using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
                 }
 

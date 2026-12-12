@@ -73,7 +73,7 @@ internal static class Terms
                 when Holder(access.Receiver, bindings) is { } receiver && bindings.Get(receiver) is { } value
                 => new MemberHolder(value, member switch
                 {
-                    FieldResult field => field.Field,
+                    FieldResult field => TupleStorage.PositionalField(access.Receiver.Type, field.Field),
                     PropertyResult property => property.Property,
                     TypeResult type => type.Type,
                     _ => member,

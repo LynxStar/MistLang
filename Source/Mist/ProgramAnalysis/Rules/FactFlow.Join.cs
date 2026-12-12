@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -11,6 +12,11 @@ namespace Mist.ProgramAnalysis.Rules;
 internal sealed partial class FactFlow
 {
     public FactState Join(FactState left, FactState right)
+    {
+        return Join(left, right, null);
+    }
+
+    private FactState Join(FactState left, FactState right, (Expression Receiver, Value Before, Value After)? call)
     {
         if(left.Bag.Unreachable || right.Bag.Unreachable)
         {
@@ -34,7 +40,7 @@ internal sealed partial class FactFlow
         var mine = new List<Fact>();
         var theirs = new List<Fact>();
         var pairs = new Dictionary<(Value, Value), Value>();
-        void bind(object holder, Value before, Value after)
+        Value mergeValue(Value before, Value after)
         {
             if(!pairs.TryGetValue((before, after), out var value))
             {
@@ -47,7 +53,12 @@ internal sealed partial class FactFlow
                 }
             }
 
-            joined = joined with { Bindings = joined.Bindings.Set(holder, value) };
+            return value;
+        }
+
+        void bind(object holder, Value before, Value after)
+        {
+            joined = joined with { Bindings = joined.Bindings.Set(holder, mergeValue(before, after)) };
             joined = joined.SetItem(holder, JoinKnowledge(left.Details.GetValueOrDefault(before) ?? Knowledge.Unknown,
                 right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
         }
@@ -58,6 +69,12 @@ internal sealed partial class FactFlow
             {
                 bind(holder, left.Bindings.Values[holder], after);
             }
+        }
+
+        if(call is { } receiver)
+        {
+            var value = mergeValue(receiver.Before, receiver.After);
+            joined = joined with { Results = joined.Results.SetItem(receiver.Receiver, new Term(value)) };
         }
 
         var leftMembers = SlotPaths(left.Bindings);
@@ -131,7 +148,7 @@ internal sealed partial class FactFlow
                         pending.Enqueue((first, second, joined.Bindings.Values[holder], ancestors));
                     }
                 }
-                else if((first ?? second) is { } observed)
+                else if((first ?? second) is { } observed && !IsTupleField(holder))
                 {
                     var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
                     joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
@@ -165,10 +182,10 @@ internal sealed partial class FactFlow
     private static ILookup<Value, MemberHolder> SlotPaths(Bindings bindings)
     {
         var members = bindings.Order.OfType<MemberHolder>().ToList();
-        var paths = members.Where(IsSlotHolder).ToHashSet();
+        var paths = members.Where(holder => IsSlotHolder(holder) || IsTupleField(holder)).ToHashSet();
         if(paths.Count != 0)
         {
-            var parents = members.Where(holder => IsStableMember(holder.Member)).ToLookup(holder => bindings.Values[holder]);
+            var parents = members.Where(holder => IsStableMember(holder.Member) || IsTupleField(holder)).ToLookup(holder => bindings.Values[holder]);
             var pending = new Queue<Value>(paths.Select(holder => holder.Receiver));
             while(pending.TryDequeue(out var owner))
             {
@@ -183,6 +200,11 @@ internal sealed partial class FactFlow
         }
 
         return members.Where(paths.Contains).ToLookup(holder => holder.Receiver);
+    }
+
+    private static bool IsTupleField(MemberHolder holder)
+    {
+        return holder.Member is Field field && TupleStorage.PositionalFields(holder.Receiver.Type).Contains(field);
     }
 
     private static bool IsStableMember(object member)

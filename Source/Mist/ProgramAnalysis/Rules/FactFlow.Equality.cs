@@ -66,6 +66,15 @@ internal sealed partial class FactFlow
             }
         }
 
+        foreach(var (expression, result) in left.Results)
+        {
+            if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
+                && !pair(mine, theirs))
+            {
+                return false;
+            }
+        }
+
         foreach(var member in left.Bindings.Order.OfType<MemberHolder>())
         {
             var owner = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;

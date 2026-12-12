@@ -223,10 +223,11 @@ internal sealed partial class FlowGraphBuilder
         var header = Successor(current);
         var depth = scopes.Count;
         scopes.Push(End(loop));
-        var (bodyEntry, loopExit) = head(header);
-        loopExit.Steps.Add(End(loop));
+        var (bodyEntry, conditionExit) = head(header);
+        conditionExit.Steps.Add(End(loop));
+        var after = Successor(conditionExit);
 
-        breakTargets.Push((loopExit, depth));
+        breakTargets.Push((after, depth));
         var bodyEnd = Statement(body, bodyEntry);
         _ = breakTargets.Pop();
 
@@ -244,7 +245,7 @@ internal sealed partial class FlowGraphBuilder
 
         bodyEnd.Successors.Add(header);
         loops.Add(new FlowLoop(header, bodyEnd, body));
-        return loopExit;
+        return after;
     }
 
     private FlowBlock Scoped(object scope, Expression expression, FlowBlock current)

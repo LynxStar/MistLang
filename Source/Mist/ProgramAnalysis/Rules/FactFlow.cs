@@ -100,12 +100,22 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
 
             case { Kind: FlowStepKind.Evaluate, Node: Expression expression }:
                 state = state with { Results = state.Results.Remove(expression) };
+                if(expression is InvocationExpression call)
+                {
+                    state = AtCall(state, call);
+                }
+
                 if(expression is not NewExpression { Initializer.Count: > 0 })
                 {
                     state = ApplyWrites(state, expression);
                 }
 
                 var term = reading.Read(ref state, expression);
+                if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
+                {
+                    state = CarrySlots(state, term, expression, tuple, expression.Type);
+                }
+
                 var created = SlotReads.Created(state, expression, term, reading);
                 return created with
                 {
@@ -180,10 +190,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
         }
 
-        if(term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne && SlotReads.HasSlots(local.Type))
-        {
-            state = SlotReads.Carry(state, source, value, expression!, local.Type);
-        }
+        state = CarrySlots(state, term, expression, value, local.Type);
 
         if(trusted)
         {
@@ -216,10 +223,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         if(!assignment.IsCoalescing)
         {
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
-            if(term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne && SlotReads.HasSlots(assignment.Target.Type))
-            {
-                state = SlotReads.Carry(state, source, value, assignment.Value, assignment.Target.Type);
-            }
+            state = CarrySlots(state, term, assignment.Value, value, assignment.Target.Type);
         }
 
         if(trusted)
@@ -228,6 +232,38 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         }
 
         return RememberBoolean(state.SetItem(holder, known), value, assignment.Value);
+    }
+
+    private FactState CarrySlots(FactState state, Term? term, Expression? expression, Value target, IMistType type)
+    {
+        if(expression is null || term is not { Constant.IsZero: true, Variables: [var source] } || !term.Multipliers[0].IsOne)
+        {
+            return state;
+        }
+
+        if(expression is TupleLiteralExpression tuple)
+        {
+            var fields = TupleStorage.PositionalFields(type);
+            for(var i = 0; i < fields.Count && i < tuple.Elements.Count; i++)
+            {
+                var field = fields[i];
+                var element = tuple.Elements[i];
+                if((SlotReads.HasSlots(field.Type) || (element is TupleLiteralExpression && SlotReads.HasTupleSlots(field.Type)))
+                    && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
+                    && read.Multipliers[0].IsOne)
+                {
+                    var snapshot = FactReading.Fresh(ref state, field.Type, held.DisplayName, held.Node);
+                    state = CarrySlots(state, read, element, snapshot, field.Type);
+                    state = state with { Bindings = state.Bindings.Set(new MemberHolder(target, field), snapshot) };
+                }
+            }
+        }
+        else if(SlotReads.HasSlots(type))
+        {
+            state = SlotReads.Copy(state, reading, source, target, expression, type);
+        }
+
+        return state;
     }
 
     private FactState RememberBoolean(FactState state, Value value, Expression? expression)

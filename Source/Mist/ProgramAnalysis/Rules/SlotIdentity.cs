@@ -56,7 +56,7 @@ internal static partial class SlotIdentity
 
         foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
-            var facts = meeting?.Continuing is { } continueFrom ? continueFrom(operand) : meeting?.Evaluated.GetValueOrDefault(operand) ?? state;
+            var facts = meeting is null ? state : meeting.AtOperand(state, operand);
             if(facts is not null && !SlotReads.IsAbsent(operand, facts) && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
             {
                 return unproven;

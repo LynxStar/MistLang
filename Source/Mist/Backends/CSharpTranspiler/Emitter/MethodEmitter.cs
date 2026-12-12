@@ -28,21 +28,20 @@ internal static class MethodEmitter
 
         var fills = NativeSlotFills.Fills(method);
         var drop = OwnDrop(method, owner);
-        var modifiers = MemberModifierEmitter.Emit(method.Modifiers, emitReadonly, fills)
+        var modifiers = MemberModifierEmitter.Emit(StaticCopyReach.Modifiers(method, owner), emitReadonly, fills)
             + (!fills && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
             + (drop is not null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
         RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
+        var absorbing = StaticHolders.AbsorbingHolder(method, owner);
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, absorbing: absorbing)}");
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
-            if(method is { Modifiers.IsStatic: true, Body: not null } && (owner is null || ReferenceEquals(owner, method.DeclaringType)))
-            {
-                StaticHolderEmitter.Touch(method.DeclaringType, writer);
-            }
+            using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
+            StaticHolderEmitter.Touch(StaticHolders.MethodEntryHolder(method, owner, absorbing), writer, absorbing);
 
             if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
             {
@@ -103,7 +102,8 @@ internal static class MethodEmitter
     /// what a method's signature contains.
     /// </summary>
     internal static string EmitSignature(
-        Method method, DiagnosticBag diagnostics, string? qualifiedName = null, bool forwardingReceiver = false, string? leadingParameter = null)
+        Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
+        bool forwardingReceiver = false, string? leadingParameter = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -134,8 +134,12 @@ internal static class MethodEmitter
             .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
+        var ownerSlots = absorbing is not null
+            ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
+                .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
+            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
-            .Concat(SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []))
+            .Concat(ownerSlots)
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
             .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
         parts.AddRange(DefaultConstraintWitness.Parameters(declared));

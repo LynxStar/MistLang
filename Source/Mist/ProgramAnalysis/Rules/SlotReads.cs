@@ -33,6 +33,11 @@ internal static class SlotReads
             : null;
     }
 
+    public static MemberAccessExpression? ReceiverRead(SlotCapture capture, Expression receiver)
+    {
+        return Written(capture.Initializer) is MemberAccessExpression read && ReferenceEquals(read.Receiver, receiver) && Parameter(read) is not null ? read : null;
+    }
+
     public static object? Member(MemberAccessExpression access)
     {
         return Parameter(access) switch
@@ -433,6 +438,55 @@ internal static class SlotReads
         return Receiving(from) is ConstructedType { Definition: AbstractType definition } source
             && Receiving(to) is ConstructedType target && ReferenceEquals(definition, target.Definition) && HasSlots(target)
             && source.FullyQualifiedName != target.FullyQualifiedName;
+    }
+
+    public static bool HasTupleSlots(IMistType type)
+    {
+        return Plain(type) is ITupleType tuple && tuple.ElementTypes.Any(element => HasSlots(element) || HasTupleSlots(element));
+    }
+
+    public static FactState Copy(FactState state, FactReading reading, Value from, Value to, Expression value, IMistType type)
+    {
+        if(!ReferenceEquals(from, to))
+        {
+            // Materialize the source's immutable slots against its current value before either storage location changes.
+            foreach(var (closing, parameter) in DependentSlots(value.Type))
+            {
+                var read = Read(value, parameter, closing);
+                if(Argument(read, parameter) is { } argument && !StandsForOneValue(argument))
+                {
+                    _ = reading.HoldSlot(ref state, from, read, parameter);
+                }
+            }
+        }
+
+        return Carry(state, from, to, value, type);
+    }
+
+    private static IEnumerable<(ConstructedType Closing, TypeParameter Parameter)> DependentSlots(IMistType type)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Queue<IMistType>(Holdings(type));
+        while(pending.TryDequeue(out var reached))
+        {
+            if(!seen.Add(reached.FullyQualifiedName))
+            {
+                continue;
+            }
+
+            if(reached is ConstructedType { Definition: IHasTypeParameters generic } closing)
+            {
+                foreach(var parameter in generic.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
+                {
+                    yield return (closing, parameter);
+                }
+            }
+
+            foreach(var wider in ConversionRelation.Bases(reached))
+            {
+                pending.Enqueue(wider);
+            }
+        }
     }
 
     public static FactState Carry(FactState state, Value from, Value to, Expression value, IMistType type)

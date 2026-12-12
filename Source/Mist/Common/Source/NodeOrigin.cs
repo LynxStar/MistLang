@@ -7,6 +7,7 @@ public abstract record NodeOrigin;
 public sealed record ParsedOrigin(SourceText Source) : NodeOrigin
 {
     internal ImmutableArray<Storm.Runtime.SourceSpan> AmbiguousTypeArgumentSpans { get; init; } = [];
+    internal int? SplitTypeArgumentListEnd { get; init; }
 }
 
 public sealed record SyntheticOrigin : NodeOrigin

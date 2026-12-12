@@ -43,11 +43,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         var targetAngleCount = angles.Count;
         if(assignmentValue is not null && angles.Any(angle => angle.Operator.Kind == (int)TokenKind.LESS_THAN))
         {
-            while(assignmentValue is AssignmentFormExpressionNode form)
-            {
-                CollectComparisonAngles(form.Assignment.Target, angles);
-                assignmentValue = form.Assignment.Group0?.Value;
-            }
+            CollectAssignmentAngles(assignmentValue, angles);
         }
 
         for(var i = 0; i < targetAngleCount && i + 1 < angles.Count; i++)
@@ -59,11 +55,50 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             }
 
             var start = tokens.IndexOf(op);
-            var arguments = FindComparisonList(start, angles, i + 1);
+            var (arguments, _) = FindComparisonList(start, angles, i + 1);
             if(!arguments.IsEmpty)
             {
                 yield return (left, arguments);
             }
+        }
+    }
+
+    public IEnumerable<(AdditiveNode Operand, ImmutableArray<SourceSpan> Arguments, int End)> FindSplitCallTypeArguments(
+        IEnumerable<ExpressionNode> expressions)
+    {
+        var angles = new List<(Token Operator, AdditiveNode Left)>();
+        var openings = new List<(int Angle, int AfterArgument)>();
+        foreach(var expression in expressions)
+        {
+            var first = angles.Count;
+            CollectAssignmentAngles(expression, angles);
+            for(var i = first; i < angles.Count; i++)
+            {
+                var (op, left) = angles[i];
+                if(op.Kind == (int)TokenKind.LESS_THAN && left.Origin is ParsedOrigin { AmbiguousTypeArgumentSpans.IsEmpty: true })
+                {
+                    openings.Add((i, angles.Count));
+                }
+            }
+        }
+
+        foreach(var (angle, afterArgument) in openings)
+        {
+            var (op, left) = angles[angle];
+            var (arguments, end) = FindComparisonList(tokens.IndexOf(op), angles, afterArgument, requireCall: true);
+            if(!arguments.IsEmpty)
+            {
+                yield return (left, arguments, end);
+            }
+        }
+    }
+
+    private static void CollectAssignmentAngles(ExpressionNode? expression, List<(Token Operator, AdditiveNode Left)> angles)
+    {
+        while(expression is AssignmentFormExpressionNode form)
+        {
+            CollectComparisonAngles(form.Assignment.Target, angles);
+            expression = form.Assignment.Group0?.Value;
         }
     }
 
@@ -91,8 +126,8 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
     }
 
-    private ImmutableArray<SourceSpan> FindComparisonList(
-        int start, List<(Token Operator, AdditiveNode Left)> angles, int first)
+    private (ImmutableArray<SourceSpan> Arguments, int End) FindComparisonList(
+        int start, List<(Token Operator, AdditiveNode Left)> angles, int first, bool requireCall = false)
     {
         for(var i = first; i < angles.Count; i++)
         {
@@ -103,7 +138,13 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             }
 
             var close = tokens.IndexOf(op, start + 1);
-            if(close < 0 || (TokenKind)tokens[close + 1].Kind is not (TokenKind.LEFT_PARENTHESIS or TokenKind.IDENTIFIER))
+            if(close < 0)
+            {
+                continue;
+            }
+
+            var following = (TokenKind)tokens[close + 1].Kind;
+            if(following != TokenKind.LEFT_PARENTHESIS && (requireCall || following != TokenKind.IDENTIFIER))
             {
                 continue;
             }
@@ -111,11 +152,11 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             var arguments = ReadExpressions(tokens, start, close);
             if(!arguments.IsEmpty && CanReadAsTypeArgumentList(start, close, arguments))
             {
-                return arguments;
+                return (arguments, op.Span.End);
             }
         }
 
-        return [];
+        return ([], 0);
     }
 
     private bool TryReportIncompleteList(int start)

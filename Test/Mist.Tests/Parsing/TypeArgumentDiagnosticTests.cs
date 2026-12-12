@@ -310,6 +310,52 @@ public sealed class TypeArgumentDiagnosticTests
         Assert.Equal($"left {op} right", stream.Source.Contents.Substring(slot.Start, slot.Length));
     }
 
+    [Theory]
+    [InlineData("argument", false, false)]
+    [InlineData("argument", true, false)]
+    [InlineData("argument", true, true)]
+    [InlineData("array", true, true)]
+    [InlineData("tuple", true, true)]
+    public void ACommaDelimitedExpressionListCanSplitAnExplicitTypeArgumentList(string site, bool qualified, bool expressionFirst)
+    {
+        (TokenKind Kind, string Text)[] receiver = qualified
+            ? [(TokenKind.IDENTIFIER, "sink"), (TokenKind.DOT, ".")]
+            : [];
+        (TokenKind Kind, string Text)[] expression = [
+            (TokenKind.IDENTIFIER, "n"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"),
+        ];
+        (TokenKind Kind, string Text)[] slots = expressionFirst
+            ? [.. expression, (TokenKind.COMMA, ","), (TokenKind.INT, "int")]
+            : [(TokenKind.INT, "int"), (TokenKind.COMMA, ","), .. expression];
+        (TokenKind Kind, string Text)[] call = [
+            .. receiver, (TokenKind.IDENTIFIER, "Mixed"), (TokenKind.LESS_THAN, "<"), .. slots,
+            (TokenKind.GREATER_THAN, ">"), (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INTEGER_LITERAL, "1"),
+            (TokenKind.RIGHT_PARENTHESIS, ")"),
+        ];
+        (TokenKind Kind, string Text)[] statement = site switch
+        {
+            "argument" => [(TokenKind.IDENTIFIER, "Print"), (TokenKind.LEFT_PARENTHESIS, "("), .. call, (TokenKind.RIGHT_PARENTHESIS, ")")],
+            "array" => [(TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "values"), (TokenKind.EQUAL, "="),
+                (TokenKind.LEFT_BRACKET, "["), .. call, (TokenKind.RIGHT_BRACKET, "]")],
+            "tuple" => [(TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "values"), (TokenKind.EQUAL, "="),
+                (TokenKind.LEFT_PARENTHESIS, "("), .. call, (TokenKind.COMMA, ","), (TokenKind.INTEGER_LITERAL, "0"), (TokenKind.RIGHT_PARENTHESIS, ")")],
+            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+        };
+        var stream = MethodBody([.. statement, (TokenKind.SEMICOLON, ";")]);
+        var diagnostics = new DiagnosticBag();
+
+        var result = new MistParser().Parse(stream, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        var comparison = Assert.Single(Comparisons(result.Root!),
+            node => node.Group0 is [{ Operator.Kind: (int)TokenKind.LESS_THAN }]);
+        var origin = Assert.IsType<ParsedOrigin>(comparison.Left.Origin);
+        var slot = Assert.Single(origin.AmbiguousTypeArgumentSpans);
+        Assert.Equal(stream.Source.Contents.IndexOf("n + 1", StringComparison.Ordinal), slot.Start);
+        Assert.Equal(5, slot.Length);
+        Assert.Equal(stream.Source.Contents.IndexOf('>') + 1, origin.SplitTypeArgumentListEnd);
+    }
+
     [Fact]
     public void ComparisonsInSeparateCallArgumentsDoNotTriggerSlotRecovery()
     {
@@ -326,9 +372,9 @@ public sealed class TypeArgumentDiagnosticTests
         var result = new MistParser().Parse(stream, diagnostics);
 
         Assert.Empty(diagnostics.Admitted);
-        Assert.All(Comparisons(result.Root!).SelectMany(comparison =>
-                comparison.Group0.Select(group => group.Right).Prepend(comparison.Left)),
-            operand => Assert.Empty(Assert.IsType<ParsedOrigin>(operand.Origin).AmbiguousTypeArgumentSpans));
+        Assert.Collection(Comparisons(result.Root!).Where(comparison => comparison.Group0.Length > 0),
+            comparison => Assert.Equal((int)TokenKind.LESS_THAN, Assert.Single(comparison.Group0).Operator.Kind),
+            comparison => Assert.Equal((int)TokenKind.GREATER_THAN, Assert.Single(comparison.Group0).Operator.Kind));
     }
 
     private static IEnumerable<RelationalComparisonRelationalNode> Comparisons(SyntaxNode node)

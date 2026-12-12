@@ -107,6 +107,22 @@ public sealed class MistParser : IParser
                 ValidateSyntax(child, origin, diagnostics, recovery, value);
             }
         }
+
+        var expressions = root switch
+        {
+            Generated.ArgumentListNode { Arguments.Length: > 0 } arguments => Generated.ArgumentListNodeExtensions.GetAllExpressions(arguments),
+            Generated.ArrayElementListNode { Expressions.Length: > 0 } array => array.Expressions.Prepend(array.First),
+            Generated.TupleLiteralExpressionPrimaryNode tuple => tuple.Children()
+                .SelectMany(element => element.Children().OfType<Generated.ExpressionNode>()),
+            _ => null,
+        };
+        if(expressions is not null)
+        {
+            foreach(var (operand, arguments, end) in recovery.FindSplitCallTypeArguments(expressions))
+            {
+                operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments, SplitTypeArgumentListEnd = end };
+            }
+        }
     }
 
     private static void CheckModifiers(

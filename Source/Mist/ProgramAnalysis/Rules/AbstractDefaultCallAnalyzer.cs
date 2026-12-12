@@ -9,13 +9,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A default of an abstract with a dependent slot, called or taken as a function on a value whose class implements
-/// the abstract at several closings and answers the member at none of them itself (abstract-type-unification
-/// Requirement 15.7). The default fills the member once per closing, and the value names no closing, so the call
-/// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
-/// call is that closing's. Rivals finds the same where another abstract the class reaches defaults a member of the
-/// same signature that the class does not answer either, and one of the two has a dependent slot (14.10): the two
-/// defaults are two answers, whichever route either abstract takes.
+/// A call or function reference can reach several answers of an abstract member with a dependent slot
+/// (abstract-type-unification Requirement 15.7). A concrete receiver can supply one member for all its
+/// closings. Through a closing of the declaring abstract the value holds that closing's answer, while
+/// an inheriting abstract can reach the declaration at several distinct closings. Rivals also checks
+/// defaults declared by different abstracts that the concrete receiver reaches (14.10).
 /// </summary>
 internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 {
@@ -23,27 +21,61 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        foreach(var node in context.Nodes)
+        var visited = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var expression in context.Nodes.OfType<Expression>())
         {
-            var (method, receiver) = node switch
+            visit(expression);
+        }
+
+        void visit(Expression expression)
+        {
+            if(!visited.Add(expression))
+            {
+                return;
+            }
+
+            checkCall(expression);
+            foreach(var input in FailureDependency.Inputs(expression))
+            {
+                visit(input);
+            }
+        }
+
+        void checkCall(Expression expression)
+        {
+            var (method, receiver) = expression switch
             {
                 InvocationExpression { Method: { Modifiers.IsStatic: false } called } invocation => (called, Receiver(invocation.Receiver)),
                 FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } taken } reference => (taken, reference.Receiver),
                 _ => (null, null),
             };
 
-            if(method is null)
+            if(method is null || (method.SourceDeclaration ?? method).DeclaringType is not AbstractType definition)
             {
-                continue;
+                return;
             }
 
-            var held = receiver is null or ThisExpression ? context.OwnerOf(node) ?? receiver?.Type : receiver.Type;
-
-            if((Ambiguous(method, held) is { Count: > 1 } ambiguous ? ambiguous : Rivals(method, held)) is { Count: > 1 } closings)
+            if(receiver is not null)
             {
-                var definition = (AbstractType)(method.SourceDeclaration ?? method).DeclaringType!;
-                context.Report(
-                    ProgramModelDiagnostics.AbstractClosingAmbiguous, ((Expression)node).Node, [(Expression)node],
+                visit(receiver);
+            }
+
+            var held = receiver is null or ThisExpression ? context.OwnerOf(expression) ?? receiver?.Type : receiver.Type;
+            IReadOnlyList<IMistType> closings;
+            if(AbstractClosingCalls.Judge(method, held) is { } ambiguity)
+            {
+                (definition, closings) = ambiguity;
+            }
+            else
+            {
+                closings = Rivals(method, held);
+            }
+
+            if(closings.Count > 1)
+            {
+                var refused = expression is InvocationExpression call ? call.Receiver : expression;
+                context.Refuse(
+                    refused, ProgramModelDiagnostics.AbstractClosingAmbiguous, [expression],
                     DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(new ConstructedType(definition, definition.TypeParametersList)),
                     new SequenceValue(SlotKind.Type, [.. closings.Select(closing => (SlotValue)DiagnosticSnapshot.Type(closing))], ItemPrefix: "'", ItemSuffix: "'"));
             }
@@ -53,20 +85,8 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
     public static IReadOnlyList<ConstructedType> Ambiguous(Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
-
-        if(member is not { Body: not null, DeclaringType: AbstractType definition } || !definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
-            || Concrete(held) is not { } concrete)
-        {
-            return [];
-        }
-
-        var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-
-        return closings.Count > 1 && closings.Exists(closing => ConformanceAnswers.Method(
-                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
-            || ReferenceEquals(answer.SourceDeclaration ?? answer, member))
-            ? closings
+        return AbstractClosingCalls.Judge(method, held) is { } result && ReferenceEquals(result.Definition, member.DeclaringType)
+            ? result.Closings
             : [];
     }
 
@@ -122,7 +142,7 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
-    private static List<IMistType> Abstracts(ConcreteType type)
+    private static List<IMistType> Abstracts(IMistType type)
     {
         var found = new List<IMistType>();
         var visited = new HashSet<string>(StringComparer.Ordinal);

@@ -85,8 +85,8 @@ public sealed class SlotReadsDecisionTests
             Results = FactState.Empty.Results.SetItem(operand, new Term(instance)),
         };
 
-        var carried = SlotReads.Created(state, cast, new Term(result));
-        var unknown = SlotReads.Created(state with { Bindings = Bindings.Empty.Set(named, written) }, cast, new Term(result));
+        var carried = SlotReads.Created(state, cast, new Term(result), reading);
+        var unknown = SlotReads.Created(state with { Bindings = Bindings.Empty.Set(named, written) }, cast, new Term(result), reading);
 
         Assert.Same(slot, carried.Bindings.Get(new MemberHolder(result, capacity)));
         Assert.Null(unknown.Bindings.Get(new MemberHolder(result, capacity)));
@@ -110,7 +110,7 @@ public sealed class SlotReadsDecisionTests
             Results = FactState.Empty.Results.SetItem(left, new Term(instance)),
         };
 
-        Assert.Same(slot, SlotReads.Created(state, sum, new Term(result)).Bindings.Get(new MemberHolder(result, capacity)));
+        Assert.Same(slot, SlotReads.Created(state, sum, new Term(result), reading).Bindings.Get(new MemberHolder(result, capacity)));
     }
 
     private Value Held(string name)

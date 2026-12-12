@@ -88,6 +88,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
     {
         return pattern switch
         {
+            TypeTestPattern { TupleSlotConstituents.Count: > 0 } test => ConversionRelation.IsIdentity(test.NarrowedType, constituent),
             TypeTestPattern test => (ReferenceEquals(test.Constituent ?? test.NarrowedType, constituent)
                 || ConversionRelation.IsIdentity(test.Constituent ?? test.NarrowedType, constituent))
                 && !SlotIdentity.Compares(constituent, test.NarrowedType),

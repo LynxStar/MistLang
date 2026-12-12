@@ -135,7 +135,7 @@ public sealed class AbstractReceiverSlotDecisionTests
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(Holder(owner, own, closing), m) };
         var length = slots.Array.TypeParametersList[1];
 
-        Assert.Same(m, SlotReads.Created(Evaluated(state, receiver, owner), reached, new Term(made)).Bindings.Get(new MemberHolder(made, length)));
-        Assert.Null(SlotReads.Created(state, reached, new Term(made)).Bindings.Get(new MemberHolder(made, length)));
+        Assert.Same(m, SlotReads.Created(Evaluated(state, receiver, owner), reached, new Term(made), reading).Bindings.Get(new MemberHolder(made, length)));
+        Assert.Null(SlotReads.Created(state, reached, new Term(made), reading).Bindings.Get(new MemberHolder(made, length)));
     }
 }

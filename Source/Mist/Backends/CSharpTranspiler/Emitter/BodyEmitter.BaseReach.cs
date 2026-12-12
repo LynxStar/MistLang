@@ -22,6 +22,9 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static HashSet<Expression>? located;
 
+    [ThreadStatic]
+    private static object? emitted;
+
     private static Reach? Based(object node)
     {
         return BaseMembers.Of(node) is { } reach && SlotBases.Has((MemberType)reach.Closing.Definition) ? reach : null;
@@ -138,11 +141,67 @@ internal static partial class BodyEmitter
         }
 
         var name = LocalNames.Of(reference.Local);
+        return HoldsValue(reference) ? $"{name}.Value" : name;
+    }
+
+    /// <summary>
+    /// The place a local read names where it is a location, a member's receiver or an indexer's: the local, or for a
+    /// narrowed optional of a struct a write can change the value its Nullable holds, in place, since Nullable's Value
+    /// is a copy the write would be lost in.
+    /// </summary>
+    internal static string LocalPlace(LocalReferenceExpression reference)
+    {
+        var name = LocalNames.Of(reference.Local);
+
+        if(SlotBases.Copies(reference) || BoxedTuples.Copied(reference) is not null)
+        {
+            return name;
+        }
+
+        return HoldsValue(reference) && IsWritten(TypeNameEmitter.Closed(reference.Type))
+            ? NullableLocations.Value(name)
+            : LocalRead(reference);
+    }
+
+    private static bool HoldsValue(LocalReferenceExpression reference)
+    {
         return reference.IsNarrowed
             && OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type))
-            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type))
-                ? $"{name}.Value"
-                : name;
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(reference.Type));
+    }
+
+    private static bool IsWritten(IMistType type)
+    {
+        return type switch
+        {
+            StructType structure => !structure.IsReadonly,
+            RefinedType refined => IsWritten(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => IsWritten(aliased),
+            ConstructedType constructed => IsWritten(constructed.Definition),
+            _ => false,
+        };
+    }
+
+    private static IDisposable? LocatingValue(Expression receiver)
+    {
+        return receiver is LocalReferenceExpression reference && HoldsValue(reference) && (blockingAwaits || emitted is null || !ContainsAwait(emitted))
+            ? Locating(receiver)
+            : null;
+    }
+
+    private static EmittedScope Emitting(object? node)
+    {
+        var scope = new EmittedScope(emitted);
+        emitted = node;
+        return scope;
+    }
+
+    private sealed class EmittedScope(object? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            emitted = outer;
+        }
     }
 
     private static string Copied(LocalReferenceExpression reference)

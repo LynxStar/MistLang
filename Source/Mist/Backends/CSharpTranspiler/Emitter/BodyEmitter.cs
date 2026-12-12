@@ -1824,7 +1824,11 @@ internal static partial class BodyEmitter
     private static void EmitIsPattern(
         IsPatternExpression isPattern, Pattern pattern, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var subject = Subject(isPattern.Scrutinee.Type);
+        var held = isPattern.Scrutinee.Type;
+        var optionalBoxed = IsOptionalBoxedStruct(held);
+        var copyBindings = (optionalBoxed || IsBoxedStruct(held)) && ReadsPatternMembers(pattern);
+        var copyOptional = optionalBoxed && copyBindings;
+        using var subject = Subject(held, copyOptional);
         var owned = Evaluated(isPattern.Pattern);
 
         if(TypeNameEmitter.Closed(isPattern.Scrutinee.Type) is UnionType union && !OptionalUnion.IsOptional(union))
@@ -1839,23 +1843,24 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var copyBindings = IsBoxedStruct(isPattern.Scrutinee.Type) && ReadsPatternMembers(pattern);
+        var retainOptional = copyOptional && RetainsOptionalSubject(pattern);
+        var (members, original) = OptionalReceiverPatterns(pattern, retainOptional);
         if(owned.Count > 0)
         {
             writer.Append("(");
-            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
+            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (text, tests) = RenderPattern(pattern, diagnostics, copyBindings: copyBindings);
-            writer.Append($" && {bound} is {text}");
+            var (text, tests) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
+            writer.Append($" && {bound} is {OptionalReceiverText(original, text)}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
-        var (patternText, hoisted) = RenderPattern(pattern, diagnostics, copyBindings: copyBindings);
+        var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
@@ -1865,14 +1870,19 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver);
-        writer.Append($" is {patternText}");
+        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        writer.Append($" is {OptionalReceiverText(original, patternText)}");
 
         if(hoisted.Count > 0)
         {
             EmitHoistedTests(hoisted, " && ", writer, diagnostics);
             writer.Append(")");
         }
+    }
+
+    private static string OptionalReceiverText(string? original, string pattern)
+    {
+        return original is null ? pattern : $"({original}, {pattern})";
     }
 
     /// <summary>
@@ -1945,13 +1955,13 @@ internal static partial class BodyEmitter
     {
         var narrowed = NarrowedUnion(switchExpression);
 
-        var (readReceiver, copyBindings) = SwitchPatternReceiver(switchExpression);
-        EmitScrutinee(switchExpression.Scrutinee, SwitchPrecedence + 1, writer, diagnostics, readReceiver);
+        var (readReceiver, copyBindings, copyOptional, retainOptional) = SwitchPatternReceiver(switchExpression);
+        EmitScrutinee(switchExpression.Scrutinee, SwitchPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
         writer.Append(" switch { ");
 
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
         {
-            EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings);
+            EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings, retainOptional: retainOptional);
             writer.Append(" => ");
             EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
         });
@@ -1969,18 +1979,27 @@ internal static partial class BodyEmitter
 
     internal static void EmitArmHead(
         SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics,
-        string guardLead = " when ", bool includeGuard = true, bool copyBindings = false)
+        string guardLead = " when ", bool includeGuard = true, bool copyBindings = false, bool retainOptional = false)
     {
-        using var scrutinee = Subject(subject);
+        var copyOptional = copyBindings && IsOptionalBoxedStruct(subject);
+        using var scrutinee = Subject(subject, copyOptional);
         using var armed = ArmHead();
         var owned = Evaluated(arm.Pattern);
         var hoisted = new List<HoistedTest>();
         var evaluating = owned.Count > 0 ? TemporaryName() : null;
         var head = evaluating is null ? writer : new CSharpWriter();
+        var (members, original) = OptionalReceiverPatterns(arm.Pattern, retainOptional);
+        var optionalEnd = original is null ? "" : ")";
+
+        if(original is not null)
+        {
+            writer.Append($"({original}, ");
+        }
 
         if(evaluating is not null)
         {
-            writer.Append(copyBindings ? $"{{ {SlotBases.Copy}: var {evaluating} }}{guardLead}" : $"var {evaluating}{guardLead}");
+            writer.Append(copyBindings && !copyOptional ? $"{{ {SlotBases.Copy}: var {evaluating} }}" : $"var {evaluating}");
+            writer.Append($"{optionalEnd}{guardLead}");
         }
 
         using var prelude = evaluating is null ? null : EmitPrelude(owned, "", writer, diagnostics);
@@ -2002,14 +2021,18 @@ internal static partial class BodyEmitter
         }
         else
         {
-            var (patternText, nested) = RenderPattern(arm.Pattern, diagnostics, copyBindings: copyBindings);
-            head.Append(patternText);
+            var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
+            head.Append(original is not null && members is CatchAllPattern { Binding: null } ? "_" : patternText);
             hoisted.AddRange(nested);
         }
 
         if(evaluating is not null)
         {
             writer.Append($" && {evaluating} is {head}");
+        }
+        else if(retainOptional)
+        {
+            writer.Append(optionalEnd);
         }
 
         if(hoisted.Count > 0)

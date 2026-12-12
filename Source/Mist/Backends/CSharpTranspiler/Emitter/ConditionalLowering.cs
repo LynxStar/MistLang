@@ -171,9 +171,9 @@ internal static class ConditionalLowering
             return result;
         }
 
-        var (readReceiver, copyBindings) = BodyEmitter.SwitchPatternReceiver(switchExpression);
+        var (readReceiver, copyBindings, copyOptional, retainOptional) = BodyEmitter.SwitchPatternReceiver(switchExpression);
         writer.Write("switch (");
-        BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics, readReceiver);
+        BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics, readReceiver, copyOptional, retainOptional);
         writer.Append(")");
         writer.AppendLine();
 
@@ -182,7 +182,7 @@ internal static class ConditionalLowering
             foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
             {
                 writer.Write("case ");
-                BodyEmitter.EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings);
+                BodyEmitter.EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings, retainOptional: retainOptional);
                 writer.Append(":");
                 writer.AppendLine();
 

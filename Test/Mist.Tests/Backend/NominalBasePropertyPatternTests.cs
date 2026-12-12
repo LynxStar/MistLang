@@ -445,8 +445,94 @@ public sealed class NominalBasePropertyPatternTests
 
         using var bases = SlotBases.Enter(ModelWithTest(subject, pattern).Model);
 
-        Assert.Equal("(value is Probe.Rootǀ1ǀAny { ǀCopy: object and Probe.Rootǀ1ǀAny and var __e1 and { ǀProp_Next: 0 } and { ǀRef_Id: 0 } } && __e1.ǀCopy is var bound)",
+        var inner = "object and Probe.Rootǀ1ǀAny and var __e1 and { ǀProp_Next: 0 } and { ǀRef_Id: 0 }";
+        var matched = optional ? $"value?.ǀCopy is {inner}" : $"value is Probe.Rootǀ1ǀAny {{ ǀCopy: {inner} }}";
+        Assert.Equal($"({matched} && __e1.ǀCopy is var bound)", PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void OptionalStructMembersMatchOnACopyAndPreserveAbsence(bool switched)
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var empty = slots.Refinements.Built.Type("Void");
+        var optional = new UnionType([closing, empty]);
+        var scrutinee = HandBuiltRefinements.Local(optional);
+        var absent = new TypeTestPattern(HandBuiltModel.Node(), empty, null) { TestsAbsence = true };
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), optional, [absent, members]);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), optional, null);
+        Expression expression = switched
+            ? new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+                [new SwitchArm(HandBuiltModel.Node(), either, null, HandBuiltModel.Literal(slots.Int, 1)),
+                    new SwitchArm(HandBuiltModel.Node(), fallback, null, HandBuiltModel.Literal(slots.Int, 0))], slots.Int)
+            : new IsPatternExpression(HandBuiltModel.Node(), scrutinee, either, slots.Refinements.Bool);
+
+        var declaration = HandBuiltSlots.Declare(scrutinee.Local, HandBuiltRefinements.Local(closing, "source"));
+        using var bases = SlotBases.Enter(ModelWithTest(optional, either, declaration).Model);
+
+        Assert.Equal(switched ? "value?.ǀCopy switch { null or { ǀRef_Id: 0 } => 1, var _ => 0 }" : "value?.ǀCopy is null or { ǀRef_Id: 0 }",
             PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void OptionalStructConjunctsReadTheSameCopyAsEitherTypeTestBranch()
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var optional = new UnionType([closing, slots.Refinements.Built.Type("Void")]);
+        var next = new Property("Next", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        root.PropertiesList.Add(next);
+        var first = new DisjunctionPattern(HandBuiltModel.Node(), closing, [branch(1), branch(7)]);
+        var last = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var pattern = new ConjunctionPattern(HandBuiltModel.Node(), closing, [first, last]);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional), pattern, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(optional, pattern).Model);
+
+        Assert.Equal("value?.ǀCopy is (object and Probe.Rootǀ1ǀAny and { ǀProp_Next: 1 } or object and Probe.Rootǀ1ǀAny and { ǀProp_Next: 7 }) and { ǀRef_Id: 0 }",
+            PropertyPatternEmissionTests.Emit(expression));
+
+        ConjunctionPattern branch(int expected)
+        {
+            var comparison = new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, expected));
+            var read = new PropertySubpattern(HandBuiltModel.Node(), next.Name, comparison, slots.Int, new PropertyResult(next, root, []));
+            return new ConjunctionPattern(HandBuiltModel.Node(), closing,
+                [new TypeTestPattern(HandBuiltModel.Node(), closing, null), new PropertyPattern(HandBuiltModel.Node(), closing, [read])]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void AWholeOptionalBindingCapturesTheStructBeforeAnyGetterRuns(bool switched)
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var optional = new UnionType([closing, slots.Refinements.Built.Type("Void")]);
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), optional, new LocalVariable("matched", optional));
+        var guard = HandBuiltRefinements.Local(slots.Refinements.Bool, "guard");
+        var scrutinee = HandBuiltRefinements.Local(optional);
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), closing, [fallback, members]);
+        Expression expression = switched
+            ? new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+                [new SwitchArm(HandBuiltModel.Node(), members, guard, HandBuiltModel.Literal(slots.Int, 1)),
+                    new SwitchArm(HandBuiltModel.Node(), fallback, null, HandBuiltModel.Literal(slots.Int, 0))], slots.Int)
+            : new IsPatternExpression(HandBuiltModel.Node(), scrutinee, both, slots.Refinements.Bool);
+
+        var declaration = HandBuiltSlots.Declare(scrutinee.Local, HandBuiltRefinements.Local(closing, "source"));
+        using var bases = SlotBases.Enter(ModelWithTest(optional, both, declaration).Model);
+
+        const string receiver = "(value switch { var __e1 => (__e1?.ǀCopy, __e1?.ǀCopy) })";
+        var test = switched ? "switch { (_, { ǀRef_Id: 0 }) when guard => 1, (var matched, _) => 0 }" : "is (var matched, { ǀRef_Id: 0 })";
+        Assert.Equal($"{receiver} {test}", PropertyPatternEmissionTests.Emit(expression));
     }
 
     [Fact]

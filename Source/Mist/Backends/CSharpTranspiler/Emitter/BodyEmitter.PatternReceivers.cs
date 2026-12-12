@@ -15,19 +15,25 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static BindingCopies? bindingCopies;
 
-    internal static (bool ReadReceiver, bool CopyBindings) SwitchPatternReceiver(SwitchExpression selection)
+    internal static (bool ReadReceiver, bool CopyBindings, bool CopyOptional, bool RetainOptional) SwitchPatternReceiver(SwitchExpression selection)
     {
-        if(!IsBoxedStruct(selection.Scrutinee.Type) || !selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern)))
+        var subject = selection.Scrutinee.Type;
+        if(IsOptionalBoxedStruct(subject))
         {
-            return (false, false);
+            var copy = selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern));
+            return (false, copy, copy, copy && selection.Arms.Any(arm => RetainsOptionalSubject(arm.Pattern)));
+        }
+
+        if(!IsBoxedStruct(subject) || !selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern)))
+        {
+            return (false, false, false, false);
         }
 
         // C# saves a value-type switch subject before matching when an arm has a runtime guard.
-        var subject = selection.Scrutinee.Type;
         var snapshots = selection.Arms.Any(arm => (arm.Guard is { } guard && !IsCSharpConstant(guard))
             || BooleanPatternConditions.ContainsCondition(arm.Pattern, subject, subject)
             || EnumVariantTested(arm.Pattern) is not null || Evaluated(arm.Pattern).Count > 0);
-        return (!snapshots && PatternReceiver(selection.Scrutinee) is not null, true);
+        return (!snapshots && PatternReceiver(selection.Scrutinee) is not null, true, false, false);
     }
 
     private static bool IsCSharpConstant(Expression expression)
@@ -53,8 +59,25 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitScrutinee(
-        Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, bool readReceiver = false)
+        Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
+        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false)
     {
+        if(retainOptional)
+        {
+            var original = TemporaryName();
+            writer.Append("(");
+            EmitSubExpression(scrutinee, SwitchPrecedence + 1, writer, diagnostics);
+            writer.Append($" switch {{ var {original} => ({original}?.{SlotBases.Copy}, {original}?.{SlotBases.Copy}) }})");
+            return;
+        }
+
+        if(copyOptional)
+        {
+            EmitSubExpression(scrutinee, PostfixPrecedence, writer, diagnostics);
+            writer.Append($"?.{SlotBases.Copy}");
+            return;
+        }
+
         if(readReceiver && PatternReceiver(scrutinee) is { } receiver)
         {
             writer.Append(BoxedLocal(receiver));
@@ -91,6 +114,44 @@ internal static partial class BodyEmitter
         return SlotBases.Answered(type) is { } based && SlotBases.IsCopied(based);
     }
 
+    private static bool IsOptionalBoxedStruct(IMistType type)
+    {
+        return IsBoxedStruct(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type))));
+    }
+
+    private static bool RetainsOptionalSubject(Pattern pattern)
+    {
+        return Conjuncts(pattern).Any(BindsOptionalSubject);
+    }
+
+    private static bool BindsOptionalSubject(Pattern pattern)
+    {
+        return pattern is CatchAllPattern { Binding: { } binding } && !binding.IsDiscard && IsOptionalBoxedStruct(binding.Type);
+    }
+
+    private static (Pattern Members, string? Original) OptionalReceiverPatterns(Pattern pattern, bool retain)
+    {
+        if(!retain)
+        {
+            return (pattern, null);
+        }
+
+        var operands = Conjuncts(pattern).ToArray();
+        var original = operands.Where(BindsOptionalSubject).Select(operand => $"var {LocalNames.Of(operand.Binding!)}").ToArray();
+        if(original.Length == 0)
+        {
+            return (pattern, "_");
+        }
+
+        var members = operands.Where(operand => !BindsOptionalSubject(operand)).ToArray();
+        return (members.Length switch
+        {
+            0 => new CatchAllPattern(pattern.Node, pattern.NarrowedType, null),
+            1 => members[0],
+            _ => new ConjunctionPattern(pattern.Node, pattern.NarrowedType, members),
+        }, string.Join(" and ", original));
+    }
+
     internal static bool UnboxesForMemberReads(ConjunctionPattern pattern, IMistType? subject)
     {
         return BoxedMemberTest(pattern, subject) is not null;
@@ -98,7 +159,8 @@ internal static partial class BodyEmitter
 
     private static (Pattern[] Operands, int Index, ConstructedType Closing)? BoxedMemberTest(Pattern pattern, IMistType? subject)
     {
-        if(subject is not null && TypeNameEmitter.IsValueKind(subject))
+        // An optional snapshot already supplies the one receiver shared by its branches and later conjuncts.
+        if(copiedOptionalSubject || (subject is not null && TypeNameEmitter.IsValueKind(subject)))
         {
             return null;
         }
@@ -155,7 +217,7 @@ internal static partial class BodyEmitter
     private static HoistedTest RenderBooleanPatternGuard(Pattern pattern, string bound, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
         var subject = SlotBases.NarrowedSubject(pattern) ?? matchedSubject;
-        var snapshot = ReferenceEquals(bindingCopies?.Tests, hoisted) && subject is not null && IsBoxedStruct(subject) ? TemporaryName() : null;
+        var snapshot = !copiedOptionalSubject && ReferenceEquals(bindingCopies?.Tests, hoisted) && IsBoxedStruct(subject) ? TemporaryName() : null;
         var condition = BooleanPatternConditions.Render(pattern, snapshot ?? bound, subject,
             (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
             typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));

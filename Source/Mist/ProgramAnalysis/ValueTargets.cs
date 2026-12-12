@@ -50,7 +50,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner, call.WrittenRef))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner))
                 {
                     yield return pair;
                 }
@@ -167,7 +167,7 @@ internal static class ValueTargets
         {
             foreach(var pair in Arguments(
                 constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor,
-                constructor.DeclarationNode, interner, constructor.ChainWrittenRef))
+                constructor.DeclarationNode, interner))
             {
                 yield return pair;
             }
@@ -221,7 +221,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Arguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
-        TypeInterner interner, IReadOnlyList<bool>? writtenRef = null)
+        TypeInterner interner)
     {
         if(parameters is null)
         {
@@ -252,7 +252,7 @@ internal static class ValueTargets
                 var argument = arguments[i];
                 var parameter = callee?.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(callee.ParametersList, arguments.Count, i));
 
-                if(parameter?.Modifier.RequiresStorageIdentity(writtenRef?.ElementAtOrDefault(i) == true) == true)
+                if(parameter?.Modifier.RequiresStorageIdentity == true)
                 {
                     var location = SlotBorrowArguments.Location(argument);
                     yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
@@ -267,7 +267,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Construction(NewExpression creation, TypeInterner interner)
     {
-        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner, creation.WrittenRef))
+        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner))
         {
             yield return pair;
         }

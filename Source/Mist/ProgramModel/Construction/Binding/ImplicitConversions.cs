@@ -46,7 +46,7 @@ internal static class ImplicitConversions
 
     public static IReadOnlyList<Expression> AtParameters(
         IReadOnlyList<Expression> arguments, Method? method, IReadOnlyList<IMistType>? parameterTypes, TypeInterner interner,
-        (Scope Scope, BuilderContext Context)? site = null, IReadOnlyList<bool>? writtenRef = null)
+        (Scope Scope, BuilderContext Context)? site = null)
     {
         if(parameterTypes is null)
         {
@@ -57,7 +57,7 @@ internal static class ImplicitConversions
         {
             return [.. arguments.Select((argument, i) =>
                 i < parameterTypes.Count
-                    ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site, writtenRef?.ElementAtOrDefault(i) == true)
+                    ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site)
                     : argument)];
         }
 
@@ -75,15 +75,15 @@ internal static class ImplicitConversions
 
             return slot >= parameterTypes.Count ? argument
                 : AtParameter(argument, parameters[slot], slot == flattened && expanded ? element : parameterTypes[slot],
-                    interner, site, writtenRef?.ElementAtOrDefault(i) == true);
+                    interner, site);
         })];
     }
 
     private static Expression AtParameter(
         Expression argument, Parameter? parameter, IMistType target, TypeInterner interner,
-        (Scope Scope, BuilderContext Context)? site, bool writtenRef)
+        (Scope Scope, BuilderContext Context)? site)
     {
-        return parameter?.Modifier.RequiresStorageIdentity(writtenRef) == true
+        return parameter?.Modifier.RequiresStorageIdentity == true
             ? argument : At(argument, target, interner, site);
     }
 }

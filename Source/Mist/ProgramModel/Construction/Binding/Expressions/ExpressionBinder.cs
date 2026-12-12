@@ -379,7 +379,7 @@ internal static class ExpressionBinder
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context), writtenRef), choice.Selected?.ParametersList),
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
             choice.Selected,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)

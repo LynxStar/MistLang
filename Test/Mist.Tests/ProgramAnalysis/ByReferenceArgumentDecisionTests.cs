@@ -13,17 +13,16 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ByReferenceArgumentDecisionTests
 {
     [Theory]
-    [InlineData(ByRefDirection.In, OwnershipKind.Unrestricted, true, true)]
-    [InlineData(ByRefDirection.In, OwnershipKind.Unrestricted, false, false)]
-    [InlineData(ByRefDirection.Ref, OwnershipKind.Unrestricted, true, true)]
-    [InlineData(ByRefDirection.Out, OwnershipKind.Unrestricted, true, true)]
-    [InlineData(ByRefDirection.Ref, OwnershipKind.Borrowed, true, false)]
-    [InlineData(ByRefDirection.None, OwnershipKind.Unrestricted, false, false)]
-    public void StorageIdentityFollowsThePassingMode(ByRefDirection direction, OwnershipKind ownership, bool writtenRef, bool required)
+    [InlineData(ByRefDirection.In, OwnershipKind.Unrestricted, true)]
+    [InlineData(ByRefDirection.Ref, OwnershipKind.Unrestricted, true)]
+    [InlineData(ByRefDirection.Out, OwnershipKind.Unrestricted, true)]
+    [InlineData(ByRefDirection.Ref, OwnershipKind.Borrowed, false)]
+    [InlineData(ByRefDirection.None, OwnershipKind.Unrestricted, false)]
+    public void StorageIdentityFollowsThePassingMode(ByRefDirection direction, OwnershipKind ownership, bool required)
     {
         var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, ownership, direction);
 
-        Assert.Equal(required, modifier.RequiresStorageIdentity(writtenRef));
+        Assert.Equal(required, modifier.RequiresStorageIdentity);
     }
 
     [Theory]

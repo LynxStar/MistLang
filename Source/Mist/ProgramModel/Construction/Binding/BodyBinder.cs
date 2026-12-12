@@ -102,7 +102,7 @@ internal static class BodyBinder
         {
             constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context), writtenRef), choice.Selected?.ParametersList));
+                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context)), choice.Selected?.ParametersList));
         }
 
         constructor.ChainedConstructor = choice.Selected;

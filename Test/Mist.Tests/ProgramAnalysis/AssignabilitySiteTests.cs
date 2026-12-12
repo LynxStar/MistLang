@@ -231,8 +231,11 @@ public sealed class AssignabilitySiteTests
     [InlineData(true, true, false, "MIST0157")]
     [InlineData(false, true, true, null)]
     [InlineData(true, true, true, null)]
-    [InlineData(false, false, false, null)]
-    public void ReadonlyReferenceCallsCheckTheTypeOfAnExplicitRefLocation(bool projected, bool writtenRef, bool exact, string? expected)
+    [InlineData(false, false, false, "MIST0157")]
+    [InlineData(true, false, false, "MIST0157")]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, false, true, null)]
+    public void ReadonlyReferenceCallsCheckTheStorageType(bool projected, bool writtenRef, bool exact, string? expected)
     {
         var input = new HandBuiltModel();
         var integer = input.Type("Int32");

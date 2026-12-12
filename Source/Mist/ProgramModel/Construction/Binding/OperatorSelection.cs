@@ -62,20 +62,50 @@ internal static class OperatorSelection
         }
 
         var underlying = OperatorAdmissibility.Underlying(operand);
-        var owners = (kind is OperatorKind.EqualEqual or OperatorKind.NotEqual) && underlying is TypeParameter parameter
-            ? ClassConstraints(parameter, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance))
-            : [underlying];
-
-        foreach(var owner in owners)
+        if((kind is OperatorKind.EqualEqual or OperatorKind.NotEqual) && underlying is TypeParameter parameter)
         {
-            foreach(var declared in OperatorsOf(owner, kind, arity, interner, admitComposition: false))
+            foreach(var candidate in ConstrainedEquality(parameter, kind, arity, interner))
             {
-                yield return declared;
+                yield return candidate;
+            }
+
+            yield break;
+        }
+
+        foreach(var declared in OperatorsOf(underlying, kind, arity, interner, admitComposition: false))
+        {
+            yield return declared;
+        }
+    }
+
+    private static IEnumerable<ClosedOperator> ConstrainedEquality(
+        TypeParameter parameter, OperatorKind kind, int arity, TypeInterner? interner)
+    {
+        var constraints = ConstraintsOf(parameter, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance)).ToArray();
+        foreach(var constraint in constraints)
+        {
+            if(constraint is ClassType or ConstructedType { Definition: ClassType })
+            {
+                foreach(var candidate in OperatorsOf(constraint, kind, arity, interner, admitComposition: false))
+                {
+                    yield return candidate;
+                }
+            }
+        }
+
+        foreach(var (owner, _, _) in AbstractInheritance.Reached(constraints, interner))
+        {
+            foreach(var candidate in OperatorsOf(owner, kind, arity, interner, admitComposition: false))
+            {
+                if(candidate.Declaration.UsesConstrainedDispatch)
+                {
+                    yield return candidate;
+                }
             }
         }
     }
 
-    private static IEnumerable<IMistType> ClassConstraints(TypeParameter parameter, HashSet<TypeParameter> seen)
+    private static IEnumerable<IMistType> ConstraintsOf(TypeParameter parameter, HashSet<TypeParameter> seen)
     {
         if(!seen.Add(parameter))
         {
@@ -85,16 +115,16 @@ internal static class OperatorSelection
         foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
         {
             var type = OperatorAdmissibility.Underlying(constraint.ConstraintType);
-            if(type is ClassType or ConstructedType { Definition: ClassType })
+            if(type is TypeParameter parent)
             {
-                yield return type;
-            }
-            else if(type is TypeParameter parent)
-            {
-                foreach(var inherited in ClassConstraints(parent, seen))
+                foreach(var inherited in ConstraintsOf(parent, seen))
                 {
                     yield return inherited;
                 }
+            }
+            else
+            {
+                yield return type;
             }
         }
     }
@@ -187,7 +217,11 @@ internal static class OperatorSelection
             var parameter = candidate.ParameterTypes[i];
             var constant = constants is not null && i < constants.Count ? constants[i] : null;
 
-            if(!OperatorAdmissibility.Accepts(parameter, operands[i])
+            var accepts = candidate.Declaration.UsesConstrainedDispatch
+                ? ConversionClassifier.IsImplicit(operands[i], parameter, interner: null)
+                : OperatorAdmissibility.Accepts(parameter, operands[i]);
+
+            if(!accepts
                 && !(constant is { } value && !candidate.Declaration.Modifiers.IsIntrinsic && ConstantConversion.Fits(value, operands[i], parameter)))
             {
                 return false;

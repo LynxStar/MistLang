@@ -281,7 +281,7 @@ internal static partial class PostfixBinder
             node, callee,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context), writtenRef), selected.ParametersList),
+                ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context)), selected.ParametersList),
             returnType, selected, parameterTypes)
         {
             CatchAdapter = catchAdapter,
@@ -378,7 +378,7 @@ internal static partial class PostfixBinder
         // the call produces and where it sits, and a delegate returning a task is a task-returning
         // call however it was reached.
         var invoke = DelegateShape.InvokeOf(receiver.Type);
-        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context), writtenRef);
+        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);

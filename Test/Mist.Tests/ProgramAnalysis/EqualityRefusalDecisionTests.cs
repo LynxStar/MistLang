@@ -87,6 +87,47 @@ public sealed class EqualityRefusalDecisionTests
             OperatorDecision.Binary(kind, type, type, _ => boolean));
     }
 
+    [Theory]
+    [InlineData(false, false, true, true, true)]
+    [InlineData(true, false, true, true, true)]
+    [InlineData(false, true, true, true, true)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, false, true, false, false)]
+    public void EqualityUsesApplicableProjectedInterfaceOperators(
+        bool inequality, bool inherited, bool constrainedDispatch, bool matchingOperands, bool accepted)
+    {
+        var scope = new Scope(null);
+        var boolean = Primitive("Boolean");
+        var contract = new AbstractType("IEqualityOperators", "System.Numerics", scope, null, null) { Assembly = MistAssembly.Ambient };
+        var self = new TypeParameter("TSelf", 0, contract.Scope, null);
+        contract.TypeParametersList.Add(self);
+        contract.OperatorsList.Add(new Operator(inequality ? OperatorKind.NotEqual : OperatorKind.EqualEqual,
+            boolean, [new Parameter("left", self), new Parameter("right", self)], new MemberModifiers { IsStatic = true })
+        {
+            UsesConstrainedDispatch = constrainedDispatch,
+        });
+
+        var type = new TypeParameter("T", 0, scope, null);
+        if(inherited)
+        {
+            var derived = new AbstractType("INumber", "System.Numerics", scope, null, null) { Assembly = MistAssembly.Ambient };
+            var number = new TypeParameter("TNumber", 0, derived.Scope, null);
+            derived.TypeParametersList.Add(number);
+            derived.BaseAbstractTypes.Add(new ConstructedType(contract, [number]));
+            type.ConstraintsList.Add(new TypeConstraint(new ConstructedType(derived, [type])));
+        }
+        else
+        {
+            type.ConstraintsList.Add(new TypeConstraint(new ConstructedType(contract, [type])));
+        }
+
+        var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
+        IMistType right = matchingOperands ? type : Primitive("Int32");
+
+        Assert.Same(accepted ? null : ProgramAnalysisDiagnostics.OperatorNotApplicable,
+            OperatorDecision.Binary(kind, type, right, _ => boolean));
+    }
+
     private static ClassType Primitive(string name)
     {
         return new ClassType(name, "Standard", new Scope(null), null, null);

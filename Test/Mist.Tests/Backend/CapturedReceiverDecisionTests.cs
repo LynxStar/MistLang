@@ -119,6 +119,35 @@ public sealed class CapturedReceiverDecisionTests
     }
 
     [Theory]
+    [InlineData("Array<,>", "Int32", "struct", true)]
+    [InlineData("Array<,>", "Index", "struct", true)]
+    [InlineData("Array<,>", "Int32", "parameter", true)]
+    [InlineData("Array<,>", "Int32", "class", false)]
+    [InlineData("Array<,>", "Int32", "intrinsic", false)]
+    [InlineData("Span<,>", "Int32", "struct", false)]
+    public void AnArrayWriteCanReplaceTheTargetOfABoundMethod(string collectionType, string indexType, string elementKind, bool rebinds)
+    {
+        var built = new HandBuiltModel();
+        var slots = new HandBuiltSlots();
+        var definition = HandBuiltModel.Struct("Cell<>");
+        _ = HandBuiltSlots.Generic(definition, "N", slots.Int);
+        var scalar = HandBuiltModel.Struct("Scalar");
+        scalar.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        IMistType element = elementKind switch
+        {
+            "parameter" => type,
+            "class" => HandBuiltModel.Class("Item"),
+            "intrinsic" => scalar,
+            _ => slots.Closed(definition, slots.Literal(20)),
+        };
+        var collection = slots.Closed(built.Type(collectionType), element, slots.Literal(1));
+        var target = new IndexExpression(HandBuiltModel.Node(), Read(new LocalVariable("items", collection)),
+            Read(new LocalVariable("position", built.Type(indexType))), element);
+
+        Assert.Same(rebinds ? target : null, CapturedReceivers.ArrayRebindLocation(target));
+    }
+
+    [Theory]
     [InlineData("Span<,>", null, true)]
     [InlineData("ReadOnlySpan<,>", null, true)]
     [InlineData("Span<,>", true, true)]

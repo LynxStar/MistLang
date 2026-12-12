@@ -119,14 +119,13 @@ internal static partial class BodyEmitter
         {
             writer.Append($"{CapturedReceivers.BoxType(alias)}.Rebind(ref {LocalNames.Of(alias)}, ");
         }
-        else if(CapturedReceivers.ArrayLocation(assignment.Target, throughArgument: true) is { } element
-            && CapturedReceivers.CarriesReceiverStorage(element.Type))
+        else if(CapturedReceivers.ArrayRebindLocation(assignment.Target) is { } element)
         {
             writer.Append($"{CapturedReceivers.BoxType(element.Type)}.RebindElement(");
             EmitArrayLocation(element, writer, diagnostics);
             writer.Append(", ");
         }
-        else if(CapturedReceivers.CarriesReceiverStorage(assignment.Target.Type)
+        else if(CapturedReceivers.CanTrackStorage(assignment.Target.Type)
             && CanRebindCapturedLocation(Unlocated(assignment.Target))
             && IsDirectLocation(Unlocated(assignment.Target)))
         {

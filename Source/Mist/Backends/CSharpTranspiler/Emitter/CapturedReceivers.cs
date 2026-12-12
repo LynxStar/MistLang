@@ -111,9 +111,15 @@ internal sealed class CapturedReceivers : IDisposable
     {
         return BodyEmitter.Unlocated(receiver) is IndexExpression { Indexer: null, FromEnd: null, Slice: null } index
             && (ValueCapableParameter(index.Type) || (throughArgument && HasValueStorage(index.Type)))
-            && Indexability.ArrayElement(TypeNameEmitter.Closed(index.Receiver.Type)) is not null
+            && Indexability.ArrayElement(BodyEmitter.Unaliased(TypeNameEmitter.Closed(index.Receiver.Type))) is not null
                 ? index
                 : null;
+    }
+
+    internal static IndexExpression? ArrayRebindLocation(Expression target)
+    {
+        return ArrayLocation(target, throughArgument: true) is { } element
+            && CanTrackStorage(element.Type) ? element : null;
     }
 
     internal static IMistType? ArrayViewStorage(IMistType argument, IMistType result)
@@ -126,7 +132,12 @@ internal sealed class CapturedReceivers : IDisposable
         }
 
         return Indexability.ArrayElement(BodyEmitter.Unaliased(TypeNameEmitter.Closed(argument))) is { } element
-            && (CarriesReceiverStorage(element, throughReturn: true) || CanSupplyConcreteStorage(element)) ? element : null;
+            && CanTrackStorage(element) ? element : null;
+    }
+
+    internal static bool CanTrackStorage(IMistType type)
+    {
+        return CarriesReceiverStorage(type, throughReturn: true) || CanSupplyConcreteStorage(type);
     }
 
     private static bool CanSupplyConcreteStorage(IMistType type)
@@ -258,7 +269,7 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static bool CanRebindByRef(LocalVariable local)
     {
-        return (ValueCapableParameter(local.Type) || CarriesReceiverStorage(local.Type))
+        return CanTrackStorage(local.Type)
             && (local.Parameter is { } parameter
                 ? parameter.Modifier is { IsRef: true, IsReadonly: false, Direction: not ByRefDirection.Out }
                 : local is { IsRef: true, IsReadonly: false });

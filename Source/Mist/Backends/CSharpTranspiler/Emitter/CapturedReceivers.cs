@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,15 +39,17 @@ internal sealed class CapturedReceivers : IDisposable
 
             if(node is FunctionReferenceExpression { Receiver: { } receiver } reference
                 && BaseMembers.Of(reference) is { } reach
-                && BodyEmitter.Unlocated(receiver) is LocalReferenceExpression local)
+                && ValueCapableParameter(receiver.Type)
+                && BaseMembers.UsesConstraint(receiver.Type, reach))
             {
-                if(StorageOwner(local.Local) is { } owner && Captures(owner, reach))
+                if(BodyEmitter.Unlocated(receiver) is LocalReferenceExpression local
+                    && StorageOwner(local.Local) is { } owner && Captures(owner, reach))
                 {
                     captures.Add(owner);
                 }
-                else if(BaseMembers.UsesConstraint(receiver.Type, reach) && ArrayAliasRoot(local.Local) is { } alias)
+                else
                 {
-                    _ = scope.arrayAliases.Add(alias);
+                    scope.CaptureLocation(receiver, captures);
                 }
             }
 
@@ -54,16 +57,9 @@ internal sealed class CapturedReceivers : IDisposable
             {
                 foreach(var (argument, parameter) in call.Arguments.Zip(parameters))
                 {
-                    if(NeedsSharedStorage(parameter) && BodyEmitter.Unlocated(argument) is LocalReferenceExpression location)
+                    if(NeedsSharedStorage(parameter))
                     {
-                        if(StorageOwner(location.Local) is { } storage && CanPromote(storage))
-                        {
-                            captures.Add(storage);
-                        }
-                        else if(CanRebindByRef(location.Local) && ArrayAliasRoot(location.Local) is { } alias)
-                        {
-                            _ = scope.arrayAliases.Add(alias);
-                        }
+                        scope.CaptureLocation(argument, captures);
                     }
                 }
             }
@@ -115,9 +111,52 @@ internal sealed class CapturedReceivers : IDisposable
 
     public static bool NeedsSharedStorage(Parameter parameter)
     {
-        return parameter.Modifier is { IsRef: true, IsReadonly: false, Direction: not ByRefDirection.Out }
-            && ValueCapableParameter(parameter.Type)
-            && SlotReads.Holdings(parameter.Type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null);
+        return parameter.Modifier is { IsRef: true, Direction: not ByRefDirection.Out }
+            && TracksReceiverType(parameter.Type);
+    }
+
+    internal static bool TracksReceiverType(IMistType type)
+    {
+        return ValueCapableParameter(type)
+            && SlotReads.Holdings(type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null);
+    }
+
+    private void CaptureLocation(Expression location, List<LocalVariable> captures)
+    {
+        while(StructFieldRoot(location) is LocalReferenceExpression read)
+        {
+            var local = AliasRoot(read.Local);
+            if(CanPromote(local))
+            {
+                captures.Add(local);
+                return;
+            }
+
+            if(local is not { IsRef: true, Parameter: null, Referent: { } referent })
+            {
+                return;
+            }
+
+            if(ArrayAliasRoot(local) is { } arrayAlias)
+            {
+                _ = arrayAliases.Add(arrayAlias);
+                return;
+            }
+
+            location = referent;
+        }
+    }
+
+    private static Expression StructFieldRoot(Expression receiver)
+    {
+        while(BodyEmitter.Unlocated(receiver) is MemberAccessExpression
+            { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: { } parent }
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(parent.Type)))
+        {
+            receiver = parent;
+        }
+
+        return BodyEmitter.Unlocated(receiver);
     }
 
     private static bool CanPromote(LocalVariable local)
@@ -126,14 +165,14 @@ internal sealed class CapturedReceivers : IDisposable
             && (ValueCapableParameter(local.Type) || HasValueStorage(local.Type));
     }
 
-    private static bool HasValueStorage(IMistType type)
+    internal static bool HasValueStorage(IMistType type)
     {
         return TypeNameEmitter.IsValueKind(type)
             && TypeNameEmitter.Closed(type) is not (StructType { IsRef: true } or ConstructedType { Definition: StructType { IsRef: true } })
             && SlotBases.Answered(type) is null;
     }
 
-    private static bool ValueCapableParameter(IMistType type)
+    internal static bool ValueCapableParameter(IMistType type)
     {
         return TypeNameEmitter.Closed(type) is TypeParameter parameter && !TypeNameEmitter.IsReferenceKind(parameter);
     }
@@ -148,7 +187,7 @@ internal sealed class CapturedReceivers : IDisposable
     {
         var root = AliasRoot(local);
         return root is { IsRef: true, Parameter: null, Referent: { } referent }
-            && ArrayLocation(referent) is not null ? root : null;
+            && ArrayLocation(referent, throughArgument: true) is not null ? root : null;
     }
 
     private static LocalVariable AliasRoot(LocalVariable local)
@@ -178,11 +217,6 @@ internal sealed class CapturedReceivers : IDisposable
     public static bool TracksArrayAlias(LocalVariable local)
     {
         return current?.arrayAliases.Contains(local) == true;
-    }
-
-    public static bool HasTrackedArrayLocation(LocalVariable local)
-    {
-        return ArrayAliasRoot(local) is { } root && TracksArrayAlias(root);
     }
 
     public static (string Name, bool Borrowed)? TargetBox(LocalVariable local)
@@ -277,12 +311,17 @@ internal sealed class CapturedReceivers : IDisposable
             writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MistǀReceiver<T>, object> locations = new();");
             writer.WriteLine("private static readonly object present = new();");
             writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<T[], System.Collections.Generic.Dictionary<int, MistǀReceiver<T>>> elements = new();");
+            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<MistǀReceiver<T>>> fields = new();");
             writer.WriteLine("private T local;");
             writer.WriteLine("private readonly T[]? array;");
             writer.WriteLine("private readonly int index;");
+            // The field accessor keeps its owner alive after the managed reference used for binding goes out of scope.
+            writer.WriteLine("private readonly FieldLocation? projection;");
             writer.WriteLine("public MistǀReceiver(T value) { local = value; if (typeof(T).IsValueType) locations.Add(this, present); }");
             writer.WriteLine("private MistǀReceiver(T[] array, int index) { local = default!; this.array = array; this.index = index; locations.Add(this, present); }");
-            writer.WriteLine("public ref T Value => ref (array is { } items ? ref items[index] : ref local);");
+            writer.WriteLine("private MistǀReceiver(FieldLocation projection) { local = default!; this.projection = projection; locations.Add(this, present); }");
+            writer.WriteLine("public ref T Value => ref (projection is { } locate ? ref locate() : ref (array is { } items ? ref items[index] : ref local));");
+            EmitFieldTracking(writer);
             writer.WriteLine("private static MistǀReceiver<T> Element(T[] items, int index)");
             using(writer.Block())
             {
@@ -318,25 +357,11 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return typeof(T).IsValueType && Find(in location) is { } receiver ? receiver.Bind(structure, reference) : reference(location);");
             }
 
-            writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, int index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
-            using(writer.Block())
-            {
-                writer.WriteLine("var value = items[index];");
-                writer.WriteLine("if (!typeof(T).IsValueType) return reference(value);");
-                writer.WriteLine("return Element(items, index).Bind(structure, reference);");
-            }
-
-            writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, System.Index index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
-            using(writer.Block())
-            {
-                writer.WriteLine("return BindElement(items, index.GetOffset(items.Length), structure, reference);");
-            }
-
             writer.WriteLine("public TDelegate Bind<TDelegate>(System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("if (!typeof(T).IsValueType) return reference(Value);");
-                writer.WriteLine("return structure(targets.GetValue(this, receiver => new Target(receiver)));");
+                writer.WriteLine("return structure(CurrentTarget());");
             }
 
             writer.WriteLine("public TDelegate BindBorrowed<TDelegate>(T value, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
@@ -395,6 +420,7 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return null;");
             }
 
+            writer.WriteLine("private Target CurrentTarget() => targets.GetValue(this, receiver => new Target(receiver));");
             writer.WriteLine("public sealed class Target(MistǀReceiver<T> receiver)");
             using(writer.Block())
             {
@@ -402,6 +428,59 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("private T detached = default!;");
                 writer.WriteLine("public ref T Value => ref (current is { } active ? ref active.Value : ref detached);");
                 writer.WriteLine("public void Detach(T value) { detached = value; current = null; }");
+            }
+        }
+    }
+
+    private static void EmitFieldTracking(CSharpWriter writer)
+    {
+        writer.WriteLine("public delegate ref T FieldLocation();");
+        writer.WriteLine("public delegate ref T ClassField<TOwner>(TOwner owner);");
+        writer.WriteLine("public delegate ref T StructField<TOwner>(ref TOwner owner);");
+        writer.WriteLine("public static ref T TrackStaticField(FieldLocation access)");
+        using(writer.Block())
+        {
+            writer.WriteLine("ref var location = ref access();");
+            writer.WriteLine("if (typeof(T).IsValueType) TrackField(present, ref location, access);");
+            writer.WriteLine("return ref location;");
+        }
+
+        writer.WriteLine("public static ref T TrackClassField<TOwner>(TOwner owner, ClassField<TOwner> access) where TOwner : class");
+        using(writer.Block())
+        {
+            writer.WriteLine("ref var location = ref access(owner);");
+            writer.WriteLine("if (typeof(T).IsValueType) TrackField(owner, ref location, () => ref access(owner));");
+            writer.WriteLine("return ref location;");
+        }
+
+        writer.WriteLine("public static ref T TrackStructField<TOwner>(in TOwner owner, StructField<TOwner> access)");
+        using(writer.Block())
+        {
+            writer.WriteLine("ref var location = ref access(ref System.Runtime.CompilerServices.Unsafe.AsRef(in owner));");
+            writer.WriteLine("if (typeof(T).IsValueType && MistǀReceiver<TOwner>.Find(in owner) is { } root)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var target = root.CurrentTarget();");
+                writer.WriteLine("TrackField(target, ref location, () => ref access(ref target.Value));");
+            }
+
+            writer.WriteLine("return ref location;");
+        }
+
+        writer.WriteLine("private static void TrackField(object owner, ref T location, FieldLocation access)");
+        using(writer.Block())
+        {
+            writer.WriteLine("var receivers = fields.GetOrCreateValue(owner);");
+            writer.WriteLine("lock (receivers)");
+            using(writer.Block())
+            {
+                writer.WriteLine("foreach (var receiver in receivers)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref location, ref receiver.Value)) return;");
+                }
+
+                writer.WriteLine("receivers.Add(new MistǀReceiver<T>(access));");
             }
         }
     }

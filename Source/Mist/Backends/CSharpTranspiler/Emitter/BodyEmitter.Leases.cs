@@ -131,22 +131,22 @@ internal static partial class BodyEmitter
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-            if(keyword.Length > 0 && CapturedReceivers.TracksArrayAlias(local) && CapturedReceivers.ArrayLocation(value) is { } element)
+            var track = CapturedReceivers.TracksArrayAlias(local) || CapturedReceivers.TracksReceiverType(local.Type);
+            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, keyword == "ref readonly "))
             {
-                EmitTrackedArrayLocation(element, writer, diagnostics, readOnly: keyword == "ref readonly ");
-            }
-            else if(location)
-            {
-                EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
-            }
-            else if(LentCopies.Lease(lease, declaration, clones) is { } copy)
-            {
-                var counter = 0;
-                writer.Append(StructCopyEmitter.Copy(RenderAt(value, PostfixPrecedence, diagnostics), copy, clones, ref counter));
-            }
-            else
-            {
-                EmitCoerced(value, local.Type, writer, diagnostics);
+                if(location)
+                {
+                    EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
+                }
+                else if(LentCopies.Lease(lease, declaration, clones) is { } copy)
+                {
+                    var counter = 0;
+                    writer.Append(StructCopyEmitter.Copy(RenderAt(value, PostfixPrecedence, diagnostics), copy, clones, ref counter));
+                }
+                else
+                {
+                    EmitCoerced(value, local.Type, writer, diagnostics);
+                }
             }
 
             writer.Append(";");

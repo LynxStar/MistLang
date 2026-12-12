@@ -59,6 +59,16 @@ public sealed class CapturedReceiverDecisionTests
         Assert.Equal(needsRebind, CapturedReceivers.CanRebindByRef(local));
     }
 
+    [Fact]
+    public void AReadonlyParameterCanSupplyTheLocationOfABoundReceiver()
+    {
+        var parameter = new Parameter("held", type,
+            new(IsReadonly: true, IsRef: true, Ownership: default, Direction: ByRefDirection.In));
+        var local = new LocalVariable(parameter.Name, type) { Parameter = parameter, IsRef = true, IsReadonly = true };
+
+        Assert.True(BodyEmitter.BindsCapturedLocation(Read(local)));
+    }
+
     [Theory]
     [InlineData(true, "Int32")]
     [InlineData(true, "Index")]

@@ -1,16 +1,16 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static (string Binding, string? LocalArgument, IndexExpression? Element, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
+    private static (string Binding, string? Borrowed, Expression? Location, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
     {
         if(reference.Receiver is not { } receiver || BaseMembers.Of(reference) is not { } reach
             || !BaseMembers.UsesConstraint(receiver.Type, reach))
@@ -18,28 +18,26 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        if(Unlocated(receiver) is LocalReferenceExpression local)
+        if(Unlocated(receiver) is LocalReferenceExpression local
+            && CapturedReceivers.TargetBox(local.Local) is var (box, borrowed))
         {
-            if(CapturedReceivers.TargetBox(local.Local) is var (box, borrowed))
-            {
-                return borrowed ? ($"{box}.BindBorrowed", LocalRead(local), null, reach) : ($"{box}.Bind", null, null, reach);
-            }
-
-            if(CapturedReceivers.HasTrackedArrayLocation(local.Local))
-            {
-                return ($"{CapturedReceivers.BoxType(local.Local)}.BindLocation", $"in {LocalRead(local)}", null, reach);
-            }
+            return borrowed ? ($"{box}.BindBorrowed", LocalRead(local), null, reach) : ($"{box}.Bind", null, null, reach);
         }
 
-        return CapturedReceivers.ArrayLocation(receiver) is { } element
-            ? ($"{CapturedReceivers.BoxType(receiver.Type)}.BindElement", null, element, reach)
+        return BindsCapturedLocation(receiver)
+            ? ($"{CapturedReceivers.BoxType(receiver.Type)}.BindLocation", null, receiver, reach)
             : null;
+    }
+
+    internal static bool BindsCapturedLocation(Expression receiver)
+    {
+        return CapturedReceivers.ValueCapableParameter(receiver.Type) && IsDirectLocation(Unlocated(receiver));
     }
 
     private static bool EmitCapturedMethodGroup(
         FunctionReferenceExpression reference, CSharpWriter writer, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(CapturedMethodGroup(reference) is not var (binding, localArgument, element, reach))
+        if(CapturedMethodGroup(reference) is not var (binding, borrowed, location, reach))
         {
             return false;
         }
@@ -54,14 +52,19 @@ internal static partial class BodyEmitter
 
         // Keep a method group so a projected CLR parameter can supply a nominal delegate type.
         writer.Append($"{binding}<{function}>(");
-        if(element is not null)
+        if(location is not null)
         {
-            EmitArrayLocation(element, writer, diagnostics);
+            writer.Append("in ");
+            if(!EmitTrackedReceiverLocation(location, writer, diagnostics, readOnly: true))
+            {
+                EmitLocation(location, writer, diagnostics, readOnly: true);
+            }
+
             writer.Append(", ");
         }
-        else if(localArgument is not null)
+        else if(borrowed is not null)
         {
-            writer.Append($"{localArgument}, ");
+            writer.Append($"{borrowed}, ");
         }
 
         writer.Append($"{constrained} => {structure}, {value} => {target})");
@@ -116,10 +119,19 @@ internal static partial class BodyEmitter
             writer.Append($"{CapturedReceivers.BoxType(alias)}.Rebind(ref {LocalNames.Of(alias)}, ");
         }
         else if(CapturedReceivers.ArrayLocation(assignment.Target) is { } element
-            && SlotReads.Holdings(element.Type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null))
+            && CapturedReceivers.TracksReceiverType(element.Type))
         {
             writer.Append($"{CapturedReceivers.BoxType(element.Type)}.RebindElement(");
             EmitArrayLocation(element, writer, diagnostics);
+            writer.Append(", ");
+        }
+        else if(CapturedReceivers.TracksReceiverType(assignment.Target.Type)
+            && Unlocated(assignment.Target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsReadonly: false } }
+                or FieldReferenceExpression { Field.Modifiers.IsReadonly: false } or InvocationExpression { Signature.Modifiers.IsRef: true }
+            && IsDirectLocation(Unlocated(assignment.Target)))
+        {
+            writer.Append($"{CapturedReceivers.BoxType(assignment.Target.Type)}.Rebind(ref ");
+            EmitLocation(assignment.Target, writer, diagnostics);
             writer.Append(", ");
         }
         else
@@ -134,13 +146,82 @@ internal static partial class BodyEmitter
 
     private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(parameter is null || !CapturedReceivers.NeedsSharedStorage(parameter)
-            || CapturedReceivers.ArrayLocation(argument, throughArgument: true) is not { } element)
+        return parameter is not null && CapturedReceivers.NeedsSharedStorage(parameter)
+            && EmitTrackedReceiverLocation(argument, writer, diagnostics, parameter.Modifier.IsReadonly);
+    }
+
+    private static bool EmitTrackedReceiverLocation(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
+    {
+        if(UnitHoisting.Substitution(receiver) is not null)
         {
             return false;
         }
 
-        EmitTrackedArrayLocation(element, writer, diagnostics);
+        if(CapturedReceivers.ArrayLocation(receiver, throughArgument: true) is { } element)
+        {
+            EmitTrackedArrayLocation(element, writer, diagnostics, readOnly);
+            return true;
+        }
+
+        var field = Unlocated(receiver) switch
+        {
+            MemberAccessExpression { IsConditional: false, Member: FieldResult } reached => reached,
+            FieldReferenceExpression { Field.DeclaringType: { } declaring } implicitField => new MemberAccessExpression(
+                implicitField.Node, new ThisExpression(implicitField.Node, EnclosingType ?? declaring), implicitField.Field.Name, implicitField.Type,
+                member: new FieldResult(implicitField.Field, declaring, [])),
+            _ => null,
+        };
+        if(field?.Member is not FieldResult { Field: var member })
+        {
+            return false;
+        }
+
+        var readOnlyField = member.Modifiers.IsReadonly || member.DeclaringType?.Modifiers.IsReadonly == true;
+        if(member.Modifiers.IsStatic)
+        {
+            writer.Append($"{CapturedReceivers.BoxType(field.Type)}.TrackStaticField(static () => ref ");
+            if(readOnlyField)
+            {
+                writer.Append("System.Runtime.CompilerServices.Unsafe.AsRef(in ");
+            }
+
+            EmitExpression(receiver, writer, diagnostics);
+            writer.Append(readOnlyField ? "))" : ")");
+            return true;
+        }
+
+        var owner = field.Receiver;
+        var type = TypeNameEmitter.Closed(owner.Type);
+        var structure = CapturedReceivers.HasValueStorage(type);
+        if(structure ? !IsDirectLocation(Unlocated(owner)) : !TypeNameEmitter.IsReferenceKind(type))
+        {
+            return false;
+        }
+
+        var name = TemporaryName();
+        var ownerType = TypeNameEmitter.Emit(type);
+        var method = structure ? "TrackStructField" : "TrackClassField";
+        writer.Append($"{CapturedReceivers.BoxType(field.Type)}.{method}<{ownerType}>(");
+        if(structure)
+        {
+            writer.Append("in ");
+            if(!EmitTrackedReceiverLocation(owner, writer, diagnostics, readOnly: true))
+            {
+                EmitLocation(owner, writer, diagnostics, readOnly: true);
+            }
+        }
+        else
+        {
+            EmitExpression(owner, writer, diagnostics);
+        }
+
+        var access = UnsafeReach.Access(field, () => name) ?? $"{name}.{IdentifierSpelling.Of(member.Name)}";
+        if(readOnlyField)
+        {
+            access = $"System.Runtime.CompilerServices.Unsafe.AsRef(in {access})";
+        }
+
+        writer.Append($", static ({(structure ? "ref " : "")}{ownerType} {name}) => ref {access})");
         return true;
     }
 

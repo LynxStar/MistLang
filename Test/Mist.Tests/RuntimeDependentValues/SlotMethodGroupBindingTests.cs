@@ -43,4 +43,31 @@ public sealed class SlotMethodGroupBindingTests
             Assert.Empty(binding.Diagnostics.ToImmutableArray());
         }
     }
+
+    [Fact]
+    public void AGroupCanReadAnUnknownSlotCarriedByAnEnclosingType()
+    {
+        var binding = new BindingFragments();
+        var slots = new HandBuiltSlots();
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        var inner = new ClassType("Inner", ring.NamespaceName, ring.Scope, ring, null);
+        var m = slots.Dependent("M");
+        var unknown = new UnknownValueType(slots.Int);
+        var open = new ConstructedType(inner, [], slots.Closed(ring, m));
+        var held = new ConstructedType(inner, [], slots.Closed(ring, unknown));
+        var get = new Method("Get", slots.Int, [new Parameter("ring", open)], default);
+        get.TypeParametersList.Add(m);
+        m.DeclaringMethod = get;
+        var group = new MethodGroupExpression(HandBuiltModel.Node(), null, get.Name, [get], null)
+        {
+            StatedTypeArguments = [unknown],
+        };
+        var target = new FunctionType([held], slots.Int);
+
+        var converted = MethodGroupConversion.Convert(group, target, binding.Builder, out _);
+
+        var reference = Assert.IsType<FunctionReferenceExpression>(converted);
+        Assert.Same(get, reference.Method);
+        Assert.Empty(binding.Diagnostics.ToImmutableArray());
+    }
 }

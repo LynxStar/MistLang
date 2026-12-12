@@ -112,7 +112,7 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
         foreach(var slot in method.TypeParametersList)
         {
             if(!Unknown(slot, closing, interner)
-                || (readsArguments && method.ParametersList.Exists(parameter => Carries(parameter.Type, slot))))
+                || (readsArguments && method.ParametersList.Exists(parameter => ArgumentCarries(parameter.Type, slot))))
             {
                 continue;
             }
@@ -138,7 +138,7 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
         var interner = context.ProgramModel.TypeInterner;
         foreach(var slot in block.TypeParametersList)
         {
-            if(Unknown(slot, closing, interner) && (!readsReceiver || !Carries(receiver, slot)))
+            if(Unknown(slot, closing, interner) && (!readsReceiver || !CarriesDirectly(receiver, slot)))
             {
                 Report(slot, closing.Apply(receiver, interner), node, context);
                 return true;
@@ -154,9 +154,22 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
             && closing.Apply(slot, interner) is UnknownType or UnknownValueType;
     }
 
-    private static bool Carries(IMistType type, TypeParameter slot)
+    private static bool ArgumentCarries(IMistType type, TypeParameter slot)
     {
-        return type is ConstructedType constructed && constructed.TypeArguments.Any(argument => ReferenceEquals(argument, slot));
+        for(var closing = type as ConstructedType; closing is not null; closing = closing.Enclosing)
+        {
+            if(CarriesDirectly(closing, slot))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool CarriesDirectly(IMistType type, TypeParameter slot)
+    {
+        return type is ConstructedType closing && closing.TypeArguments.Any(argument => ReferenceEquals(argument, slot));
     }
 
     private static void Report(TypeParameter slot, IMistType source, SyntaxNode node, BuilderContext context)

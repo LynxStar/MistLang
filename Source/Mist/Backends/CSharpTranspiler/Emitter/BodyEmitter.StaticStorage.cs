@@ -1,10 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -17,9 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// deriving from it, supplies the hidden field or the hidden parameters through the closing the enclosing type
 /// names, which <see cref="SlotReach"/> refuses where nothing carries them. A struct holds copies of its
 /// ancestors' statics, so a struct's own holder keeps them. The holder being built reaches its own members through
-/// itself, which is also the one place a readonly static is assigned. A hidden field or parameter is a C# local a
-/// static lambda or a static local function may not capture, so either written static keeps the modifier only where
-/// it reads none.
+/// itself, which is also the one place a readonly static is assigned.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -162,7 +158,7 @@ internal static partial class BodyEmitter
         var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
         var factories = StaticHolders.Factories(owner);
         values = factories.Count == 0 ? values
-            : values.Concat(closing is null ? ConstructorWitnesses.Names(factories) : ConstructorWitnesses.Arguments(factories, closing));
+            : values.Concat(closing is null ? factories.Select(ReadFactory) : ConstructorWitnesses.Arguments(factories, closing));
 
         return StaticHolders.Through(TypeNameEmitter.Emit(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
     }
@@ -187,27 +183,6 @@ internal static partial class BodyEmitter
             && HeldTarget(access) is { IsCopy: false, Owner: var owner }
             && WrittenClosing(owner, reference) is var closed
             && (ConsumedByClosing(closed, capture) || ConsumedByWitness(closed, capture));
-    }
-
-    internal static bool ReadsHiddenValues(object body)
-    {
-        return SlotRoutes.Carried(EnclosingType).Count > 0
-            || BodyWalker.DescendantsAndSelf(body).Any(node => node switch
-            {
-                TypeReferenceExpression reference => Mentions(reference.ReferencedType),
-                InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, _, _) && arguments.Any(Mentions) => true,
-                ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter
-                    && CallTypeArguments(getter) is var (arguments, _, _) && arguments.Any(Mentions) => true,
-                Expression expression => Mentions(expression.Type),
-                TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
-                PropertyPattern property => Mentions(property.NarrowedType),
-                _ => false,
-            });
-    }
-
-    private static bool Mentions(IMistType type)
-    {
-        return TypeParameterReach.Collect(type).Any(parameter => SlotRoutes.IsValueRouted(parameter) || ClosingWitnesses.IsWitnessed(parameter));
     }
 
     private readonly record struct StorageTarget(MemberType Owner, bool IsCopy);

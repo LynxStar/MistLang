@@ -116,9 +116,13 @@ internal static partial class BodyEmitter
 
                 var witnessedCaptures = WitnessedCallSlots(arguments, parameters).SelectMany(witnessed => WitnessCaptures(witnessed.Argument)).ToList();
 
-                foreach(var captured in FactoredCallCaptures(arguments, parameters).Where(captured => witnessedCaptures.Exists(read => ReferenceEquals(read.Capture, captured.Capture))))
+                foreach(var reads in FactoredCallCaptures(arguments, parameters).GroupBy(captured => captured.Capture))
                 {
-                    yield return captured.Capture;
+                    if(!invocation.Captures.Contains(reads.Key) || reads.Skip(1).Any()
+                        || witnessedCaptures.Exists(read => ReferenceEquals(read.Capture, reads.Key)))
+                    {
+                        yield return reads.Key;
+                    }
                 }
 
                 foreach(var capture in invocation.Receiver is MemberAccessExpression { Receiver: TypeReferenceExpression staticOwner } ? ReadTwice(staticOwner.ReferencedType) : [])
@@ -162,7 +166,8 @@ internal static partial class BodyEmitter
                 break;
 
             case NewExpression creation:
-                foreach(var capture in ClosingCaptures(creation.Type).Where(capture => !creation.Captures.Contains(capture)).Concat(NestedCaptures(creation.Type)).Concat(ReadTwice(creation.Type)))
+                foreach(var capture in ClosingCaptures(creation.Type).Concat(ProductCaptures(creation.Type).Select(captured => captured.Capture))
+                    .Where(capture => !creation.Captures.Contains(capture)).Concat(NestedCaptures(creation.Type)).Concat(ReadTwice(creation.Type)))
                 {
                     yield return capture;
                 }
@@ -198,7 +203,8 @@ internal static partial class BodyEmitter
                     }
                 }
 
-                foreach(var captured in WitnessedCallSlots(typeArguments, typeParameters).SelectMany(witnessed => WitnessCaptures(witnessed.Argument)))
+                foreach(var captured in WitnessedCallSlots(typeArguments, typeParameters).SelectMany(witnessed => WitnessCaptures(witnessed.Argument))
+                    .Concat(FactoredCallCaptures(typeArguments, typeParameters)))
                 {
                     yield return captured.Capture;
                 }

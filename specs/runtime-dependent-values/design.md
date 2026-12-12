@@ -925,7 +925,7 @@ are shown to the owner before it is dispatched. In order:
 7. A conversion into the type, and a nested type that reads the enclosing
    slot (MIST0499). A conversion is a call and takes the value as one. A
    nested type carries the enclosing slots as its own.
-8. A closing as a type argument (the section of that name, and MIST0495). A
+8. A closing as a type argument (the section of that name). A
    generic that tests, creates or holds static storage over its type
    parameter takes a hidden description of the argument, which carries the
    slot values. `SlotSensitivity` decides which parameters need one.
@@ -2129,6 +2129,53 @@ tag when both purity variants are present. If only the impure variant is
 present and the binder admits forgetting purity, widening maps the source
 tag to it, including between unions with the same constituent count.
 
+### Identity by value: a closing fills a constructor constraint
+
+Item 8 also applies when a type argument closes a constructor constraint.
+The writer already supplies a factory for each `new()` or `new(signature)`
+constraint. That factory is the construction part of the description. It
+takes the declared constructor arguments and supplies the product's hidden
+arguments before them. If the selected constructor needs an overload marker,
+the factory passes it first, using the signature after substitution. The
+marker is needed even when the hidden factory belongs to a nested type
+argument. A generic body calls the factory for the selected signature. It
+can create several instances from the same description.
+
+- A method receives the factories as hidden parameters. A type receives them
+  in its constructor and stores them for its instance members. Static
+  members that need them receive them from the use of the closed type.
+- A generic that forwards its parameter to another generic passes the
+  existing factories for the required signatures. The backend follows those
+  uses and abstract method answers to a fixed point. Each reached parameter
+  uses the factory for construction, so its C# constraint omits `new()` or
+  the synthesized constructor interface. A routed product needs no native
+  factory interface. Generics and products reached only by the carrier
+  route keep the existing lowering.
+- A value whose closing requires a constructor factory receives it from
+  the enclosing scope. The backend resolves that input by the substituted
+  product and constructor signature. This applies to explicit construction,
+  synthesized defaults, and the initial values of array elements. A callable
+  captures an input it reads from the enclosing scope, and an instance
+  initializer that reads a stored factory runs after the constructor sets it.
+- A literal supplies that literal, a name supplies the value read where the
+  closing is written, and a dependent parameter supplies its own value
+  through its usual slot read. The factory binds the hidden slot values
+  when it is supplied. Invoking it later uses those values for every
+  instance, including after the original name changes. A factory that
+  supplies another factory binds it at the same time. A factory for an
+  inferred closing reads the capture from its owner. An argument that owns
+  the capture is evaluated before the factory is supplied.
+- A refinement slot argument names no single value. The constructor
+  constraint reports `ClosingHasNoValue` at the closing, as for direct
+  creation. This also applies when a slot is written as `unknown` and
+  direct creation would require a value. Mist checks the public constructor
+  and its signature as before.
+
+The method closing `Maker.Make<Ring<n>>()` creates the ring with `n`, so
+with `n = 15` its capacity is 15. A call closing `Ring<5>` supplies 5
+when another use routes Ring by value. A program that only closes Ring
+with literals still uses its carrier and prints 5.
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until
@@ -2153,9 +2200,6 @@ cannot be answered:
 - A test against a runtime closing under `not` or `or`, MIST0494. The
   comparison has no binding to read through and no guard to carry it.
   Retired by item 1 of *Identity by value*.
-- A constructor constraint closed by a value-routed type, MIST0495. Neither
-  C#'s `new()` nor the synthesized factory supplies the hidden constructor
-  argument.
 - An array creation or a stack allocation whose element is a closing of a
   value-routed struct, MIST0496, or a struct that holds one by value,
   MIST0503. The elements start from the CLR zero, the hidden field with them.

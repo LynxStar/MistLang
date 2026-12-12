@@ -102,6 +102,9 @@ internal static partial class BodyEmitter
             using var reach = UnitHoisting.Enter(body);
             var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
             using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body), writer);
+            using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
+                ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
+                : null;
             EmitContextBindings(method, writer);
             var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
             writeBacks.AddRange(Held(method, body, spell, holder, writer));
@@ -525,7 +528,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverType = carrierReceiver ?? (invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType);
+        var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";
@@ -2731,11 +2734,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var constructionFactory = TypeNameEmitter.Closed(newExpression.Type) is TypeParameter parameter
-            ? ConstructorWitnesses.For(parameter, newExpression.ParameterTypes ?? newExpression.Arguments.Select(argument => argument.Type).ToList())
-            : null;
+        var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
         var target = constructionFactory is not null
-            ? $"{ConstructorWitnesses.Name(constructionFactory)}("
+            ? $"{ReadFactory(constructionFactory)}("
             : newExpression.Type is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : UnsafeReach.Construction(newExpression) is { } reachedConstructor

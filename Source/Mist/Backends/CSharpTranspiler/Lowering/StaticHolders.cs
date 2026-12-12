@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,8 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Static storage of a value-routed type, one storage for each value of its slots (runtime-dependent-values design,
 /// <em>Identity by value: static storage</em>). The type's static fields and static properties are instance members of a
 /// nested holder, whose constructor takes the slot values and runs the static initializers and the static
-/// constructor's body in the order the type's C# statics run them on the carrier route: the fields, then the
-/// properties, then the body. The type keeps one table from the values to the holder, and a read or a write finds
+/// constructor's body. A flattened struct initializes each ancestor's storage before its own. The type keeps
+/// one table from the values to the holder, and a read or a write finds
 /// the holder there. The table enters a holder before its constructor runs anything, so an initializer that reaches
 /// the storage of its own value, directly or through a call, finds the holder being built, as a C# static
 /// initializer reads its own type's statics while they are set; one lock across every table serializes the
@@ -63,6 +66,175 @@ internal static class StaticHolders
         return type is ConcreteType && SlotRoutes.Carried(type).Count > 0;
     }
 
+    public static StructType? AbsorbingHolder(Method? method, MemberType? through)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring }
+            && through is StructType absorbing && !ReferenceEquals(absorbing, declaring)
+            && Keeps(absorbing) && UnsafeReach.DerivesFrom(absorbing, declaring)
+            ? absorbing
+            : null;
+    }
+
+    public static StructType? ImplicitCallHolder(object node, StructType owner)
+    {
+        var method = node switch
+        {
+            InvocationExpression { Receiver: not MemberAccessExpression } invocation => invocation.Method,
+            FunctionReferenceExpression { Receiver: null } reference => reference.Method,
+            _ => null,
+        };
+
+        return AbsorbingHolder(method, owner);
+    }
+
+    public static string AbsorbingParameter(TypeParameter slot)
+    {
+        return $"__holderǀ{SlotRoutes.Hidden(slot)}";
+    }
+
+    public static string AbsorbingGroupSlotType(TypeParameter slot, ConstructedType? closing)
+    {
+        return !slot.IsDependent && SlotRoutes.Argument(closing, slot) is { } argument
+            ? ClosingWitnesses.Of(TypeNameEmitter.Emit(argument))
+            : SlotRoutes.Keyword(slot);
+    }
+
+    public static string AbsorbingFactory(ConstructorFactoryWitness factory)
+    {
+        return $"__holderǀ{ConstructorWitnesses.Name(factory)}";
+    }
+
+    public static IReadOnlyList<ConstructorFactoryWitness> AbsorbingFactories(StructType? holder)
+    {
+        return HasStaticConstructor(holder) ? Factories(holder) : [];
+    }
+
+    public static MemberType? MethodEntryHolder(Method method, MemberType? owner, StructType? absorbing)
+    {
+        if(method is not { Modifiers.IsStatic: true, Body: not null })
+        {
+            return null;
+        }
+
+        return absorbing ?? (owner is null || ReferenceEquals(owner, method.DeclaringType) ? method.DeclaringType : null);
+    }
+
+    public static CopyMatch? MatchCopy(StructType owner, StructType source, MemberType member, IMistType written)
+    {
+        var definition = written is ConstructedType constructed ? constructed.Definition : written;
+        if(definition is not StructType through || !UnsafeReach.DerivesFrom(source, through) || !UnsafeReach.DerivesFrom(through, member))
+        {
+            return null;
+        }
+
+        var ancestor = StructFlattener.CollectAncestors(owner).FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, through));
+        if(ancestor is null)
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForPath(receiver: null, ancestor.Path, interner: null).Apply(ancestor.Reference, interner: null);
+        closing = TypeNameEmitter.Closed(closing);
+        if(SameClosing(written, closing))
+        {
+            return new CopyMatch(owner, []);
+        }
+
+        if(written is not ConstructedType actual || closing is not ConstructedType absorbed
+            || !SameClosing(actual.Enclosing, absorbed.Enclosing)
+            || actual.TypeArguments.Count != absorbed.TypeArguments.Count
+            || actual.TypeArguments.Count != through.TypeParametersList.Count)
+        {
+            return null;
+        }
+
+        var comparisons = new List<SlotComparison>();
+        for(var i = 0; i < actual.TypeArguments.Count; i++)
+        {
+            var supplied = actual.TypeArguments[i];
+            var expected = absorbed.TypeArguments[i];
+            if(SameClosing(supplied, expected))
+            {
+                continue;
+            }
+
+            var slot = through.TypeParametersList[i];
+            if(!SlotRoutes.IsValueRouted(slot) || !HasValue(supplied) || !HasValue(expected)
+                || (supplied is LiftedType && expected is LiftedType))
+            {
+                return null;
+            }
+
+            comparisons.Add(new SlotComparison(slot, supplied, expected));
+        }
+
+        return new CopyMatch(owner, comparisons);
+    }
+
+    private static bool HasValue(IMistType argument)
+    {
+        return argument is LiftedType or CapturedValue or TypeParameter { IsDependent: true };
+    }
+
+    public sealed record CopyMatch(StructType Owner, IReadOnlyList<SlotComparison> Comparisons);
+
+    public readonly record struct SlotComparison(TypeParameter Slot, IMistType Supplied, IMistType Expected);
+
+    private static bool SameClosing(IMistType? left, IMistType? right)
+    {
+        return (left, right) switch
+        {
+            _ when ReferenceEquals(left, right) => true,
+            (ConstructedType first, ConstructedType second) =>
+                ReferenceEquals(first.Definition, second.Definition)
+                && SameClosing(first.Enclosing, second.Enclosing)
+                && first.TypeArguments.Count == second.TypeArguments.Count
+                && first.TypeArguments.Zip(second.TypeArguments).All(pair => SameClosing(pair.First, pair.Second)),
+            (LiftedType first, LiftedType second) => SameClosing(first.Type, second.Type) && Equals(first.Value, second.Value),
+            (not null, not null) => ConversionRelation.IsIdentity(left, right),
+            _ => false,
+        };
+    }
+
+    public static IEnumerable<object> InitializerOrder(
+        FlattenedStruct? flattened, IReadOnlyList<Field> fields, IEnumerable<Property> properties,
+        IEnumerable<Constructor>? constructors = null)
+    {
+        var members = fields.Cast<object>().Concat(properties).Concat(constructors ?? []);
+
+        if(flattened is null)
+        {
+            return members;
+        }
+
+        return members.OrderBy(member => level(member switch
+        {
+            Field field => flattened.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.DeclaringStruct,
+            Property property => property.DeclaringType,
+            Constructor constructor => constructor.DeclaringType,
+            _ => null,
+        }))
+            .ThenBy(member => (member switch
+            {
+                Field field => field.DeclarationNode,
+                Property property => property.DeclarationNode,
+                _ => null,
+            })?.Span.Start ?? int.MaxValue);
+
+        int level(MemberType? declaring)
+        {
+            for(var i = 0; i < flattened.Ancestors.Length; i++)
+            {
+                if(ReferenceEquals(flattened.Ancestors[i].Definition, declaring))
+                {
+                    return i;
+                }
+            }
+
+            return flattened.Ancestors.Length;
+        }
+    }
+
     public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Field field)
     {
         return flattened?.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.Path;
@@ -73,9 +245,23 @@ internal static class StaticHolders
         return flattened?.PropertyPaths.GetValueOrDefault(property);
     }
 
+    public static IEnumerable<Constructor> Constructors(ConcreteType type, FlattenedStruct? flattened)
+    {
+        return (flattened?.Ancestors.SelectMany(ancestor => ancestor.Definition.ConstructorsList) ?? [])
+            .Concat(type.ConstructorsList)
+            .Where(constructor => constructor.Modifiers.IsStatic);
+    }
+
+    public static bool HasAbsorbedConstructor(IEnumerable<AbsorbedAncestor> ancestors)
+    {
+        return ancestors.Any(ancestor => ancestor.Definition.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic));
+    }
+
     public static bool HasStaticConstructor(MemberType? type)
     {
-        return type is ConcreteType concrete && Keeps(concrete) && concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);
+        return type is ConcreteType concrete && Keeps(concrete)
+            && (concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic)
+                || (concrete is StructType derived && HasAbsorbedConstructor(StructFlattener.CollectAncestors(derived))));
     }
 
     public static string Runtime()
@@ -131,6 +317,14 @@ internal static class StaticHolders
     public static bool ByValue(TypeParameter slot)
     {
         return slot.IsDependent && SlotReads.IsStamped(slot);
+    }
+
+    public static string ValuesEqual(TypeParameter slot, string supplied, string expected)
+    {
+        var keyword = SlotRoutes.Keyword(slot);
+        return ByValue(slot)
+            ? $"new {Runtime()}.Value<{keyword}>({supplied}).Equals(new {Runtime()}.Value<{keyword}>({expected}))"
+            : $"System.Collections.Generic.EqualityComparer<{keyword}>.Default.Equals({supplied}, {expected})";
     }
 
     private static string KeyPart(TypeParameter slot)

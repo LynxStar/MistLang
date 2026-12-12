@@ -163,7 +163,7 @@ internal sealed class StructFlattener
     /// </summary>
     private static Property Inheritable(Property property)
     {
-        if(property.Setter is { IsInit: false })
+        if(property.Modifiers.IsStatic || property.Setter is { IsInit: false })
         {
             return property;
         }

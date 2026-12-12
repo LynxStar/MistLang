@@ -8,7 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class PropertyEmitter
 {
     public static void Emit(
-        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
+        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics,
+        bool hides = false, bool deferInitializer = false)
     {
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
@@ -21,7 +22,7 @@ internal static class PropertyEmitter
         var typeName = TypeNameEmitter.Emit(property.Type);
         var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
         var storage = BackingStorage.DeclaredField(property);
-        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics);
+        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics, deferInitializer);
 
         AttributeEmitter.EmitLines(property.DeclaredAttributesList, writer, diagnostics);
 
@@ -42,13 +43,13 @@ internal static class PropertyEmitter
             writer.Write("}");
         }
 
-        if(storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
+        if(!deferInitializer && storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
         {
             writer.Append(" = ");
             hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics);
             writer.Append(";");
         }
-        else if(storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.ForStaticStorage(property.Type, diagnostics) is { } stamp)
+        else if(!deferInitializer && storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.ForStaticStorage(property.Type, diagnostics) is { } stamp)
         {
             writer.Append($" = {stamp};");
         }
@@ -58,14 +59,14 @@ internal static class PropertyEmitter
     }
 
     private static StatementHost.Hosted? EmitDeclaredField(
-        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics)
+        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer)
     {
         var isStatic = property.Modifiers.IsStatic;
         var modifiers = isStatic ? "private static " : property.DeclaringType is { IsReadonly: true } ? "private readonly " : "private ";
 
-        if(property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
+        if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
         {
-            var stamp = isStatic && property.Initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
+            var stamp = !deferInitializer && isStatic && property.Initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
             writer.WriteLine($"{modifiers}{typeName} {name}{(stamp is null ? "" : $" = {stamp}")};");
             return null;
         }

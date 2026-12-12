@@ -84,10 +84,13 @@ internal static partial class BodyEmitter
     /// </summary>
     public static void EmitMethodBody(
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
+        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
+        ConstructorExit? constructorExit = null)
     {
         var previous = EnclosingType;
+        var previousExit = activeConstructorExit;
         EnclosingType = owner ?? method.DeclaringType ?? previous;
+        activeConstructorExit = constructorExit;
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -100,7 +103,10 @@ internal static partial class BodyEmitter
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
-            using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body), writer);
+            using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
+            using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
+                ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
+                : null;
             EmitContextBindings(method, writer);
             var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
             writeBacks.AddRange(Held(method, body, spell, holder, writer));
@@ -109,6 +115,7 @@ internal static partial class BodyEmitter
         finally
         {
             EnclosingType = previous;
+            activeConstructorExit = previousExit;
         }
     }
 
@@ -523,7 +530,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverType = carrierReceiver ?? (invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType);
+        var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";
@@ -631,6 +638,12 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(UnitHoisting.EnteredArgument(argument) is { } entered)
+        {
+            writer.Append(entered);
+            return;
+        }
+
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics))
@@ -1063,7 +1076,7 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(EmitTupleCopy(expression, writer, diagnostics))
+        if(EmitStaticDispatch(expression, writer, diagnostics) || EmitTupleCopy(expression, writer, diagnostics))
         {
             return;
         }
@@ -1562,7 +1575,11 @@ internal static partial class BodyEmitter
                 break;
 
             case FunctionReferenceExpression functionRef:
-                if(functionRef.Receiver is { } functionTarget
+                if(CopiedStaticReceiver(functionRef.Method, functionRef.Receiver) is { } copiedReceiver)
+                {
+                    writer.Append(TypeNameEmitter.Emit(copiedReceiver) + ".");
+                }
+                else if(functionRef.Receiver is { } functionTarget
                     && NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method) is { } nativeTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(nativeTarget)})");
@@ -1731,7 +1748,13 @@ internal static partial class BodyEmitter
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
         // spelled by its carrier rather than by its domain.
-        if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
+        if(invocation.Receiver is MemberAccessExpression copied
+            && CopiedStaticReceiver(invocation.Method, copied.Receiver) is { } copiedReceiver)
+        {
+            EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
+                writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
+        }
+        else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
@@ -2677,11 +2700,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var constructionFactory = TypeNameEmitter.Closed(newExpression.Type) is TypeParameter parameter
-            ? ConstructorWitnesses.For(parameter, newExpression.ParameterTypes ?? newExpression.Arguments.Select(argument => argument.Type).ToList())
-            : null;
+        var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
         var target = constructionFactory is not null
-            ? $"{ConstructorWitnesses.Name(constructionFactory)}("
+            ? $"{ReadFactory(constructionFactory)}("
             : newExpression.Type is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : UnsafeReach.Construction(newExpression) is { } reachedConstructor
@@ -3193,7 +3214,8 @@ internal static partial class BodyEmitter
     internal static string FunctionName(FunctionReferenceExpression reference)
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
-        var name = CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver);
+        var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
+        var name = CollidingName(reference.Method, receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }
 

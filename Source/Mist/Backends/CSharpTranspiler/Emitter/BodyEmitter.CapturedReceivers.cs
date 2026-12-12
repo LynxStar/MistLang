@@ -27,7 +27,7 @@ internal static partial class BodyEmitter
 
             if(CapturedReceivers.HasTrackedArrayLocation(local.Local))
             {
-                return ($"{CapturedReceivers.BoxType(local.Local)}.BindLocation", $"ref {LocalRead(local)}", null, reach);
+                return ($"{CapturedReceivers.BoxType(local.Local)}.BindLocation", $"in {LocalRead(local)}", null, reach);
             }
         }
 
@@ -144,9 +144,10 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static void EmitTrackedArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitTrackedArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
     {
-        writer.Append($"{CapturedReceivers.BoxType(element.Type)}.TrackElement(");
+        var method = readOnly ? "TrackReadonlyElement" : "TrackElement";
+        writer.Append($"{CapturedReceivers.BoxType(element.Type)}.{method}(");
         EmitArrayLocation(element, writer, diagnostics);
         writer.Append(")");
     }

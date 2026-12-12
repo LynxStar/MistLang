@@ -60,7 +60,7 @@ internal sealed class CapturedReceivers : IDisposable
                         {
                             captures.Add(storage);
                         }
-                        else if(ArrayAliasRoot(location.Local) is { } alias)
+                        else if(CanRebindByRef(location.Local) && ArrayAliasRoot(location.Local) is { } alias)
                         {
                             _ = scope.arrayAliases.Add(alias);
                         }
@@ -146,13 +146,8 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static LocalVariable? ArrayAliasRoot(LocalVariable local)
     {
-        if(!CanRebindByRef(local))
-        {
-            return null;
-        }
-
         var root = AliasRoot(local);
-        return root is { IsRef: true, IsReadonly: false, Parameter: null, Referent: { } referent }
+        return root is { IsRef: true, Parameter: null, Referent: { } referent }
             && ArrayLocation(referent) is not null ? root : null;
     }
 
@@ -309,10 +304,18 @@ internal sealed class CapturedReceivers : IDisposable
             }
 
             writer.WriteLine("public static ref T TrackElement(T[] items, System.Index index) { return ref TrackElement(items, index.GetOffset(items.Length)); }");
-            writer.WriteLine("public static TDelegate BindLocation<TDelegate>(ref T location, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            writer.WriteLine("public static ref readonly T TrackReadonlyElement(T[] items, int index)");
             using(writer.Block())
             {
-                writer.WriteLine("return typeof(T).IsValueType && Find(ref location) is { } receiver ? receiver.Bind(structure, reference) : reference(location);");
+                writer.WriteLine("if (typeof(T).IsValueType) return ref TrackElement(items, index);");
+                writer.WriteLine("return ref items[index];");
+            }
+
+            writer.WriteLine("public static ref readonly T TrackReadonlyElement(T[] items, System.Index index) { return ref TrackReadonlyElement(items, index.GetOffset(items.Length)); }");
+            writer.WriteLine("public static TDelegate BindLocation<TDelegate>(in T location, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return typeof(T).IsValueType && Find(in location) is { } receiver ? receiver.Bind(structure, reference) : reference(location);");
             }
 
             writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, int index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
@@ -359,7 +362,7 @@ internal sealed class CapturedReceivers : IDisposable
             using(writer.Block())
             {
                 writer.WriteLine("var valueType = typeof(T).IsValueType;");
-                writer.WriteLine("var receiver = valueType ? Find(ref location) : null;");
+                writer.WriteLine("var receiver = valueType ? Find(in location) : null;");
                 writer.WriteLine("writeBack = valueType && receiver is null;");
                 writer.WriteLine("return receiver ?? new MistǀReceiver<T>(location);");
             }
@@ -377,16 +380,16 @@ internal sealed class CapturedReceivers : IDisposable
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");
             using(writer.Block())
             {
-                writer.WriteLine("return Find(ref location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
+                writer.WriteLine("return Find(in location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
             }
 
-            writer.WriteLine("private static MistǀReceiver<T>? Find(ref T location)");
+            writer.WriteLine("private static MistǀReceiver<T>? Find(in T location)");
             using(writer.Block())
             {
                 writer.WriteLine("foreach (var entry in locations)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref entry.Key.Value, ref location)) return entry.Key;");
+                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref entry.Key.Value, ref System.Runtime.CompilerServices.Unsafe.AsRef(in location))) return entry.Key;");
                 }
 
                 writer.WriteLine("return null;");

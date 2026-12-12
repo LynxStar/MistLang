@@ -131,9 +131,9 @@ internal static partial class BodyEmitter
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-            if(keyword == "ref " && CapturedReceivers.TracksArrayAlias(local) && CapturedReceivers.ArrayLocation(value) is { } element)
+            if(keyword.Length > 0 && CapturedReceivers.TracksArrayAlias(local) && CapturedReceivers.ArrayLocation(value) is { } element)
             {
-                EmitTrackedArrayLocation(element, writer, diagnostics);
+                EmitTrackedArrayLocation(element, writer, diagnostics, readOnly: keyword == "ref readonly ");
             }
             else if(location)
             {

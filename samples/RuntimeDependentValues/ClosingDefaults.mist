@@ -1,0 +1,49 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public abstract IMeter<N:ZeroOrPositiveInt>
+{
+    int Measure(int value) { return N + value; }
+    int[2] Readings() { return [N, N + 1]; }
+}
+
+public abstract ILeftMeter : IMeter<2> { }
+public abstract IRightMeter : IMeter<2> { }
+public abstract IDiamondMeter : ILeftMeter, IRightMeter, IMeter<2> { }
+
+public class DiamondMeter : IDiamondMeter { }
+
+public abstract ISharedMeter : IMeter<2>, IMeter<3>
+{
+    int Measure(int value) { return value * 2; }
+}
+
+public abstract ILeftSharedMeter : ISharedMeter { }
+public abstract IRightSharedMeter : ISharedMeter { }
+public abstract IInheritedMeter : ILeftSharedMeter, IRightSharedMeter, IMeter<2> { }
+
+public class InheritedMeter : IInheritedMeter { }
+
+public class ClosingDefaults
+{
+    public static void InheritedDefaults()
+    {
+        IDiamondMeter? optional = new DiamondMeter();
+        var measured = optional?.Measure(5) ?? 0;
+        var constrained = ThroughDiamond<DiamondMeter>(new DiamondMeter(), 6);
+        Console.WriteLine($"same default through diamond and constraint: {measured}, {constrained}");
+
+        IDiamondMeter diamond = new DiamondMeter();
+        Console.WriteLine($"from-end index through one inherited closing: {diamond.Readings()[^1]}");
+
+        IInheritedMeter inherited = new InheritedMeter();
+        Console.WriteLine($"one inherited answer for two closings: {inherited.Measure(7)}");
+    }
+
+    private static int ThroughDiamond<T>(T meter, int value) where T : IDiamondMeter
+    {
+        return meter.Measure(value);
+    }
+}

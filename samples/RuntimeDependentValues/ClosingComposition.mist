@@ -154,6 +154,10 @@ public class ClosingComposition
         changed ??= ancestor;
         changed.Value = 8;
         Console.WriteLine($"write through narrowed optional: {changed.Value}, {ancestor.Value}");
+
+        ClosingEntries.AncestorEntries(widened);
+        DerivedClassTag<unknown> derivedClass = new DerivedClassTag<n>();
+        ClosingEntries.ClassAncestorEntries(derivedClass);
     }
 
     public static void ForeachCopies()
@@ -178,6 +182,15 @@ public class ClosingComposition
                 Console.WriteLine($"foreach unfilled tuple slot: {row.Item1.Item2}, {row.Item2}");
             }
         }
+    }
+
+    public static void NarrowedOptionalCopy()
+    {
+        LoopTag<unknown>? optional = void;
+        optional ??= new LoopTag<15>();
+        LoopTag<unknown> copy = optional;
+        copy.SetValue(21);
+        Console.WriteLine($"copy from narrowed optional: {copy.Value}, {optional.Value}");
     }
 
     public static void Tuples(Range n)
@@ -209,6 +222,11 @@ public class ClosingComposition
         (GridCell<unknown>, int) unknownTuple = (new GridCell<n>(), 5);
         Console.WriteLine($"tuple literal initialized with a closing: {tuple.Item1.Size()}, {tuple.Item2}, {unknownTuple.Item1.Size()}, {unknownTuple.Item2}");
         Console.WriteLine($"tuple argument: {ReadTuple<n>((new GridCell<n>(), 6))}");
+        TupleSwitches(n, unknownTuple);
+    }
+
+    public static void TupleSwitches(Range n, (GridCell<unknown>, int) unknownTuple)
+    {
         Console.WriteLine($"tuple switch argument: {ReadTuple<n>((n > 12) switch { true => (new GridCell<n>(), 7), false => (new GridCell<n>(), 8) })}");
         var replaced = unknownTuple =: (n > 12) switch { true => (new GridCell<n>(), 9), false => (new GridCell<n>(), 10) };
         Console.WriteLine($"tuple switch replacement: {replaced.Item1.Size()}, {replaced.Item2}, {unknownTuple.Item1.Size()}, {unknownTuple.Item2}");
@@ -247,14 +265,59 @@ public class ClosingComposition
         if (value is PointMark<PointAboveZero> matched)
         {
             PointAboveZero read = matched.P;
-            var copy = read;
-            if (copy.X > 0 && matched.P.X > 0)
-            {
-                Console.WriteLine($"stampable refinement through pattern and copy: {copy.X}");
-            }
+            Console.WriteLine($"stampable refinement through pattern: {read.X}");
+        }
+
+        PointMark<unknown> holder = new PointMark<point>();
+        GuardedPoint(holder);
+        JoinedPoint(holder, true);
+        JoinedPoint(holder, false);
+    }
+
+    private static void GuardedPoint(PointMark<unknown> holder)
+    {
+        SlotPoint first = holder.P;
+        SlotPoint copy = first;
+        if (copy is PointAboveZero)
+        {
+            PointMark<PointAboveZero> narrowed = holder;
+            Console.WriteLine($"stampable refinement from a slot copy: {narrowed.Read()}");
+        }
+
+        // MIST0193 rejects holder.P is PointAboveZero and PointBelowTen with type PointBelowTen = SlotPoint { X: < 10 };
+        if (holder.P is PointAboveZero and SmallPositivePoint)
+        {
+            PointMark<PointAboveZero> positive = holder;
+            PointMark<SmallPositivePoint> small = holder;
+            Console.WriteLine($"stampable refinements from both conjuncts: {positive.Read()}, {small.Read()}");
+        }
+
+        if (copy is SmallPositivePoint or PointAboveZero)
+        {
+            PointMark<PointAboveZero> shared = holder;
+            Console.WriteLine($"stampable refinement shared by alternatives: {shared.Read()}");
         }
     }
+
+    private static void JoinedPoint(PointMark<unknown> holder, bool firstPath)
+    {
+        if (firstPath)
+        {
+            SlotPoint left = holder.P;
+            if (!(left is PointAboveZero)) { return; }
+        }
+        else
+        {
+            SlotPoint right = holder.P;
+            if (!(right is PointAboveZero)) { return; }
+        }
+
+        PointMark<PointAboveZero> joined = holder;
+        Console.WriteLine($"stampable refinement after either guard ({firstPath}): {joined.Read()}");
+    }
 }
+
+type SmallPositivePoint = PointAboveZero { X: < 10 };
 
 public class PointMark<P:SlotPoint>
 {

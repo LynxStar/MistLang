@@ -2941,9 +2941,22 @@ unknown generic field and inherited slots: 15, 15, 3
 ancestor switch: 15, True
 ancestor as: 15
 write through narrowed optional: 8, 15
+ancestor cast and deconstruction: 15, 15, 3
+ancestor initializers and index key: 15, 15, 30
+ancestor extension method and property: 30, 15
+ancestor params element: 30
+ancestor for initializer: 15, 15
+ancestor coalesce fallback: 15, 15
+class ancestor cast and deconstruction: 15, 15, 3
+class ancestor initializers and index key: 15, 15, 30
+class ancestor extension method and property: 30, 15
+class ancestor for initializer: 15, 15
+class ancestor coalesce fallback: 15, 15
+class ancestor coalesce assignment: 15, 15
 foreach boxed tuple copy: 9, 1
 foreach source value: 15
 foreach unfilled tuple slot: 0, 0
+copy from narrowed optional: 21, 15
 tuple pattern: 15, 3
 nested tuple literal: 15, 4, 5
 active tuple alternative: 16
@@ -2952,9 +2965,22 @@ tuple literal initialized with a closing: 15, 2, 15, 5
 tuple argument: 21
 tuple switch argument: 22
 tuple switch replacement: 15, 5, 15, 9
+tuple switch argument: 20
+tuple switch replacement: 12, 5, 12, 10
 native sizes and refinement rank: 3, 4, 5, 3, 15, 9
 native integer array lengths: 6, 7
-stampable refinement through pattern and copy: 4
+nested alias allocated on heap and stack: 2, 17, 2, 19
+stampable refinement through pattern: 4
+stampable refinement from a slot copy: 4
+stampable refinements from both conjuncts: 4, 4
+stampable refinement shared by alternatives: 4
+stampable refinement after either guard (True): 4
+stampable refinement after either guard (False): 4
+stampable refinement through pattern: 12
+stampable refinement from a slot copy: 12
+stampable refinement shared by alternatives: 12
+stampable refinement after either guard (True): 12
+stampable refinement after either guard (False): 12
 --- 16. Closing-sensitive operations ---
 same closing swap: 2, 1
 widening replace: 15, 15, 4
@@ -2967,13 +2993,24 @@ typed deconstruction: 15, 7
 default and method group: 15, 15
 lambda capture per call: 15, 16
 typed with capture: 15
-receiver slot through optional and switch: 15, 15
+receiver slot through optional and switch (True): 15, 15
 constructor and field relation: 15, 15
 coalesced blit with a present target: 7, 0
 coalesced blit with an absent target: 7, 8
+receiver slot through optional and switch (False): 15, 15
+constructor and field relation: 15, 15
+receiver own slot and exact method group: 4, 0, 5
+narrowed optional across await: 9, 5
+narrowed optional in async lambda: 11, 5
+narrowed optional in synchronous lambda: 13, 13
+narrowed optional in async lift: 17, 13
+synchronous lambda beside await: 21, 19
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 generic static storage: 5, 6
+same default through diamond and constraint: 7, 8
+from-end index through one inherited closing: 3
+one inherited answer for two closings: 14
 --- 17. Closings in unions ---
 delegate union keeps its result refinement: 5, 15, False, False
 union widens a pure delegate: False, 7

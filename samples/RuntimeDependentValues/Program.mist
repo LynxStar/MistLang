@@ -267,16 +267,24 @@ public class Program
         ClosingComposition.Shapes(15);
         ClosingComposition.Ancestors(15);
         ClosingComposition.ForeachCopies();
+        ClosingComposition.NarrowedOptionalCopy();
         ClosingComposition.Tuples(15);
+        ClosingComposition.TupleSwitches(12, (new GridCell<12>(), 5));
         ClosingComposition.SizedStorage(15, 3u, 4L, 5UL);
         ClosingComposition.NativeArraySizes(new IntPtr(6), new UIntPtr(7u));
+        ClosingEntries.NestedAllocations();
         ClosingComposition.StampableRefinements(new SlotPoint(4));
+        ClosingComposition.StampableRefinements(new SlotPoint(12));
 
         Console.WriteLine("--- 16. Closing-sensitive operations ---");
         ClosingOperations.Exchanges(15);
         ClosingOperations.BodySites(15);
         ClosingOperations.Receivers(15, true);
+        ClosingOperations.Receivers(15, false);
+        ClosingOperations.OwnSlot();
+        ClosingAsync.NarrowedOptional();
         ClosingOperations.DefaultsAndWitnesses(15);
+        ClosingDefaults.InheritedDefaults();
 
         Console.WriteLine("--- 17. Closings in unions ---");
         ClosingUnions.Delegates();

@@ -125,11 +125,11 @@ public class ClosingOperations
         var maybeLength = optional?.Accept(window.Read());
         var optionalLength = maybeLength ?? 0;
         var called = window.Accept(first switch { true => window.Read(), false => window.FromOwnSlot() });
-        Console.WriteLine($"receiver slot through optional and switch: {optionalLength}, {called}");
+        Console.WriteLine($"receiver slot through optional and switch ({first}): {optionalLength}, {called}");
 
         int[Range] same = first switch { true => window.Read(), false => window.FromOwnSlot() };
         Console.WriteLine($"constructor and field relation: {same.Length}, {window.data.Length}");
-        CoalescedDestinations<n>();
+        if (first) { CoalescedDestinations<n>(); }
     }
 
     private static void CoalescedDestinations<N:Range>()
@@ -146,6 +146,15 @@ public class ClosingOperations
         int[N]? absent = void;
         S.Blit(source, absent ?? fallback);
         Console.WriteLine($"coalesced blit with an absent target: {primary[0]}, {fallback[0]}");
+    }
+
+    public static void OwnSlot()
+    {
+        int[5] original = [4, 0, 0, 0, 0];
+        var window = new Window<5>(original);
+        int[5] own = window.FromOwnSlot();
+        func<int[5], int> accept = window.Accept;
+        Console.WriteLine($"receiver own slot and exact method group: {original[0]}, {own[0]}, {accept(own)}");
     }
 
     public static void DefaultsAndWitnesses(Range n)

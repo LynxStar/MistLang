@@ -1,0 +1,120 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+extension(BaseTag<unknown> self)
+{
+    public int OffsetValue() { return self.Size() + self.Value; }
+    public int SlotValue { get { return self.Size(); } }
+}
+
+extension(BaseClassTag<unknown> self)
+{
+    public int SlotValue { get { return self.Size(); } }
+    public int OffsetValue() { return self.Size() + self.Value; }
+}
+
+public class BaseClassTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public int Size() { return N; }
+}
+
+public class DerivedClassTag<N:ZeroOrPositiveInt> : BaseClassTag<N> { }
+
+public class TagEntry
+{
+    public int this[BaseTag<unknown> key]
+    {
+        get { return key.Value + key.Size(); }
+    }
+
+    public int this[BaseClassTag<unknown> key]
+    {
+        get { return key.Value + key.Size(); }
+    }
+}
+
+public class AllocationHost<T>
+{
+    public struct Entry
+    {
+        public int Value;
+    }
+}
+
+public abstract IHeapSlot<N:ZeroOrPositiveInt> { }
+public abstract IStackSlot<N:ZeroOrPositiveInt> { }
+
+type HeapEntry = AllocationHost<IHeapSlot<unknown>>.Entry;
+type StackEntry = AllocationHost<IStackSlot<unknown>>.Entry;
+
+public class ClosingEntries
+{
+    public static void AncestorEntries(ExtraTag<unknown, 3> derived)
+    {
+        var cast = (BaseTag<unknown>)derived;
+        cast.Value = 10;
+        (BaseTag<unknown> first, int second) = (derived, 3);
+        var holder = new RoutedBundle<BaseTag<unknown>>(cast) { Item = derived };
+        var collection = new List<BaseTag<unknown>> { derived };
+        var index = new TagEntry();
+        Console.WriteLine($"ancestor cast and deconstruction: {cast.Size()}, {first.Value}, {second}");
+        Console.WriteLine($"ancestor initializers and index key: {holder.Item.Value}, {collection[0].Size()}, {index[derived]}");
+        Console.WriteLine($"ancestor extension method and property: {derived.OffsetValue()}, {derived.SlotValue}");
+        Console.WriteLine($"ancestor params element: {ReadEntries(derived, derived)}");
+
+        for (BaseTag<unknown> entry = derived; entry.Value > 0; entry.Value = 0)
+        {
+            Console.WriteLine($"ancestor for initializer: {entry.Size()}, {entry.Value}");
+        }
+
+        BaseTag<unknown>? missing = void;
+        var fallback = missing ?? derived;
+        Console.WriteLine($"ancestor coalesce fallback: {fallback.Size()}, {fallback.Value}");
+    }
+
+    private static int ReadEntries(params BaseTag<unknown>[] entries)
+    {
+        var total = 0;
+        foreach (var entry in entries)
+        {
+            total += entry.Size();
+        }
+        return total;
+    }
+
+    public static void ClassAncestorEntries(DerivedClassTag<unknown> derived)
+    {
+        var cast = (BaseClassTag<unknown>)derived;
+        (BaseClassTag<unknown> first, int second) = (derived, 3);
+        var holder = new RoutedBundle<BaseClassTag<unknown>>(new BaseClassTag<1>()) { Item = derived };
+        var collection = new List<BaseClassTag<unknown>> { derived };
+        var index = new TagEntry();
+        Console.WriteLine($"class ancestor cast and deconstruction: {cast.Size()}, {first.Value}, {second}");
+        Console.WriteLine($"class ancestor initializers and index key: {holder.Item.Value}, {collection[0].Size()}, {index[derived]}");
+        Console.WriteLine($"class ancestor extension method and property: {derived.OffsetValue()}, {derived.SlotValue}");
+
+        var firstVisit = true;
+        for (BaseClassTag<unknown> entry = derived; firstVisit; firstVisit = false)
+        {
+            Console.WriteLine($"class ancestor for initializer: {entry.Size()}, {entry.Value}");
+        }
+
+        BaseClassTag<unknown>? missing = void;
+        var fallback = missing ?? derived;
+        Console.WriteLine($"class ancestor coalesce fallback: {fallback.Size()}, {fallback.Value}");
+        missing ??= derived;
+        Console.WriteLine($"class ancestor coalesce assignment: {missing.Size()}, {missing.Value}");
+    }
+
+    public static void NestedAllocations()
+    {
+        var heap = new HeapEntry[2];
+        Span<StackEntry> stack = stackalloc StackEntry[2];
+        heap[0].Value = 17;
+        stack[0].Value = 19;
+        Console.WriteLine($"nested alias allocated on heap and stack: {heap.Length}, {heap[0].Value}, {stack.Length}, {stack[0].Value}");
+    }
+}

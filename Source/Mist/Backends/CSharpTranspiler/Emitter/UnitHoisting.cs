@@ -347,6 +347,14 @@ internal static class UnitHoisting
             }
 
             var suspension = SuspensionIndex(operands);
+            if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root)
+                && expression is InvocationExpression callValue && !YieldsNothing(callValue) && !ContainsPropagation(expression))
+            {
+                // A nested call can follow effects that have no operand, such as construction before an initializer.
+                Steps.Add(new Step(expression, StepKind.Defer));
+                return false;
+            }
+
             var hoisted = VisitAll(operands, suspension);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
@@ -546,6 +554,7 @@ internal static class UnitHoisting
         LowerLocation,
         SpillLocation,
         PrepareLocation,
+        Defer,
     }
 
     private enum Reading

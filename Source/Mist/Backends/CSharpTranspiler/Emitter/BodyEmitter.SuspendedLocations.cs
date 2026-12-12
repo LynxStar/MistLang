@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -11,9 +10,9 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument)
     {
         var source = LocationOperand(argument);
-        return PlanLocation(source).KindFor(source, readOnly: false) switch
+        return PlanArgument(source).KindFor(source, readOnly: false) switch
         {
-            LocationKind.Temporary => LifetimeLowering.LentAt(source) is not null,
+            LocationKind.Temporary => NeedsHeldLocation(source),
             LocationKind.Direct => source is LocalReferenceExpression { IsNarrowed: true } || LenderStorage.Of(source) is null,
             _ => true,
         };
@@ -22,12 +21,6 @@ internal static partial class BodyEmitter
     private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var source = LocationOperand(argument);
-        if(!LendingConvention.Located(source.Type) && LifetimeLowering.LentAt(source) is null)
-        {
-            var value = TemporaryName();
-            EmitSequenced(source, $"{TypeNameEmitter.EmitInferable(source.Type)} {value} = ", writer, diagnostics);
-            return value;
-        }
 
         // Only the branch decision and the parts of a storage path can cross suspension. Rebuild the ref at the call.
         using var patterns = LocalNames.EnterPatterns();

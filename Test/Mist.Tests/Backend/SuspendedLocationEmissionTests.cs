@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,7 +35,47 @@ public sealed class SuspendedLocationEmissionTests
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
 
-        Assert.Equal($"int __e1 = {value};\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+        Assert.Equal($"ref (new int[] {{ {value} }})[0], await pending", Emit(argument));
+    }
+
+    [Fact]
+    public void AnInitializerEvaluatesTheBorrowAndAwaitAfterConstruction()
+    {
+        var node = HandBuiltModel.Node();
+        var update = Assign(f.Local("x", f.Int32), f.Call(f.Risky));
+        var entry = new ObjectInitializerAssignment(node, "Ready", Check(update), f.Boolean);
+        var creation = new NewExpression(node, f.Box, [], null, [entry], []);
+
+        var emitted = EmitReturn(creation);
+
+        Assert.Equal("return new Box() { Ready = Sink.Check(ref (new int[] { x = Sink.Risky() })[0], await pending) };", emitted.Trim());
+    }
+
+    [Fact]
+    public void ASequencedBorrowRunsAtItsInitializerEntryAndLendsTheUpdatedStorage()
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var update = Assign(f.Local("g", type), new NewExpression(node, type, [], null, [], []));
+        var first = new ObjectInitializerAssignment(node, "Number", f.Call(f.Risky), f.Int32);
+        var second = new ObjectInitializerAssignment(node, "Ready", Check(update), f.Boolean);
+        var creation = new NewExpression(node, f.Box, [], null, [first, second], []);
+
+        var emitted = EmitReturn(creation);
+
+        Assert.Matches(@"(?s)Task<bool> (\w+)\(\).*_ = g = new Gauge\(\);.*int (\w+) = await pending;.*return Sink.Check\(ref g, \2\);.*return new Box\(\) \{ Number = Sink.Risky\(\), Ready = \(await \1\(\)\) \};", emitted);
+    }
+
+    [Fact]
+    public void AClassTemporaryRegistersItsReleaseInsideTheArgument()
+    {
+        var made = f.Call(f.Make);
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        var held = LifetimeLowering.Hold(made, new CSharpWriter());
+
+        var emitted = Emit(made);
+
+        Assert.Equal($"ref (new Token[] {{ MistOwnership.Taken({held.Temp} = Sink.Make(), ref {held.Flag}) }})[0], await pending", emitted);
     }
 
     [Fact]
@@ -92,11 +134,10 @@ public sealed class SuspendedLocationEmissionTests
             new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), null, HandBuiltModel.Literal(f.Int32, 0)),
         ], f.Int32);
 
-        var emitted = EmitChoice(choice);
+        var emitted = EmitReturn(choice);
 
         Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
-        Assert.Matches(@"case 1:\s+\{\s+int (\w+) = x = 7;\s+int (\w+) = await pending;\s+if \(!\(Sink\.Check\(ref \1, \2\)\)\)", emitted);
-        Assert.Matches(@"(?s)break;\s+\}\s+(\w+) = x;\s+goto (\w+);.*case var _:\s+\{\s+\1 = 0;\s+goto \2;", emitted);
+        Assert.Contains("1 when Sink.Check(ref (new int[] { x = 7 })[0], await pending) => x, var _ => 0", emitted);
     }
 
     [Fact]
@@ -113,10 +154,9 @@ public sealed class SuspendedLocationEmissionTests
             new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, HandBuiltModel.Literal(f.Int32, 0)),
         ], f.Int32);
 
-        var emitted = EmitChoice(choice);
+        var emitted = EmitReturn(choice);
 
-        Assert.Matches(@"if \(!\(input is int n\)\)\s+\{\s+break;\s+\}\s+int \w+ = x = n;", emitted);
-        Assert.Matches(@"(?s)await pending;.*Sink\.Check\(ref .*break;\s+\}\s+\w+ = n;", emitted);
+        Assert.Contains("when input is int n && Sink.Check(ref (new int[] { x = n })[0], await pending) => n", emitted);
     }
 
     [Fact]
@@ -134,10 +174,10 @@ public sealed class SuspendedLocationEmissionTests
             new SwitchArm(node, new CatchAllPattern(node, element.Type, null), null, HandBuiltModel.Literal(f.Int32, 0)),
         ], f.Int32);
 
-        var emitted = EmitChoice(choice);
+        var emitted = EmitReturn(choice);
 
         Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
-        Assert.Matches(@"(?s)case Gauge _:.*x = (\w+\.Item1\[\w+\.Item2\])\.Value;.*await pending;.*Sink\.Check\(ref .* = \1\.Value;", emitted);
+        Assert.Matches(@"(?s)Gauge _.*x = (\w+\.Item1\[\w+\.Item2\])\.Value.*await pending.*=> \1\.Value", emitted);
     }
 
     [Fact]
@@ -155,7 +195,7 @@ public sealed class SuspendedLocationEmissionTests
 
         BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
 
-        Assert.Matches(@"(?s)if \(__e1 is not null\)\s+\{\s+int __e2 = x = Sink.Risky\(\);\s+int __e3 = await pending;\s+__e1\?\.Show\(ref __e2, __e3\);", writer.ToString());
+        Assert.Equal("box?.Show(ref (new int[] { x = Sink.Risky() })[0], await pending);", writer.ToString().Trim());
     }
 
     private InvocationExpression Check(Expression argument)
@@ -164,14 +204,14 @@ public sealed class SuspendedLocationEmissionTests
         var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
         var method = new Method("Check", f.Boolean, [first, new Parameter("second", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var access = new MemberAccessExpression(node, new TypeReferenceExpression(node, f.Sink), method.Name, f.Boolean);
-        return new InvocationExpression(node, access, [argument, Drop(f.Local("pending", f.ValueTaskOf(f.Int32)))], f.Boolean, method, [f.Int32, f.Int32]);
+        return new InvocationExpression(node, access, [argument, Drop(f.Local("pending", f.ValueTaskOf(f.Int32)))], f.Boolean, method, [argument.Type, f.Int32]);
     }
 
-    private static string EmitChoice(SwitchExpression choice)
+    private static string EmitReturn(Expression expression)
     {
         var writer = new CSharpWriter();
         BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitSequenced(choice, "return ", writer, new DiagnosticBag());
+        BodyEmitter.EmitSequenced(expression, "return ", writer, new DiagnosticBag());
         return writer.ToString();
     }
 

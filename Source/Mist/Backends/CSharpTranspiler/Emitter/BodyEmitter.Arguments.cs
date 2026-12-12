@@ -78,7 +78,7 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitLocation(argument, writer, diagnostics);
+                EmitLocation(argument, PlanArgument(argument), writer, diagnostics, readOnly: false);
             }
 
             return;

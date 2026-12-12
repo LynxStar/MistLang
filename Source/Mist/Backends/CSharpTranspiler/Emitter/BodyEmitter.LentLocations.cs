@@ -104,6 +104,20 @@ internal static partial class BodyEmitter
         return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
     }
 
+    private static LentLocation PlanArgument(Expression argument)
+    {
+        var source = LocationOperand(argument);
+        if(LendingConvention.Located(source.Type))
+        {
+            return PlanLocation(source);
+        }
+
+        return source is not LocalReferenceExpression { IsNarrowed: true }
+            && ReferenceEquals(Operands.Unwrapped(source), source) && LenderStorage.Of(source) is not null
+                ? new LentLocation(LocationKind.Direct, true)
+                : new LentLocation(LocationKind.Temporary, false);
+    }
+
     private static LentLocation PlanLocation(Expression source, IMistType? target = null)
     {
         source = LocationOperand(source);
@@ -225,7 +239,12 @@ internal static partial class BodyEmitter
 
     internal static bool SpillsAsTemporary(Expression argument)
     {
-        return LifetimeLowering.LentAt(argument) is null && PlanLocation(argument).KindFor(argument, readOnly: false) == LocationKind.Temporary;
+        return !NeedsHeldLocation(argument) && PlanArgument(argument).KindFor(argument, readOnly: false) == LocationKind.Temporary;
+    }
+
+    private static bool NeedsHeldLocation(Expression value)
+    {
+        return LifetimeLowering.LentAt(value) is not null && LendingConvention.Located(value.Type);
     }
 
     private static bool NeedsWritableTemporary(Expression argument)
@@ -286,20 +305,24 @@ internal static partial class BodyEmitter
     private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics,
         string? rendered = null, IMistType? target = null)
     {
-        if(target is null && EmitHeldLocation(value, writer, diagnostics, rendered))
+        if(target is null && NeedsHeldLocation(value) && EmitHeldLocation(value, writer, diagnostics, rendered))
         {
             return;
         }
 
         // C# can retain an array across a later argument's await and reacquire its element, unlike a ref returned by a helper.
         writer.Append($"(new {TypeNameEmitter.EmitInferable(target ?? value.Type)}[] {{ ");
-        if(target is null)
+        if(target is not null)
         {
-            EmitLentValue(value, writer, diagnostics, rendered);
+            EmitCoerced(value, target, writer, diagnostics);
+        }
+        else if(rendered is not null)
+        {
+            writer.Append(rendered);
         }
         else
         {
-            EmitCoerced(value, target, writer, diagnostics);
+            EmitExpression(value, writer, diagnostics);
         }
 
         writer.Append(" })[0]");

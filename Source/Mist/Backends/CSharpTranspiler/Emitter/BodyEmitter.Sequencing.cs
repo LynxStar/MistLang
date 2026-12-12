@@ -109,6 +109,21 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(step.Kind == UnitHoisting.StepKind.Defer)
+            {
+                var name = TemporaryName();
+                var type = TypeNameEmitter.Emit(step.Expression.Type);
+                var signature = blockingAwaits ? type : $"async System.Threading.Tasks.Task<{type}>";
+                writer.WriteLine($"{signature} {name}()");
+                using(writer.Block())
+                {
+                    EmitSequenced(step.Expression, "return ", writer, diagnostics);
+                }
+
+                hoisting.Bind(step, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                continue;
+            }
+
             if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
             {
                 hoisting.Bind(step, PrepareLocation(step.Expression, writer, diagnostics));

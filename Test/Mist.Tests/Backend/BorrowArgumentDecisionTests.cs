@@ -51,7 +51,23 @@ public sealed class BorrowArgumentDecisionTests
     {
         var alias = new LocalVariable("alias", LendingConventionTests.Type(shape)) { IsRef = true, IsReadonly = readOnly };
 
-        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(Ref(alias), acrossAwait));
+        var timing = acrossAwait ? BodyEmitter.ArgumentTiming.AcrossAwait : BodyEmitter.ArgumentTiming.Immediate;
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(Ref(alias), timing));
+    }
+
+    [Theory]
+    [InlineData("owned class", true)]
+    [InlineData("readonly owned struct", true)]
+    [InlineData("owned struct", false)]
+    [InlineData("owned type parameter", false)]
+    [InlineData("linear struct", false)]
+    [InlineData("affine struct", false)]
+    public void OnlyAStorageBorrowMustStillReachTheLocalAfterLaterEffects(string shape, bool temporary)
+    {
+        var value = Ref(new LocalVariable("value", LendingConventionTests.Type(shape)));
+
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value, BodyEmitter.ArgumentTiming.BeforeEffects));
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value, BodyEmitter.ArgumentTiming.AcrossAwait));
     }
 
     [Theory]

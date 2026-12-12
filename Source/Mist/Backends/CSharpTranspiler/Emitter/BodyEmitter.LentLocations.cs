@@ -104,30 +104,42 @@ internal static partial class BodyEmitter
         return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
     }
 
+    internal enum ArgumentTiming
+    {
+        Immediate,
+        BeforeEffects,
+        AcrossAwait,
+    }
+
     private static LentLocation PlanArgument(IReadOnlyList<Expression> arguments, int index, IMistType? target)
     {
         var argument = arguments[index];
-        return target is not null && !SameLocationType(argument.Type, target)
-            ? new LentLocation(LocationKind.Temporary, false, target)
-            : PlanArgument(argument, arguments.Skip(index + 1).Any(ContainsAwait));
+        if(target is not null && !SameLocationType(argument.Type, target))
+        {
+            return new LentLocation(LocationKind.Temporary, false, target);
+        }
+
+        var following = arguments.Skip(index + 1);
+        if(following.Any(ContainsAwait))
+        {
+            return PlanArgument(argument, ArgumentTiming.AcrossAwait);
+        }
+
+        return PlanArgument(argument, following.All(UnitHoisting.IsInert) ? ArgumentTiming.Immediate : ArgumentTiming.BeforeEffects);
     }
 
-    private static LentLocation PlanArgument(Expression argument, bool acrossAwait = false)
+    private static LentLocation PlanArgument(Expression argument, ArgumentTiming timing = ArgumentTiming.Immediate)
     {
         var source = LocationOperand(argument);
-        // C# can retain a selected object or array, but a path rooted directly in a ref local expires at suspension.
-        if(acrossAwait && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
-            && LendingConvention.AllowsCopy(source.Type))
-        {
-            return new LentLocation(LocationKind.Temporary, false);
-        }
-
         if(LendingConvention.Located(source.Type))
         {
-            return PlanLocation(source);
+            return timing == ArgumentTiming.AcrossAwait && LendingConvention.AllowsCopy(source.Type)
+                && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
+                    ? new LentLocation(LocationKind.Temporary, false)
+                    : PlanLocation(source);
         }
 
-        return source is not LocalReferenceExpression { IsNarrowed: true }
+        return timing == ArgumentTiming.Immediate && source is not LocalReferenceExpression { IsNarrowed: true }
             && ReferenceEquals(Operands.Unwrapped(source), source) && LenderStorage.Of(source) is not null
                 ? new LentLocation(LocationKind.Direct, true)
                 : new LentLocation(LocationKind.Temporary, false);
@@ -258,10 +270,10 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static bool SpillsAsTemporary(Expression argument, bool acrossAwait = false)
+    internal static bool SpillsAsTemporary(Expression argument, ArgumentTiming timing = ArgumentTiming.Immediate)
     {
         return !NeedsHeldLocation(argument)
-            && PlanArgument(argument, acrossAwait).KindFor(LocationOperand(argument), readOnly: false) == LocationKind.Temporary;
+            && PlanArgument(argument, timing).KindFor(LocationOperand(argument), readOnly: false) == LocationKind.Temporary;
     }
 
     private static bool NeedsHeldLocation(Expression value)

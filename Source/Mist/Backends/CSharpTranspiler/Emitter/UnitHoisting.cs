@@ -292,12 +292,11 @@ internal static class UnitHoisting
         return new Operand(receiver, Reading: TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(receiver.Type)) ? Reading.Receiver : Reading.Value);
     }
 
-    private static bool IsStable(Expression expression)
+    internal static bool IsInert(Expression expression)
     {
         return expression is LiteralExpression
             or VoidLiteralExpression
             or LocalReferenceExpression
-            or ResultPropagationExpression
             or ThisExpression
             or TypeReferenceExpression
             or TypeLiteralExpression
@@ -510,22 +509,24 @@ internal static class UnitHoisting
         private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false, bool acrossAwait = false)
         {
             var expression = operand.Expression;
-            var stable = IsStable(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression);
+            var stable = expression is ResultPropagationExpression
+                || (IsInert(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression));
 
             if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression))
             {
                 return [];
             }
 
-            if(acrossAwait)
+            if(operand.Reading == Reading.Location)
             {
                 var source = BodyEmitter.LocationOperand(expression);
-                if(BodyEmitter.SpillsAsTemporary(source, acrossAwait: true))
+                var timing = acrossAwait ? BodyEmitter.ArgumentTiming.AcrossAwait : BodyEmitter.ArgumentTiming.BeforeEffects;
+                if(BodyEmitter.SpillsAsTemporary(source, timing))
                 {
-                    return Spills(new Operand(source), captureLocal);
+                    return Spills(new Operand(source), captureLocal: true);
                 }
 
-                if(LenderStorage.Of(source) is not null)
+                if(acrossAwait && LenderStorage.Of(source) is not null)
                 {
                     return Spills(new Operand(source, Reading: Reading.Reference), captureLocal);
                 }

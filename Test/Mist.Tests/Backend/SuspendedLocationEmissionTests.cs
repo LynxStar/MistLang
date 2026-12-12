@@ -19,6 +19,9 @@ public sealed class SuspendedLocationEmissionTests
     private readonly LifetimeFragments f = new();
 
     [Theory]
+    [InlineData("local", "x")]
+    [InlineData("parameter", "p")]
+    [InlineData("element", "items[7]")]
     [InlineData("assignment", "x = 7")]
     [InlineData("compound", "x += 7")]
     [InlineData("coalesce", "maybe ?? 7")]
@@ -29,6 +32,9 @@ public sealed class SuspendedLocationEmissionTests
         var node = HandBuiltModel.Node();
         Expression argument = shape switch
         {
+            "local" => Ref(x),
+            "parameter" => Ref(new Parameter("p", f.Int32)),
+            "element" => new IndexExpression(node, Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Int32, null))), seven, f.Int32),
             "assignment" => Assign(x, seven),
             "compound" => new CompoundAssignmentExpression(node, Ref(x), BinaryOperatorKind.Add, seven, f.Int32, null, IncrementForm.None),
             "coalesce" => new CoalesceExpression(node, Ref(f.Local("maybe", f.Optional(f.Int32))), seven, f.Int32),
@@ -36,6 +42,32 @@ public sealed class SuspendedLocationEmissionTests
         };
 
         Assert.Equal($"ref (new int[] {{ {value} }})[0], await pending", Emit(argument));
+    }
+
+    [Theory]
+    [InlineData(false, "ref x, 9")]
+    [InlineData(true, "ref (new int[] { x })[0], x = 9")]
+    public void ASubsequentAssignmentCannotChangeTheEarlierArgument(bool overwrite, string expected)
+    {
+        var x = f.Local("x", f.Int32);
+        var nine = HandBuiltModel.Literal(f.Int32, 9L);
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([Ref(x), overwrite ? Assign(x, nine) : nine],
+            [first, new Parameter("second", f.Int32)], [f.Int32, f.Int32], writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, "ref gauge, await pending")]
+    [InlineData(true, "await pending;\nref gauge, Standard.Void.Instance")]
+    public void AMutableStructStillLendsItsLocalAfterLaterEffects(bool unit, string expected)
+    {
+        var argument = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
+
+        Assert.Equal(expected, Emit(argument, unit));
     }
 
     [Fact]

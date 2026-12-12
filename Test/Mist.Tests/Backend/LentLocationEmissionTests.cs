@@ -205,9 +205,9 @@ public sealed class LentLocationEmissionTests
 
     [Theory]
     [InlineData("readonly field", "int __e1 = Sink.Number;\nawait pending;\n", "ref __e1")]
-    [InlineData("field", "await pending;\n", "ref Sink.Number")]
+    [InlineData("field", "int __e1 = Sink.Number;\nawait pending;\n", "ref __e1")]
     [InlineData("alias", "int __e1 = alias;\nawait pending;\n", "ref __e1")]
-    public void AHoistedAwaitStoresOnlyTheTemporaryBorrow(string shape, string statements, string borrow)
+    public void AHoistedAwaitPreservesTheBorrowedValueBeforeSuspension(string shape, string statements, string borrow)
     {
         var f = new LifetimeFragments();
         var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = shape == "readonly field" }) { DeclaringType = f.Sink };

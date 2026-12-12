@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -165,6 +166,66 @@ public sealed class SuspendedLocationEmissionTests
             "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
     }
 
+    [Theory]
+    [InlineData("static", "Sink.Maybe")]
+    [InlineData("instance", "box.Maybe")]
+    [InlineData("element", "items[Sink.Risky()]")]
+    public void ACallCanReplaceASharedOptionalWhileSuspended(string storage, string read)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var optional = f.Optional(type);
+        var field = new Field("Maybe", optional, default, new MemberModifiers { IsStatic = storage == "static" })
+        { DeclaringType = storage == "static" ? f.Sink : f.Box };
+        Expression source = storage switch
+        {
+            "static" => Ref(field),
+            "instance" => new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), field.Name, optional,
+                member: new FieldResult(field, f.Box, [])),
+            "element" => new IndexExpression(node, Ref(f.Local("items", SizedSequenceTypes.ArrayOf(optional, null))), f.Call(f.Risky), optional),
+            _ => throw new ArgumentOutOfRangeException(nameof(storage)),
+        };
+        var argument = new CoalesceExpression(node, source, Ref(f.Local("fallback", type)), type);
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later)));
+
+        Assert.EndsWith($"__e1 = {read};\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later();\n" +
+            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+    }
+
+    [Fact]
+    public void PassingTheCarrierByRefCanReplaceItsPayloadBeforeTheAwait()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var slot = new Parameter("slot", maybe.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var replace = new Method("Replace", f.Int32, [slot], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, f.Call(replace, Ref(maybe)))));
+
+        Assert.EndsWith("__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later(Sink.Replace(ref maybe));\n" +
+            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+    }
+
+    [Fact]
+    public void ACapturedWriteCanReplaceALocalPayloadDuringSuspension()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var replace = f.Lambda(HandBuiltModel.Block(Run(Assign(maybe, Ref(f.Local("replacement", maybe.Type))))));
+        using var scope = UnitHoisting.Enter(HandBuiltModel.Block(Run(replace)));
+
+        var emitted = Emit(argument);
+
+        Assert.EndsWith("__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await pending;\n" +
+            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+    }
+
     [Fact]
     public void OnlyAnAbsentPayloadEvaluatesTheFallbackIndex()
     {
@@ -174,8 +235,8 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument);
 
-        Assert.Contains("__e1 = maybe;\n__e2 = __e1 is not null;\nif (!__e2)\n{\n    __e3 = items;\n    __e4 = Sink.Risky();\n}", emitted);
-        Assert.EndsWith("int __e5 = await pending;\nref (__e2 ? ref global::MistOwnership.PresentPayload(ref (maybe is null ? ref __e1 : ref maybe))[0] : ref __e3[__e4]), __e5", emitted);
+        Assert.Contains("__e1 = maybe is not null;\nif (!__e1)\n{\n    __e2 = items;\n    __e3 = Sink.Risky();\n}", emitted);
+        Assert.EndsWith("int __e4 = await pending;\nref (__e1 ? ref global::MistOwnership.PresentPayload(ref maybe)[0] : ref __e2[__e3]), __e4", emitted);
     }
 
     [Fact]

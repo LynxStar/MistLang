@@ -84,41 +84,27 @@ internal static partial class BodyEmitter
             return location.ToString();
         }
 
-        private (string Selected, string Location) CaptureCarrier(Expression operand, bool receiver)
+        private string CaptureCarrier(Expression operand, bool receiver)
         {
-            if(receiver && !HoldsValuePayload(operand))
-            {
-                var saved = Save(operand);
-                return (saved, saved);
-            }
-
             var source = LocationOperand(operand);
-            var location = Capture(source);
-            if(!HoldsValuePayload(source) || !LendingConvention.AllowsCopy(source.Type)
-                || PlanLocation(source).KindFor(source, readOnly: false) == LocationKind.Temporary)
+            if(!HoldsValuePayload(source))
             {
-                return (location, location);
+                return receiver ? Save(operand) : Capture(source);
             }
 
-            // A later write can replace the selected payload. An alias can also empty the slot during suspension.
-            var selected = Declare(TypeNameEmitter.EmitInferable(source.Type));
-            effects.WriteLine($"{selected} = {location};");
-            if(LenderStorage.Of(source) is { } storage
-                && laterWrites.Any(write => write == storage.Place || (!storage.RequiresSelection && write.IsAncestorOf(storage.Place))))
-            {
-                return (selected, selected);
-            }
-
-            return (selected, $"({location} is null ? ref {selected} : ref {location})");
+            // A nullable value has no payload identity. Presence after suspension cannot distinguish a replacement.
+            return LendingConvention.AllowsCopy(source.Type) && !UnitHoisting.CanResumePayload(source, laterWrites)
+                ? Save(source)
+                : Capture(source);
         }
 
         private string Coalesce(CoalesceExpression coalesce)
         {
             var field = ReachedField(coalesce, readOnly: false);
             var operand = field?.Receiver ?? coalesce.Left;
-            var (selected, left) = CaptureCarrier(operand, field is not null);
+            var left = CaptureCarrier(operand, field is not null);
             var present = Declare("bool");
-            effects.WriteLine($"{present} = {selected} is not null;");
+            effects.WriteLine($"{present} = {left} is not null;");
             var right = LocationOperand(coalesce.Right);
             string fallback;
             if(RepeatableLocation(right) && PlanLocation(right).KindFor(right, readOnly: false) == LocationKind.Direct)

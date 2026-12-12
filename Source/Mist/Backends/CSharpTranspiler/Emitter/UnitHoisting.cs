@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -33,7 +34,7 @@ internal static class UnitHoisting
     private static Dictionary<Expression, Replacement>? substitutions;
 
     [ThreadStatic]
-    private static Block? body;
+    private static Body? body;
 
     internal readonly record struct Replacement(string Text, bool IsLocation);
 
@@ -54,8 +55,19 @@ internal static class UnitHoisting
             return null;
         }
 
-        body = block;
-        return new Body();
+        body = new Body(block);
+        return body;
+    }
+
+    internal static bool CanResumePayload(Expression source, IEnumerable<Place> laterWrites)
+    {
+        if(LenderStorage.Of(source) is not { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } local } storage
+            || laterWrites.Any(write => write == storage.Place || write.IsAncestorOf(storage.Place)))
+        {
+            return false;
+        }
+
+        return body?.CanChangeIndirectly(local) != true;
     }
 
     public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false, bool readOnly = false)
@@ -456,7 +468,8 @@ internal static class UnitHoisting
             {
                 AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
                 CompoundAssignmentExpression compound => [compound.Target],
-                InvocationExpression or NewExpression => SlotBorrowArguments.Of(expression).Select(site => site.Argument),
+                InvocationExpression or NewExpression => BodyHolders.Handed(expression)
+                    .Concat(SlotBorrowArguments.Of(expression).Select(site => site.Argument)),
                 _ => Exchanges.Written(expression),
             };
 
@@ -516,7 +529,7 @@ internal static class UnitHoisting
                 .OfType<LocalVariable>()
                 .ToHashSet();
 
-            return bound.Count > 0 && References(body ?? (object?)root ?? expression, bound) > References(expression, bound);
+            return bound.Count > 0 && References(body?.Block ?? (object?)root ?? expression, bound) > References(expression, bound);
         }
 
         private static int References(object scope, HashSet<LocalVariable> locals)
@@ -611,8 +624,21 @@ internal static class UnitHoisting
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, bool CaptureValue = false);
 
-    internal sealed class Body : IDisposable
+    internal sealed class Body(Block block) : IDisposable
     {
+        private HashSet<object>? exposed;
+
+        public Block Block { get; } = block;
+
+        public bool CanChangeIndirectly(LocalVariable local)
+        {
+            exposed ??= UnseenWrites.Of(Block).Concat(BodyWalker.DescendantsAndSelf(Block).OfType<LocalDeclarationStatement>()
+                .Where(declaration => declaration.Local.IsRef && declaration.Initializer is not null)
+                .Select(declaration => LenderStorage.Of(declaration.Initializer!)?.Place.Root).OfType<LocalVariable>())
+                .ToHashSet(ReferenceEqualityComparer.Instance);
+            return exposed.Contains(local);
+        }
+
         public void Dispose()
         {
             body = null;

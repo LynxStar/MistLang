@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -17,9 +18,8 @@ namespace Mist.Tests.Backend;
 /// What the backend's other whole-declaration rewrites make of a value-routed slot (runtime-dependent-values
 /// design, <em>The value route</em>): a union over the slot alone is one C# spelling and specializes nothing;
 /// a declaration specialized for a carried parameter keeps the slot open in each copy, keyed and named
-/// without it; a copy of any declaration with a closing of the type standing in a type argument, the type's own
-/// members included, carries no value of the slot and refuses each read of it, while the slot normalized into the
-/// copy's own ordinal stays in reach; a union carrier names a closing of the type by the slot's domain whatever stands in the
+/// without it; a copy reads its own slot and refuses a read that reaches it through a substituted argument;
+/// a union carrier names a closing of the type by the slot's domain whatever stands in the
 /// slot; a variadic reference leaves the slot out of its arguments.
 /// </summary>
 [Trait("Tier", "2")]
@@ -185,7 +185,7 @@ public sealed class ValueRouteSpecializationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ACopyOfTheOwnersOwnMethodWithItsClosingInATypeArgumentHasNoReachToItsSlot(bool isStatic)
+    public void AMethodCopyReadsTheSlotItsOwnBodyNames(bool isStatic)
     {
         var model = slots.Refinements.Built.Model;
         var (same, tested) = OwnSame(isStatic);
@@ -194,24 +194,17 @@ public sealed class ValueRouteSpecializationTests
         using var routes = SlotRoutes.Enter([capacity]);
         var diagnostics = new DiagnosticBag();
         using var specialization = UnionSpecialization.Enter(model, diagnostics);
-        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
+        using var copy = TypeEmitter.Specializing(same, Assert.Single(UnionSpecialization.InstancesOf(same)));
+        var writer = new CSharpWriter();
 
-        using(TypeEmitter.Specializing(same, Assert.Single(UnionSpecialization.InstancesOf(same))))
-        {
-            Assert.Equal("default", DependentCarrierNames.ValueRead(capacity));
-        }
+        BodyEmitter.EmitExpression(new TypeReferenceExpression(HandBuiltModel.Node(), capacity), writer, diagnostics);
 
-        Assert.Equal("__Capacity", DependentCarrierNames.ValueRead(capacity));
-
-        var refused = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0499", refused.Number.Value);
-        Assert.StartsWith(
-            "'Capacity' of 'Ring' cannot be read in the copy of 'Same' emitted for 'Same<Ring<Capacity>>', which is one C# method for every value of it standing in its type arguments",
-            refused.Message, StringComparison.Ordinal);
+        Assert.Equal("__Capacity", writer.ToString());
+        Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Fact]
-    public void ACopyOfAMethodWithItsOwnSlotInsideATypeArgumentReadsNeitherValueOfIt()
+    public void AMethodCopyRefusesTheSubstitutedReadAndKeepsItsOwnHiddenValue()
     {
         var model = slots.Refinements.Built.Model;
         var (pick, item, m) = Pick();
@@ -220,19 +213,20 @@ public sealed class ValueRouteSpecializationTests
         using var routes = SlotRoutes.Enter([capacity, m]);
         var diagnostics = new DiagnosticBag();
         using var specialization = UnionSpecialization.Enter(model, diagnostics);
-        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
 
         var instance = Assert.Single(UnionSpecialization.InstancesOf(pick));
-
         Assert.Same(m, instance[1]);
+        using var copy = TypeEmitter.Specializing(pick, instance);
+        var read = new CSharpWriter();
+        var comparison = new CSharpWriter();
+        var subject = HandBuiltRefinements.Local(UnknownType.Instance, "x");
+        var test = ValueRouteProbes.Is(slots, subject, ValueRouteProbes.Tested(item, binding: null));
 
-        using(TypeEmitter.Specializing(pick, instance))
-        {
-            Assert.Equal("default", DependentCarrierNames.ValueRead(m));
-        }
+        BodyEmitter.EmitExpression(new TypeReferenceExpression(HandBuiltModel.Node(), m), read, diagnostics);
+        BodyEmitter.EmitExpression(test, comparison, diagnostics);
 
-        Assert.Equal("__M", DependentCarrierNames.ValueRead(m));
-
+        Assert.Equal("__M", read.ToString());
+        Assert.Contains(".__Capacity == default", comparison.ToString(), StringComparison.Ordinal);
         var refused = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal("MIST0499", refused.Number.Value);
         Assert.StartsWith(

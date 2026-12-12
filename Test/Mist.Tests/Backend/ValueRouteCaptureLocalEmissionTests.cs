@@ -183,24 +183,6 @@ public sealed class ValueRouteCaptureLocalEmissionTests
             Statements(new LocalDeclarationStatement(r, creation), HandBuiltRefinements.Evaluate(Call(size, [capture.Value], [HandBuiltRefinements.Read(r)], [closing]))));
     }
 
-    [Fact]
-    public void ACallInferringASlotNestedUnderUnknownIsRefused()
-    {
-        var (len, n) = Len();
-        var unknown = new UnknownValueType(slots.Int);
-        var nested = slots.Closed(list, slots.Closed(ring, unknown));
-        using var routes = SlotRoutes.Enter([n, capacity]);
-        var diagnostics = new DiagnosticBag();
-        var call = Call(len, [unknown], [HandBuiltRefinements.Local(nested, "l")], [nested]);
-
-        BodyEmitter.EmitExpression(call, new CSharpWriter(), diagnostics);
-
-        Assert.Equal([(len, 0)], SlotRoutes.InferredByCall(call));
-        var refusal = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0498", refusal.Number.Value);
-        Assert.Contains("'Len' cannot infer 'N' from 'List<Ring<unknown>>'", refusal.Message, StringComparison.Ordinal);
-    }
-
     private (Method Len, TypeParameter N) Len()
     {
         var n = slots.Dependent("N");

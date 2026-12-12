@@ -759,18 +759,14 @@ internal static class TypeEmitter
 
     internal static IDisposable Specializing(ConstructedType instance)
     {
-        return new Both(
-            UnionSpecialization.For(instance),
-            TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance)),
-            SlotReach.OfSpecialized(instance));
+        var (substitution, reach) = SlotReach.OfSpecialized(instance);
+        return new Both(UnionSpecialization.For(instance), TypeNameEmitter.Substituting(substitution), reach);
     }
 
     internal static IDisposable Specializing(Method method, IReadOnlyList<IMistType> arguments)
     {
-        return new Both(
-            UnionSpecialization.For(method, arguments),
-            TypeNameEmitter.Substituting(TypeSubstitution.ForMethod(method, arguments)),
-            SlotReach.OfSpecialized(method, arguments));
+        var (substitution, reach) = SlotReach.OfSpecialized(method, arguments);
+        return new Both(UnionSpecialization.For(method, arguments), TypeNameEmitter.Substituting(substitution), reach);
     }
 
     private static bool IsSpecializing(MemberType type)

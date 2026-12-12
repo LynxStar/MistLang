@@ -320,21 +320,11 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic InferredSlotNestedInArgument = new(
-        DiagnosticNumber.Mint("MIST0498"),
-        Title: "Inferred slot nested in an argument",
-        Template: "'{method}' cannot infer '{parameter}' from '{type}': the slot sits inside another type's argument with no value known, and nothing carries one for the C# backend to read back.",
-        Description: "A method's or an extension block's dependent parameter is inferred from a closing that sits inside another type's argument, such as the element type of a list, and the slot of that closing holds 'unknown'. A value known where the type was written travels with it, but a slot nested under 'unknown' has no value anywhere: the CLR container keeps nothing of its element's slots, and may hold no element to read one from. Test an element against a closing, state the argument between angle brackets, or hold the closing directly; the limit is the backend's, not the language's.",
-        Category: DiagnosticCategory.Bck,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("method", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("type", SlotKind.Type)]);
-
     public static readonly MistDiagnostic ValueRoutedSlotOutOfReach = new(
         DiagnosticNumber.Mint("MIST0499"),
         Title: "Value-routed slot read out of reach",
         Template: "'{parameter}' of '{owner}' cannot be read in {site}: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance and in a hidden parameter of the owner's own members, and neither reaches here.",
-        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type, and its value lives in a hidden field of each instance and in a hidden leading parameter of the owner's constructors, static members and methods. An operator or a conversion reads the value from an operand whose type carries the slot, or takes it as a hidden parameter when none does, and a type nested in the owner carries the owner's slots as its own. An attribute argument is a constant, and a declaration the backend copies per instantiation with a closing of the owner standing in a type argument is one copy for every value of the slot, a value that belongs to whatever named the instance and not to the copy's receiver or hidden parameter; when the copied declaration is the owner or one of its members, the copy cannot tell the argument's value from its own and reads neither. Read the value outside the attribute or the copied declaration, or close the type only with literals everywhere; the limit is the backend's, not the language's.",
+        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type. Instances carry the value in a hidden field, and constructors, static members and generic methods receive their required values as hidden parameters. An attribute argument must be constant. A union-specialized copy can read the slots its own body names. A read introduced by substituting a type argument needs the value from the site that supplied the argument. One C# copy can serve many such values, so the read is refused if the value was not passed to that copy.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

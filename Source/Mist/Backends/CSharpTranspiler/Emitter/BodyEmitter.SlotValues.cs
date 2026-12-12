@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -236,7 +235,8 @@ internal static partial class BodyEmitter
                     ?? ReadThroughArgument(invocation, captured)
                     ?? KeptLocal(captured.Capture)
                     ?? EmissionDiagnostics.Fallback("inferred slot value", $"{method.Name}.{slot.Name}", "default"),
-                UnknownType or UnknownValueType => ReadThroughReceiver(invocation, slot) ?? Refuse(method, slot, Nesting(invocation, method, slot)),
+                UnknownType or UnknownValueType => ReadThroughReceiver(invocation, slot)
+                    ?? EmissionDiagnostics.Fallback("inferred slot value", $"{method.Name}.{slot.Name}", "default"),
                 not null when SlotValue(argument, diagnostics) is { } value => value,
                 _ => EmissionDiagnostics.Fallback("slot value", $"{method.Name}.{slot.Name}", "default"),
             });
@@ -298,7 +298,7 @@ internal static partial class BodyEmitter
                     ?? EmissionDiagnostics.Fallback("inferred slot value", $"{method.Name}.{slot.Name}", "default"),
                 UnknownType or UnknownValueType => ReadThroughBoundReceiver(method, slot, receiver)
                     ?? ReadThroughDelegateArgument(method, slot, arguments)
-                    ?? Refuse(method, slot, Nesting(reference, slot)),
+                    ?? EmissionDiagnostics.Fallback("inferred slot value", $"{method.Name}.{slot.Name}", "default"),
                 not null when SlotValue(argument, diagnostics: null) is { } value => value,
                 _ => EmissionDiagnostics.Fallback("slot value", $"{method.Name}.{slot.Name}", "default"),
             });
@@ -445,74 +445,6 @@ internal static partial class BodyEmitter
         }
 
         return null;
-    }
-
-    private static IMistType? Nesting(FunctionReferenceExpression reference, TypeParameter slot)
-    {
-        var method = reference.Method;
-
-        if(BlockNesting(method, slot) is { } receiverType)
-        {
-            return receiverType;
-        }
-
-        return method.ParametersList.Select(parameter => parameter.Type).FirstOrDefault(type => Mentions(type, slot)) is { } nested
-            ? TypeSubstitution.ForMethod(method, reference.TypeArguments).Apply(nested, interner: null)
-            : null;
-    }
-
-    private static IMistType? Nesting(InvocationExpression invocation, Method method, TypeParameter slot)
-    {
-        if(BlockNesting(method, slot) is { } receiverType)
-        {
-            return receiverType;
-        }
-
-        for(var i = 0; i < method.ParametersList.Count && i < invocation.Arguments.Count; i++)
-        {
-            if(Mentions(method.ParametersList[i].Type, slot))
-            {
-                return invocation.ParameterTypes is { } types && i < types.Count ? types[i] : invocation.Arguments[i].Type;
-            }
-        }
-
-        return null;
-    }
-
-    private static IMistType? BlockNesting(Method method, TypeParameter slot)
-    {
-        return method.ClosedBlock is { ResolvedReceiverType: { } receiverType } block && block.TypeParametersList.Contains(slot)
-            ? method.BlockClosing.Apply(receiverType, interner: null)
-            : null;
-    }
-
-    private static string Refuse(Method method, TypeParameter slot, IMistType? nesting)
-    {
-        if(nesting is null)
-        {
-            return EmissionDiagnostics.Fallback("inferred slot value", $"{method.Name}.{slot.Name}", "default");
-        }
-
-        EmissionDiagnostics.Refuse(
-            BackendDiagnostics.InferredSlotNestedInArgument, new NameValue(method.Name), new NameValue(slot.Name), DiagnosticSnapshot.Type(nesting, TypeDisplay.Mist(Unknowing(nesting))));
-        return "default";
-    }
-
-    private static IMistType Unknowing(IMistType type)
-    {
-        return type is ConstructedType constructed
-            ? new ConstructedType(
-                constructed.Definition,
-                [.. constructed.TypeArguments.Select(argument => argument is UnknownValueType ? UnknownType.Instance : Unknowing(argument))],
-                constructed.Enclosing is { } enclosing ? Unknowing(enclosing) as ConstructedType : null)
-            : type;
-    }
-
-    private static bool Mentions(IMistType type, IMistType target)
-    {
-        var closed = TypeNameEmitter.Closed(type);
-
-        return ReferenceEquals(closed, target) || (Unaliased(closed) is ConstructedType constructed && constructed.TypeArguments.Any(argument => Mentions(argument, target)));
     }
 
     private static (Expression Receiver, string Member)? ReceiverRead(InvocationExpression invocation, TypeParameter slot)

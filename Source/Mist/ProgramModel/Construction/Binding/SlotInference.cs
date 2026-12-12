@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -71,7 +73,7 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
 
     public void Nested(IOverload candidate, TypeParameter parameter, IMistType argument)
     {
-        _ = refused.TryAdd(candidate, (parameter, Unknowing(argument)));
+        _ = refused.TryAdd(candidate, (parameter, Unknowing(argument, interner)));
     }
 
     public IReadOnlyList<SlotCapture> CapturesOf(IOverload candidate)
@@ -84,20 +86,100 @@ internal sealed class SlotInference(TypeInterner interner, IReadOnlyList<Express
         return refused.TryGetValue(candidate, out var failure) ? failure : null;
     }
 
-    private IMistType Unknowing(IMistType type)
+    internal bool RefuseCall(OverloadChoice<Method> choice, Expression? receiver, SyntaxNode node, BuilderContext context)
+    {
+        if(choice.Selected is { } selected)
+        {
+            var readsReceiver = !selected.Modifiers.IsStatic && receiver is not null and not TypeReferenceExpression;
+            return RefuseUncarriedReceiver(selected.ClosedBlock, selected.BlockClosing, readsReceiver, node, context)
+                || RefuseUncarriedMethod(selected, choice.Substitution, readsArguments: false, node, context);
+        }
+
+        if(choice.Uninferred.Count > 0 && RefusedFor(choice.Uninferred[0]) is { } failure)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SlotNotInferable,
+                node, null, new NameValue(failure.Parameter.Name), DiagnosticSnapshot.Type(failure.Type));
+            return true;
+        }
+
+        return false;
+    }
+
+    internal static bool RefuseUncarriedMethod(
+        Method method, TypeSubstitution closing, bool readsArguments, SyntaxNode node, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        foreach(var slot in method.TypeParametersList)
+        {
+            if(!Unknown(slot, closing, interner)
+                || (readsArguments && method.ParametersList.Exists(parameter => Carries(parameter.Type, slot))))
+            {
+                continue;
+            }
+
+            if(method.ParametersList.Find(parameter => TypeArgumentInference.Mentions(parameter.Type, slot)) is { } source)
+            {
+                Report(slot, closing.Apply(source.Type, interner), node, context);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool RefuseUncarriedReceiver(
+        ExtensionBlock? block, TypeSubstitution? closing, bool readsReceiver, SyntaxNode node, BuilderContext context)
+    {
+        if(block?.ResolvedReceiverType is not { } receiver || closing is null)
+        {
+            return false;
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        foreach(var slot in block.TypeParametersList)
+        {
+            if(Unknown(slot, closing, interner) && (!readsReceiver || !Carries(receiver, slot)))
+            {
+                Report(slot, closing.Apply(receiver, interner), node, context);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Unknown(TypeParameter slot, TypeSubstitution closing, TypeInterner interner)
+    {
+        return slot is { IsDependent: true, IsPack: false }
+            && closing.Apply(slot, interner) is UnknownType or UnknownValueType;
+    }
+
+    private static bool Carries(IMistType type, TypeParameter slot)
+    {
+        return type is ConstructedType constructed && constructed.TypeArguments.Any(argument => ReferenceEquals(argument, slot));
+    }
+
+    private static void Report(TypeParameter slot, IMistType source, SyntaxNode node, BuilderContext context)
+    {
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SlotNotInferable,
+            node, null, new NameValue(slot.Name), DiagnosticSnapshot.Type(Unknowing(source, context.ProgramModel.TypeInterner)));
+    }
+
+    private static IMistType Unknowing(IMistType type, TypeInterner interner)
     {
         return type switch
         {
             UnknownValueType => UnknownType.Instance,
             ConstructedType constructed => interner.GetOrCreateConstructedType(
-                constructed.Definition, [.. constructed.TypeArguments.Select(Unknowing)],
-                constructed.Enclosing is { } enclosing ? Unknowing(enclosing) as ConstructedType : null),
-            FunctionType function => interner.GetOrCreateFunctionType([.. function.ParameterTypes.Select(Unknowing)], Unknowing(function.ReturnType), function.IsPure),
+                constructed.Definition, [.. constructed.TypeArguments.Select(argument => Unknowing(argument, interner))],
+                constructed.Enclosing is { } enclosing ? Unknowing(enclosing, interner) as ConstructedType : null),
+            FunctionType function => interner.GetOrCreateFunctionType(
+                [.. function.ParameterTypes.Select(parameter => Unknowing(parameter, interner))], Unknowing(function.ReturnType, interner), function.IsPure),
             _ => type,
         };
     }
 
-    private Storm.Runtime.SyntaxNode Spanning(Expression argument)
+    private SyntaxNode Spanning(Expression argument)
     {
         var span = argument.Node.Span;
 

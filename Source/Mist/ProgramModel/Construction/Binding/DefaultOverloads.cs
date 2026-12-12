@@ -30,6 +30,11 @@ internal static class DefaultOverloads
     public static ErrorExpression? Refusal(
         SyntaxNode node, MethodGroupExpression group, IReadOnlyList<Method> tied, IReadOnlyList<Expression> arguments)
     {
+        if(tied.Count < 2)
+        {
+            return null;
+        }
+
         var closings = TiedClosings(tied);
         if(closings.Count < 2)
         {

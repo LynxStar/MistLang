@@ -23,4 +23,4 @@ internal sealed class ErrorExpression(
     public override IMistType Type { get; } = ErrorType.Instance;
 }
 
-internal sealed record ClosingAmbiguity(string Name, IMistType? Receiver, IReadOnlyList<IMistType> Closings);
+internal readonly record struct ClosingAmbiguity(string Name, IMistType? Receiver, IReadOnlyList<IMistType> Closings);

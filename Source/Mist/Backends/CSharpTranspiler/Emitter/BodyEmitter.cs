@@ -1243,7 +1243,7 @@ internal static partial class BodyEmitter
                         invocation.Method?.Modifiers.IsStatic == true);
                 }
                 else if(invocation.Receiver is MemberAccessExpression qualified
-                    && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method) is { } hidden)
+                    && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
                 {
                     EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
                 }
@@ -1562,7 +1562,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(
                     CalleeName(
-                        (methodRef.DefaultClosing is null ? QualifiedCall.Name(EnclosingType, methodRef.Method) : null)
+                        QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing)
                             ?? CollidingName(methodRef.Method, methodRef.DefaultClosing) ?? LocalNames.Of(methodRef.Method),
                         methodRef.TypeArguments,
                         methodRef.Method.TypeParametersList)
@@ -2966,7 +2966,7 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         return CalleeName(
-                (reference.DefaultClosing is null ? QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method) : null)
+                QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method, reference.DefaultClosing)
                     ?? CollidingName(reference.Method, reference.DefaultClosing ?? reference.Receiver?.Type) ?? LocalNames.Of(reference.Method),
                 arguments, parameters)
             + EmitTypeArguments(arguments, parameters);

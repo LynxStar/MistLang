@@ -72,6 +72,22 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Fact]
+    public void TheSelectedQualifiedOverloadUsesItsStructMemberWithoutBoxing()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var qualified = QualifiedFixture.Qualified(structure, shape.OfInt, "Pick", shape.Integer);
+        qualified.ParametersList.Add(new Parameter("value", shape.Integer));
+
+        Assert.Equal(QualifiedCall.HiddenName(qualified), QualifiedCall.Name(structure, shape.Slot, shape.OfInt));
+        Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfInt));
+        Assert.Null(QualifiedCall.Name(structure, shape.Slot, shape.OfText));
+        Assert.Same(shape.OfText, QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfText));
+    }
+
+    [Fact]
     public void AnAbstractQualifiedAtOneOfTwoClosings_HasNoDefaultRestated()
     {
         var shape = new QualifiedFixture(withDefault: true);

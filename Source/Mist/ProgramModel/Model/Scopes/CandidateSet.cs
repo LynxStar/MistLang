@@ -165,7 +165,7 @@ internal sealed class CandidateSet
             }
 
             var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
-            if(defaults.TryGetValue(candidate, out var closing))
+            if(defaults is not null && defaults.TryGetValue(candidate, out var closing))
             {
                 key += $"@{ClosedSignature(candidate, receiver)}";
                 method = method.AtDefaultClosing(closing);
@@ -201,15 +201,16 @@ internal sealed class CandidateSet
         return (merged, paths.Count == 0 ? null : paths);
     }
 
-    private static Dictionary<MethodCandidate, IMistType> DefaultOverloadClosings(
+    private static Dictionary<MethodCandidate, IMistType>? DefaultOverloadClosings(
         IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
     {
-        var result = new Dictionary<MethodCandidate, IMistType>();
-        if(receiver is null || DefaultSlots.ConcreteReceiver(receiver) is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
+        if(methods.Count < 2 || receiver is null
+            || DefaultSlots.ConcreteReceiver(receiver) is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
         {
-            return result;
+            return null;
         }
 
+        var result = new Dictionary<MethodCandidate, IMistType>();
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         var closings = new List<IMistType>();
         foreach(var candidate in methods)
@@ -232,7 +233,7 @@ internal sealed class CandidateSet
             }
         }
 
-        return closings.Count > 1 && signatures.Count > 1 ? result : [];
+        return closings.Count > 1 && signatures.Count > 1 ? result : null;
     }
 
     private static HashSet<string> FilledSignatures(IMistType? receiver, List<MethodCandidate> methods)

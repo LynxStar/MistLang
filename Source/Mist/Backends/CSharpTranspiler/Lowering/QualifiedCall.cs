@@ -37,8 +37,13 @@ internal static class QualifiedCall
         return access.Receiver is ThisExpression && restating is { } scope ? scope.Type : access.Receiver.Type;
     }
 
-    public static string? Name(IMistType? receiver, object? selected)
+    public static string? Name(IMistType? receiver, object? selected, IMistType? selectedClosing = null)
     {
+        if(selectedClosing is not null)
+        {
+            return SelectedQualified(receiver, selected, selectedClosing);
+        }
+
         if(Within(receiver, selected) is { } within)
         {
             return within switch
@@ -66,6 +71,11 @@ internal static class QualifiedCall
             return closing;
         }
 
+        if(SelectedQualified(receiver, method, closing) is not null)
+        {
+            return null;
+        }
+
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
         var construction = concrete as ConstructedType;
         if((construction?.Definition ?? concrete) is StructType structure)
@@ -79,6 +89,13 @@ internal static class QualifiedCall
         }
 
         return closing;
+    }
+
+    private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing)
+    {
+        return receiver is not null && selected is not null
+            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected) is { Qualified: true } answer
+            ? HiddenName(answer.Member) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool throughDefault = false)

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -62,7 +63,7 @@ internal static class QualifiedCall
     public static IMistType? Through(IMistType? receiver, Method? selected)
     {
         return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within
-            && restating is { } scope && StructRestatement(receiver, within.Member, within.Closing) is null
+            && restating is { } scope && StructRestatement(receiver, within.Member, within.Closing) is not { NeedsAsyncStorage: false }
             ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
     }
 
@@ -73,8 +74,20 @@ internal static class QualifiedCall
             return closing;
         }
 
-        return SelectedQualified(receiver, method, closing) is not null || StructRestatement(receiver, method, closing) is not null
+        return SelectedQualified(receiver, method, closing) is not null || UsesStructRestatement(receiver, method, closing)
             ? null : closing;
+    }
+
+    private static bool UsesStructRestatement(IMistType? receiver, Method? method, IMistType closing)
+    {
+        var restatement = StructRestatement(receiver, method, closing);
+        if(restatement is { NeedsAsyncStorage: true })
+        {
+            EmissionDiagnostics.RefuseStructDefault(restatement.Method);
+            return false;
+        }
+
+        return restatement is not null;
     }
 
     private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)

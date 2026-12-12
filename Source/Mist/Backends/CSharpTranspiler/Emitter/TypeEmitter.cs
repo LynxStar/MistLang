@@ -360,7 +360,7 @@ internal static class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
-            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods);
+            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
 
             foreach(var inherited in restated)
             {
@@ -483,8 +483,7 @@ internal static class TypeEmitter
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
-            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node,
-                "the abstract default has no storage cell for the implementing struct", diagnostics);
+            AsyncStructReceiver.RefuseDefault(method, method.DeclarationNode ?? method.Body!.Node, diagnostics);
             return;
         }
 

@@ -79,7 +79,10 @@ internal static class DefaultMemberDuplication
                 // The generated name preserves each interface's own dispatch and keeps direct struct calls unboxed.
                 if(type is StructType && split)
                 {
-                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: $"__mistDefault{splitDefaultIndex++}"));
+                    var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
+                    // Mist identifiers are ASCII, so the C# letter keeps the helper out of the source namespace.
+                    var name = needsStorage ? null : $"__mistDefault\u03bb{splitDefaultIndex++}";
+                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage));
                     continue;
                 }
 
@@ -117,7 +120,7 @@ internal static class DefaultMemberDuplication
     private static bool ClaimsRestatement(
         ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared, List<RestatedDefault> restated)
     {
-        var publicDefaults = restated.Where(entry => !entry.Explicit && entry.GeneratedName is null);
+        var publicDefaults = restated.Where(entry => !entry.Explicit && !entry.NeedsAsyncStorage && entry.GeneratedName is null);
         if(type is StructType)
         {
             return declared.Any(candidate => candidate.ImplementedClosing is null
@@ -158,4 +161,5 @@ internal static class DefaultMemberDuplication
 /// are not in scope in the conformer and its arguments are.
 /// </summary>
 internal sealed record RestatedDefault(
-    Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing, bool Explicit = false, string? GeneratedName = null);
+    Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
+    bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false);

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -94,6 +95,72 @@ public sealed class QualifiedDefaultRestatementTests
         using var closing = QualifiedCall.Restating(structure, restated.Method, restated.Path);
         Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot));
         Assert.Null(QualifiedCall.Through(structure, shape.Slot));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GeneratedHelpersDoNotClaimDeclaredStructMemberNames(bool field)
+    {
+        const string occupied = "__mistDefault0";
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        _ = DeclarationFragments.Method(shape.Contract, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfInt, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfText, "Other", shape.Integer);
+        if(field)
+        {
+            structure.FieldsList.Add(new Field(occupied, shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+        }
+        else
+        {
+            _ = DeclarationFragments.Method(structure, occupied, shape.Integer, shape.Integer);
+        }
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(2, restated.Count);
+        Assert.Equal(2, restated.Select(entry => entry.GeneratedName).Distinct().Count());
+        Assert.All(restated, entry =>
+        {
+            Assert.NotNull(entry.GeneratedName);
+            Assert.NotEqual(occupied, entry.GeneratedName);
+            Assert.Equal(entry.GeneratedName, QualifiedCall.Name(structure, shape.Slot, entry.Closing));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASelectedSplitAsyncDefaultRefusesMissingConcreteStorageOnlyAtUse(bool writes)
+    {
+        var shape = new QualifiedFixture();
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var touch = DeclarationFragments.Method(shape.Contract, "Touch", shape.Integer);
+        _ = DeclarationFragments.Method(shape.Contract, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfInt, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfText, "Other", shape.Integer);
+        var field = new Field("Counter", shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public);
+        structure.FieldsList.Add(field);
+        var literal = HandBuiltModel.Literal(shape.Integer);
+        var target = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        Expression answer = writes ? new AssignmentExpression(HandBuiltModel.Node(), target, literal, shape.Integer) : literal;
+        _ = CloneFragments.Method(structure, "Touch", shape.Integer, DeclarationFragments.Returning(answer));
+        var read = CloneFragments.Method(shape.Contract, "Read", shape.Integer,
+            DeclarationFragments.Returning(CloneFragments.Call(touch, receiver: null, 30)),
+            DeclarationFragments.Public with { IsAsync = true }, new Parameter("value", shape.Slot.ReturnType));
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, read));
+
+        Assert.Equal(2, restated.Count);
+        Assert.All(restated, entry => Assert.Equal(writes, entry.NeedsAsyncStorage));
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, HandBuiltModel.Node());
+        Assert.Same(writes ? shape.OfInt : null, QualifiedCall.ThroughSelectedDefault(structure, read, shape.OfInt));
+        Assert.Equal(writes ? 1 : 0, diagnostics.ToImmutableArray().Length);
     }
 
     [Fact]

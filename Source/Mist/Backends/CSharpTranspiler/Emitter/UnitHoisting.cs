@@ -15,10 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A call yielding nothing, written where its value is taken. C# has no value for such a call, so it runs as a
 /// statement ahead of the one holding it and the unit instance stands in its place. Every operand C# would have
-/// evaluated before the call is stored in a temporary ahead of it, so evaluation order survives. A literal,
-/// <c>this</c> and a lambda need no temporary, since their values cannot change. A value-type
-/// receiver or a by-reference argument keeps its storage location across the hoist by holding a reference to
-/// it or the operands needed to reach it. A computed receiver that yields a value can be stored whole.
+/// evaluated before the call is stored in a temporary ahead of it when needed to preserve evaluation order. A
+/// receiver passed by value is stored before the arguments. A receiver or argument read by location keeps its storage.
 /// <para>
 /// A call under an operand that may not run -- the right side of a logical operator, a coalesce, a
 /// conditional access's arguments, a <c>??=</c> value, a switch arm -- cannot move ahead of its statement, so
@@ -28,14 +26,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class UnitHoisting
 {
     [ThreadStatic]
-    private static Dictionary<Expression, string>? substitutions;
+    private static Dictionary<Expression, Substituted>? substitutions;
 
     [ThreadStatic]
     private static Block? body;
 
     public static string? Substitution(Expression expression)
     {
-        return substitutions?.GetValueOrDefault(expression);
+        return substitutions?.GetValueOrDefault(expression).Text;
+    }
+
+    internal static string? EnteredArgument(Expression expression)
+    {
+        return substitutions?.GetValueOrDefault(expression) is { Entered: true } value ? value.Text : null;
     }
 
     public static Body? Enter(Block block)
@@ -161,6 +164,7 @@ internal static class UnitHoisting
         return call.Receiver switch
         {
             MethodReferenceExpression => [],
+            MemberAccessExpression { Receiver: TypeReferenceExpression } when call.Method is { Modifiers.IsStatic: true } => [],
             MemberAccessExpression { IsConditional: false } access
                 when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
                 => [new Operand(access.Receiver, Reading: Reading.Location, ResumableLocation: BodyEmitter.ReadsSlotsFromOperands(call)
@@ -171,7 +175,7 @@ internal static class UnitHoisting
                     && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location,
                     ResumableLocation: BodyEmitter.ResumableCallLocation(access.Receiver, call.Arguments))],
-            MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.ReadsSlotsFromOperands(call)
+            MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.HasDependentCallSlot(call)
                 => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             _ => [new Operand(call.Receiver)],
@@ -318,18 +322,25 @@ internal static class UnitHoisting
             }
 
             var operands = Operands(expression, reading);
-            if(branchTaken && ReferenceEquals(expression, root))
+            var taken = branchTaken && ReferenceEquals(expression, root);
+            if(taken)
             {
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
-            var hoisted = VisitAll(operands, expression);
+            var slotCall = expression is InvocationExpression invocation && BodyEmitter.SlotBindingPrefix(invocation) is { } prefix
+                ? new SlotCall(invocation, prefix)
+                : null;
+            var conditionalSlotCall = slotCall is not null && !taken
+                && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
+            var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
+                || conditionalSlotCall
                 || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
-                return Lower(expression, operands, isValue, reading) || hoisted;
+                return Lower(expression, operands, isValue, reading, conditionalSlotCall ? slotCall : null) || hoisted;
             }
 
             if(expression is ResultPropagationExpression)
@@ -338,18 +349,18 @@ internal static class UnitHoisting
                 return true;
             }
 
-            if(!isValue || expression is not InvocationExpression call || !YieldsNothing(call))
+            if(slotCall is null && (expression is not InvocationExpression call || !YieldsNothing(call)
+                || (!isValue && !BodyEmitter.BranchesForUnitCall(call))))
             {
                 return hoisted;
             }
 
-            Steps.Add(new Step(expression, StepKind.Hoist));
+            Steps.Add(new Step(expression, StepKind.Hoist, isValue));
             return true;
         }
 
-        public bool VisitAll(List<Operand> operands, Expression? owner = null)
+        public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null)
         {
-            var hoisted = false;
             var starts = new int[operands.Count + 1];
             var last = -1;
 
@@ -360,24 +371,39 @@ internal static class UnitHoisting
                 if(!operands[i].Conditional && Visit(operands[i].Expression, isValue: true, operands[i].Reading))
                 {
                     last = i;
-                    hoisted = true;
                 }
+            }
+
+            if(last < 0)
+            {
+                return false;
             }
 
             starts[operands.Count] = Steps.Count;
 
+            var firstArgument = operands.Count - (slotCall?.Invocation.Arguments.Count ?? 0);
+            var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
             var preservesValues = owner is TupleLiteralExpression
-                || (last > 0 && owner is InvocationExpression call && BodyEmitter.ReadsSlotsFromOperands(call));
-            for(var i = last - 1; i >= 0; i--)
+                || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
+            for(var i = Math.Max(last - 1, bindThrough); i >= 0; i--)
             {
-                var preserveRead = preservesValues || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
-                Steps.InsertRange(starts[i + 1], Spills(operands[i], captureLocal: preserveRead));
+                var operand = operands[i];
+                if(slotCall is null)
+                {
+                    var preserveRead = preservesValues || operands.Skip(i + 1).Any(next => ContainsPropagation(next.Expression));
+                    Steps.InsertRange(starts[i + 1], Spills(operand, captureLocal: preserveRead));
+                }
+                else if((starts[i] == starts[i + 1] || !ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression))
+                    && SpillSlotOperand(operand, slotCall.Invocation, i - firstArgument) is { } step)
+                {
+                    Steps.Insert(starts[i + 1], step);
+                }
             }
 
-            return hoisted;
+            return true;
         }
 
-        private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading)
+        private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading, SlotCall? conditionalSlotCall)
         {
             if(Refusal(expression) is { } reason)
             {
@@ -393,7 +419,14 @@ internal static class UnitHoisting
             {
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
-                    Steps.AddRange(Spills(operand));
+                    if(conditionalSlotCall is null)
+                    {
+                        Steps.AddRange(Spills(operand));
+                    }
+                    else if(SpillSlotOperand(operand, conditionalSlotCall.Invocation, -1) is { } step)
+                    {
+                        Steps.Add(step);
+                    }
                 }
             }
 
@@ -441,11 +474,55 @@ internal static class UnitHoisting
             return expression is ResultPropagationExpression || Operands(expression).Any(operand => ContainsPropagation(operand.Expression));
         }
 
+        private Step? SpillSlotOperand(Operand operand, InvocationExpression invocation, int index)
+        {
+            var expression = operand.Expression;
+            if(operand.Conditional || BodyEmitter.IsBoundCallOperand(expression) || !spilled.Add(expression))
+            {
+                return null;
+            }
+
+            var kind = index < 0
+                ? BodyEmitter.StatementReceiverBinding(invocation, expression)
+                : BodyEmitter.StatementSlotBinding(expression, operand.Reading is not Reading.Value,
+                    invocation.Parameters is { } parameters && index < parameters.Count && parameters[index].Modifier.Direction == ByRefDirection.In);
+
+            return kind switch
+            {
+                BodyEmitter.SlotBindingKind.Location or BodyEmitter.SlotBindingKind.ReadonlyLocation => new Step(expression, StepKind.SpillLocation,
+                    ReadOnly: operand.Reading == Reading.ReadonlyLocation || kind == BodyEmitter.SlotBindingKind.ReadonlyLocation,
+                    ResumableLocation: operand.ResumableLocation),
+                BodyEmitter.SlotBindingKind.Value => new Step(expression, StepKind.Spill,
+                    Argument: SlotOperandArgument(invocation, index, expression), InferType: index < 0 && expression is LocalReferenceExpression),
+                _ => null,
+            };
+        }
+
+        private static ArgumentBinding? SlotOperandArgument(InvocationExpression call, int index, Expression expression)
+        {
+            if(index < 0 || expression is not (LambdaExpression or FunctionReferenceExpression or LiteralExpression
+                or VoidLiteralExpression or DefaultExpression or ArrayLiteralExpression or TupleLiteralExpression))
+            {
+                return null;
+            }
+
+            var collected = BodyEmitter.Collected(call.Arguments, call.Parameters, call.ParameterTypes);
+            var parameter = call.Parameters is { } parameters && index < parameters.Count ? parameters[index] : null;
+            var target = collected is var (slot, element) && index >= slot ? element
+                : call.ParameterTypes is { } types && index < types.Count ? types[index]
+                : parameter?.Type;
+            return target is null ? null : new ArgumentBinding(target, parameter, call.Method);
+        }
+
         private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false)
         {
             var expression = operand.Expression;
-            var captureLocalRead = captureLocal && expression is LocalReferenceExpression local
-                && (operand.Reading == Reading.Value || (local.Local.IsRef && IsLocationReading(operand.Reading)));
+            var captureLocalRead = captureLocal && expression switch
+            {
+                LocalReferenceExpression local => operand.Reading == Reading.Value || (local.Local.IsRef && IsLocationReading(operand.Reading)),
+                ThisExpression => operand.Reading == Reading.Value && Receiver(expression).Reading == Reading.Receiver,
+                _ => false,
+            };
             var stable = IsStable(expression) && !captureLocalRead;
 
             if(operand.Conditional || stable || Substitution(expression) is not null || spilled.Contains(expression))
@@ -494,9 +571,17 @@ internal static class UnitHoisting
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false, Expression? ResumableLocation = null);
+    internal sealed record Step(
+        Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
+        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false);
+
+    internal sealed record ArgumentBinding(IMistType Type, Parameter? Parameter, Method? Method);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
+
+    private readonly record struct Substituted(string Text, bool Entered);
+
+    private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null);
 
@@ -520,13 +605,13 @@ internal static class UnitHoisting
 
         public bool Consumes(Expression root)
         {
-            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate, Valued: false } last] && ReferenceEquals(last.Expression, root);
+            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
         public void Bind(Step step, string text)
         {
             substitutions ??= [];
-            substitutions[step.Expression] = text;
+            substitutions[step.Expression] = new Substituted(text, step.Argument is not null);
             bound.Add(step.Expression);
         }
 

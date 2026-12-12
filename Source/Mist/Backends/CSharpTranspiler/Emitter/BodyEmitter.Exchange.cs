@@ -38,7 +38,7 @@ internal static partial class BodyEmitter
     {
         if(location is LocalReferenceExpression local)
         {
-            return LocalNames.Of(local.Local);
+            return OptionalLoan(local) ?? LocalNames.Of(local.Local);
         }
 
         using var element = LocatingElement(location);

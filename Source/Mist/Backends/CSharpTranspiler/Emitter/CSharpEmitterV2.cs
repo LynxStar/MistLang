@@ -150,6 +150,7 @@ internal sealed partial class CSharpEmitterV2
         using var anchors = SlotAnchors.Enter([]);
         using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
 

@@ -114,7 +114,7 @@ internal static class ConditionalLowering
         AssignmentExpression assignment, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var target = assignment.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
+            ? BodyEmitter.LocalSlot(local.Local)
             : BodyEmitter.Render(assignment.Target, diagnostics)
             ;
 

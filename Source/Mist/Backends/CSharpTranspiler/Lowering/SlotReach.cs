@@ -38,13 +38,15 @@ internal sealed class SlotReach : IDisposable
 
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
+    private readonly IReadOnlyList<ConstructorFactoryWitness> factories;
     private readonly bool every;
     private readonly string site;
 
-    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site)
+    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site, IReadOnlyList<ConstructorFactoryWitness>? factories = null)
     {
         enclosing = current;
         this.sources = sources;
+        this.factories = factories ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -82,17 +84,23 @@ internal sealed class SlotReach : IDisposable
         return fallback;
     }
 
-    public static IReadOnlyList<TypeParameter> StructClosureSlots(MemberType? owner, object body)
+    public static IReadOnlyList<TypeParameter> StructClosureSlots(MemberType? declaring, object body, StructType? owner = null)
     {
-        if(owner is not StructType || SlotRoutes.ValueRouted(owner) is not { Count: > 0 } routed)
+        if(declaring is not StructType source)
         {
             return [];
         }
 
-        var referenced = BodyWalker.DescendantsAndSelf(body, false,
-                (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
-            .Where(entry => entry.State)
-            .Select(entry => entry.Node switch
+        owner ??= source;
+        var routed = SlotRoutes.ValueRouted(source);
+        var carried = SlotRoutes.Carried(owner);
+        if(routed.Count == 0 && carried.Count == 0)
+        {
+            return [];
+        }
+
+        var nested = StructClosureNodes(body).ToList();
+        var referenced = nested.Select(node => node switch
             {
                 TypeReferenceExpression reference => reference.ReferencedType,
                 MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (_, slot) => slot,
@@ -104,7 +112,21 @@ internal sealed class SlotReach : IDisposable
             .OfType<IMistType>()
             .SelectMany(TypeParameterReach.Collect)
             .ToHashSet(ReferenceEqualityComparer.Instance);
-        return [.. routed.Where(referenced.Contains)];
+        var captures = routed.Where(referenced.Contains);
+        if(carried.Count > 0 && nested.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null))
+        {
+            captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
+        }
+
+        return [.. captures];
+    }
+
+    internal static IEnumerable<object> StructClosureNodes(object body)
+    {
+        return BodyWalker.DescendantsAndSelf(body, false,
+                static (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
+            .Where(entry => entry.State)
+            .Select(entry => entry.Node);
     }
 
     public static IDisposable? OfStructClosures(IReadOnlyList<TypeParameter> slots, CSharpWriter writer)
@@ -115,12 +137,18 @@ internal sealed class SlotReach : IDisposable
         }
 
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        var names = new HashSet<string>(StringComparer.Ordinal);
 
         // A slot's value is fixed for the life of the struct, so C# closures can capture it independently of the receiver.
         foreach(var slot in slots)
         {
             var hidden = SlotRoutes.Hidden(slot);
             var local = $"{hidden}ǀcaptured";
+            for(var suffix = 2; !names.Add(local); suffix++)
+            {
+                local = $"{hidden}ǀcaptured{suffix}";
+            }
+
             var value = Read(slot, $"{ReceiverSpelling.This}.{hidden}");
             writer.WriteLine($"var {local} = {value};");
             sources.Add(slot, local);
@@ -222,6 +250,31 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(
             sources, every: false,
             $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
+    }
+
+    public static IDisposable OfAbsorbingHolder(StructType holder)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in SlotRoutes.Carried(holder))
+        {
+            sources[slot] = StaticHolders.AbsorbingParameter(slot);
+        }
+
+        return new SlotReach(sources, every: false, "the static method of the absorbing struct", StaticHolders.AbsorbingFactories(holder));
+    }
+
+    public static string? AbsorbingFactory(ConstructorFactoryWitness witness)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.factories.Any(factory => ReferenceEquals(factory.Parameter, witness.Parameter) && factory.Index == witness.Index))
+            {
+                return StaticHolders.AbsorbingFactory(witness);
+            }
+        }
+
+        return null;
     }
 
     public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)

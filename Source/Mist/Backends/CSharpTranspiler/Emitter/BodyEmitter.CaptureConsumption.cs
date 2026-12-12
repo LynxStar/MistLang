@@ -35,9 +35,14 @@ internal static partial class BodyEmitter
     {
         var ahead = size is LiteralExpression || IsPlainRead(size)
             ? []
-            : owned.Where(capture => !ReferenceEquals(capture.Initializer, size) && !IsPlainRead(capture.Initializer) && ConsumedByClosing(element, capture));
+            : owned.Where(capture => !ReferenceEquals(capture.Initializer, size) && !IsPlainRead(capture.Initializer) && StampConsumes(element, capture));
 
-        return ahead.Concat(NestedCaptures(element));
+        return ahead.Concat(NestedCaptures(element)).Concat(StructStamp.Stamps(element) ? ReadTwice(element) : []);
+    }
+
+    private static bool StampConsumes(IMistType element, SlotCapture capture)
+    {
+        return ConsumedByClosing(element, capture) || (StructStamp.Stamps(element) && ConsumedByWitness(element, capture));
     }
 
     private static IEnumerable<SlotCapture> Unconsumed(Expression expression)
@@ -47,9 +52,9 @@ internal static partial class BodyEmitter
             NewExpression creation => creation.Captures.Where(capture => !ConsumedByClosing(creation.Type, capture) && !ConsumedByWitness(creation.Type, capture)),
             DefaultExpression defaulted => defaulted.Captures.Where(capture => !ConsumedByClosing(defaulted.Type, capture) && !ConsumedByWitness(defaulted.Type, capture)),
             ArrayCreationExpression array => array.Captures.Where(capture => !ReferenceEquals(capture.Initializer, array.Size)
-                && (!ConsumedByClosing(array.ElementType, capture) || KeptLocal(capture) is not null)),
+                && (!StampConsumes(array.ElementType, capture) || KeptLocal(capture) is not null)),
             StackallocExpression stack => stack.Captures.Where(capture => !ReferenceEquals(capture.Initializer, stack.Size)
-                && (!ConsumedByClosing(stack.ElementType, capture) || KeptLocal(capture) is not null)),
+                && (!StampConsumes(stack.ElementType, capture) || KeptLocal(capture) is not null)),
             InvocationExpression invocation => invocation.Captures.Where(capture => !ConsumedByCall(invocation, capture)
                 && (KeptLocal(capture) is not null || !invocation.Arguments.Any(argument => ReferenceEquals(argument, capture.Initializer)))),
             MemberAccessExpression access => access.Captures.Where(capture => !ConsumedByAccess(access, capture)),
@@ -67,6 +72,11 @@ internal static partial class BodyEmitter
 
     private static bool ConsumedByCall(InvocationExpression invocation, SlotCapture capture)
     {
+        if(StaticDispatchCaptures(invocation).Contains(capture))
+        {
+            return false;
+        }
+
         if(CallTypeArguments(invocation) is not var (arguments, parameters, method))
         {
             return false;
@@ -86,6 +96,11 @@ internal static partial class BodyEmitter
 
     private static bool ConsumedByAccess(MemberAccessExpression access, SlotCapture capture)
     {
+        if(StaticDispatchCaptures(access).Contains(capture))
+        {
+            return false;
+        }
+
         if(ConsumedByHolder(access, capture))
         {
             return true;

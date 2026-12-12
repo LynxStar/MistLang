@@ -154,7 +154,8 @@ internal static partial class BodyEmitter
             yield return receiver;
         }
 
-        if(receiver is TypeReferenceExpression && compound.Target is MemberAccessExpression held && HeldOwner(held) is { } owner && !StaticHolders.IsBuilding(owner))
+        if(receiver is TypeReferenceExpression && compound.Target is MemberAccessExpression held
+            && HeldTarget(held) is { Owner: var owner } && !StaticHolders.IsBuilding(owner))
         {
             yield return receiver;
         }
@@ -185,7 +186,7 @@ internal static partial class BodyEmitter
         }
 
         return compound.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
+            ? LocalSlot(local.Local)
             : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
     }
 
@@ -212,7 +213,7 @@ internal static partial class BodyEmitter
 
     private static string StatementLead(Expression expression)
     {
-        return expression is ResultIdentityExpression
+        return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null
             || (expression is CompoundAssignmentExpression compound && CarriedOperator.Applies(compound)
                 && (compound.IncrementForm == IncrementForm.Postfix
                     || ReturnsLocation(compound.Target)

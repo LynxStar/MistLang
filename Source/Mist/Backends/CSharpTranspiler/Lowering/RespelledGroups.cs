@@ -26,8 +26,7 @@ internal static class RespelledGroups
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
             || ConstructorWitnesses.Of(reference.Method.TypeParametersList).Count > 0
             || ContextKeyWitnesses.Ordinals(reference.Method).Count > 0
-            || (reference.Method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }
-                && ConstructorWitnesses.Stored(owner).Count > 0)
+            || ConstructorWitnesses.StaticParameters(reference.Method).Count > 0
             || ExtensionCalls.Carrier(reference.Method) is not null
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
@@ -36,6 +35,11 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
+        if(BodyEmitter.StaticGroupDispatch(reference, () => Lambda(reference, receiver, diagnostics, unitFunction), diagnostics) is { } dispatched)
+        {
+            return dispatched;
+        }
+
         if(ClrCatch.Is(reference.Method))
         {
             return ClrCatchEmitter.Reference(reference, diagnostics);
@@ -50,22 +54,63 @@ internal static class RespelledGroups
             receiverType = OpenOwner(owner);
         }
 
+        var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
+        if(absorbing is not null)
+        {
+            return AbsorbedLambda(reference, absorbing, function, receiverType, unitFunction is not null, diagnostics);
+        }
+
         var lambda = BoundLambda(reference, receiver is null ? null : Bound, receiverType, unitFunction is not null);
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"
             : $"((System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
     }
 
-    internal static string BoundLambda(FunctionReferenceExpression reference, string? captured, IMistType? receiverType, bool unitResult)
+    private static string AbsorbedLambda(
+        FunctionReferenceExpression reference, StructType absorbing, string function, IMistType? receiverType, bool unitResult, DiagnosticBag diagnostics)
+    {
+        var slots = SlotRoutes.Carried(absorbing);
+        var factories = StaticHolders.AbsorbingFactories(absorbing);
+        var boundArguments = Enumerable.Range(0, slots.Count + factories.Count).Select(_ => BodyEmitter.TemporaryName()).ToArray();
+        var body = BoundLambda(reference, captured: null, receiverType, unitResult, boundArguments);
+        var qualified = BodyEmitter.CopiedStaticReceiver(reference.Method, reference.Receiver) is null ? reference.Receiver : null;
+        var closing = qualified is TypeReferenceExpression written ? BodyEmitter.WrittenClosing(absorbing, written) : null;
+        var factoryClosing = closing ?? BodyEmitter.OpenStaticOwner(absorbing);
+        var values = BodyEmitter.StaticOwnerValues(absorbing, qualified, diagnostics).ToList();
+        values.AddRange(ConstructorWitnesses.Arguments(factories, factoryClosing));
+        var types = slots.Select(slot => StaticHolders.AbsorbingGroupSlotType(slot, closing as ConstructedType))
+            .Concat(factories.Select(factory => ConstructorWitnesses.ArgumentType(factory, factoryClosing)));
+        var inputs = types.Zip(values, (type, value) => $"({type})({value})").ToList();
+        var lambda = $"({function})({body})";
+        if(inputs.Count == 1)
+        {
+            return $"(({inputs[0]}) switch {{ var {boundArguments[0]} => {lambda} }})";
+        }
+
+        return $"(({string.Join(", ", inputs)}) switch {{ var ({string.Join(", ", boundArguments)}) => {lambda} }})";
+    }
+
+    internal static string BoundLambda(
+        FunctionReferenceExpression reference, string? captured, IMistType? receiverType, bool unitResult, IReadOnlyList<string>? absorbingArguments = null)
     {
         var method = reference.Method;
         var arguments = Enumerable.Range(0, ((IFunctionType)reference.Type).ParameterTypes.Count).Select(i => $"__arg{i}").ToList();
-        var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType);
+        var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType, absorbingArguments);
         var target = captured ?? (method.Modifiers.IsStatic
             ? method.DeclaringType is { } declaring
-                ? TypeNameEmitter.Emit(receiverType is null ? declaring : UnsafeReach.ClosedOwner(declaring, receiverType))
+                ? TypeNameEmitter.Emit(receiverType is null ? OpenOwner(declaring) : UnsafeReach.ClosedOwner(declaring, receiverType))
                 : null
             : ReceiverSpelling.This);
+
+        if(BodyEmitter.CopiedStaticReceiver(method, reference.Receiver) is { } copied)
+        {
+            target = TypeNameEmitter.Emit(copied);
+        }
+        else if(absorbingArguments is not null)
+        {
+            target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
+        }
+
         var carrier = ExtensionCalls.Carrier(method);
         if(carrier is not null)
         {
@@ -93,11 +138,12 @@ internal static class RespelledGroups
     }
 
     internal static IEnumerable<string> Arguments(
-        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IMistType? receiverType)
+        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IMistType? receiverType,
+        IReadOnlyList<string>? absorbingArguments = null)
     {
         var method = reference.Method;
         var packed = PackArguments(reference, arguments);
-        return BodyEmitter.GroupSlotArguments(reference, packed, receiver)
+        return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
             .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed);

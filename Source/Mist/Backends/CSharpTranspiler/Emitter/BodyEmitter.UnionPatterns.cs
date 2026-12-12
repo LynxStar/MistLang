@@ -124,7 +124,7 @@ internal static partial class BodyEmitter
     {
         return pattern is NegatedPattern or DisjunctionPattern
             && (ContainsTupleSlotAlternatives(pattern) || UnionStorage.Members(union).Count < union.Constituents.Count
-                || UnionStorage.DistinguishesPurity(union) || UnionEntry.HasCoincidentEntries(union))
+                || UnionStorage.DistinguishesPurity(union) || UnionEntry.HasCoincidentEntries(union) || UnionStorage.HasSiblingClosings(union))
             && CanRenderUnionCondition(pattern);
     }
 

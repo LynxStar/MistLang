@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -15,6 +16,47 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class StaticHolderInheritedEmissionTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AClosureCallingAnAbsorbedStaticUsesCapturedHolderArguments(bool localFunction, bool factory)
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Base<>"), "N", slots.Int);
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct(factory ? "Outer<,>" : "Outer<>"), "M", slots.Int);
+        outer.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        var product = factory ? GenericDefaultShapes.Parameter(outer) : null;
+        if(product is not null)
+        {
+            product.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+            outer.ConstructorsList.Add(new Constructor(outer.Name, outer, [], new MemberModifiers { IsStatic = true }));
+        }
+
+        var node = HandBuiltModel.Node();
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, method), [], slots.Int, method, null);
+        var callable = new FunctionType([], slots.Int);
+        var nested = new Method("Nested", slots.Int, [], default) { Body = HandBuiltModel.Block(new ReturnStatement(call, slots.Int)) };
+        var lambda = new LambdaExpression(node, [], call, null, false, callable);
+        var body = localFunction
+            ? HandBuiltModel.Block(new LocalFunctionStatement(nested, []))
+            : HandBuiltModel.Block(new ReturnStatement(lambda, callable));
+        var member = new Method("Make", callable, [], default) { DeclaringType = outer };
+        using var routes = SlotRoutes.Enter([outer.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([], product is null ? [] : [product]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitMethodBody(member, body, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Contains("var __Mǀcaptured = this.__M;", emitted, StringComparison.Ordinal);
+        Assert.Contains(factory ? "Read(__Mǀcaptured, ǀ__construct_T_0)" : "Read(__Mǀcaptured)", emitted, StringComparison.Ordinal);
+        Assert.Equal(factory, emitted.Contains("var ǀ__construct_T_0 = this.__construct_T_0;", StringComparison.Ordinal));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void AnAbsorbedStaticMethodGroupBindsTheHoldersConstructorFactory()
     {

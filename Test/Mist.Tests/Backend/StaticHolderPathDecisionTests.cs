@@ -155,6 +155,26 @@ public sealed class StaticHolderPathDecisionTests
         Assert.Null(StaticHolders.AbsorbingHolder(method, ancestor));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyAnUnqualifiedAbsorbedCallTakesItsHolderFromTheCurrentStruct(bool qualified)
+    {
+        var ancestor = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "M");
+        outer.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var node = HandBuiltModel.Node();
+        var explicitOwner = new TypeReferenceExpression(node, slots.Closed(outer, slots.Literal(10)));
+        Expression callee = qualified
+            ? new MemberAccessExpression(node, explicitOwner, method.Name, slots.Int)
+            : new MethodReferenceExpression(node, method);
+        var call = new InvocationExpression(node, callee, [], slots.Int, method, null);
+        using var routes = SlotRoutes.Enter([outer.TypeParametersList[0]]);
+
+        Assert.Same(qualified ? null : outer, StaticHolders.ImplicitCallHolder(call, outer));
+    }
+
     [Fact]
     public void AStructHolderInitializesEachLevelInDeclarationOrderStartingAtTheRoot()
     {

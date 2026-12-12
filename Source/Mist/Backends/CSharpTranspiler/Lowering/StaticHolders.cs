@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -65,13 +66,25 @@ internal static class StaticHolders
         return type is ConcreteType && SlotRoutes.Carried(type).Count > 0;
     }
 
-    public static StructType? AbsorbingHolder(Method method, MemberType? through)
+    public static StructType? AbsorbingHolder(Method? method, MemberType? through)
     {
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring }
             && through is StructType absorbing && !ReferenceEquals(absorbing, declaring)
             && Keeps(absorbing) && UnsafeReach.DerivesFrom(absorbing, declaring)
             ? absorbing
             : null;
+    }
+
+    public static StructType? ImplicitCallHolder(object node, StructType owner)
+    {
+        var method = node switch
+        {
+            InvocationExpression { Receiver: not MemberAccessExpression } invocation => invocation.Method,
+            FunctionReferenceExpression { Receiver: null } reference => reference.Method,
+            _ => null,
+        };
+
+        return AbsorbingHolder(method, owner);
     }
 
     public static string AbsorbingParameter(TypeParameter slot)

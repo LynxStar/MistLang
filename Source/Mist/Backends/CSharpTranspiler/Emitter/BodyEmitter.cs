@@ -101,7 +101,7 @@ internal static partial class BodyEmitter
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
             var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
-            using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body), writer);
+            using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
             using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
                 ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
                 : null;

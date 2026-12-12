@@ -15,7 +15,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool returnsUnit;
 
-    private const string UnitReturn = "return Standard.Void.Instance;";
+    private const string UnitReturn = "return global::Standard.Void.Instance;";
 
     private static bool YieldsUnit(LambdaExpression lambda)
     {

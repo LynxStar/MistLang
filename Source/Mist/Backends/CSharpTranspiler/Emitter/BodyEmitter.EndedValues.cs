@@ -16,7 +16,7 @@ internal static partial class BodyEmitter
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         LifetimeLowering.RequireRuntime();
         var ended = TemporaryName();
-        writer.Append("MistOwnership.Ended(");
+        writer.Append("global::MistOwnership.Ended(");
         EmitUnmarked(expression, writer, diagnostics);
         writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true)} }})");
         return true;

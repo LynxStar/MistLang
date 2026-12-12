@@ -92,7 +92,7 @@ public sealed class AsyncOperatorTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var name = conversion ? "__Convert_0" : "__Operator_0";
-        Assert.Contains($"async System.Threading.Tasks.Task<{(form == "comparison" ? "bool" : "int")}> {name}(", writer.ToString());
+        Assert.Contains($"async global::System.Threading.Tasks.Task<{(form == "comparison" ? "bool" : "int")}> {name}(", writer.ToString());
         Assert.Contains($"await {TypeNameEmitter.Emit(owner)}.{name}({(form is "binary" or "comparison" ? "m, m" : "m")})", writer.ToString());
     }
 

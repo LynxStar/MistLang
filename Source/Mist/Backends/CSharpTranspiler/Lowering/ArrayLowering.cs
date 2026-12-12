@@ -58,12 +58,12 @@ internal static class ArrayLowering
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistArray");
 
         using(writer.Block())
         {
-            writer.WriteLine("public static T[] Generate<T>(int length, System.Func<int, T> factory)");
+            writer.WriteLine("public static T[] Generate<T>(int length, global::System.Func<int, T> factory)");
 
             using(writer.Block())
             {

@@ -37,8 +37,8 @@ public sealed class StructReceiverEmissionTests
         using var signatures = StructReceivers.Enter(For(method, level));
         using var inside = ReceiverSpelling.EnterExtension(block);
 
-        Assert.Equal($"GaugeExtensions.Tick({keyword}self)", BodyEmitter.Render(explicitCall, diagnostics));
-        Assert.Equal($"GaugeExtensions.Tick({keyword}self)", BodyEmitter.Render(bareCall, diagnostics));
+        Assert.Equal($"global::GaugeExtensions.Tick({keyword}self)", BodyEmitter.Render(explicitCall, diagnostics));
+        Assert.Equal($"global::GaugeExtensions.Tick({keyword}self)", BodyEmitter.Render(bareCall, diagnostics));
     }
 
     [Fact]
@@ -76,10 +76,10 @@ public sealed class StructReceiverEmissionTests
         BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
 
         var emitted = writer.ToString();
-        Assert.Contains("scoped ref Gauge __e1 = ref System.Runtime.CompilerServices.Unsafe.NullRef<Gauge>();", emitted, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)case true:.*Effect\(\);\s+__e1 = ref .*Storage\(Standard.Void.Instance\);", emitted);
+        Assert.Contains("scoped ref Gauge __e1 = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<Gauge>();", emitted, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)case true:.*Effect\(\);\s+__e1 = ref .*Storage\(global::Standard.Void.Instance\);", emitted);
         Assert.Contains("__e1 = ref right;", emitted, StringComparison.Ordinal);
-        Assert.Contains("GaugeExtensions.Tick(ref __e1);", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::GaugeExtensions.Tick(ref __e1);", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

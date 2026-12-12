@@ -8,6 +8,11 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static partial class PatternBinder
 {
+    internal static Pattern? TestRefinement(IMistType tested, SyntaxNode node, BindingContext ctx, BuilderContext context)
+    {
+        return ComposeRefinement(Unaliased(tested), node, refined => PredicateOfTest(refined, ctx, context));
+    }
+
     /// <summary>
     /// Null when any predicate in the chain is unbound, rather than the predicates that did bind: see
     /// <see cref="BindRefinement"/>.

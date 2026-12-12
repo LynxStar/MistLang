@@ -17,7 +17,7 @@ public sealed class ExitCodeReturnEmissionTests
 
         var emitted = Emit(new ReturnStatement(HandBuiltModel.Literal(integer, 3L), integer) { IsExitCode = true });
 
-        Assert.Equal("System.Environment.ExitCode = 3;\nreturn;", emitted);
+        Assert.Equal("global::System.Environment.ExitCode = 3;\nreturn;", emitted);
     }
 
     [Fact]

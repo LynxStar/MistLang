@@ -58,8 +58,8 @@ public sealed class SlotStampBindingTests : ProgramModelProbe
     protected override string Preamble { get; } = "";
 
     [Theory]
-    [InlineData("Make", "Probe.P")]
-    [InlineData("Boxes", "Probe.Box<Probe.P>")]
+    [InlineData("Make", "global::Probe.P")]
+    [InlineData("Boxes", "global::Probe.Box<global::Probe.P>")]
     public void AMethodAnsweringASlot_IsBoundToWhatTheSlotIsCalledWith(string method, string expected)
     {
         var model = Build($"using Standard;\nnamespace Probe;\n{Fixtures}", out var diagnostics);

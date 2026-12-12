@@ -24,7 +24,7 @@ internal static class ConstructorInitializers
             var keys = entry.Add is { } add ? ContextKeyWitnesses.Arguments(add, keys: null) : new List<string>();
             keys.Add(value);
             var assignment = entry.MemberName is { } member ? $"{target}.{member} = {value}" : $"{target}.Add({string.Join(", ", keys)})";
-            result = $"((System.Func<{product}, {valueType}, {product}>)(({target}, {value}) => {{ {assignment}; return {target}; }}))({result}, {render(entry.Value)})";
+            result = $"((global::System.Func<{product}, {valueType}, {product}>)(({target}, {value}) => {{ {assignment}; return {target}; }}))({result}, {render(entry.Value)})";
         }
 
         return result;

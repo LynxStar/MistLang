@@ -108,7 +108,7 @@ internal static class AsyncOperatorEmitter
         var (arguments, parameters) = Operands(expression);
         var owner = UnsafeReach.ClosedOwner(operation.DeclaringType!, [.. parameters ?? [], expression.Type]);
         var call = new CSharpWriter();
-        call.Append($"(await {TypeNameEmitter.StaticOwner(owner)}.{AsyncOperators.Name(operation)}(");
+        call.Append($"(await {TypeNameEmitter.Emit(owner)}.{AsyncOperators.Name(operation)}(");
         BodyEmitter.EmitArguments(arguments, operation.ParametersList, parameters, call, diagnostics, operation);
         call.Append("))");
         var result = call.ToString();

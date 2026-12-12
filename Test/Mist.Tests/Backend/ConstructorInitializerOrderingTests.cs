@@ -31,8 +31,8 @@ public sealed class ConstructorInitializerOrderingTests
         });
 
         Assert.Equal(
-            "((System.Func<T, int, T>)((__constructed1, __initialized1) => { __constructed1.Height = __initialized1; return __constructed1; }))("
-            + "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))("
+            "((global::System.Func<T, int, T>)((__constructed1, __initialized1) => { __constructed1.Height = __initialized1; return __constructed1; }))("
+            + "((global::System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))("
             + "__construct_T_0(7), first), second)",
             emitted);
     }

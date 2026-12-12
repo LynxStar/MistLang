@@ -31,11 +31,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class InvariantCulture
 {
-    public const string Provider = "System.Globalization.CultureInfo.InvariantCulture";
+    public const string Provider = "global::System.Globalization.CultureInfo.InvariantCulture";
 
-    public const string RegexOption = "System.Text.RegularExpressions.RegexOptions.CultureInvariant";
+    public const string RegexOption = "global::System.Text.RegularExpressions.RegexOptions.CultureInvariant";
 
-    private const string StringOrder = "System.StringComparer.InvariantCulture";
+    private const string StringOrder = "global::System.StringComparer.InvariantCulture";
 
     private const string ConsoleName = "Standard.Console";
 
@@ -135,7 +135,7 @@ internal static class InvariantCulture
         }
 
         used = true;
-        return $"MistInvariant.Optional({receiver})";
+        return $"global::MistInvariant.Optional({receiver})";
     }
 
     public static bool WritesText(IMistType type)
@@ -194,7 +194,7 @@ internal static class InvariantCulture
 
     public static string Provided(string interpolated)
     {
-        return $"System.FormattableString.Invariant({interpolated})";
+        return $"global::System.FormattableString.Invariant({interpolated})";
     }
 
     public static string? Order(IMistType? listType)
@@ -206,7 +206,7 @@ internal static class InvariantCulture
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistInvariant");
 
         using(writer.Block())
@@ -218,8 +218,8 @@ internal static class InvariantCulture
                 writer.WriteLine("return value switch");
                 writer.WriteLine("{");
                 writer.WriteLine("    null => \"\",");
-                writer.WriteLine("    System.Runtime.CompilerServices.ITuple tuple => Tuple(tuple),");
-                writer.WriteLine($"    System.IFormattable formattable => formattable.ToString(null, {Provider}),");
+                writer.WriteLine("    global::System.Runtime.CompilerServices.ITuple tuple => Tuple(tuple),");
+                writer.WriteLine($"    global::System.IFormattable formattable => formattable.ToString(null, {Provider}),");
                 writer.WriteLine("    _ when Pair(value) is { } pair => pair,");
                 writer.WriteLine("    _ => ByType(value),");
                 writer.WriteLine("};");
@@ -230,8 +230,8 @@ internal static class InvariantCulture
 
             using(writer.Block())
             {
-                writer.WriteLine("var current = System.Globalization.CultureInfo.CurrentCulture;");
-                writer.WriteLine($"System.Globalization.CultureInfo.CurrentCulture = {Provider};");
+                writer.WriteLine("var current = global::System.Globalization.CultureInfo.CurrentCulture;");
+                writer.WriteLine($"global::System.Globalization.CultureInfo.CurrentCulture = {Provider};");
                 writer.WriteBlankLine();
                 writer.WriteLine("try");
 
@@ -244,7 +244,7 @@ internal static class InvariantCulture
 
                 using(writer.Block())
                 {
-                    writer.WriteLine("System.Globalization.CultureInfo.CurrentCulture = current;");
+                    writer.WriteLine("global::System.Globalization.CultureInfo.CurrentCulture = current;");
                 }
             }
 
@@ -257,34 +257,34 @@ internal static class InvariantCulture
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Collections.Generic.Comparer<T> Comparer<T>()");
+            writer.WriteLine("public static global::System.Collections.Generic.Comparer<T> Comparer<T>()");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create(static (a, b) => a is string x && b is string y");
-                writer.WriteLine("    ? string.Compare(x, y, System.StringComparison.InvariantCulture)");
-                writer.WriteLine("    : System.Collections.Generic.Comparer<T>.Default.Compare(a, b));");
+                writer.WriteLine("return global::System.Collections.Generic.Comparer<T>.Create(static (a, b) => a is string x && b is string y");
+                writer.WriteLine("    ? string.Compare(x, y, global::System.StringComparison.InvariantCulture)");
+                writer.WriteLine("    : global::System.Collections.Generic.Comparer<T>.Default.Compare(a, b));");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Collections.Generic.Comparer<T> ByValue<T, V>(System.Func<T, V> value, System.Collections.Generic.IComparer<V> order)");
+                "public static global::System.Collections.Generic.Comparer<T> ByValue<T, V>(global::System.Func<T, V> value, global::System.Collections.Generic.IComparer<V> order)");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create((a, b) => order.Compare(value(a), value(b)));");
+                writer.WriteLine("return global::System.Collections.Generic.Comparer<T>.Create((a, b) => order.Compare(value(a), value(b)));");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Collections.Generic.Comparer<T> Elements<T>(params System.Collections.IComparer[] items)");
+            writer.WriteLine("public static global::System.Collections.Generic.Comparer<T> Elements<T>(params global::System.Collections.IComparer[] items)");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create((a, b) =>");
+                writer.WriteLine("return global::System.Collections.Generic.Comparer<T>.Create((a, b) =>");
                 writer.WriteLine("{");
                 writer.Indent();
-                writer.WriteLine("var x = (System.Runtime.CompilerServices.ITuple)a!;");
-                writer.WriteLine("var y = (System.Runtime.CompilerServices.ITuple)b!;");
+                writer.WriteLine("var x = (global::System.Runtime.CompilerServices.ITuple)a!;");
+                writer.WriteLine("var y = (global::System.Runtime.CompilerServices.ITuple)b!;");
                 writer.WriteBlankLine();
                 writer.WriteLine("for(var i = 0; i < items.Length; i++)");
 
@@ -307,7 +307,7 @@ internal static class InvariantCulture
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("private static string Tuple(System.Runtime.CompilerServices.ITuple tuple)");
+            writer.WriteLine("private static string Tuple(global::System.Runtime.CompilerServices.ITuple tuple)");
 
             using(writer.Block())
             {
@@ -331,7 +331,7 @@ internal static class InvariantCulture
             {
                 writer.WriteLine("var type = value.GetType();");
                 writer.WriteBlankLine();
-                writer.WriteLine("if(!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(System.Collections.Generic.KeyValuePair<,>))");
+                writer.WriteLine("if(!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(global::System.Collections.Generic.KeyValuePair<,>))");
 
                 using(writer.Block())
                 {
@@ -482,15 +482,15 @@ internal static class InvariantCulture
             used = true;
             var absent = OptionalUnion.InnerType(Unwrap(TypeNameEmitter.Closed(element))) is null ? "" : "?";
             var value = TypeNameEmitter.Emit(source) + absent;
-            var order = Is(source, WellKnownTypes.String) ? StringOrder : $"System.Collections.Generic.Comparer<{value}>.Default";
+            var order = Is(source, WellKnownTypes.String) ? StringOrder : $"global::System.Collections.Generic.Comparer<{value}>.Default";
 
-            return $"MistInvariant.ByValue<{TypeNameEmitter.Emit(element)}, {value}>(static item => item{absent}.Value, {order})";
+            return $"global::MistInvariant.ByValue<{TypeNameEmitter.Emit(element)}, {value}>(static item => item{absent}.Value, {order})";
         }
 
         if(compared is TypeParameter or UnknownType)
         {
             used = true;
-            return $"MistInvariant.Comparer<{TypeNameEmitter.Emit(element)}>()";
+            return $"global::MistInvariant.Comparer<{TypeNameEmitter.Emit(element)}>()";
         }
 
         var items = compared switch
@@ -513,15 +513,15 @@ internal static class InvariantCulture
         }
 
         used = true;
-        var each = items.Select((item, i) => comparers[i] ?? $"System.Collections.Generic.Comparer<{TypeNameEmitter.Emit(item)}>.Default");
+        var each = items.Select((item, i) => comparers[i] ?? $"global::System.Collections.Generic.Comparer<{TypeNameEmitter.Emit(item)}>.Default");
 
-        return $"MistInvariant.Elements<{TypeNameEmitter.Emit(element)}>({string.Join(", ", each)})";
+        return $"global::MistInvariant.Elements<{TypeNameEmitter.Emit(element)}>({string.Join(", ", each)})";
     }
 
     private static string Helper(string value)
     {
         used = true;
-        return $"MistInvariant.Text({value})";
+        return $"global::MistInvariant.Text({value})";
     }
 
     private static Kind Classify(IMistType type)

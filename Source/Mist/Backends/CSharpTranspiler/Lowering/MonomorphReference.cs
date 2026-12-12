@@ -162,9 +162,7 @@ internal static class MonomorphReference
         }
 
         var name = MonomorphSet.SpecializedName(definition.Name, widths);
-        var qualified = NamespaceOf(definition) is { Length: > 0 } namespaceName
-            ? $"{IdentifierSpelling.Qualified(namespaceName)}.{name}"
-            : name;
+        var qualified = IdentifierSpelling.Global(NamespaceOf(definition), name);
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }
 

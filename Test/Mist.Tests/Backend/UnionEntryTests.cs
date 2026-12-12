@@ -21,7 +21,7 @@ public sealed class UnionEntryTests
         var error = new AbstractType("Error", "Standard", null, null, null);
         var union = new UnionType([error, IntegerType]);
         Assert.True(UnionEntry.NeedsFactory(union, error));
-        Assert.Equal("Union_Error_Int32.FromError", UnionEntry.Factory(error, union));
+        Assert.Equal("global::Union_Error_Int32.FromError", UnionEntry.Factory(error, union));
     }
 
     [Fact]
@@ -48,15 +48,15 @@ public sealed class UnionEntryTests
     [Fact]
     public void ASizedValue_EntersThroughTheFactoryOfItsOwnLength()
     {
-        Assert.Equal("Union_Int32Array3_Int32Array5.FromInt32Array3", UnionEntry.Factory(Three, Sized));
-        Assert.Equal("Union_Int32Array3_Int32Array5.FromInt32Array5", UnionEntry.Factory(Five, Sized));
+        Assert.Equal("global::Union_Int32Array3_Int32Array5.FromInt32Array3", UnionEntry.Factory(Three, Sized));
+        Assert.Equal("global::Union_Int32Array3_Int32Array5.FromInt32Array5", UnionEntry.Factory(Five, Sized));
     }
 
     [Fact]
     public void AnAlias_IsSeenThroughOnEitherSide()
     {
-        Assert.Equal("Union_Int32Array3_Int32Array5.FromInt32Array3", UnionEntry.Factory(AliasOf("Three", Three), Sized));
-        Assert.Equal("Union_Int32Array3_Int32Array5.FromInt32Array5", UnionEntry.Factory(Five, AliasOf("Sized", Sized)));
+        Assert.Equal("global::Union_Int32Array3_Int32Array5.FromInt32Array3", UnionEntry.Factory(AliasOf("Three", Three), Sized));
+        Assert.Equal("global::Union_Int32Array3_Int32Array5.FromInt32Array5", UnionEntry.Factory(Five, AliasOf("Sized", Sized)));
     }
 
     [Fact]
@@ -71,8 +71,8 @@ public sealed class UnionEntryTests
     {
         var either = new UnionType([Three, Unsized]);
 
-        Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array3", UnionEntry.Factory(Three, either));
-        Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array", UnionEntry.Factory(Unsized, either));
+        Assert.Equal("global::Union_Int32Array_Int32Array3.FromInt32Array3", UnionEntry.Factory(Three, either));
+        Assert.Equal("global::Union_Int32Array_Int32Array3.FromInt32Array", UnionEntry.Factory(Unsized, either));
     }
 
     [Fact]
@@ -84,9 +84,9 @@ public sealed class UnionEntryTests
     [Fact]
     public void ATupleValue_IsRebuiltOnlyAroundTheElementsThatEnterThroughAFactory()
     {
-        Assert.Equal("(Union_Int32Array3_Int32Array5.FromInt32Array3(t.Item1), t.Item2)",
+        Assert.Equal("(global::Union_Int32Array3_Int32Array5.FromInt32Array3(t.Item1), t.Item2)",
             UnionEntry.Decomposed(TupleOf(Three, StringType), TupleOf(Sized, StringType), "t"));
-        Assert.Equal("((Union_Int32Array3_Int32Array5.FromInt32Array5(t.Item1.Item1), t.Item1.Item2), t.Item2)",
+        Assert.Equal("((global::Union_Int32Array3_Int32Array5.FromInt32Array5(t.Item1.Item1), t.Item1.Item2), t.Item2)",
             UnionEntry.Decomposed(TupleOf(TupleOf(Five, IntegerType), StringType), TupleOf(TupleOf(Sized, IntegerType), StringType), "t"));
         Assert.Null(UnionEntry.Decomposed(TupleOf(IntegerType, StringType), TupleOf(new UnionType([IntegerType, StringType]), StringType), "t"));
         Assert.Null(UnionEntry.Decomposed(TupleOf(Three, StringType), TupleOf(Three, StringType), "t"));
@@ -99,9 +99,9 @@ public sealed class UnionEntryTests
         var either = new UnionType([big, small]);
         const string carrier = "Union_Int32_Big_Gt100_Int32_Small_Lt10";
 
-        Assert.Equal($"{carrier}.FromInt32_Small_Lt10", UnionEntry.Factory(small, either));
-        Assert.Equal($"{carrier}.FromInt32_Big_Gt100", UnionEntry.Factory(big, new UnionType([small, big])));
-        Assert.Equal($"{carrier}.FromInt32_Small_Lt10", UnionEntry.Factory(AliasOf("Tiny", small), AliasOf("Either", either)));
+        Assert.Equal($"global::{carrier}.FromInt32_Small_Lt10", UnionEntry.Factory(small, either));
+        Assert.Equal($"global::{carrier}.FromInt32_Big_Gt100", UnionEntry.Factory(big, new UnionType([small, big])));
+        Assert.Equal($"global::{carrier}.FromInt32_Small_Lt10", UnionEntry.Factory(AliasOf("Tiny", small), AliasOf("Either", either)));
     }
 
     [Fact]
@@ -110,8 +110,8 @@ public sealed class UnionEntryTests
         var (small, _) = Refinements();
         var beside = new UnionType([IntegerType, small]);
 
-        Assert.Equal("Union_Int32_Int32_Small_Lt10.FromInt32_Small_Lt10", UnionEntry.Factory(small, beside));
-        Assert.Equal("Union_Int32_Int32_Small_Lt10.FromInt32", UnionEntry.Factory(IntegerType, beside));
+        Assert.Equal("global::Union_Int32_Int32_Small_Lt10.FromInt32_Small_Lt10", UnionEntry.Factory(small, beside));
+        Assert.Equal("global::Union_Int32_Int32_Small_Lt10.FromInt32", UnionEntry.Factory(IntegerType, beside));
     }
 
     [Fact]

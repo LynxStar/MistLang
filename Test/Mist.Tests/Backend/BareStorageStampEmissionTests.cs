@@ -25,7 +25,7 @@ public sealed class BareStorageStampEmissionTests
     [Fact]
     public void ConcreteArrayOfANonZeroDefault_IsFilledWithThatDefault()
     {
-        Assert.Equal("MistStamp.Array(new Seven[2], Seven.__CreateDefault())", Emit(Creation(Seven())));
+        Assert.Equal("global::MistStamp.Array(new Seven[2], Seven.__CreateDefault())", Emit(Creation(Seven())));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class BareStorageStampEmissionTests
     [Fact]
     public void StackallocOfANonZeroDefault_IsFilledWithThatDefault()
     {
-        Assert.Equal("MistStamp.Span(stackalloc Seven[2], Seven.__CreateDefault())", Emit(Stackalloc(Seven())));
+        Assert.Equal("global::MistStamp.Span(stackalloc Seven[2], Seven.__CreateDefault())", Emit(Stackalloc(Seven())));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class BareStorageStampEmissionTests
 
         var (emitted, runtime) = EmitWithRuntime(Creation(parameter));
 
-        Assert.Equal("MistStamp.Array(new T[2])", emitted);
+        Assert.Equal("global::MistStamp.Array(new T[2])", emitted);
         Assert.Contains("if(type == typeof(Seven))\n        {\n            return Seven.__CreateDefault();", runtime, StringComparison.Ordinal);
     }
 
@@ -65,7 +65,7 @@ public sealed class BareStorageStampEmissionTests
         var box = Construct(shapes.Box(isStruct: true), Seven());
 
         Assert.Equal(
-            "MistStamp.Array(new Probe.Box<Seven>[2], Probe.Box<Seven>.__CreateDefault(() => Seven.__CreateDefault()))",
+            "global::MistStamp.Array(new global::Probe.Box<Seven>[2], global::Probe.Box<Seven>.__CreateDefault(() => Seven.__CreateDefault()))",
             Emit(Creation(box)));
     }
 
@@ -74,7 +74,7 @@ public sealed class BareStorageStampEmissionTests
     {
         var box = Construct(shapes.Box(isStruct: true), Zero());
 
-        Assert.Equal("new Probe.Box<Zero>[2]", Emit(Creation(box)));
+        Assert.Equal("new global::Probe.Box<Zero>[2]", Emit(Creation(box)));
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class BareStorageStampEmissionTests
 
         var (_, runtime) = EmitWithRuntime(Creation(blankParameter));
 
-        Assert.Contains("if(type == typeof(Probe.Box<Seven>))", runtime, StringComparison.Ordinal);
+        Assert.Contains("if(type == typeof(global::Probe.Box<Seven>))", runtime, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class BareStorageStampEmissionTests
 
         var (emitted, runtime) = EmitWithRuntime(Stackalloc(parameter));
 
-        Assert.Equal("MistStamp.Span(stackalloc T[2])", emitted);
+        Assert.Equal("global::MistStamp.Span(stackalloc T[2])", emitted);
         Assert.Contains("if(type == typeof(Seven))", runtime, StringComparison.Ordinal);
     }
 
@@ -111,7 +111,7 @@ public sealed class BareStorageStampEmissionTests
     {
         var (emitted, _) = EmitHiddenBody(Creation);
 
-        Assert.StartsWith("MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
+        Assert.StartsWith("global::MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class BareStorageStampEmissionTests
     {
         var (emitted, used) = EmitHiddenBody(hidden => new DefaultExpression(HandBuiltModel.Node(), hidden));
 
-        Assert.StartsWith("MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
+        Assert.StartsWith("global::MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
         Assert.True(used);
     }
 

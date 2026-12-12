@@ -39,7 +39,7 @@ internal static class IntrinsicCloneArithmetic
         writer.WriteLine($"public static {result} operator {op.Symbol}({ParameterEmitter.Emit(op.ParametersList, diagnostics)})");
         using(writer.Block())
         {
-            writer.WriteLine($"var inspected = Standard.ResultArithmetic.{verb}{suffix}({string.Join(", ", operands)}).Inspect();");
+            writer.WriteLine($"var inspected = global::Standard.ResultArithmetic.{verb}{suffix}({string.Join(", ", operands)}).Inspect();");
             writer.WriteLine($"if (inspected.Is{failure})");
             using(writer.Block())
             {

@@ -278,7 +278,7 @@ public sealed class StructAccessorLocalFunctionEmissionTests
         }
         else
         {
-            Assert.Contains("return System.Threading.Tasks.Task.Run(() => Peek());", Emitted());
+            Assert.Contains("return global::System.Threading.Tasks.Task.Run(() => Peek());", Emitted());
         }
     }
 

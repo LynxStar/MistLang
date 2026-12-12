@@ -59,7 +59,7 @@ internal static class StructCopyEmitter
                 else
                 {
                     writer.WriteLine(storage.Field!.Modifiers.IsReadonly || type.IsReadonly
-                        ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
+                        ? $"global::System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
                         : $"{target} = {copied};");
                 }
             }
@@ -69,7 +69,7 @@ internal static class StructCopyEmitter
 
         foreach(var slot in slots.Where(slot => slot.Storage.Property is not null))
         {
-            writer.WriteLine($"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
+            writer.WriteLine($"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{slot.Storage.Name}(ref {DerivedCloneEmitter.SelfName(type)} target);");
         }
 

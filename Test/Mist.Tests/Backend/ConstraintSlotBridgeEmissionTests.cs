@@ -23,15 +23,15 @@ public sealed class ConstraintSlotBridgeEmissionTests
     private readonly AbstractType shown = new("IShow", "Probe", new Scope(null), null, null) { Assembly = Source };
 
     [Theory]
-    [InlineData("IShow", "", "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
-    [InlineData("IShow, class", "class", "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
+    [InlineData("IShow", "", "string global::Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
+    [InlineData("IShow, class", "class", "string global::Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
     [InlineData("IShow", "IShow", "")]
     [InlineData("", "", "")]
-    [InlineData("new(Int32)", "", "string Probe.IPicker.Pick<T>(System.Func<int, T> __construct_T_0, T value) => this.Pick<T>(value);")]
+    [InlineData("new(Int32)", "", "string global::Probe.IPicker.Pick<T>(global::System.Func<int, T> __construct_T_0, T value) => this.Pick<T>(value);")]
     [InlineData("new(Int32)", "new(Int32)", "")]
-    [InlineData("default", "", "string Probe.IPicker.Pick<T>(System.Func<T> __default_T, T value) => this.Pick<T>(value);")]
+    [InlineData("default", "", "string global::Probe.IPicker.Pick<T>(global::System.Func<T> __default_T, T value) => this.Pick<T>(value);")]
     [InlineData("default", "default", "")]
-    [InlineData("struct", "new()", "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(() => new T(), value);")]
+    [InlineData("struct", "new()", "string global::Probe.IPicker.Pick<T>(T value) => this.Pick<T>(() => new T(), value);")]
     public void AnAnswerRequiringLessThanItsSlot_IsReachedThroughAnExplicitImplementation(string promised, string required, string expected)
     {
         var (_, picker) = Declare(promised, required);
@@ -40,7 +40,7 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData("IShow", "", "string Probe.IPicker.Pick<T>(System.Type __context_0, T value) => this.Pick<T>(__context_0, value);")]
+    [InlineData("IShow", "", "string global::Probe.IPicker.Pick<T>(global::System.Type __context_0, T value) => this.Pick<T>(__context_0, value);")]
     [InlineData("", "", "")]
     public void AnAnswerDeclaringItsSlotsOpenClause_IsHandedTheKeyTheSlotWasGiven(string promised, string required, string expected)
     {
@@ -68,7 +68,7 @@ public sealed class ConstraintSlotBridgeEmissionTests
         answer.ContextBindingsList.Add(new ContextBinding(optional, "value"));
         box.MethodsList.Add(answer);
 
-        Assert.Equal("string? Probe.IBox<string?>.Read(System.Type __context_0) => this.Read();", Bridge(box));
+        Assert.Equal("string? global::Probe.IBox<string?>.Read(global::System.Type __context_0) => this.Read();", Bridge(box));
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class ConstraintSlotBridgeEmissionTests
 
         TypeEmitter.EmitInterfaceMethod(slot, writer, new DiagnosticBag());
 
-        Assert.Equal(["string Pick<T>(T value)", "where T : class, Probe.IShow;"], writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+        Assert.Equal(["string Pick<T>(T value)", "where T : class, global::Probe.IShow;"], writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
     }
 
     private (Method Slot, ClassType Picker) Declare(string promised, string required)

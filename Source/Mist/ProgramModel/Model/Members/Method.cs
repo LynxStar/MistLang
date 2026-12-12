@@ -26,6 +26,8 @@ internal class Method(
 
     public bool IsProjectedRangeSlice { get; init; }
 
+    public bool IsNativeNewSlot { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>

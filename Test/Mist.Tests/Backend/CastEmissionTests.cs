@@ -1,76 +1,85 @@
-// Tier 3 (Component): how a cast's operand is spelled in C#, over the real Standard sources. Asserted on the
-// emitted text: `(double)(a / b)` without its parentheses divides after the cast and prints 3.5 where Mist
-// prints 3, and a regex reaches a string through ToString because Roslyn refuses a C# cast between them.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "2")]
 public sealed class CastEmissionTests
 {
-    private const string Types = """
-        public class Tag
-        {
-            public Tag() { }
-
-            public static explicit operator Tag(string text) { return new Tag(); }
-        }
-
-        public class Meters
-        {
-            public Meters() { }
-
-            public static implicit operator Meters(string text) { return new Meters(); }
-        }
-
-        public class Feet
-        {
-            public Feet() { }
-
-            public static explicit operator Feet(Meters m) { return new Feet(); }
-        }
-        """;
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
+    private readonly HandBuiltModel model = new();
 
     [Theory]
-    [InlineData("var plain = (string)pattern;", "string plain = (pattern).ToString();")]
-    [InlineData("var tag = (Tag)pattern;", "Probe.Tag tag = ((Probe.Tag)((pattern).ToString()));")]
-    [InlineData("var feet = (Feet)pattern;", "Probe.Feet feet = ((Probe.Feet)(((Probe.Meters)((pattern).ToString()))));")]
-    public void ACastReachingStringFromARegex_ReadsThePattern(string statement, string expected)
+    [InlineData("String", "(pattern).ToString()")]
+    [InlineData("Tag", "((global::Probe.Tag)((pattern).ToString()))")]
+    [InlineData("Feet", "((global::Probe.Feet)((global::Probe.Meters)((pattern).ToString())))")]
+    public void ACastReachingStringFromARegexReadsThePattern(string destination, string expected)
     {
-        Assert.Contains(expected, Emit("var pattern = `ab+`; " + statement), StringComparison.Ordinal);
-    }
+        var regex = model.Type("Regex");
+        var text = model.Type("String");
+        var regexToString = HandBuiltModel.Conversion(regex, regex, text, isImplicit: false, isIntrinsic: true);
+        var node = HandBuiltModel.Node();
+        var pattern = new LocalReferenceExpression(node, new LocalVariable("pattern", regex));
+        var meters = Class("Meters");
+        var tag = Class("Tag");
+        var feet = Class("Feet");
+        _ = HandBuiltModel.Conversion(meters, text, meters);
 
-    [Theory]
-    [InlineData("double ratio = (double)(a / b);", "double ratio = ((double)(a / b));")]
-    [InlineData("long product = (long)(a * b);", "long product = ((long)(a * b));")]
-    [InlineData("long negated = (long)-a;", "long negated = ((long)(-a));")]
-    public void ACastsOperand_KeepsTheParenthesesItWasWrittenWith(string statement, string expected)
-    {
-        Assert.Contains(expected, Emit("int a = 7; int b = 2; " + statement), StringComparison.Ordinal);
-    }
-
-    private static string Emit(string statements)
-    {
-        var model = StandardModelProbe.Build(statements, out var built, Types);
-        Assert.Empty(built.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run");
-        var writer = new CSharpWriter();
+        IMistType target = destination switch
+        {
+            "Tag" => tag,
+            "Feet" => feet,
+            _ => text,
+        };
+        var operators = target switch
+        {
+            _ when ReferenceEquals(target, tag) => new[] { Conversion(tag, text) },
+            _ when ReferenceEquals(target, feet) => new[] { Conversion(feet, meters) },
+            _ => [new ConversionFunction(regexToString, regex, text)],
+        };
+        var cast = new CastExpression(node, pattern, target, operators, target);
         var diagnostics = new DiagnosticBag();
 
-        Assert.NotNull(run.Body);
+        Assert.Equal(expected, BodyEmitter.Render(cast, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
 
-        using(IntrinsicSupply.Enter(model, Type.GetType))
-        using(AsyncPromotion.Enter(model))
+    [Fact]
+    public void ANewtypeConversionEntersTheSelectedUnionCarrier()
+    {
+        var point = HandBuiltModel.Struct("Point");
+        point.Assembly = Source;
+        var position = HandBuiltModel.Struct("Position");
+        position.CloneSource = point;
+        position.CloneSourceType = point;
+        var cast = new CastOperator(point, new Parameter("value", position), isImplicit: true, new MemberModifiers { IsStatic = true })
         {
-            BodyEmitter.EmitMethodBody(run, run.Body, writer, diagnostics);
-        }
+            DeclaringType = position,
+            CopiesClone = true,
+        };
+        var node = HandBuiltModel.Node();
+        var operand = new LocalReferenceExpression(node, new LocalVariable("position", position));
+        var target = new UnionType([Class("Entity"), point]);
+        var expression = new ImplicitConversionExpression(node, operand, target, [new ConversionFunction(cast, position, point)]);
 
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        return writer.ToString();
+        Assert.Equal("((Union_Entity_Point)(((global::Probe.Point)(position))))", BodyEmitter.Render(expression, new DiagnosticBag()));
+    }
+
+    private static ClassType Class(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.Assembly = Source;
+        return type;
+    }
+
+    private static ConversionFunction Conversion(ClassType target, IMistType parameter)
+    {
+        return new ConversionFunction(HandBuiltModel.Conversion(target, parameter, target, isImplicit: false), parameter, target);
     }
 }

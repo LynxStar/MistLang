@@ -41,15 +41,15 @@ public sealed class ClrCatchEmissionTests
         var text = writer.ToString();
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal(1, text.Split("catch (System.Exception ").Length - 1);
+        Assert.Equal(1, text.Split("catch (global::System.Exception ").Length - 1);
         Assert.Equal(1, text.Split("PrepareCallable(").Length - 1);
         Assert.Equal(1, text.Split("PrepareArgument(").Length - 1);
         Assert.True(text.IndexOf("catch (", StringComparison.Ordinal) < text.IndexOf("PrepareCallable(", StringComparison.Ordinal));
         Assert.True(text.IndexOf("PrepareCallable(", StringComparison.Ordinal) < text.IndexOf("PrepareArgument(", StringComparison.Ordinal));
         Assert.Contains(".Failure(__", text);
-        Assert.DoesNotContain("new System.Exception", text);
+        Assert.DoesNotContain("new global::System.Exception", text);
         Assert.Equal(task, text.Contains("await ", StringComparison.Ordinal));
-        Assert.Equal(unit, text.Contains(".Success(Standard.Void.Instance)", StringComparison.Ordinal));
+        Assert.Equal(unit, text.Contains(".Success(global::Standard.Void.Instance)", StringComparison.Ordinal));
         if(task)
         {
             Assert.True(text.IndexOf("try", StringComparison.Ordinal) < text.IndexOf("await ", StringComparison.Ordinal));
@@ -85,7 +85,7 @@ public sealed class ClrCatchEmissionTests
         var text = writer.ToString();
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains("async ", text);
-        Assert.Matches(@"try\s*\{\s*await __\w+\(\);\s*return [^\r\n]+\.Success\(Standard\.Void\.Instance\);\s*\}\s*catch \(System\.Exception ", text);
+        Assert.Matches(@"try\s*\{\s*await __\w+\(\);\s*return [^\r\n]+\.Success\(global::Standard\.Void\.Instance\);\s*\}\s*catch \(global::System\.Exception ", text);
     }
 
     [Fact]
@@ -161,7 +161,7 @@ public sealed class ClrCatchEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.DoesNotContain("not an invocation the backend respells", text);
-        Assert.Equal(1, text.Split("catch (System.Exception ").Length - 1);
+        Assert.Equal(1, text.Split("catch (global::System.Exception ").Length - 1);
         Assert.Contains(".Failure(__", text);
         Assert.Equal(task, text.Contains("await ", StringComparison.Ordinal));
         Assert.Equal(task, text.Contains(")(async (", StringComparison.Ordinal));

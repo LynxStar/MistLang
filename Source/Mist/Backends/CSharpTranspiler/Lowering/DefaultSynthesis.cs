@@ -23,7 +23,7 @@ internal static class DefaultSynthesis
     /// fields and no properties that factory's constructor takes its marker ALONE, so one marker serving
     /// both would put two identical signatures on the same type.
     /// </summary>
-    public const string MarkerType = $"{ConstructorConstraintInterfaces.Namespace}.__DefaultInit";
+    public const string MarkerType = $"global::{ConstructorConstraintInterfaces.Namespace}.__DefaultInit";
 
     public const string MarkerTypeName = "__DefaultInit";
 

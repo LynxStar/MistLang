@@ -14,14 +14,14 @@ public sealed class SpreadPropertyArityEmissionTests
     [Fact]
     public void EmptyPackEmitsOnlyTheGetOnlyAggregate()
     {
-        Assert.Equal(["public System.ValueTuple S { get; }"], EmitMemberLines(0));
+        Assert.Equal(["public global::System.ValueTuple S { get; }"], EmitMemberLines(0));
     }
 
     [Fact]
     public void SingletonPackEmitsOneGetterReadingTheAggregateElement()
     {
         Assert.Equal(
-            ["public System.ValueTuple<T1> S { get; }", "public T1 S1 { get => S.Item1; }"],
+            ["public global::System.ValueTuple<T1> S { get; }", "public T1 S1 { get => S.Item1; }"],
             EmitMemberLines(1));
     }
 

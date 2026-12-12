@@ -186,7 +186,10 @@ internal static partial class OperatorBinder
                 context.ProgramModel.TypeInterner)
             ;
 
-        return new AsExpression(node, operand, target, classified, constituent, resultType);
+        return new AsExpression(node, operand, target, classified, constituent, resultType)
+        {
+            Refinement = classified is AsConversionKind.UnionExtraction ? PatternBinder.TestRefinement(target, node, ctx, context) : null,
+        };
     }
 
     /// <summary>
@@ -400,37 +403,7 @@ internal static partial class OperatorBinder
                 }
 
             case CastExpressionUnaryNode cast:
-                {
-                    // The target type is pushed away rather than through: an operand that reads its
-                    // position's expected type would take the cast's own target for it, which is the
-                    // one type a cast says the operand is NOT already.
-                    Expression operand;
-                    using(ctx.PushTargetType(null))
-                    {
-                        operand = BindUnary(cast.Operand, ctx, context);
-                    }
-
-                    var targetType = context.Resolver.Resolve(cast.TargetType, ctx.Scope);
-
-                    if(LiteralBinder.AsRegexLiteral(operand, targetType) is { } pattern)
-                    {
-                        return pattern;
-                    }
-
-                    var called = CastOperatorSelection.Best(
-                        operand.Type, targetType, context.ProgramModel.TypeInterner, ConstantConversion.IntegerConstant(operand));
-
-                    if(called is [var chosen])
-                    {
-                        chosen.Operator.IsCalled = true;
-                        context.ProgramModel.ConstructorConstraintClosures.RecordCallable(chosen.Operator, chosen.Closing, node, ctx.Scope);
-                        operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner, (ctx.Scope, context));
-                    }
-
-                    return new CastExpression(
-                        node, operand, targetType, called,
-                        called is [var selected] ? selected.Result : CastResultType(operand.Type, targetType, context));
-                }
+                return BindCast(cast, ctx, context);
 
             default:
                 return new UnresolvedExpression(node);
@@ -453,17 +426,6 @@ internal static partial class OperatorBinder
         };
 
         return lexeme is null ? null : IntegerLiterals.NegatedType(lexeme);
-    }
-
-    private static IMistType CastResultType(IMistType operand, IMistType target, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-
-        return target is EnumType
-            && ConversionClassifier.Classify(operand, target, interner) is ConversionKind.Explicit or ConversionKind.None
-            ? OptionalLifting.Lift(target, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner)
-            : target
-            ;
     }
 
     /// <summary>

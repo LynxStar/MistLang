@@ -80,6 +80,7 @@ internal static class CompoundAssignmentBinder
         {
             BinaryExpression binary => new CompoundAssignmentExpression(node, target, op, binary.Right, target.Type, binary.Operator, form)
             {
+                TargetRead = read,
                 ResultType = binary.Type,
                 OperatorClosing = binary.OperatorClosing,
                 ParameterTypes = binary.ParameterTypes,
@@ -87,11 +88,13 @@ internal static class CompoundAssignmentBinder
             },
             InvocationExpression { Arguments: [_, var divisor] } helper => new CompoundAssignmentExpression(node, target, op, divisor, target.Type, null, form)
             {
+                TargetRead = read,
                 ResultType = helper.Type,
                 GuardsRemainder = verdict == ArithmeticProof.Verdict.SafeGuardedRemainder,
             },
             _ => new CompoundAssignmentExpression(node, target, op, value, target.Type, null, form)
             {
+                TargetRead = read,
                 ResultType = operation.Type,
             },
         };

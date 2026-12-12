@@ -79,8 +79,8 @@ public sealed class PackTypePositionEmissionTests
     [InlineData(2, "public int Take((T1, T2) whole)")]
     [InlineData(2, "public int Both((T1, T2) flat, (T1, T2) whole)")]
     [InlineData(2, "return this.Take(args);")]
-    [InlineData(1, "public int Take(System.ValueTuple<T1> whole)")]
-    [InlineData(0, "public int Take(System.ValueTuple whole)")]
+    [InlineData(1, "public int Take(global::System.ValueTuple<T1> whole)")]
+    [InlineData(0, "public int Take(global::System.ValueTuple whole)")]
     public void ATupleOverAPack_IsSpelledWithTheSpecializationsElements(int width, string line)
     {
         Assert.Contains(line, Lines(Emit(plain, width)));
@@ -98,7 +98,7 @@ public sealed class PackTypePositionEmissionTests
     [InlineData("Indexed", "public Indexed_2(T1 first, T2 second)")]
     [InlineData("Indexed", "public T2 Copy()")]
     [InlineData("Indexed", "T2 copy = this.Second;")]
-    [InlineData("Through", "public Probe.Indexed_2<T1, T2> Inner;")]
+    [InlineData("Through", "public global::Probe.Indexed_2<T1, T2> Inner;")]
     [InlineData("Through", "public Through_2(T1 first, T2 second)")]
     [InlineData("Through", "public T2 Last()")]
     public void AnIndexedPackElement_IsSpelledAsTheSpecializationsParameterAtThatIndex(string typeName, string line)
@@ -108,7 +108,7 @@ public sealed class PackTypePositionEmissionTests
 
     [Theory]
     [InlineData("string second = indexed.Second;")]
-    [InlineData("string last = new Probe.Through_2<bool, string>(true, \"last\").Last();")]
+    [InlineData("string last = new global::Probe.Through_2<bool, string>(true, \"last\").Last();")]
     public void AnIndexedPackElement_IsTheClosingsTypeAtTheUse(string line)
     {
         Assert.Contains(line, Lines(EmitClosings()));

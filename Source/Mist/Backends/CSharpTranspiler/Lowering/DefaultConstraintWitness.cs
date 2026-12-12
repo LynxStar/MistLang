@@ -49,7 +49,7 @@ internal static class DefaultConstraintWitness
 
     public static string Parameter(TypeParameter parameter)
     {
-        return $"System.Func<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
+        return $"global::System.Func<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
     }
 
     /// <summary>

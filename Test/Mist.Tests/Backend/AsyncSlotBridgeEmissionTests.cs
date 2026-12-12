@@ -21,8 +21,8 @@ public sealed class AsyncSlotBridgeEmissionTests
     private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
 
     [Theory]
-    [InlineData(false, "int Probe.IReader.Read() => this.Read().GetAwaiter().GetResult();")]
-    [InlineData(true, "void Probe.IReader.Read() => this.Read().GetAwaiter().GetResult();")]
+    [InlineData(false, "int global::Probe.IReader.Read() => this.Read().GetAwaiter().GetResult();")]
+    [InlineData(true, "void global::Probe.IReader.Read() => this.Read().GetAwaiter().GetResult();")]
     public void ASlotCompletesItsPromotedImplementationWithoutChangingItsReturnType(bool unit, string expected)
     {
         var result = built.Type(unit ? "Void" : "Int32");
@@ -53,7 +53,7 @@ public sealed class AsyncSlotBridgeEmissionTests
         reader.BaseType = new ConstructedType(baseReader, [built.Type("Int32")]);
         built.Model.TaskDrops.RecordDrop(source);
 
-        Assert.Equal("int Probe.IReader<int>.Read() => this.Read().GetAwaiter().GetResult();", EmitBridge(reader));
+        Assert.Equal("int global::Probe.IReader<int>.Read() => this.Read().GetAwaiter().GetResult();", EmitBridge(reader));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class AsyncSlotBridgeEmissionTests
         source.ParametersList.Add(new Parameter("value", sourceParameter, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref)));
         built.Model.TaskDrops.RecordDrop(source);
 
-        Assert.Equal("T Probe.IReader.Read<T>(ref T value) => this.Read<T>(ref value).GetAwaiter().GetResult();", EmitBridge(reader));
+        Assert.Equal("T global::Probe.IReader.Read<T>(ref T value) => this.Read<T>(ref value).GetAwaiter().GetResult();", EmitBridge(reader));
     }
 
     [Theory]
@@ -101,8 +101,8 @@ public sealed class AsyncSlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "int Probe.IReader.Read() => this.Fetch().GetAwaiter().GetResult();")]
-    [InlineData(true, "int Probe.IReader<int>.Read() => this.Read().GetAwaiter().GetResult();")]
+    [InlineData(false, "int global::Probe.IReader.Read() => this.Fetch().GetAwaiter().GetResult();")]
+    [InlineData(true, "int global::Probe.IReader<int>.Read() => this.Read().GetAwaiter().GetResult();")]
     public void ARetroactiveMappingCompletesTheSelectedSourceExactlyOnce(bool closedGeneric, string expected)
     {
         var contract = Contract(closedGeneric ? "IReader<>" : "IReader");
@@ -165,8 +165,8 @@ public sealed class AsyncSlotBridgeEmissionTests
         var emitted = writer.ToString();
         if(declaredAsync)
         {
-            Assert.Contains("async System.Threading.Tasks.Task<int> Read()", emitted, StringComparison.Ordinal);
-            Assert.Contains("public async System.Threading.Tasks.Task<int> Read()", emitted, StringComparison.Ordinal);
+            Assert.Contains("async global::System.Threading.Tasks.Task<int> Read()", emitted, StringComparison.Ordinal);
+            Assert.Contains("public async global::System.Threading.Tasks.Task<int> Read()", emitted, StringComparison.Ordinal);
             Assert.Equal(2, emitted.Split("await Fetch()", StringSplitOptions.None).Length - 1);
             Assert.DoesNotContain("GetAwaiter", emitted, StringComparison.Ordinal);
         }

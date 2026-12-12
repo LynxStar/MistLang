@@ -27,6 +27,6 @@ public sealed class ContextWitnessArgumentDecisionTests
         method.ContextBindingsList.Add(new ContextBinding(text, "required"));
         method.ContextBindingsList.Add(new ContextBinding(parameter, "value"));
 
-        Assert.Equal(["typeof(MistContext.Optional<string>)"], ContextKeyWitnesses.Arguments(method, [text, optionalText]));
+        Assert.Equal(["typeof(global::MistContext.Optional<string>)"], ContextKeyWitnesses.Arguments(method, [text, optionalText]));
     }
 }

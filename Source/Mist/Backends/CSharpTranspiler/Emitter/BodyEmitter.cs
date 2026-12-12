@@ -169,8 +169,8 @@ internal static partial class BodyEmitter
         {
             var type = TypeNameEmitter.Emit(binding.ContextType);
             var peek = ContextKeyWitnesses.Held(binding.ContextType) is { } held
-                ? $"MistContext.Peek({held})"
-                : $"MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
+                ? $"global::MistContext.Peek({held})"
+                : $"global::MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
 
             writer.WriteLine($"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
         }
@@ -625,7 +625,7 @@ internal static partial class BodyEmitter
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
         using var scopedFlag = LifetimeLowering.EnterScope(withBlock, writer);
-        writer.WriteLine(keyed is null ? $"MistContext.Push<{type}>({bound});" : $"MistContext.Push({type}, {bound});");
+        writer.WriteLine(keyed is null ? $"global::MistContext.Push<{type}>({bound});" : $"global::MistContext.Push({type}, {bound});");
         writer.WriteLine("try");
 
         using(writer.Block())
@@ -637,7 +637,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            writer.WriteLine(keyed is null ? $"MistContext.Pop<{type}>();" : $"MistContext.Pop({type});");
+            writer.WriteLine(keyed is null ? $"global::MistContext.Pop<{type}>();" : $"global::MistContext.Pop({type});");
 
             if(plan.ReleaseAt(withBlock) is var (held, release))
             {
@@ -903,7 +903,7 @@ internal static partial class BodyEmitter
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         if(LifetimeLowering.Captured(expression) is { } receiver)
         {
-            writer.Append("MistOwnership.Present(");
+            writer.Append("global::MistOwnership.Present(");
             EmitExpression(expression, writer, diagnostics);
             writer.Append($", out var {receiver})");
             return;
@@ -911,7 +911,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
-            writer.Append($"MistOwnership.Taken({temp} = ");
+            writer.Append($"global::MistOwnership.Taken({temp} = ");
             EmitMarked(expression, writer, diagnostics);
             writer.Append($", ref {flag})");
             return;
@@ -1018,8 +1018,8 @@ internal static partial class BodyEmitter
             case AsyncExpression lift:
                 var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
                 writer.Append(needsAwait
-                    ? "System.Threading.Tasks.Task.Run(async () => "
-                    : "System.Threading.Tasks.Task.Run(() => ");
+                    ? "global::System.Threading.Tasks.Task.Run(async () => "
+                    : "global::System.Threading.Tasks.Task.Run(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1043,8 +1043,8 @@ internal static partial class BodyEmitter
             // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
                 writer.Append(asyncBlock.IsValueTask
-                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(System.Threading.Tasks.Task.Run(() =>"
-                    : "System.Threading.Tasks.Task.Run(() =>");
+                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(global::System.Threading.Tasks.Task.Run(() =>"
+                    : "global::System.Threading.Tasks.Task.Run(() =>");
                 writer.AppendLine();
 
                 using(writer.Block())
@@ -1167,7 +1167,8 @@ internal static partial class BodyEmitter
             // METHOD case relies on. That is not available here: `get_IsEmpty` is a name the user
             // never wrote, so C#'s own extension lookup has nothing to find.
             case ExtensionPropertyAccessExpression extensionProperty:
-                writer.Append($"{extensionProperty.CarrierName}.get_{extensionProperty.Property.Name}(");
+                var propertyCarrier = IdentifierSpelling.Global(extensionProperty.Block?.NamespaceName ?? "", extensionProperty.CarrierName);
+                writer.Append($"{propertyCarrier}.get_{extensionProperty.Property.Name}(");
                 if(!extensionProperty.Property.Modifiers.IsStatic)
                 {
                     EmitExpression(extensionProperty.Receiver, writer, diagnostics);
@@ -1274,7 +1275,8 @@ internal static partial class BodyEmitter
 
                 break;
 
-            case CastExpression { ParameterType: null } cast when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry:
+            case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
+                when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
                 break;
 
@@ -1350,15 +1352,14 @@ internal static partial class BodyEmitter
                 writer.Append("[");
 
                 if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                    && OverloadPinning.CastForArgument(elementAccess.Index, slot.Type,
+                        elementAccess.ParameterType ?? slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
                 {
-                    writer.Append($"(({pinnedIndex})");
-                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
-                    writer.Append(")");
+                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? slot.Type, pinnedIndex, writer, diagnostics);
                 }
                 else
                 {
-                    EmitExpression(elementAccess.Index, writer, diagnostics);
+                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }
 
                 writer.Append("]");
@@ -1407,7 +1408,9 @@ internal static partial class BodyEmitter
 
             case TupleLiteralExpression tupleLiteral:
                 EmitTupleLiteral(tupleLiteral, writer, diagnostics,
-                    enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral) ? entering.Slots : null);
+                    tupleLiteral.ContextualSlots ?? (enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral)
+                        ? entering.Slots
+                        : null));
                 break;
 
             case AnonymousObjectExpression anonymous:
@@ -1554,7 +1557,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
                         ? "null"
-                        : "Standard.Void.Instance");
+                        : "global::Standard.Void.Instance");
                 break;
 
             case RegexLiteralExpression regexLiteral:
@@ -1639,32 +1642,6 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(" }");
-    }
-
-    private static void EmitTupleLiteral(
-        TupleLiteralExpression tupleLiteral,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        IReadOnlyList<IMistType>? slots = null)
-    {
-        writer.Append("(");
-
-        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
-        {
-            if(i > 0)
-            {
-                writer.Append(", ");
-            }
-
-            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
-            {
-                writer.Append($"{IdentifierSpelling.Of(name)}: ");
-            }
-
-            EmitEntering(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
-        }
-
-        writer.Append(")");
     }
 
     private static void EmitIsPattern(
@@ -1758,50 +1735,6 @@ internal static partial class BodyEmitter
     /// </param>
     private readonly record struct HoistedTest(string Text);
 
-    /// <summary>
-    /// A union carrier stands in no relation to its own constituents, so a C# type test against one
-    /// answers false for every one of them. The tag check goes into the SCRUTINEE instead, through the
-    /// carrier accessor for the constituent the test picked out, which leaves an ordinary C# pattern to
-    /// test and BIND the accessor's result -- so a narrowed binding is usable in the condition that
-    /// introduced it, where hoisting it into the branch would put it out of reach.
-    /// </summary>
-    private static void EmitUnionNarrowing(
-        IsPatternExpression isPattern, Pattern pattern, UnionType union, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        // A catch-all discriminates nothing, so it matches the carrier as it stands.
-        if(pattern is CatchAllPattern)
-        {
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
-            writer.Append(" is ");
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
-        }
-
-        if(PatternConstituent(pattern) is not { } constituent)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, isPattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"/* unsupported: pattern against union {union.Name} */");
-            return;
-        }
-
-        var (text, hoisted) = RenderPattern(pattern, diagnostics);
-
-        if(hoisted.Count > 0)
-        {
-            writer.Append("(");
-        }
-
-        EmitSubExpression(isPattern.Scrutinee, PrefixPrecedence, writer, diagnostics);
-        writer.Append($".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union)} is {text}");
-
-        if(hoisted.Count > 0)
-        {
-            EmitHoistedTests(hoisted, " && ", writer, diagnostics);
-            writer.Append(")");
-        }
-    }
-
     internal static void EmitScrutinee(Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(scrutinee.Type is UnionType && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType)
@@ -1829,7 +1762,7 @@ internal static partial class BodyEmitter
 
         if(live)
         {
-            writer.Append(", _ => throw new System.Runtime.CompilerServices.SwitchExpressionException()");
+            writer.Append(", _ => throw new global::System.Runtime.CompilerServices.SwitchExpressionException()");
         }
 
         writer.Append(" }");
@@ -1876,56 +1809,6 @@ internal static partial class BodyEmitter
             writer.Append(hoisted.Count > 0 ? " && " : guardLead);
             EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
         }
-    }
-
-    /// <summary>
-    /// The arm of a switch over a union, which stays an ARM: the tag check becomes a property pattern on
-    /// the carrier, so one C# scrutinee serves every arm while each still reads its own constituent
-    /// accessor -- <c>int n</c> emits as <c>{ AsInt32OrNull: int n }</c>. The accessor is
-    /// <see cref="EmitUnionNarrowing"/>'s, and discriminates for the reason given there.
-    /// <para>
-    /// A CHAIN OF CONDITIONALS is the other shape, with two defects. C# scopes a pattern variable to the
-    /// whole enclosing statement instead of to the conditional that introduced it, so two arms binding
-    /// one name -- legal Mist, since every arm binds in a scope of its own -- collide on CS0128. And a
-    /// chain has nowhere to bind the scrutinee, so it re-emits it per arm and runs a side-effecting one
-    /// once per test.
-    /// </para>
-    /// <para>
-    /// Staying an arm also leaves first-match ordering, the <c>when</c> guard and the no-match throw to
-    /// C#, each of which a chain would have to rebuild.
-    /// </para>
-    /// </summary>
-    private static void EmitUnionArmPattern(
-        Pattern pattern, UnionType union, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(pattern is CatchAllPattern)
-        {
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
-        }
-
-        if(PatternConstituent(pattern) is not { } constituent)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, pattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"var _ /* unsupported: pattern against union {union.Name} */");
-            return;
-        }
-
-        writer.Append($"{{ {UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union)}: ");
-        EmitPattern(pattern, 0, hoisted, writer, diagnostics);
-        writer.Append(" }");
-    }
-
-    private static IMistType? PatternConstituent(Pattern pattern)
-    {
-        return pattern switch
-        {
-            TypeTestPattern typeTest => typeTest.Constituent,
-            PropertyPattern property => property.TypeTest?.Constituent,
-            TuplePattern tuple => tuple.Constituent,
-            _ => null,
-        };
     }
 
     internal static string Render(Expression expression, DiagnosticBag diagnostics)
@@ -2078,8 +1961,15 @@ internal static partial class BodyEmitter
         int combinatorPrecedence,
         List<HoistedTest>? hoisted,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        bool matchCarrier = true)
     {
+        if(matchCarrier && PatternUnion(pattern) is { } union)
+        {
+            EmitUnionArmPattern(pattern, union, hoisted, writer, diagnostics);
+            return;
+        }
+
         if(hoisted is not null && BooleanPatternConditions.Requires(pattern))
         {
             var bound = TemporaryName();
@@ -2164,12 +2054,7 @@ internal static partial class BodyEmitter
     private static void EmitTypeTest(
         TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest.NarrowedType is RefinedType unbound && typeTest.Refinement is null)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnboundRefinementPredicate, typeTest.Node, null,
-                DiagnosticSnapshot.Type(unbound, unbound.Name), DiagnosticSnapshot.Type(unbound.BaseType, unbound.BaseType.Name));
-        }
+        ReportUnboundRefinement(typeTest.NarrowedType, typeTest.Refinement, typeTest.Node, diagnostics);
 
         if(typeTest.TestsAbsence)
         {
@@ -2179,7 +2064,7 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append("(null or Standard.Void)");
+            writer.Append("(null or global::Standard.Void)");
             return;
         }
 
@@ -2465,7 +2350,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.StaticOwner(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2474,7 +2359,7 @@ internal static partial class BodyEmitter
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count) is { } generated)
         {
             writer.Append(
-                $"MistArray.Generate<{generated.Element}>({generated.Length}, "
+                $"global::MistArray.Generate<{generated.Element}>({generated.Length}, "
                 + $"{Render(newExpression.Arguments[0], diagnostics)})");
             return;
         }
@@ -2707,7 +2592,7 @@ internal static partial class BodyEmitter
     {
         if(count <= 0)
         {
-            writer.Append("default(System.ValueTuple)");
+            writer.Append("default(global::System.ValueTuple)");
             return;
         }
 
@@ -2717,7 +2602,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append(count == 1 ? "System.ValueTuple.Create(" : "(");
+        writer.Append(count == 1 ? "global::System.ValueTuple.Create(" : "(");
 
         var elements = tupleType switch
         {

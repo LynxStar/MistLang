@@ -26,7 +26,7 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         var emitted = Emit(Call(Generic(), Lambda()));
 
         Assert.Contains("Hello();", emitted, StringComparison.Ordinal);
-        Assert.Contains("return Standard.Void.Instance;", emitted, StringComparison.Ordinal);
+        Assert.Contains("return global::Standard.Void.Instance;", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("=> Hello()", emitted, StringComparison.Ordinal);
     }
 
@@ -38,7 +38,7 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
 
         var emitted = Emit(Call(Generic(), new LambdaExpression(HandBuiltModel.Node(), [], null, block, false, new FunctionType([], Void))));
 
-        Assert.Equal(2, emitted.Split("return Standard.Void.Instance;").Length - 1);
+        Assert.Equal(2, emitted.Split("return global::Standard.Void.Instance;").Length - 1);
         Assert.DoesNotContain("return;", emitted, StringComparison.Ordinal);
     }
 
@@ -52,7 +52,7 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         var emitted = Emit(Call(Generic(), new LambdaExpression(HandBuiltModel.Node(), [], null, block, false, new FunctionType([], Void))));
 
         Assert.Contains("return;", emitted, StringComparison.Ordinal);
-        Assert.Equal(1, emitted.Split("return Standard.Void.Instance;").Length - 1);
+        Assert.Equal(1, emitted.Split("return global::Standard.Void.Instance;").Length - 1);
     }
 
     [Fact]

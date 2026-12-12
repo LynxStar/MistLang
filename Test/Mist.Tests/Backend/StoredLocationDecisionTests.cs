@@ -31,9 +31,9 @@ public sealed class StoredLocationDecisionTests
     }
 
     [Theory]
-    [InlineData("linear struct", "MistOwnership.PresentPayload(ref o)[0]")]
-    [InlineData("affine struct", "MistOwnership.PresentPayload(ref o)[0]")]
-    [InlineData("owned struct", "MistOwnership.PresentPayload(ref o)[0]")]
+    [InlineData("linear struct", "global::MistOwnership.PresentPayload(ref o)[0]")]
+    [InlineData("affine struct", "global::MistOwnership.PresentPayload(ref o)[0]")]
+    [InlineData("owned struct", "global::MistOwnership.PresentPayload(ref o)[0]")]
     [InlineData("linear class", null)]
     public void AnOptionalReachesItsValuePayload(string payload, string? expected)
     {
@@ -52,7 +52,7 @@ public sealed class StoredLocationDecisionTests
 
         Assert.Same(local.Type, StoredLocations.Carrier(narrowed));
         Assert.Same(local.Type, StoredLocations.Carrier(plain));
-        Assert.Equal("MistOwnership.NarrowedPayload(in o)", StoredLocations.Of("o", StoredLocations.Carrier(narrowed), ticket, narrowed: true));
+        Assert.Equal("global::MistOwnership.NarrowedPayload(in o)", StoredLocations.Of("o", StoredLocations.Carrier(narrowed), ticket, narrowed: true));
     }
 
     [Fact]

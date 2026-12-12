@@ -69,22 +69,22 @@ internal static class GenericStructConstruction
                 if(value is null) return null;
                 var type = value.GetType();
                 if(!type.IsValueType) return value;
-                var copy = type.GetMethod("__CopyOwned", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+                var copy = type.GetMethod("__CopyOwned", global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public);
                 if(copy is not null)
                 {
                     try
                     {
                         return copy.Invoke(value, null);
                     }
-                    catch(System.Reflection.TargetInvocationException failure) when(failure.InnerException is { } inner)
+                    catch(global::System.Reflection.TargetInvocationException failure) when(failure.InnerException is { } inner)
                     {
-                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+                        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
                         throw;
                     }
                 }
-                if(value is System.Runtime.CompilerServices.ITuple)
+                if(value is global::System.Runtime.CompilerServices.ITuple)
                 {
-                    foreach(var field in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+                    foreach(var field in type.GetFields(global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public))
                     {
                         field.SetValue(value, __ConstructBox(field.GetValue(value)));
                     }

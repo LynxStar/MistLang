@@ -14,10 +14,10 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class IteratorBoilerplateEmissionTests
 {
-    private const string ObjectCurrent = "object System.Collections.IEnumerator.Current => Current;";
-    private const string Reset = "public void Reset() { throw new System.NotSupportedException(); }";
+    private const string ObjectCurrent = "object global::System.Collections.IEnumerator.Current => Current;";
+    private const string Reset = "public void Reset() { throw new global::System.NotSupportedException(); }";
     private const string Dispose = "public void Dispose() { }";
-    private const string NonGenericGetEnumerator = "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();";
+    private const string NonGenericGetEnumerator = "global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();";
 
     private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
@@ -198,7 +198,7 @@ public sealed class IteratorBoilerplateEmissionTests
 
     private static string GenericGetEnumerator(string element)
     {
-        return $"System.Collections.Generic.IEnumerator<{element}> System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();";
+        return $"global::System.Collections.Generic.IEnumerator<{element}> global::System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();";
     }
 
     private static List<string> Emit(ClassType conformer, IReadOnlyList<Method>? declared = null)

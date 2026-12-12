@@ -156,6 +156,8 @@ internal static class UnitHoisting
             BinaryExpression binary => [.. Arguments([binary.Left, binary.Right], binary.Operator?.ParametersList, conditional: false)],
             CoalesceExpression coalesce =>
                 [new Operand(coalesce.Left, Reading: IsLocationReading(reading) ? reading : Reading.Value), new Operand(coalesce.Right, Conditional: true)],
+            AssignmentExpression { Target: MemberAccessExpression { IsConditional: true } target } assignment =>
+                [new Operand(target.Receiver), new Operand(assignment.Value, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
             CompoundAssignmentExpression compound => [.. Target(compound.Target),
                 new Operand(compound.Value, Reading: ArgumentReading(compound.Operator?.ParametersList, 1))],
@@ -476,8 +478,9 @@ internal static class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
-                var captureLocal = (expression is AssignmentExpression { IsCoalescing: true } assignment
-                    && TaggedOptional.VoidArm(assignment.Target.Type) is not null) || SuspensionIndex(operands) >= 0;
+                var captureLocal = expression is AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true } }
+                    || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
+                    || SuspensionIndex(operands) >= 0;
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
                     Steps.AddRange(Spills(operand, captureLocal));

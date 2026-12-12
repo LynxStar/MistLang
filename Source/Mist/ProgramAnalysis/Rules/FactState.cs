@@ -25,6 +25,7 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
     public FactState? WideningEntry { get; init; }
     public FlowBlock? WideningHeader { get; init; }
     public ImmutableHashSet<object> StableHolders { get; init; } = [];
+    public ImmutableHashSet<object> SeenClosures { get; init; } = [];
 
     public ImmutableDictionary<Value, Knowledge> Details { get; init; } = ImmutableDictionary<Value, Knowledge>.Empty;
     public ImmutableDictionary<object, Term> Results { get; init; } = ImmutableDictionary<object, Term>.Empty;

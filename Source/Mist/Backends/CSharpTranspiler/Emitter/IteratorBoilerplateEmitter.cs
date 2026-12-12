@@ -47,12 +47,12 @@ internal static class IteratorBoilerplateEmitter
         ConcreteType type, IReadOnlyList<Method> declared, CSharpWriter writer, ref bool anyEmitted)
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine("object System.Collections.IEnumerator.Current => Current;");
+        writer.WriteLine("object global::System.Collections.IEnumerator.Current => Current;");
 
         if(!Answered(type, declared, "Reset"))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine("public void Reset() { throw new System.NotSupportedException(); }");
+            writer.WriteLine("public void Reset() { throw new global::System.NotSupportedException(); }");
         }
 
         if(!Answered(type, declared, "Dispose"))
@@ -108,12 +108,12 @@ internal static class IteratorBoilerplateEmitter
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            $"System.Collections.Generic.IEnumerator<{element}>"
-            + $" System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();");
+            $"global::System.Collections.Generic.IEnumerator<{element}>"
+            + $" global::System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();");
 
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()"
+            "global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator()"
             + " => GetEnumerator();");
     }
 

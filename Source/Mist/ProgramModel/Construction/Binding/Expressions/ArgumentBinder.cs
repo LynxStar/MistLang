@@ -90,7 +90,8 @@ internal static class ArgumentBinder
                 continue;
             }
 
-            if(defersContextual && !(targetFailures is not null && i < targetFailures.Count && targetFailures[i]) && NeedsTarget(expressions[i]))
+            var targetFailed = targetFailures is not null && i < targetFailures.Count && targetFailures[i];
+            if(defersContextual && !targetFailed && NeedsTarget(expressions[i]))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
                 boundRefs.Add(written[i]);
@@ -108,10 +109,12 @@ internal static class ArgumentBinder
 
             // Pushed even when null, so that an enclosing target type stops here rather than
             // reaching an argument it has nothing to say about.
-            using(ctx.PushTargetType(expressionTarget, targetFailures is not null && i < targetFailures.Count && targetFailures[i]))
+            using(ctx.PushTargetType(expressionTarget, targetFailed))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
-                var argument = ExpressionBinder.BindExpression(expressions[i], ctx, context);
+                var argument = defersContextual && !targetFailed && !written[i]
+                    ? BindTupleArgument(expressions[i], ctx, context)
+                    : ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
                     written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
@@ -189,22 +192,107 @@ internal static class ArgumentBinder
         return value;
     }
 
-    private static bool NeedsTarget(ExpressionNode expression)
+    internal static Expression BindIndex(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
-        SyntaxNode? node = expression;
-        while(node is not null and not PostfixNode)
+        if(PrimaryOf(Unparenthesized(expression)) is not TupleLiteralExpressionPrimaryNode tuple)
         {
-            var children = node.Children().Where(child => child is not null).Take(2).ToList();
-            node = children.Count == 1 ? children[0] : null;
+            return ExpressionBinder.BindExpression(expression, ctx, context);
         }
 
-        return node is PostfixNode { Suffix.Length: 0 } value && value.Target switch
+        using(ctx.PushTargetType(null))
+        {
+            return BindUnsettledTuple(tuple, ctx, context);
+        }
+    }
+
+    internal static Expression BindUnsettledTuple(
+        TupleLiteralExpressionPrimaryNode tuple, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        return LiteralBinder.BindTupleLiteral(tuple, ctx, context, element => BindTupleElement(element, ctx, context, deferOtherContexts));
+    }
+
+    internal static TupleArgumentConversion.Trials TupleTrials(BindingContext ctx, BuilderContext context)
+    {
+        return new(new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask);
+    }
+
+    internal static TupleLiteralExpressionPrimaryNode? TupleOperand(UnaryNode operand)
+    {
+        return operand is PostfixExpressionUnaryNode { Primary: { Suffix.IsDefaultOrEmpty: true } postfix }
+            ? postfix.Target switch
+            {
+                TupleLiteralExpressionPrimaryNode tuple => tuple,
+                ParenthesizedExpressionPrimaryNode parenthesized =>
+                    PrimaryOf(Unparenthesized(parenthesized.Inner)) as TupleLiteralExpressionPrimaryNode,
+                _ => null,
+            }
+            : null;
+    }
+
+    private static Expression BindTupleArgument(
+        ExpressionNode expression, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        return PrimaryOf(Unparenthesized(expression)) is TupleLiteralExpressionPrimaryNode tuple
+            ? BindUnsettledTuple(tuple, ctx, context, deferOtherContexts)
+            : ExpressionBinder.BindExpression(expression, ctx, context);
+    }
+
+    internal static Expression BindTupleElement(
+        ExpressionNode element, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        var inner = Unparenthesized(element);
+        if(inner is LambdaFormExpressionNode { Lambda: { } lambda })
+        {
+            var natural = LambdaTrials.NaturalType(lambda, ctx, context);
+            if(deferOtherContexts || natural is not null)
+            {
+                return new UnboundLambdaExpression(lambda, natural);
+            }
+        }
+
+        if(deferOtherContexts && NeedsTarget(inner))
+        {
+            return new UnboundContextualExpression(inner);
+        }
+
+        if(!deferOtherContexts)
+        {
+            return BindTupleArgument(element, ctx, context, deferOtherContexts: false);
+        }
+
+        using(ctx.PushMethodGroupSettlement(ValueOf(inner)))
+        {
+            return BindTupleArgument(element, ctx, context);
+        }
+    }
+
+    private static ExpressionNode Unparenthesized(ExpressionNode expression)
+    {
+        while(PrimaryOf(expression) is ParenthesizedExpressionPrimaryNode parenthesized)
+        {
+            expression = parenthesized.Inner;
+        }
+
+        return expression;
+    }
+
+    private static bool NeedsTarget(ExpressionNode expression)
+    {
+        return PrimaryOf(expression) switch
         {
             TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode or DefaultLiteralExpressionPrimaryNode => true,
             ArrayLiteralExpressionPrimaryNode { Elements: null } => true,
             ParenthesizedExpressionPrimaryNode parenthesized => NeedsTarget(parenthesized.Inner),
             _ => false,
         };
+    }
+
+    private static PrimaryNode? PrimaryOf(ExpressionNode expression)
+    {
+        return expression.AsAssignmentOrNull() is { Group0: null } bare
+            && AssignmentTargets.BarePostfix(bare.Target) is { Suffix.IsDefaultOrEmpty: true } value
+                ? value.Target
+                : null;
     }
 
     /// <summary>
@@ -384,7 +472,7 @@ internal static class ArgumentBinder
         var effective = parameters is null ? null : ValuePack.Expand(parameters, substitution, interner);
         var contextuallyBound = arguments.Select((argument, i) =>
         {
-            if(argument is not UnboundLambdaExpression and not UnboundContextualExpression)
+            if(argument is MethodGroupExpression || !TupleArgumentConversion.IsDeferred(argument))
             {
                 return argument;
             }
@@ -397,10 +485,15 @@ internal static class ArgumentBinder
             var slot = ValuePack.SlotOf(effective, arguments.Count, i);
             var parameter = effective[slot];
             var target = ValuePack.ElementOf(parameter) is { } element
-                && (arguments.Count != effective.Count || argument is UnboundLambdaExpression)
+                && (arguments.Count != effective.Count || argument is UnboundLambdaExpression or TupleLiteralExpression)
                     ? element
                     : parameter.Type;
             target = substitution.Apply(target, interner);
+
+            if(argument is TupleLiteralExpression tuple)
+            {
+                return LiteralBinder.SettleTupleValue(tuple, target, ctx, context);
+            }
 
             if(argument is not UnboundLambdaExpression lambda)
             {
@@ -482,7 +575,8 @@ internal static class ArgumentBinder
         {
             var parameter = effective[ValuePack.SlotOf(effective, expressions.Length, i)];
             var target = ValuePack.ElementOf(parameter) is { } element
-                && (expressions.Length != effective.Count || expressions[i] is LambdaFormExpressionNode)
+                && (expressions.Length != effective.Count || expressions[i] is LambdaFormExpressionNode
+                    || PrimaryOf(Unparenthesized(expressions[i])) is TupleLiteralExpressionPrimaryNode)
                     ? element
                     : parameter.Type;
 

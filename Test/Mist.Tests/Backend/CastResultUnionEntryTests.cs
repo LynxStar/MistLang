@@ -14,8 +14,8 @@ namespace Mist.Tests.Backend;
 public sealed class CastResultUnionEntryTests
 {
     [Theory]
-    [InlineData(3, "Union_Int32Array3_Int32Array5.FromInt32Array3(Converted())")]
-    [InlineData(5, "Union_Int32Array3_Int32Array5.FromInt32Array5(Converted())")]
+    [InlineData(3, "global::Union_Int32Array3_Int32Array5.FromInt32Array3(Converted())")]
+    [InlineData(5, "global::Union_Int32Array3_Int32Array5.FromInt32Array5(Converted())")]
     public void AConvertedArrayEntersThroughTheFactoryOfItsResultLength(int length, string expected)
     {
         var three = ArrayOf(IntegerType, 3);

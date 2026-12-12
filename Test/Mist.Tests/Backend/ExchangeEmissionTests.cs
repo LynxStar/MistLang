@@ -27,7 +27,7 @@ public sealed class ExchangeEmissionTests
     {
         var swap = new SwapExpression(HandBuiltModel.Node(), Local("a"), Local("b"), model.Type("Void"));
 
-        Assert.Equal("MistExchange.Swap(ref a, ref b)", Emit(swap));
+        Assert.Equal("global::MistExchange.Swap(ref a, ref b)", Emit(swap));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class ExchangeEmissionTests
         var slot = new IndexExpression(HandBuiltModel.Node(), items, Call("Next"), Int);
         var replace = new ReplaceExpression(HandBuiltModel.Node(), slot, HandBuiltModel.Literal(Int, 9), Int);
 
-        Assert.Equal("MistExchange.Replace<int>(9, ref items[Next()])", Emit(replace));
+        Assert.Equal("global::MistExchange.Replace<int>(9, ref items[Next()])", Emit(replace));
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public sealed class ExchangeEmissionTests
         var small = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("small", model.Type("Byte")));
         var replace = new ReplaceExpression(HandBuiltModel.Node(), small, HandBuiltModel.Literal(Int, 7), small.Type);
 
-        Assert.Equal("MistExchange.Replace<byte>(7, ref small)", Emit(replace));
+        Assert.Equal("global::MistExchange.Replace<byte>(7, ref small)", Emit(replace));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class ExchangeEmissionTests
         var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("b", optional));
         var taken = new ReplaceExpression(HandBuiltModel.Node(), source, new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional), optional, isTake: true);
 
-        Assert.Equal("MistExchange.Replace<int?>(null, ref b)", Emit(taken));
+        Assert.Equal("global::MistExchange.Replace<int?>(null, ref b)", Emit(taken));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class ExchangeEmissionTests
         var taken = new ReplaceExpression(HandBuiltModel.Node(), Local("b"), new DefaultExpression(HandBuiltModel.Node(), Int), Int, isTake: true);
         var take = new AssignmentExpression(HandBuiltModel.Node(), Local("a"), taken, Int);
 
-        Assert.Equal("a = MistExchange.Replace<int>(default(int), ref b)", Emit(take));
+        Assert.Equal("a = global::MistExchange.Replace<int>(default(int), ref b)", Emit(take));
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class ExchangeEmissionTests
         var writer = new CSharpWriter();
         BodyEmitter.EmitStatement(new ExpressionStatement(new ReplaceExpression(HandBuiltModel.Node(), Local("a"), HandBuiltModel.Literal(Int, 1), Int)), writer, new DiagnosticBag());
 
-        Assert.Equal("MistExchange.Replace<int>(1, ref a);", writer.ToString().Trim());
+        Assert.Equal("global::MistExchange.Replace<int>(1, ref a);", writer.ToString().Trim());
     }
 
     [Fact]

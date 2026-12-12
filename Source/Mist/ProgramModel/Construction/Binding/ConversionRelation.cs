@@ -411,7 +411,7 @@ internal static class ConversionRelation
     /// (<see cref="ConcreteType.ConformancesList"/>): asserting the type IS an instance of the abstract
     /// is containment, with or without a callable slot.
     /// </summary>
-    private static bool Inherits(IMistType from, IMistType to)
+    public static bool Inherits(IMistType from, IMistType to)
     {
         return Inherits(from, to, new HashSet<string>(StringComparer.Ordinal));
     }

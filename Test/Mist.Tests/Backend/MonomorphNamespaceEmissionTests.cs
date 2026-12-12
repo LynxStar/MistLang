@@ -31,8 +31,8 @@ public sealed class MonomorphNamespaceEmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
 
         var arguments = new LiftedType(built.Type("Type"), new TypePackValue([built.Type("Int32"), built.Type("String")]));
-        Assert.StartsWith("Alpha.Bundle_2<", TypeNameEmitter.Emit(new ConstructedType(alpha, [arguments])), StringComparison.Ordinal);
-        Assert.StartsWith("Beta.Bundle_2<", TypeNameEmitter.Emit(new ConstructedType(beta, [arguments])), StringComparison.Ordinal);
+        Assert.StartsWith("global::Alpha.Bundle_2<", TypeNameEmitter.Emit(new ConstructedType(alpha, [arguments])), StringComparison.Ordinal);
+        Assert.StartsWith("global::Beta.Bundle_2<", TypeNameEmitter.Emit(new ConstructedType(beta, [arguments])), StringComparison.Ordinal);
     }
 
     private static ClassType Family(string namespaceName)

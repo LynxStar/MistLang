@@ -52,7 +52,7 @@ internal static class FieldEmitter
                 && !TypeNameEmitter.IsValueKind(type)
                 && Defaultability.IsUndecided(TypeNameEmitter.Closed(type)))
             {
-                writer.WriteLine("[System.Diagnostics.CodeAnalysis.AllowNull]");
+                writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.AllowNull]");
             }
 
             writer.WriteLine($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)};");

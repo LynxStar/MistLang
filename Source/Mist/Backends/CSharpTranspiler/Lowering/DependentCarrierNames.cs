@@ -85,7 +85,7 @@ internal static class DependentCarrierNames
     {
         return kind switch
         {
-            DependentKind.Integral => "System.Int128",
+            DependentKind.Integral => "global::System.Int128",
             DependentKind.Bool => "bool",
             DependentKind.Char => "char",
             _ => null,

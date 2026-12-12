@@ -35,7 +35,7 @@ public sealed class AsyncMethodGroupTests
         Assert.Contains(instance
             ? "__receiver.Read(__arg0).GetAwaiter().GetResult()"
             : "Reader.Read(__arg0).GetAwaiter().GetResult()", actual, StringComparison.Ordinal);
-        Assert.Contains("System.Func<int, int>", actual, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<int, int>", actual, StringComparison.Ordinal);
         Assert.DoesNotContain("await ", actual, StringComparison.Ordinal);
         Assert.DoesNotContain("Task.Run", actual, StringComparison.Ordinal);
     }
@@ -50,7 +50,7 @@ public sealed class AsyncMethodGroupTests
 
         using var promotion = AsyncPromotion.Enter(model.Model);
 
-        Assert.Equal("((System.Action)(() => Reader.Log().GetAwaiter().GetResult()))", Emit(reference));
+        Assert.Equal("((global::System.Action)(() => Reader.Log().GetAwaiter().GetResult()))", Emit(reference));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class AsyncMethodGroupTests
 
         using var promotion = AsyncPromotion.Enter(model.Model);
 
-        Assert.Equal("((System.Func<int, int>)((__arg0) => Reader.Read<int>(__arg0).GetAwaiter().GetResult()))", Emit(reference));
+        Assert.Equal("((global::System.Func<int, int>)((__arg0) => Reader.Read<int>(__arg0).GetAwaiter().GetResult()))", Emit(reference));
     }
 
     [Fact]
@@ -112,9 +112,9 @@ public sealed class AsyncMethodGroupTests
         using var promotion = AsyncPromotion.Enter(model.Model);
         var actual = Emit(reference);
 
-        Assert.Contains(instance ? "__receiver.Read().GetAwaiter().GetResult()" : "Probe.Reader<int>.Read().GetAwaiter().GetResult()", actual, StringComparison.Ordinal);
-        Assert.Contains("System.Func<int>", actual, StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Func<T>", actual, StringComparison.Ordinal);
+        Assert.Contains(instance ? "__receiver.Read().GetAwaiter().GetResult()" : "global::Probe.Reader<int>.Read().GetAwaiter().GetResult()", actual, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<int>", actual, StringComparison.Ordinal);
+        Assert.DoesNotContain("global::System.Func<T>", actual, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -136,7 +136,7 @@ public sealed class AsyncMethodGroupTests
         using var promotion = AsyncPromotion.Enter(model.Model);
         var actual = Emit(reference);
 
-        Assert.Contains(generic ? "System.Func<Probe.Reader<T>, System.Func<int>>" : "System.Func<Reader, System.Func<int>>", actual, StringComparison.Ordinal);
+        Assert.Contains(generic ? "global::System.Func<global::Probe.Reader<T>, global::System.Func<int>>" : "global::System.Func<Reader, global::System.Func<int>>", actual, StringComparison.Ordinal);
         Assert.EndsWith(")(this)", actual, StringComparison.Ordinal);
         Assert.Contains("__receiver => () => __receiver.Read().GetAwaiter().GetResult()", actual, StringComparison.Ordinal);
         Assert.DoesNotContain("=> this.", actual, StringComparison.Ordinal);
@@ -156,7 +156,7 @@ public sealed class AsyncMethodGroupTests
 
         using var promotion = AsyncPromotion.Enter(model.Model);
 
-        Assert.Equal("((System.Func<Reader, System.Func<int>>)(__receiver => () => __receiver.Read().GetAwaiter().GetResult()))(Reader.Next())", Emit(reference));
+        Assert.Equal("((global::System.Func<Reader, global::System.Func<int>>)(__receiver => () => __receiver.Read().GetAwaiter().GetResult()))(Reader.Next())", Emit(reference));
     }
 
     [Theory]

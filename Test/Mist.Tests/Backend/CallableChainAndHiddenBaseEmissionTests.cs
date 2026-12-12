@@ -42,7 +42,7 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
         var writer = new CSharpWriter();
         ConstructorEmitter.Emit(source, derived, writer, new DiagnosticBag());
 
-        Assert.Contains($": {kind.ToString().ToLowerInvariant()}(((System.Func<int, bool>)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($": {kind.ToString().ToLowerInvariant()}(((global::System.Func<int, bool>)", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
         StructInitEmitter.EmitChainCall(source, owner, new Dictionary<StructType, string> { [owner] = "__Value_ctor" },
             writer, new DiagnosticBag());
 
-        Assert.Contains("__Value_ctor(((System.Func<int, bool>)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("__Value_ctor(((global::System.Func<int, bool>)", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -99,8 +99,8 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
 
     [Theory]
     [InlineData(ConstructorChainKind.Base, 2, ": base((4, true))")]
-    [InlineData(ConstructorChainKind.This, 1, ": this(System.ValueTuple.Create(4))")]
-    [InlineData(ConstructorChainKind.Base, 0, ": base(default(System.ValueTuple))")]
+    [InlineData(ConstructorChainKind.This, 1, ": this(global::System.ValueTuple.Create(4))")]
+    [InlineData(ConstructorChainKind.Base, 0, ": base(default(global::System.ValueTuple))")]
     public void AClassChainIntoAValuePack_PacksTheFlatArgumentsAsANewWould(ConstructorChainKind kind, int width, string expected)
     {
         var elements = new IMistType[] { model.Type("Int32"), model.Type("Boolean") }.Take(width).ToList();
@@ -143,8 +143,8 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [Lambda(function)], model.Type("Int32"), selected, [function]);
 
         Assert.Contains(conditional
-            ? "((Base)value)?.N(((System.Func<int, bool>)"
-            : "((Base)value).N(((System.Func<int, bool>)",
+            ? "((Base)value)?.N(((global::System.Func<int, bool>)"
+            : "((Base)value).N(((global::System.Func<int, bool>)",
             BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
     }
 
@@ -181,7 +181,7 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
         var derived = HandBuiltModel.Class("Derived", constructed);
         _ = AddMethod(derived, Nominal());
 
-        Assert.Equal("Probe.Base<int>", TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(derived, selected)!));
+        Assert.Equal("global::Probe.Base<int>", TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(derived, selected)!));
     }
 
     [Fact]

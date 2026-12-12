@@ -132,7 +132,7 @@ public sealed class AsyncSlotMemberTests
         var code = writer.ToString().Trim();
         if(structure && writes)
         {
-            var interfaceName = native ? "System.IComparable<int>" : "ICounter";
+            var interfaceName = native ? "global::System.IComparable<int>" : "ICounter";
             Assert.Equal($$"""
                 int {{interfaceName}}.{{name}}(int __slotCell)
                 {

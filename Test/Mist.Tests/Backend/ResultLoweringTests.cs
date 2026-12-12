@@ -86,7 +86,7 @@ public sealed class ResultLoweringTests
         BodyEmitter.EmitBlock(Block(new ExpressionStatement(identity)), writer, new DiagnosticBag());
         var text = writer.ToString();
         Assert.Equal(1, text.Split("Plain(").Length - 1);
-        Assert.Contains("_ = Standard.Void.Instance;", text);
+        Assert.Contains("_ = global::Standard.Void.Instance;", text);
     }
 
     private static InvocationExpression Call(string name, ProgramModel.Contracts.Types.IMistType type)

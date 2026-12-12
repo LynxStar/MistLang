@@ -138,7 +138,7 @@ internal static partial class BodyEmitter
             var payload = StoredLocations.Of(left, operand.Type, coalesce.Type) ?? left;
             if(field is not null)
             {
-                var receiver = HoldsValuePayload(operand) ? $"MistOwnership.PresentPayload(ref {left})[0]" : left;
+                var receiver = HoldsValuePayload(operand) ? $"global::MistOwnership.PresentPayload(ref {left})[0]" : left;
                 payload = $"{receiver}.{IdentifierSpelling.Of(field.MemberName)}";
             }
 

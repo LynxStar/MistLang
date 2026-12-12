@@ -1611,15 +1611,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef:
-                writer.Append(LocalNames.Of(localRef.Local));
-
-                if(localRef.IsNarrowed
-                    && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
-                    && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(localRef.Type)))
-                {
-                    writer.Append(".Value");
-                }
-
+                EmitLocalRead(localRef, writer);
                 break;
 
             case ThisExpression:

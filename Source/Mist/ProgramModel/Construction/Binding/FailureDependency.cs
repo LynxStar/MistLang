@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,6 +16,8 @@ internal static class FailureDependency
         var pending = value switch
         {
             ErrorExpression error => !error.IsReported,
+            InvocationExpression call => HasAbstractDispatch(call.Method),
+            FunctionReferenceExpression reference => HasAbstractDispatch(reference.Method),
             BinaryExpression binary => binary.Type is ErrorType,
             UnaryExpression unary => unary.Type is ErrorType,
             MemberAccessExpression access =>
@@ -24,6 +27,11 @@ internal static class FailureDependency
         };
 
         return pending || Inputs(value).Any(NeedsAnalysis);
+    }
+
+    private static bool HasAbstractDispatch(Method? method)
+    {
+        return method is { Modifiers.IsStatic: false } && (method.SourceDeclaration ?? method).DeclaringType is AbstractType;
     }
 
     public static IEnumerable<Expression> Inputs(Expression value)

@@ -354,7 +354,8 @@ public sealed class ResourceTransferEmissionTests
         var array = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Int32, [f.Call(f.Risky)], arrayType);
         var pair = new Method("Pair", f.Void,
             [new Parameter("t", f.Token), new Parameter("items", arrayType)],
-            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
 
         Assert.Equal(
             """

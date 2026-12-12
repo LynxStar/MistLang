@@ -335,7 +335,7 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        if(RefinementClosings.Refuse(type, null, node, context.Diagnostics))
+        if(RefinementClosings.RefuseCreation(type, node, context.Diagnostics))
         {
             return new ErrorExpression(node);
         }
@@ -368,7 +368,7 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        if(RefinementClosings.Refuse(target, null, node, context.Diagnostics))
+        if(RefinementClosings.RefuseCreation(target, node, context.Diagnostics))
         {
             return new ErrorExpression(node);
         }

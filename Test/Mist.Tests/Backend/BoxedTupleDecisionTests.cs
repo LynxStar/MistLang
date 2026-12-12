@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -47,6 +48,35 @@ public sealed class BoxedTupleDecisionTests
         using var bases = SlotBases.Enter([], []);
 
         Assert.False(BoxedTuples.Holds(new TupleType([unknownTag, slots.Int])));
+    }
+
+    [Fact]
+    public void AForeachBindingCopiesOnlyWhenItBindsABoxedStructOrATupleHoldingOne()
+    {
+        var pair = new TupleType([unknownTag, slots.Int]);
+        var nested = new TupleType([slots.Int, pair]);
+        var literal = slots.Closed(tag, slots.Literal(4));
+        using var bases = SlotBases.Enter([tag, ring], []);
+
+        Assert.True(BoxedTuples.CopiesBinding(new LocalVariable("tag", unknownTag)));
+        Assert.True(BoxedTuples.CopiesBinding(new LocalVariable("pair", pair)));
+        Assert.True(BoxedTuples.CopiesBinding(new LocalVariable("nested", nested)));
+        Assert.False(BoxedTuples.CopiesBinding(new LocalVariable("tag", literal)));
+        Assert.False(BoxedTuples.CopiesBinding(new LocalVariable("ring", unknownRing)));
+        Assert.False(BoxedTuples.CopiesBinding(new LocalVariable("pair", new TupleType([unknownRing, slots.Int]))));
+        Assert.False(BoxedTuples.CopiesBinding(new LocalVariable("_", unknownTag) { IsDiscard = true }));
+        Assert.False(BoxedTuples.CopiesBinding(new LocalVariable("_", pair) { IsDiscard = true }));
+    }
+
+    [Fact]
+    public void AForeachCopyPreservesDefaultSlotsInStructAndNestedTupleBindings()
+    {
+        var pair = new TupleType([unknownTag, slots.Int]);
+        var nested = new TupleType([pair, unknownTag]);
+        using var bases = SlotBases.Enter([tag], []);
+
+        Assert.Equal("(t?.ǀCopy)!", BoxedTuples.Copy(unknownTag, "t", null, preserveDefault: true));
+        Assert.Equal("(((n.Item1.Item1?.ǀCopy)!, n.Item1.Item2), (n.Item2?.ǀCopy)!)", BoxedTuples.Copy(nested, "n", null, preserveDefault: true));
     }
 
     [Fact]

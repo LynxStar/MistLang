@@ -62,6 +62,33 @@ public sealed class ReadonlyLocalImplicitCallTests
     }
 
     [Theory]
+    [InlineData("Count", false)]
+    [InlineData("Count", true)]
+    [InlineData("Length", false)]
+    [InlineData("Length", true)]
+    public void ListPatternChecksTheBoundLengthGetter(string selected, bool isReadonly)
+    {
+        var root = Ref(new LocalVariable("s", f.Int32) { IsReadonly = true });
+        var receiver = Access(root, Hold(f.Int32, "Box", f.Counter));
+        var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
+        var length = new Property("Length", f.Int32, default) { Getter = new PropertyAccessor() };
+        f.Counter.PropertiesList.AddRange([count, length]);
+        var getter = selected == "Count" ? count : length;
+        var list = new ListPattern(receiver.Node, [], f.Counter) { Count = getter };
+
+        var refusal = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => true, property => property == getter && isReadonly, _ => true);
+
+        if(isReadonly)
+        {
+            Assert.Null(refusal);
+        }
+        else
+        {
+            AssertCall(refusal, selected, "'s.Box', reached through readonly local variable 's'");
+        }
+    }
+
+    [Theory]
     [InlineData("bare slice", false, false)]
     [InlineData("position discard", true, false)]
     [InlineData("slice discard", true, false)]

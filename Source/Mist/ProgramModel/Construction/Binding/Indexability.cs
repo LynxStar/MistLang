@@ -54,8 +54,7 @@ internal static class Indexability
         foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
         {
             if(indexer is not { Modifiers.IsStatic: false, Getter: { } getter, ParametersList: [var parameter] }
-                || (indexer.DeclaringType is { } declaring && !MemberAccess.Admits(owner, assembly,
-                    getter.Accessibility == Accessibility.Public ? indexer.Modifiers.Accessibility : getter.Accessibility, declaring)))
+                || !GetterIsAccessible(getter, indexer.Modifiers.Accessibility, indexer.DeclaringType, owner, assembly))
             {
                 continue;
             }
@@ -74,6 +73,13 @@ internal static class Indexability
         }
 
         return intPosition;
+    }
+
+    private static bool GetterIsAccessible(
+        PropertyAccessor getter, Accessibility memberAccess, MistType? declaring, MistType? owner, MistAssembly? assembly)
+    {
+        return declaring is null || MemberAccess.Admits(owner, assembly,
+            getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring);
     }
 
     private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
@@ -230,17 +236,20 @@ internal static class Indexability
         return paths.Count == 0 ? null : paths;
     }
 
-    public static PropertyResult? Count(IMistType receiverType)
+    public static PropertyResult? Count(IMistType receiverType, Scope? scope = null)
     {
         if(Declaring(receiverType) is not { } declaring)
         {
             return null;
         }
 
+        var (owner, assembly) = scope is null ? default : AccessSite(scope);
         foreach(var name in CountNames)
         {
-            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)) is PropertyResult { Property: { Getter: not null } property } result
-                && IsInt(property.Type))
+            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))
+                    is PropertyResult { Property: { Getter: { } getter } property } result
+                && IsInt(property.Type)
+                && (scope is null || GetterIsAccessible(getter, property.Modifiers.Accessibility, result.DeclaringType as MistType, owner, assembly)))
             {
                 return result;
             }

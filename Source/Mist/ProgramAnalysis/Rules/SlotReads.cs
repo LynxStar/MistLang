@@ -285,7 +285,7 @@ internal static class SlotReads
         return IntegralTypes.Range(type) is { } range ? values.And(FactState.AdmittedValues(new IntegralSet([range]))) : values;
     }
 
-    public static FactState Created(FactState state, Expression expression, Term term)
+    public static FactState Created(FactState state, Expression expression, Term term, FactReading reading)
     {
         if(term is not { Constant.IsZero: true, Variables: [var made] } || !term.Multipliers[0].IsOne)
         {
@@ -310,11 +310,11 @@ internal static class SlotReads
             return state.Results.GetValueOrDefault(cast) is { Constant.IsZero: true, Variables: [var operand] } read && read.Multipliers[0].IsOne ? Carry(state, operand, made) : state;
         }
 
-        state = Reached(state, expression, made);
+        state = Reached(state, expression, made, reading);
 
         var owned = SlotCapture.Of(expression).Concat(expression is InvocationExpression { Receiver: MemberAccessExpression receiver } ? receiver.Captures : []).ToList();
 
-        if(owned.Count == 0 || Receiving(expression.Type) is not ConstructedType { Definition: IHasTypeParameters declared } closing || closing.Definition is not (ClassType or StructType))
+        if(owned.Count == 0 || Receiving(expression.Type) is not ConstructedType { Definition: IHasTypeParameters declared } closing || closing.Definition is not (ClassType or StructType or AbstractType))
         {
             return state;
         }
@@ -324,17 +324,17 @@ internal static class SlotReads
             if(closing.TypeArguments[parameter.Ordinal] is CapturedValue captured && owned.Exists(capture => ReferenceEquals(capture, captured.Capture))
                 && state.Bindings.Get(captured.Capture) is { } value)
             {
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, parameter), value) };
+                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
             }
         }
 
         return state;
     }
 
-    private static FactState Reached(FactState state, Expression expression, Value made)
+    private static FactState Reached(FactState state, Expression expression, Value made, FactReading reading)
     {
-        if(Receiving(expression.Type) is not ConstructedType { Definition: ClassType or StructType, Definition: IHasTypeParameters closing }
-            || OwnSlots.Reached(expression) is not var (_, declared) || Receiving(declared) is not ConstructedType { Definition: var written } || !ReferenceEquals(written, closing))
+        if(Receiving(expression.Type) is not ConstructedType { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters closing }
+            || OwnSlots.Reached(expression) is not var (_, declared, _) || Receiving(declared) is not ConstructedType { Definition: var written } || !ReferenceEquals(written, closing))
         {
             return state;
         }
@@ -342,10 +342,10 @@ internal static class SlotReads
         foreach(var parameter in closing.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
         {
             if(OwnSlots.Slot(expression, parameter.Ordinal) is var (receiver, own)
-                && state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [var owner] } read && read.Multipliers[0].IsOne
-                && state.Bindings.Get(new MemberHolder(owner, Member(Read(receiver, own)) ?? own)) is { } value)
+                && state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne
+                && reading.Own(ref state, receiver, own) is { Constant.IsZero: true, Variables: [var value] } slot && slot.Multipliers[0].IsOne)
             {
-                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, parameter), value) };
+                state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
             }
         }
 

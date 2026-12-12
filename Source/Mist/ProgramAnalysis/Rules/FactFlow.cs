@@ -103,7 +103,8 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 }
 
                 var term = reading.Read(ref state, expression);
-                return SlotReads.Created(state, expression, term) with { Results = state.Results.SetItem(expression, term) };
+                var created = SlotReads.Created(state, expression, term, reading);
+                return created with { Results = created.Results.SetItem(expression, term) };
 
             default:
                 return state;

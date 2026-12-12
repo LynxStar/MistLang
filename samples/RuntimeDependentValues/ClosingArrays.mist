@@ -1,0 +1,127 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class GridArrayHolder<N:int> where N >= 0
+{
+    public GridCell<N>[] Cells = new GridCell<N>[1];
+    public GridRing<N>[] Rings = [new GridRing<N>()];
+    public GridSized<N>[] Sizes = [new GridFixed<N>()];
+}
+
+public class GridArrayBox<N:int> where N >= 0
+{
+    public void Arrays(string source)
+    {
+        var cells = new GridCell<N>[1];
+        cells[0].count = 4;
+        var rings = new Array<GridRing<N>, 1>(i => new GridRing<N> { count = 5 });
+        var sizes = new Array<GridSized<N>, 1>(i => new GridFixed<N> { Tag = 6 });
+        GridArrays.Read<N>($"{source} array elements", cells, rings, sizes);
+        GridArrays.Read<N>($"{source} array factory", GridCells.Many<N>(), GridRings.Many<N>(), GridSizedValues.Many<N>());
+        Console.WriteLine($"{source} explicit array arguments: {GridCells.FirstOf<N>(cells).count}, {GridRings.FirstOf<N>(rings).count}, {GridSizedValues.FirstOf<N>(sizes).ReadTag()}");
+        Console.WriteLine($"{source} inferred array arguments: {GridCells.FirstOf(cells).count}, {GridRings.FirstOf(rings).count}, {GridSizedValues.FirstOf(sizes).ReadTag()}");
+        GridCells.Poke<N>(cells);
+        GridRings.Poke<N>(rings);
+        GridArrays.ReadCounts<N>(source, cells, rings);
+        var holder = new GridArrayHolder<N>();
+        GridArrays.Read<N>($"{source} initialized array fields", holder.Cells, holder.Rings, holder.Sizes);
+    }
+}
+
+public class GridArrays
+{
+    public static void Read<N:int>(string source, GridCell<N>[] cells, GridRing<N>[] rings, GridSized<N>[] sizes) where N >= 0
+    {
+        if (cells.Length > 0 && rings.Length > 0 && sizes.Length > 0
+            && rings[0] is GridRing<N> ring && sizes[0] is GridSized<N> sized)
+        {
+            Console.WriteLine($"{source}: {cells[0].Size()}, {ring.Size()}, {sized.Size()}");
+        }
+    }
+
+    public static void ReadCounts<N:int>(string source, GridCell<N>[] cells, GridRing<N>[] rings) where N >= 0
+    {
+        if (cells.Length > 0 && rings.Length > 0 && rings[0] is GridRing<N> ring)
+        {
+            Console.WriteLine($"{source} array writes: {cells[0].count}, {ring.count}");
+        }
+    }
+
+    public static void Literals()
+    {
+        var cells = new GridCell<15>[1];
+        cells[0].count = 4;
+        var rings = new Array<GridRing<15>, 1>(i => new GridRing<15> { count = 5 });
+        var sizes = new Array<GridSized<15>, 1>(i => new GridFixed<15> { Tag = 6 });
+        Read<15>("literal array elements", cells, rings, sizes);
+        Read<15>("literal array factory", GridCells.Many<15>(), GridRings.Many<15>(), GridSizedValues.Many<15>());
+        Console.WriteLine($"literal explicit array arguments: {GridCells.FirstOf<15>(cells).count}, {GridRings.FirstOf<15>(rings).count}, {GridSizedValues.FirstOf<15>(sizes).ReadTag()}");
+        Console.WriteLine($"literal inferred array arguments: {GridCells.FirstOf(cells).count}, {GridRings.FirstOf(rings).count}, {GridSizedValues.FirstOf(sizes).ReadTag()}");
+        GridCells.Poke<15>(cells);
+        GridRings.Poke<15>(rings);
+        ReadCounts<15>("literal", cells, rings);
+        var holder = new GridArrayHolder<15>();
+        Read<15>("literal initialized array fields", holder.Cells, holder.Rings, holder.Sizes);
+    }
+
+    public static void Captures(Range x)
+    {
+        var cells = new GridCell<x>[1];
+        var rings = new Array<GridRing<x>, 1>(i => new GridRing<x>());
+        var sizes = new Array<GridSized<x>, 1>(i => new GridFixed<x>());
+        if (rings[0] is GridRing<x> ring && sizes[0] is GridSized<x> sized)
+        {
+            Console.WriteLine($"captured array elements: {cells[0].Size()}, {ring.Size()}, {sized.Size()}");
+        }
+
+        var madeCells = GridCells.Many<x>();
+        var madeRings = GridRings.Many<x>();
+        var madeSizes = GridSizedValues.Many<x>();
+        if (madeCells.Length > 0 && madeRings.Length > 0 && madeSizes.Length > 0
+            && madeRings[0] is GridRing<x> madeRing && madeSizes[0] is GridSized<x> madeSize)
+        {
+            Console.WriteLine($"captured array factory: {madeCells[0].Size()}, {madeRing.Size()}, {madeSize.Size()}");
+        }
+
+        GridCell<Range>[] refinedCells = cells;
+        GridRing<Range>[] refinedRings = rings;
+        GridSized<Range>[] refinedSizes = sizes;
+        if (refinedRings[0] is GridRing<Range> rr && refinedSizes[0] is GridSized<Range> rs)
+        {
+            Console.WriteLine($"arrays at equal refinements: {refinedCells[0].Size()}, {rr.Size()}, {rs.Size()}");
+        }
+
+        var holder = new GridArrayHolder<x>();
+        var fieldCells = holder.Cells;
+        var fieldRings = holder.Rings;
+        var fieldSizes = holder.Sizes;
+        if (fieldCells.Length > 0 && fieldRings.Length > 0 && fieldSizes.Length > 0
+            && fieldRings[0] is GridRing<x> hr && fieldSizes[0] is GridSized<x> hs)
+        {
+            Console.WriteLine($"captured initialized array fields: {fieldCells[0].Size()}, {hr.Size()}, {hs.Size()}");
+        }
+    }
+
+    public static void Refinements(Range x)
+    {
+        var cells = new Array<GridCell<Range>, 1>(i => new GridCell<x>());
+        var rings = new Array<GridRing<Range>, 1>(i => new GridRing<x>());
+        var sizes = new Array<GridSized<Range>, 1>(i => new GridFixed<x>());
+        if (rings[0] is GridRing<Range> ring && sizes[0] is GridSized<Range> sized)
+        {
+            Console.WriteLine($"refined array elements: {cells[0].Size()}, {ring.Size()}, {sized.Size()}");
+        }
+
+        GridArrayHolder<Range> holder = new GridArrayHolder<x>();
+        var fieldCells = holder.Cells;
+        var fieldRings = holder.Rings;
+        var fieldSizes = holder.Sizes;
+        if (fieldCells.Length > 0 && fieldRings.Length > 0 && fieldSizes.Length > 0
+            && fieldRings[0] is GridRing<Range> hr && fieldSizes[0] is GridSized<Range> hs)
+        {
+            Console.WriteLine($"refined initialized array fields: {fieldCells[0].Size()}, {hr.Size()}, {hs.Size()}");
+        }
+    }
+}

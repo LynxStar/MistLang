@@ -109,6 +109,7 @@ internal sealed partial class FactFlow
             Equals(left.IndexValue, right.IndexValue) ? left.IndexValue : null,
             left.Real is { } mine && right.Real is { } theirs && mine.Kind == theirs.Kind ? mine.Or(theirs) : null)
         {
+            IsAbsent = left.IsAbsent && right.IsAbsent,
             Matches = left.Matches.Intersect(right.Matches),
             StampedRefinements = left.StampedRefinements.Intersect(right.StampedRefinements),
         };

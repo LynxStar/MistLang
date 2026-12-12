@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -62,18 +63,61 @@ internal sealed partial class FactFlow
             }
         }
 
-        ILookup<Value, MemberHolder>? leftSlots = null;
-        ILookup<Value, MemberHolder>? rightSlots = null;
-        var slotPairs = new Dictionary<(Value Before, Value After), Value>();
-        foreach(var ((before, after), value) in pairs.ToArray())
+        var leftMembers = SlotPaths(left.Bindings);
+        var rightMembers = SlotPaths(right.Bindings);
+        var pending = new Queue<(Value? Before, Value? After, Value Joined, ImmutableHashSet<Value> Ancestors)>();
+        foreach(var ((before, after), value) in pairs)
         {
-            leftSlots ??= SlotHolders(left);
-            rightSlots ??= SlotHolders(right);
-            foreach(var member in leftSlots[before].Concat(rightSlots[after]).Select(slot => slot.Member).Distinct())
+            pending.Enqueue((before, after, value, ImmutableHashSet<Value>.Empty));
+        }
+
+        foreach(var holder in left.Bindings.Order.Concat(right.Bindings.Order))
+        {
+            if(joined.Bindings.Get(holder) is not null || holders.Unseen.Contains(holder) || !IsStableMember(holder))
+            {
+                continue;
+            }
+
+            var before = left.Bindings.Get(holder);
+            var after = right.Bindings.Get(holder);
+            if((before ?? after) is { } observed && (before is not null ? leftMembers : rightMembers)[observed].Any())
+            {
+                var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
+                joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
+                pending.Enqueue((before, after, carried, ImmutableHashSet<Value>.Empty));
+            }
+        }
+
+        var slotPairs = new Dictionary<(Value Before, Value After), Value>();
+        var expanded = new HashSet<Value>();
+        while(pending.TryDequeue(out var path))
+        {
+            var (before, after, value, ancestors) = path;
+            if(before is not null && after is not null)
+            {
+                if(!expanded.Add(value))
+                {
+                    continue;
+                }
+            }
+            else if((before ?? after) is { } oneSided)
+            {
+                if(ancestors.Contains(oneSided))
+                {
+                    continue;
+                }
+
+                ancestors = ancestors.Add(oneSided);
+            }
+
+            var firstMembers = before is null ? Enumerable.Empty<MemberHolder>() : leftMembers[before];
+            var secondMembers = after is null ? Enumerable.Empty<MemberHolder>() : rightMembers[after];
+            foreach(var member in firstMembers.Concat(secondMembers).Select(holder => holder.Member).Distinct())
             {
                 var holder = new MemberHolder(value, member);
-                var first = left.Bindings.Get(new MemberHolder(before, member));
-                var second = right.Bindings.Get(new MemberHolder(after, member));
+                var first = before is null ? null : left.Bindings.Get(new MemberHolder(before, member));
+                var second = after is null ? null : right.Bindings.Get(new MemberHolder(after, member));
+                var slot = IsSlotHolder(holder);
                 if(first is not null && second is not null)
                 {
                     if(joined.Bindings.Get(holder) is null)
@@ -81,14 +125,28 @@ internal sealed partial class FactFlow
                         bind(holder, first, second);
                     }
 
-                    _ = slotPairs.TryAdd((first, second), joined.Bindings.Values[holder]);
+                    if(slot)
+                    {
+                        _ = slotPairs.TryAdd((first, second), joined.Bindings.Values[holder]);
+                    }
+                    else
+                    {
+                        pending.Enqueue((first, second, joined.Bindings.Values[holder], ancestors));
+                    }
                 }
                 else if((first ?? second) is { } observed)
                 {
-                    // An unread slot has no predecessor value to link on that path.
-                    var slot = new Value(observed.Type, observed.DisplayName, observed.Node) { HasUnreadSlotAlternative = true };
-                    joined = joined with { Bindings = joined.Bindings.Set(holder, slot) };
-                    (first is not null ? mine : theirs).Add(new Fact(new Term(slot).Subtract(new Term(observed)), Relation.Equal));
+                    var carried = new Value(observed.Type, observed.DisplayName, observed.Node) { HasUnreadSlotAlternative = slot };
+                    joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
+                    if(slot)
+                    {
+                        // An unread slot has no predecessor value to link on that path.
+                        (first is not null ? mine : theirs).Add(new Fact(new Term(carried).Subtract(new Term(observed)), Relation.Equal));
+                    }
+                    else
+                    {
+                        pending.Enqueue((first, second, carried, ancestors));
+                    }
                 }
             }
         }
@@ -106,9 +164,37 @@ internal sealed partial class FactFlow
         return holder is MemberHolder { Member: TypeParameter or AbstractSlot };
     }
 
-    private static ILookup<Value, MemberHolder> SlotHolders(FactState state)
+    private static ILookup<Value, MemberHolder> SlotPaths(Bindings bindings)
     {
-        return state.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().ToLookup(holder => holder.Receiver);
+        var members = bindings.Order.OfType<MemberHolder>().ToList();
+        var paths = members.Where(IsSlotHolder).ToHashSet();
+        if(paths.Count != 0)
+        {
+            var parents = members.Where(holder => IsStableMember(holder.Member)).ToLookup(holder => bindings.Values[holder]);
+            var pending = new Queue<Value>(paths.Select(holder => holder.Receiver));
+            while(pending.TryDequeue(out var owner))
+            {
+                foreach(var parent in parents[owner])
+                {
+                    if(paths.Add(parent))
+                    {
+                        pending.Enqueue(parent.Receiver);
+                    }
+                }
+            }
+        }
+
+        return members.Where(paths.Contains).ToLookup(holder => holder.Receiver);
+    }
+
+    private static bool IsStableMember(object member)
+    {
+        return member switch
+        {
+            Field field => field.Modifiers.IsReadonly,
+            Property property => StableMembers.IsStable(new PropertyResult(property, property.DeclaringType!, [])),
+            _ => false,
+        };
     }
 
     private static Bag KeepSlotEqualities(Bag joined, Bag left, Bag right, Dictionary<(Value Before, Value After), Value> slots)

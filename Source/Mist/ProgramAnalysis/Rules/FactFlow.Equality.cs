@@ -60,16 +60,16 @@ internal sealed partial class FactFlow
 
         foreach(var holder in left.Bindings.Order)
         {
-            if(!IsSlotHolder(holder) && !sameBinding(holder, holder))
+            if(holder is not MemberHolder && !sameBinding(holder, holder))
             {
                 return false;
             }
         }
 
-        foreach(var slot in left.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>())
+        foreach(var member in left.Bindings.Order.OfType<MemberHolder>())
         {
-            var owner = forward.GetValueOrDefault(slot.Receiver) ?? slot.Receiver;
-            if(!pair(slot.Receiver, owner) || !sameBinding(slot, slot with { Receiver = owner }))
+            var owner = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
+            if(!pair(member.Receiver, owner) || !sameBinding(member, member with { Receiver = owner }))
             {
                 return false;
             }

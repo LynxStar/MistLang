@@ -110,20 +110,51 @@ public sealed class UnknownMemberResultFlowTests
     public void ASelectedBranchKeepsTheSlotItAloneObserves(string shape, bool selectObserved)
     {
         var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
-        var other = new LocalVariable("other", receiver.Type);
+        CheckSelectedBranch(() => HandBuiltRefinements.Read(receiver), declaring, shape, selectObserved);
+    }
+
+    [Theory]
+    [InlineData("abstract closing", true, false)]
+    [InlineData("abstract closing", false, false)]
+    [InlineData("closing", true, false)]
+    [InlineData("closing", false, false)]
+    [InlineData("abstract closing", true, true)]
+    [InlineData("closing", true, true)]
+    public void ASelectedBranchKeepsTheSlotOfAReadonlyReceiverItAloneObserves(string shape, bool selectObserved, bool nested)
+    {
+        var positive = slots.Refinements.Refine(slots.Int, ComparisonKind.GreaterThan, 0L, "PositiveInt");
+        var receiver = Receiver(viaAbstract: true, inherited: false, new RefinementArgument(slots.Int, positive, slots.ZeroOrPositive));
+        var holder = HandBuiltModel.Class("Holder");
+        var source = new Field("Source", receiver.Receiver.Type, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = holder };
+        var container = HandBuiltModel.Class("Container");
+        var field = new Field("Holder", holder, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = container };
+        var root = nested ? new LocalVariable("container", container) : new LocalVariable("holder", holder);
+        Expression readReceiver()
+        {
+            var owner = HandBuiltRefinements.Read(root);
+            return ReadField(nested ? ReadField(owner, field) : owner, source);
+        }
+
+        CheckSelectedBranch(readReceiver, receiver.Declaring, shape, selectObserved);
+    }
+
+    private void CheckSelectedBranch(Func<Expression> receiver, MemberType declaring, string shape, bool selectObserved)
+    {
+        var other = new LocalVariable("other", slots.Closed(declaring, UnknownType.Instance));
         var choose = new LocalVariable("choose", slots.Refinements.Bool);
         var capture = CaptureSlot(other);
         var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
         var declaration = new LocalDeclarationStatement(local, null) { Captures = [capture] };
-        var unequal = slots.Refinements.Binary(SlotOf(receiver), BinaryOperatorKind.NotEqual, SlotOf(other));
+        var unequal = slots.Refinements.Binary(SlotOf(receiver(), declaring.TypeParametersList[0]), BinaryOperatorKind.NotEqual, SlotOf(other));
         var leave = HandBuiltRefinements.If(unequal, new ReturnStatement(null, null));
         var branch = new IfStatement(HandBuiltRefinements.Read(choose),
-            HandBuiltModel.Block(leave, Store(local, Result(receiver, declaring, shape))),
+            HandBuiltModel.Block(leave, Store(local, Result(receiver(), declaring, shape))),
             HandBuiltModel.Block(Store(local, Result(other, declaring, shape))));
 
         var selected = HandBuiltRefinements.Read(choose);
         var condition = selectObserved ? selected : (Expression)slots.Refinements.Not(selected);
-        var check = HandBuiltRefinements.If(condition, Guard(receiver, Pair(local, shape)));
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, SlotOf(receiver(), declaring.TypeParametersList[0]));
+        var check = HandBuiltRefinements.If(condition, HandBuiltRefinements.If(equal, Pair(local, shape)));
 
         AssertReceiverEquality(Analyze(declaration, branch, check), !selectObserved);
     }
@@ -174,6 +205,50 @@ public sealed class UnknownMemberResultFlowTests
         var found = Analyze(declaration, loop, Guard(receiver, Pair(local, shape)));
 
         AssertReceiverEquality(found, action == "replace");
+    }
+
+    [Theory]
+    [InlineData("abstract closing", true)]
+    [InlineData("abstract closing", false)]
+    [InlineData("closing", true)]
+    [InlineData("closing", false)]
+    public void ALoopKeepsTheReadonlyReceiverEqualityOnlyWhenEveryIterationProvesIt(string shape, bool reestablish)
+    {
+        var positive = slots.Refinements.Refine(slots.Int, ComparisonKind.GreaterThan, 0L, "PositiveInt");
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false, new RefinementArgument(slots.Int, positive, slots.ZeroOrPositive));
+        var holder = HandBuiltModel.Class("Holder");
+        var source = new Field("Source", receiver.Type, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = holder };
+        var current = new LocalVariable("holder", holder);
+        var replacement = new LocalVariable("replacement", holder);
+        var other = new LocalVariable("other", receiver.Type);
+        var slot = declaring.TypeParametersList[0];
+        var capture = CaptureSlot(other);
+        var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
+        var index = new LocalVariable("i", slots.Int);
+        var condition = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.LessThan, slots.Refinements.Literal(2));
+        var next = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.Add, slots.Refinements.Literal(1), slots.Int);
+        var step = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(index), next);
+
+        Expression sourceOf(LocalVariable owner)
+        {
+            return ReadField(HandBuiltRefinements.Read(owner), source);
+        }
+
+        Statement leaveUnlessEqual(LocalVariable owner)
+        {
+            var unequal = slots.Refinements.Binary(SlotOf(sourceOf(owner), slot), BinaryOperatorKind.NotEqual, SlotOf(other));
+            return HandBuiltRefinements.If(unequal, new ReturnStatement(null, null));
+        }
+
+        var declaration = HandBuiltSlots.Declare(local, Result(sourceOf(current), declaring, shape), capture);
+        var update = Write(current, replacement);
+        var body = reestablish
+            ? HandBuiltModel.Block(leaveUnlessEqual(replacement), update, Store(local, Result(sourceOf(current), declaring, shape)))
+            : HandBuiltModel.Block(update);
+        var loop = new ForStatement(new LocalDeclarationStatement(index, slots.Refinements.Literal(0)), condition, step, body);
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, SlotOf(sourceOf(current), slot));
+
+        AssertReceiverEquality(Analyze(leaveUnlessEqual(current), declaration, loop, HandBuiltRefinements.If(equal, Pair(local, shape))), !reestablish);
     }
 
     [Theory]
@@ -415,10 +490,14 @@ public sealed class UnknownMemberResultFlowTests
 
     private Expression Result(LocalVariable receiver, MemberType declaring, string shape, IReadOnlyList<ConstructedType>? path = null, IMistType? closedSlot = null)
     {
+        return Result(HandBuiltRefinements.Read(receiver), declaring, shape, path, closedSlot);
+    }
+
+    private Expression Result(Expression instance, MemberType declaring, string shape, IReadOnlyList<ConstructedType>? path = null, IMistType? closedSlot = null)
+    {
         var slot = declaring.TypeParametersList[0];
         var (open, closed) = (Typed(Holding(shape), slot), Typed(Holding(shape), closedSlot ?? new UnknownValueType(slots.Int)));
         var node = HandBuiltModel.Node();
-        var instance = HandBuiltRefinements.Read(receiver);
         if(shape == "property")
         {
             var property = new Property("Items", open, new MemberModifiers()) { DeclaringType = declaring };
@@ -444,8 +523,18 @@ public sealed class UnknownMemberResultFlowTests
 
     private MemberAccessExpression SlotOf(LocalVariable receiver, TypeParameter? parameter = null)
     {
+        return SlotOf(HandBuiltRefinements.Read(receiver), parameter);
+    }
+
+    private MemberAccessExpression SlotOf(Expression receiver, TypeParameter? parameter)
+    {
         var slot = parameter ?? ((MemberType)((ConstructedType)receiver.Type).Definition).TypeParametersList[0];
-        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(receiver), slot.Name, slots.Int, member: new TypeResult(slot));
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, slot.Name, slots.Int, member: new TypeResult(slot));
+    }
+
+    private static MemberAccessExpression ReadField(Expression receiver, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
     }
 
     private SlotCapture CaptureSlot(LocalVariable receiver)

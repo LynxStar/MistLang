@@ -98,19 +98,36 @@ internal sealed partial class FactFlow
         var bindings = summary.Bindings;
         var retained = new HashSet<Value>();
         var changed = new HashSet<Value>();
-        foreach(var slot in joined.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().Where(slot => owners.Contains(slot.Receiver)))
+        foreach(var member in joined.Bindings.Order.OfType<MemberHolder>())
         {
-            var value = joined.Bindings.Values[slot];
-            if(entering.Contains(slot.Receiver) && !ReferenceEquals(bindings.Get(slot), value))
+            if(!owners.Contains(member.Receiver))
             {
                 continue;
             }
 
+            var value = joined.Bindings.Values[member];
+            var prior = bindings.Get(member);
+            if(entering.Contains(member.Receiver) && !ReferenceEquals(prior, value))
+            {
+                continue;
+            }
+
+            if(!IsSlotHolder(member))
+            {
+                if(IsStableMember(member.Member))
+                {
+                    _ = owners.Add(value);
+                    bindings = bindings.Set(member, value);
+                }
+
+                continue;
+            }
+
             _ = retained.Add(value);
-            if(!ReferenceEquals(bindings.Get(slot), value))
+            if(!ReferenceEquals(prior, value))
             {
                 _ = changed.Add(value);
-                bindings = bindings.Set(slot, value);
+                bindings = bindings.Set(member, value);
             }
         }
 

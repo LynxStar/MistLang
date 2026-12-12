@@ -80,6 +80,27 @@ public sealed class SlotInferenceDecisionTests
     }
 
     [Fact]
+    public void AClosingNestedInAnArrayCannotInferItsCapturedSlot()
+    {
+        var cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        var parameterType = slots.Closed(slots.Array, slots.Closed(cell, n), UnknownType.Instance);
+        var first = new Method("FirstOf", slots.Closed(cell, n), [new Parameter("cells", parameterType)], default) { Scope = new Scope(null) };
+        first.TypeParametersList.Add(n);
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
+        var capture = slots.Capture(new LocalVariable("x", range), slots.Int);
+        var array = slots.Closed(slots.Array, slots.Closed(cell, capture.Value), slots.Literal(1));
+        var argument = HandBuiltRefinements.Local(array, "cells");
+
+        var (inferred, inference, conflict) = Infer(first, argument);
+
+        Assert.Null(conflict);
+        Assert.Null(inferred[0]);
+        Assert.Same(n, inference.RefusedFor(first)?.Parameter);
+        Assert.Same(array, inference.RefusedFor(first)?.Type);
+        Assert.Empty(inference.CapturesOf(first));
+    }
+
+    [Fact]
     public void TheUnknownSlotOfAClassBindsACaptureThatReadsTheArgumentsSlot()
     {
         var a = HandBuiltRefinements.Local(slots.ArrayOf(new UnknownValueType(slots.Int)), "a");

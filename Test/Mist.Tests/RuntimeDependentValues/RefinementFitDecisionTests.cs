@@ -207,6 +207,23 @@ public sealed class RefinementFitDecisionTests
         Assert.NotNull(SlotIdentity.Judge(state, source, slots.Closed(list, slots.Closed(ring, slots.Literal(15))), through: null, reading));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnArrayElementClosingFitsOnlyAnEqualRefinement(bool capture)
+    {
+        var state = Holding();
+        var targetSlot = new RefinementArgument(slots.Int, range, null);
+        var source = slots.Closed(slots.Array, slots.Closed(ring, capture ? written.Value : slots.Literal(15)), slots.Literal(1));
+        var target = slots.Closed(slots.Array, slots.Closed(ring, targetSlot), slots.Literal(1));
+
+        var fit = SlotIdentity.Judge(state, source, target, through: null, reading);
+        var reverse = SlotIdentity.Judge(state, target, source, through: null, reading);
+
+        Assert.Equal(capture, fit is null);
+        Assert.Equal(capture, reverse is null);
+    }
+
     [Fact]
     public void ANestedPairMeetsAnExactCaptureByItsValueWhereACallsOwnCaptureStandsForOneValue()
     {

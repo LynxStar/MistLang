@@ -1,0 +1,154 @@
+using System;
+using System.Collections.Generic;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+extension(BaseTag<unknown> self)
+{
+    public int OffsetValue() { return self.Size() + self.Value; }
+    public int SlotValue { get { return self.Size(); } }
+}
+
+extension(BaseClassTag<unknown> self)
+{
+    public int SlotValue { get { return self.Size(); } }
+    public int OffsetValue() { return self.Size() + self.Value; }
+}
+
+public class BaseClassTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public int Size() { return N; }
+}
+
+public class DerivedClassTag<N:ZeroOrPositiveInt> : BaseClassTag<N> { }
+
+public class TagEntry
+{
+    public int this[BaseTag<unknown> key]
+    {
+        get { return key.Value + key.Size(); }
+    }
+
+    public int this[BaseClassTag<unknown> key]
+    {
+        get { return key.Value + key.Size(); }
+    }
+}
+
+public class AllocationHost<T>
+{
+    public struct Entry
+    {
+        public int Value;
+    }
+}
+
+public abstract IHeapSlot<N:ZeroOrPositiveInt> { }
+public abstract IStackSlot<N:ZeroOrPositiveInt> { }
+public abstract ITupleSlot<N:ZeroOrPositiveInt> { }
+public abstract IResultSlot<N:ZeroOrPositiveInt> { }
+public class TupleSlot : ITupleSlot<3> { }
+public class ResultSlot : IResultSlot<7> { }
+
+type HeapEntry = AllocationHost<IHeapSlot<unknown>>.Entry;
+type StackEntry = AllocationHost<IStackSlot<unknown>>.Entry;
+type TupleSlotEntry = (ITupleSlot<unknown>, int);
+type SlotFunction = func<ITupleSlot<unknown>, IResultSlot<unknown>>;
+
+public class ClosingEntries
+{
+    public static void AncestorEntries(ExtraTag<unknown, 3> derived)
+    {
+        var cast = (BaseTag<unknown>)derived;
+        cast.Value = 10;
+        (BaseTag<unknown> first, int second) = (derived, 3);
+        var holder = new RoutedBundle<BaseTag<unknown>>(cast) { Item = derived };
+        var collection = new List<BaseTag<unknown>> { derived };
+        var index = new TagEntry();
+        Console.WriteLine($"ancestor cast and deconstruction: {cast.Size()}, {first.Value}, {second}");
+        Console.WriteLine($"ancestor initializers and index key: {holder.Item.Value}, {collection[0].Size()}, {index[derived]}");
+        Console.WriteLine($"ancestor extension method and property: {derived.OffsetValue()}, {derived.SlotValue}");
+        Console.WriteLine($"ancestor params element: {ReadEntries(derived, derived)}");
+
+        for (BaseTag<unknown> entry = derived; entry.Value > 0; entry.Value = 0)
+        {
+            Console.WriteLine($"ancestor for initializer: {entry.Size()}, {entry.Value}");
+        }
+
+        BaseTag<unknown>? missing = void;
+        var fallback = missing ?? derived;
+        Console.WriteLine($"ancestor coalesce fallback: {fallback.Size()}, {fallback.Value}");
+    }
+
+    public static void StoredAncestors(ExtraTag<unknown, 3> derived)
+    {
+        var entries = new List<BaseTag<unknown>>();
+        entries.Add(derived);
+        BaseTag<unknown>[] array = [derived];
+        var indexed = new List<BaseTag<unknown>>();
+        indexed.Add(new BaseTag<1>());
+        indexed[0] = derived;
+        var lookup = new Dictionary<int, BaseTag<unknown>>();
+        lookup[1] = derived;
+        func<BaseTag<unknown>> make = () => derived;
+        (ExtraTag<unknown, 3>, int) pair = (derived, 7);
+        (BaseTag<unknown>, int) converted = pair;
+        Console.WriteLine($"stored ancestor values: {entries[0].Size()}, {array[0].Size()}, {indexed[0].Size()}, {lookup[1].Value}, {make().Size()}, {converted.Item1.Size()}, {converted.Item2}");
+    }
+
+    private static int ReadEntries(params BaseTag<unknown>[] entries)
+    {
+        var total = 0;
+        foreach (var entry in entries)
+        {
+            total += entry.Size();
+        }
+        return total;
+    }
+
+    public static void ClassAncestorEntries(DerivedClassTag<unknown> derived)
+    {
+        var cast = (BaseClassTag<unknown>)derived;
+        (BaseClassTag<unknown> first, int second) = (derived, 3);
+        var holder = new RoutedBundle<BaseClassTag<unknown>>(new BaseClassTag<1>()) { Item = derived };
+        var collection = new List<BaseClassTag<unknown>> { derived };
+        var index = new TagEntry();
+        Console.WriteLine($"class ancestor cast and deconstruction: {cast.Size()}, {first.Value}, {second}");
+        Console.WriteLine($"class ancestor initializers and index key: {holder.Item.Value}, {collection[0].Size()}, {index[derived]}");
+        Console.WriteLine($"class ancestor extension method and property: {derived.OffsetValue()}, {derived.SlotValue}");
+
+        var firstVisit = true;
+        for (BaseClassTag<unknown> entry = derived; firstVisit; firstVisit = false)
+        {
+            Console.WriteLine($"class ancestor for initializer: {entry.Size()}, {entry.Value}");
+        }
+
+        BaseClassTag<unknown>? missing = void;
+        var fallback = missing ?? derived;
+        Console.WriteLine($"class ancestor coalesce fallback: {fallback.Size()}, {fallback.Value}");
+        missing ??= derived;
+        Console.WriteLine($"class ancestor coalesce assignment: {missing.Size()}, {missing.Value}");
+    }
+
+    public static void NestedAllocations()
+    {
+        var heap = new HeapEntry[2];
+        Span<StackEntry> stack = stackalloc StackEntry[2];
+        heap[0].Value = 17;
+        stack[0].Value = 19;
+        Console.WriteLine($"nested alias allocated on heap and stack: {heap.Length}, {heap[0].Value}, {stack.Length}, {stack[0].Value}");
+
+        var tupleEntries = new List<TupleSlotEntry>();
+        ITupleSlot<unknown> view = new TupleSlot();
+        tupleEntries.Add((view, 5));
+        var functions = new List<SlotFunction>();
+        functions.Add(slot => new ResultSlot());
+        var row = tupleEntries[0];
+        if (functions[0] is SlotFunction map)
+        {
+            Console.WriteLine($"allocated tuple and function closings: {row.Item1.N}, {row.Item2}, {map(row.Item1).N}");
+        }
+    }
+}

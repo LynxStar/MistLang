@@ -12,6 +12,7 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -30,13 +31,21 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         var lifted = new LiftedReturns(context.GraphOf);
         var effects = new FieldEffects();
         var sites = ClosingSites.Of(context);
+        var registry = context.Model.ConstructorConstraintClosures;
+        var closings = registry.Closings.Concat(registry.OpenClosings)
+            .Where(closing => closing.Parameter is { IsDependent: true, IsPack: false } && context.IsInSource(closing.Node)).ToList();
+        var bodies = context.Bodies.Select(root => (Root: root, Graph: context.GraphOf(root))).ToList();
+        var reading = new FactReading(lifted);
+        var written = new WrittenClosings(closings, bodies.Select(body => body.Graph),
+            (closing, state) => RefuseClosing(context, closing, state, reading));
+        written.JudgeUnplaced();
 
         JudgeSizes(context);
 
-        foreach(var root in context.Bodies)
+        foreach(var (root, graph) in bodies)
         {
-            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites).Judge(
-                context.GraphOf(root), FactFlow.Nothing, root.Member switch
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
+                graph, FactFlow.Nothing, root.Member switch
                 {
                     Method method => method.ParametersList,
                     Indexer indexer => indexer.ParametersList,
@@ -62,17 +71,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
         }
 
-        var closings = context.Model.ConstructorConstraintClosures;
-        var reading = new FactReading(lifted);
-
-        foreach(var closing in closings.Closings.Concat(closings.OpenClosings))
-        {
-            if(closing.Parameter is { IsDependent: true, IsPack: false } && context.IsInSource(closing.Node))
-            {
-                JudgeClosing(context, closing.Parameter, closing.Argument, closing.Node);
-                JudgeRelation(context, closing, reading);
-            }
-        }
+        written.JudgeRemaining();
 
         foreach(var concrete in context.Types.OfType<ConcreteType>())
         {
@@ -82,7 +81,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(constructor is { ChainedConstructor: { } chained, DeclarationNode: { } declared } && context.IsInSource(declared))
                 {
-                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedArguments(
+                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written).NeedArguments(
                         FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
                 }
             }
@@ -91,30 +90,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
     private sealed partial class Proving(
         AnalysisContext context, LiftedReturns lifted, FieldEffects effects, BodyHolders holders, TimeSpan matchLimit, Budget budget, int alternativeCap,
-        ClosingSites? sites = null)
+        ClosingSites? sites = null, WrittenClosings? written = null, SyntaxNode? returnSite = null)
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
-        public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
-        {
-            if(!NeedsFacts(graph))
-            {
-                foreach(var nested in graph.Nested.Values)
-                {
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
-                }
-
-                return;
-            }
-
-            entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
-            var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
-            var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
-            var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
-            solution.Replay((state, step) => Replayed(graph, flow, state, step, replacements));
-        }
-
-        private void Judge(FlowGraph graph, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
+        private void Judge(FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
@@ -142,17 +122,20 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }:
-                    Need(state, initializer, declaration.Local.Type, initializer, meeting: declaration.Local.IsRef ? SlotMeeting.Equal : null);
+                    Need(state, initializer, declaration.Local.Type, initializer,
+                        meeting: SlotMeeting.Fit with { Alike = declaration.Local.IsRef, Declared = declaration.Local.Type, TargetSite = declaration.Local.DeclarationNode });
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection]);
+                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
+                        SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
                     foreach(var (element, declared) in Deconstructed(deconstruction).Where(pair => ReferenceEquals(pair.Target, introduced)))
                     {
-                        NeedClosing(state, element, declared.Type, deconstruction.Initializer.Node, [deconstruction.Initializer]);
+                        NeedClosing(state, element, declared.Type, deconstruction.Initializer.Node, [deconstruction.Initializer],
+                            SlotMeeting.Fit with { TargetSite = declared.DeclarationNode });
                     }
 
                     break;
@@ -188,7 +171,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, TargetType: { } target } }:
-                    Need(state, value, target, value);
+                    Need(state, value, target, value, meeting: SlotMeeting.Fit with { Declared = target, TargetSite = returnSite });
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation }:
@@ -215,7 +198,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, TargetType: { } member } entry }:
-                    Need(state, entry.Value, member, entry.Value, onConstraint: entry.MemberName, meeting: new SlotMeeting(sites.CreatorOf(entry)) { Inner = SlotMeeting.Inside(sites.CreatorOf(entry), sites.StatedFor(entry)) });
+                    Need(state, entry.Value, member, entry.Value, onConstraint: entry.MemberName, meeting: sites.MemberMeeting(entry));
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: FunctionReferenceExpression { Type: IFunctionType target } reference }:
@@ -223,11 +206,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: CastExpression cast } when CastAnalyzer.Converts(context, cast):
-                    Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast);
-                    break;
-
-                case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites).Judge(nested, FactFlow.Nothing);
+                    Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast, meeting: SlotMeeting.Fit with { TargetSite = cast.Node });
                     break;
             }
         }
@@ -421,7 +400,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         }
 
         private void NeedSliceArguments(
-            Method slice, Property count, Admitted start, Admitted length, Storm.Runtime.SyntaxNode at, (string Start, string Length) shown, IReadOnlyList<Expression> about)
+            Method slice, Property count, Admitted start, Admitted length, SyntaxNode at, (string Start, string Length) shown, IReadOnlyList<Expression> about)
         {
             if(slice.ParametersList is [var first, var second])
             {
@@ -438,12 +417,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             return (start, end.Minus(start));
         }
 
-        private void NeedPosition(Admitted position, CountedIndexer counted, Storm.Runtime.SyntaxNode at, string shown, IReadOnlyList<Expression> about)
+        private void NeedPosition(Admitted position, CountedIndexer counted, SyntaxNode at, string shown, IReadOnlyList<Expression> about)
         {
             NeedSlot(position, counted.ParameterType, counted.Count.Type, counted.Indexer.ParametersList[0].Name, at, shown, about);
         }
 
-        private void NeedSlot(Admitted value, IMistType slot, IMistType valueType, string parameter, Storm.Runtime.SyntaxNode at, string shown, IReadOnlyList<Expression> about)
+        private void NeedSlot(Admitted value, IMistType slot, IMistType valueType, string parameter, SyntaxNode at, string shown, IReadOnlyList<Expression> about)
         {
             var considered = Considered(slot, valueType, value: null);
 

@@ -36,7 +36,7 @@ internal static class MethodEmitter
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics)}");
-        ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
+        ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
             if(method is { Modifiers.IsStatic: true, Body: not null } && (owner is null || ReferenceEquals(owner, method.DeclaringType)))
@@ -109,7 +109,7 @@ internal static class MethodEmitter
         // A specialization declares the pack's expansion in the pack's place and carries the width
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
-        var declared = Declared(method);
+        var declared = Kept(method);
         var name = IdentifierSpelling.Of(method.Name);
 
         if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
@@ -118,8 +118,6 @@ internal static class MethodEmitter
         }
         else if(UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method))
         {
-            // The copy is closed over every carried parameter; a value-routed one stays its hidden parameter.
-            declared = [.. declared.Where(SlotRoutes.IsValueRouted)];
             name = UnionSpecialization.Name(method, instance.Arguments);
         }
         else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
@@ -156,7 +154,7 @@ internal static class MethodEmitter
 
     internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
     {
-        return ConstraintEmitter.Lines(Declared(method), liftSlots: true, released: released);
+        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, released: released);
     }
 
     private static List<TypeParameter> Declared(Method method)
@@ -164,6 +162,18 @@ internal static class MethodEmitter
         return Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
             ? [.. monomorph.Parameters(method.TypeParametersList)]
             : method.TypeParametersList;
+    }
+
+    private static bool IsCopy(Method method)
+    {
+        return !(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+            && UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method);
+    }
+
+    // The copy is closed over every carried parameter; a value-routed one stays its hidden parameter.
+    private static List<TypeParameter> Kept(Method method)
+    {
+        return IsCopy(method) ? [.. Declared(method).Where(SlotRoutes.IsValueRouted)] : Declared(method);
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)

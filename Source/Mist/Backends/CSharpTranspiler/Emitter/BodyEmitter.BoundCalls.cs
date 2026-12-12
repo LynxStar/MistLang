@@ -39,9 +39,9 @@ internal static partial class BodyEmitter
         return SlotCarriers(call).Count > 0;
     }
 
-    internal static bool UsesRoutedCall(InvocationExpression call)
+    internal static bool HasDependentCallSlot(InvocationExpression call)
     {
-        return (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted))
+        return (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(parameter => parameter.IsDependent))
             || ReadsSlotsFromOperands(call);
     }
 

@@ -169,7 +169,8 @@ internal static partial class BodyEmitter
             }
             else
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(step.Expression.Type)} {temporary} = {Render(step.Expression, diagnostics)};");
+                var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
+                writer.WriteLine($"{type} {temporary} = {Render(step.Expression, diagnostics)};");
             }
 
             hoisting.Bind(step, temporary);

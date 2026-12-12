@@ -185,6 +185,41 @@ internal static class SlotReads
         };
     }
 
+    public static bool IsStamped(TypeParameter parameter)
+    {
+        return parameter.Domain is { } domain && DependentDomains.Primitive(domain) is { } primitive
+            && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable;
+    }
+
+    /// <summary>
+    /// Whether every value <paramref name="argument"/> may hold lies in what <paramref name="slot"/> admits, for a slot
+    /// whose domain the flow spec records no facts for (runtime-dependent-values Requirement 6). Each side lies in the
+    /// types it was written with, so the judgement is containment between those types.
+    /// </summary>
+    public static bool StampedWithin(IMistType argument, IMistType slot, TypeParameter parameter)
+    {
+        return StampedTypes(argument, parameter) is { } holds && StampedTypes(slot, parameter) is { } admits
+            && admits.All(admitted => holds.Exists(held => ConversionRelation.IsWithinAsItself(held, admitted)));
+    }
+
+    public static IEnumerable<IMistType> StampedRefinements(IMistType argument, TypeParameter parameter)
+    {
+        return parameter.Domain is { } domain && StampedTypes(argument, parameter) is { } types
+            ? types.Where(type => !ConversionRelation.IsWithinAsItself(domain, type))
+            : [];
+    }
+
+    private static List<IMistType>? StampedTypes(IMistType argument, TypeParameter parameter)
+    {
+        return argument switch
+        {
+            CapturedValue captured => [captured.Capture.Type, Written(captured.Capture.Initializer).Type],
+            RefinementArgument refinement => [refinement.Refinement, .. refinement.Contract is { } contract ? [contract] : Array.Empty<IMistType>()],
+            UnknownType or UnknownValueType => parameter.Domain is { } domain ? [domain] : null,
+            _ => null,
+        };
+    }
+
     public static Admitted Typed(IMistType type)
     {
         var values = Requirement.ValuesOf(type) ?? Admitted.Everything;

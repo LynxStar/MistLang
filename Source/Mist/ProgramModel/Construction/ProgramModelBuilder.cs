@@ -157,6 +157,7 @@ public sealed class ProgramModelBuilder
         }
 
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        context.Domains.Settle();
 
         foreach(var clone in clones)
         {

@@ -110,6 +110,11 @@ internal static partial class BodyEmitter
 
     internal static SlotBindingKind StatementReceiverBinding(Expression receiver)
     {
+        if(receiver is ThisExpression)
+        {
+            return SlotBindingKind.None;
+        }
+
         var kind = StatementSlotBinding(receiver, Held(receiver) == Reading.Receiver, readOnly: false);
         return kind == SlotBindingKind.Location && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
             ? SlotBindingKind.ReadonlyLocation
@@ -118,7 +123,7 @@ internal static partial class BodyEmitter
 
     internal static SlotBindingKind StatementSlotBinding(Expression operand, bool readsLocation, bool readOnly)
     {
-        if(operand is ThisExpression || (readsLocation && operand is LocalReferenceExpression))
+        if(readsLocation && operand is ThisExpression or LocalReferenceExpression)
         {
             return SlotBindingKind.None;
         }

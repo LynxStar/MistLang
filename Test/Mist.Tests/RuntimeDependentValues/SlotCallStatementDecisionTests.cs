@@ -40,11 +40,30 @@ public sealed class SlotCallStatementDecisionTests
     }
 
     [Theory]
-    [InlineData(ByRefDirection.Ref, false)]
-    [InlineData(ByRefDirection.Ref, true)]
-    [InlineData(ByRefDirection.In, false)]
-    [InlineData(ByRefDirection.Out, true)]
-    public void ALocationAndSlotCarrierAreBoundInSourceOrderBeforeALaterUnitCall(ByRefDirection direction, bool carrierFirst)
+    [InlineData(true, "None")]
+    [InlineData(false, "Value")]
+    public void AStructThisArgumentIsCopiedWhenReadByValue(bool readsLocation, string kind)
+    {
+        var operand = new ThisExpression(HandBuiltModel.Node(), HandBuiltModel.Struct("Counter"));
+
+        Assert.Equal(kind, BodyEmitter.StatementSlotBinding(operand, readsLocation, readOnly: false).ToString());
+    }
+
+    [Fact]
+    public void AStructThisReceiverKeepsItsStorage()
+    {
+        var operand = new ThisExpression(HandBuiltModel.Node(), HandBuiltModel.Struct("Counter"));
+
+        Assert.Equal(BodyEmitter.SlotBindingKind.None, BodyEmitter.StatementReceiverBinding(operand));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, false, false)]
+    [InlineData(ByRefDirection.Ref, true, false)]
+    [InlineData(ByRefDirection.In, false, false)]
+    [InlineData(ByRefDirection.Out, true, false)]
+    [InlineData(ByRefDirection.Ref, false, true)]
+    public void ALocationAndSlotCarrierAreBoundInSourceOrderBeforeALaterUnitCall(ByRefDirection direction, bool carrierFirst, bool qualified)
     {
         var node = HandBuiltModel.Node();
         var scope = new Scope(null);
@@ -66,7 +85,10 @@ public sealed class SlotCallStatementDecisionTests
         List<Parameter> parameters = [carrierFirst ? items : destination, carrierFirst ? destination : items, new Parameter("unit", nothing)];
         var use = new Method("Use", nothing, parameters, modifiers) { Scope = scope };
         use.TypeParametersList.Add(slot);
-        var call = new InvocationExpression(node, new MethodReferenceExpression(node, use, [length]),
+        Expression callee = qualified
+            ? new MemberAccessExpression(node, new TypeReferenceExpression(node, HandBuiltModel.Class("Probe")), use.Name, nothing, [length])
+            : new MethodReferenceExpression(node, use, [length]);
+        var call = new InvocationExpression(node, callee,
             [carrierFirst ? carrier : reference, carrierFirst ? reference : carrier, unit], nothing, use,
             [carrierFirst ? array : slots.Int, carrierFirst ? slots.Int : array, nothing]);
 

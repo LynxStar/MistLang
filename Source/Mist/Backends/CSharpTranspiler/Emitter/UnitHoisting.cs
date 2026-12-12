@@ -15,9 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A call yielding nothing, written where its value is taken. C# has no value for such a call, so it runs as a
 /// statement ahead of the one holding it and the unit instance stands in its place. Every operand C# would have
-/// evaluated before the call is stored in a temporary ahead of it, so evaluation order survives. A local, a
-/// literal, <c>this</c> and a lambda need no temporary, no call being able to change what they are. A value-type
-/// receiver or a by-reference argument is read by C# as a location when the call is made, so what is stored
+/// evaluated before the call is stored in a temporary ahead of it when needed to preserve evaluation order. A
+/// value-type receiver or a by-reference argument is read by C# as a location when the call is made, so what is stored
 /// ahead of it is what the location is made of -- the object holding the field, the index -- and never the value
 /// in it. A value-type receiver that is no location is a copy already, and is stored whole unless a call returned
 /// it by reference.
@@ -168,6 +167,7 @@ internal static class UnitHoisting
         return call.Receiver switch
         {
             MethodReferenceExpression => [],
+            MemberAccessExpression { Receiver: TypeReferenceExpression } when call.Method is { Modifiers.IsStatic: true } => [],
             MemberAccessExpression { IsConditional: false } access
                 when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
                 => [new Operand(access.Receiver, Reading: Reading.Location)],

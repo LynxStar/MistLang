@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -16,17 +17,39 @@ internal static partial class BodyEmitter
 
     internal static (bool ReadReceiver, bool CopyBindings) SwitchPatternReceiver(SwitchExpression selection)
     {
-        if(PatternReceiver(selection.Scrutinee) is null || !selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern)))
+        if(!IsBoxedStruct(selection.Scrutinee.Type) || !selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern)))
         {
             return (false, false);
         }
 
         // C# saves a value-type switch subject before matching when an arm has a runtime guard.
         var subject = selection.Scrutinee.Type;
-        var snapshots = selection.Arms.Any(arm => arm.Guard is not null and not LiteralExpression { Value: bool }
+        var snapshots = selection.Arms.Any(arm => (arm.Guard is { } guard && !IsCSharpConstant(guard))
             || BooleanPatternConditions.ContainsCondition(arm.Pattern, subject, subject)
             || EnumVariantTested(arm.Pattern) is not null || Evaluated(arm.Pattern).Count > 0);
-        return (!snapshots, true);
+        return (!snapshots && PatternReceiver(selection.Scrutinee) is not null, true);
+    }
+
+    private static bool IsCSharpConstant(Expression expression)
+    {
+        return expression switch
+        {
+            LiteralExpression { Value: null or bool or char or string or sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal } => true,
+            UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } unary => IsCSharpConstant(unary.Operand),
+            BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } binary =>
+                IsCSharpConstant(binary.Left) && IsCSharpConstant(binary.Right)
+                && !InvariantCulture.Concatenates(binary) && !ConstantArithmetic.DividesByZero(binary),
+            CastExpression { IsConditional: false, Operator: null or { Modifiers.IsIntrinsic: true } } cast =>
+                IsNumericConstantType(cast.Type) && IsCSharpConstant(cast.Operand),
+            ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } conversion =>
+                IsNumericConstantType(conversion.Type) && IsCSharpConstant(conversion.Operand),
+            _ => ClrConstant.Of(expression) is not null,
+        };
+    }
+
+    private static bool IsNumericConstantType(IMistType type)
+    {
+        return IntegralConstant.IsIntegral(type) || type.FullyQualifiedName is "System.Char" or "System.Single" or "System.Double" or "System.Decimal";
     }
 
     internal static void EmitScrutinee(
@@ -52,7 +75,7 @@ internal static partial class BodyEmitter
     private static LocalReferenceExpression? PatternReceiver(Expression scrutinee)
     {
         return scrutinee is LocalReferenceExpression local && IsBoxedStruct(local.Type) && SlotBases.Copies(local)
-            && local.Local is not { IsRef: true, IsReadonly: true } && local.Local.Parameter?.Modifier.Direction != ByRefDirection.In
+            && !local.Local.IsRef && local.Local.Parameter?.Modifier.Direction is null or ByRefDirection.None
             ? local
             : null;
     }
@@ -63,9 +86,64 @@ internal static partial class BodyEmitter
             || (node is TypeTestPattern { Refinement: { } refinement } && ReadsPatternMembers(refinement)));
     }
 
-    private static bool IsBoxedStruct(IMistType type)
+    private static bool IsBoxedStruct(IMistType? type)
     {
         return SlotBases.Answered(type) is { } based && SlotBases.IsCopied(based);
+    }
+
+    internal static bool UnboxesForMemberReads(ConjunctionPattern pattern, IMistType? subject)
+    {
+        return BoxedMemberTest(pattern.Operands, subject) is not null;
+    }
+
+    private static (int Index, ConstructedType Closing)? BoxedMemberTest(IReadOnlyList<Pattern> operands, IMistType? subject)
+    {
+        if(subject is not null && TypeNameEmitter.IsValueKind(subject))
+        {
+            return null;
+        }
+
+        for(var index = 0; index < operands.Count; index++)
+        {
+            if(PatternTypeTest(operands[index]) is not { TestsAbsence: false, NarrowedType: var tested } || !TypeNameEmitter.IsValueKind(tested))
+            {
+                continue;
+            }
+
+            return SlotBases.Answered(tested) is { } based && SlotBases.IsCopied(based) && operands.Skip(index).Any(ReadsPatternMembers)
+                ? (index, based)
+                : null;
+        }
+
+        return null;
+    }
+
+    private static bool EmitBoxedMemberPattern(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var operands = pattern is ConjunctionPattern conjunction ? conjunction.Operands : [pattern];
+        if(BoxedMemberTest(operands, matchedSubject) is not { } test)
+        {
+            return false;
+        }
+
+        if(test.Index > 0)
+        {
+            writer.Append("(");
+            for(var index = 0; index < test.Index; index++)
+            {
+                EmitPattern(operands[index], ConjunctionPrecedence, hoisted, writer, diagnostics);
+                writer.Append(" and ");
+            }
+        }
+
+        // Match a copy of the boxed value so the incoming box cannot observe the getter's writes.
+        writer.Append($"{SlotBases.Spelled(test.Closing)} {{ {SlotBases.Copy}: ");
+        using var subject = Subject(patternSubject, test.Closing);
+        using var bindings = hoisted is not null && !ReferenceEquals(bindingCopies?.Tests, hoisted) ? new BindingCopies(hoisted) : null;
+        var inner = test.Index == 0 ? pattern : new ConjunctionPattern(pattern.Node, pattern.NarrowedType, [.. operands.Skip(test.Index)]);
+        EmitPattern(inner, 0, hoisted, writer, diagnostics);
+        writer.Append(test.Index == 0 ? " }" : " })");
+        return true;
     }
 
     private static HoistedTest RenderBooleanPatternGuard(Pattern pattern, string bound, List<HoistedTest> hoisted, DiagnosticBag diagnostics)

@@ -69,6 +69,7 @@ internal static class BooleanPatternConditions
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) => structural(conjunction, value),
+            ConjunctionPattern conjunction when BodyEmitter.UnboxesForMemberReads(conjunction, subject) => structural(conjunction, value),
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType) => Refined(typeTest, refinement, value, structural, expression, tested),

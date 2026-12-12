@@ -374,21 +374,67 @@ public sealed class NominalBasePropertyPatternTests
         Assert.Equal("value.ǀCopy", PropertyPatternEmissionTests.Emit(scrutinee));
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false, false, "value")]
+    [InlineData(true, false, "value.ǀCopy")]
+    [InlineData(false, true, "items[0].ǀCopy")]
     [Trait("Tier", "2")]
-    public void ATypeBindingCopiesAfterTheStructuralMemberReadsInItsConjunction()
+    public void ATypeBindingCopiesAfterTheStructuralMemberReadsInItsConjunction(bool byRef, bool arrayElement, string receiver)
     {
         var closing = slots.Closed(root, UnknownType.Instance);
         var binding = new LocalVariable("bound", closing);
         var tested = new TypeTestPattern(HandBuiltModel.Node(), closing, binding);
         var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
         var both = new ConjunctionPattern(HandBuiltModel.Node(), closing, [tested, members]);
-        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing), both, slots.Refinements.Bool);
+        Expression scrutinee = HandBuiltRefinements.Read(new LocalVariable("value", closing) { IsRef = byRef });
+        if(arrayElement)
+        {
+            var array = slots.Closed(slots.Array, closing, slots.Literal(1));
+            var items = HandBuiltRefinements.Local(array, "items");
+            scrutinee = new IndexExpression(HandBuiltModel.Node(), items, HandBuiltModel.Literal(slots.Int, 0), closing);
+        }
+
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), scrutinee, both, slots.Refinements.Bool);
 
         using var bases = SlotBases.Enter(ModelWithTest(closing, both).Model);
 
-        Assert.Equal("(value is object and Probe.Rootǀ1ǀAny and var __e1 and { ǀRef_Id: 0 } && __e1.ǀCopy is var bound)",
+        Assert.Equal($"({receiver} is object and Probe.Rootǀ1ǀAny and var __e1 and {{ ǀRef_Id: 0 }} && __e1.ǀCopy is var bound)",
             PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ABoxedSubjectIsCopiedBeforeStructuralReadsAndBoundAfterThem()
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var subject = slots.Refinements.Built.Type("Object");
+        var tested = new TypeTestPattern(HandBuiltModel.Node(), closing, new LocalVariable("bound", closing));
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), closing, [tested, members]);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject), both, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, both).Model);
+
+        Assert.Equal("(value is Probe.Rootǀ1ǀAny { ǀCopy: object and Probe.Rootǀ1ǀAny and var __e1 and { ǀRef_Id: 0 } } && __e1.ǀCopy is var bound)",
+            PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConstantComparisonGuardLetsASwitchReadTheStoredReceiver()
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), closing, null);
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+        var zero = HandBuiltModel.Literal(slots.Int, 0);
+        var guard = new BinaryExpression(HandBuiltModel.Node(), one, BinaryOperatorKind.Equal, one, slots.Refinements.Bool);
+        var expression = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing),
+            [new SwitchArm(HandBuiltModel.Node(), members, guard, one), new SwitchArm(HandBuiltModel.Node(), fallback, null, zero)], slots.Int);
+
+        using var bases = SlotBases.Enter(ModelWithTest(closing, members).Model);
+
+        Assert.Equal("value switch { { ǀRef_Id: 0 } when 1 == 1 => 1, var _ => 0 }", PropertyPatternEmissionTests.Emit(expression));
     }
 
     [Fact]

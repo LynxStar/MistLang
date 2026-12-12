@@ -1832,6 +1832,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var copyBindings = IsBoxedStruct(isPattern.Scrutinee.Type) && ReadsPatternMembers(pattern);
         if(owned.Count > 0)
         {
             writer.Append("(");
@@ -1839,15 +1840,15 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (text, tests) = RenderPattern(pattern, diagnostics);
+            var (text, tests) = RenderPattern(pattern, diagnostics, copyBindings: copyBindings);
             writer.Append($" && {bound} is {text}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        var readReceiver = PatternReceiver(isPattern.Scrutinee) is not null && ReadsPatternMembers(pattern);
-        var (patternText, hoisted) = RenderPattern(pattern, diagnostics, copyBindings: readReceiver);
+        var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
+        var (patternText, hoisted) = RenderPattern(pattern, diagnostics, copyBindings: copyBindings);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
@@ -2056,7 +2057,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            var (patternText, nested) = RenderPattern(arm.Pattern, diagnostics, copyBindings: copyBindings && evaluating is null);
+            var (patternText, nested) = RenderPattern(arm.Pattern, diagnostics, copyBindings: copyBindings);
             head.Append(patternText);
             hoisted.AddRange(nested);
         }
@@ -2292,6 +2293,11 @@ internal static partial class BodyEmitter
         }
 
         if(EmitAncestorTest(pattern, hoisted, writer, diagnostics))
+        {
+            return;
+        }
+
+        if((pattern is ConjunctionPattern or PropertyPattern) && EmitBoxedMemberPattern(pattern, hoisted, writer, diagnostics))
         {
             return;
         }

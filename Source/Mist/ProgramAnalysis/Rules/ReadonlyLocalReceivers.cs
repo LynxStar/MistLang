@@ -68,6 +68,10 @@ internal static class ReadonlyLocalReceivers
                     current = access.Receiver;
                     break;
 
+                case IndexExpression index when StorageLocations.NotALocation(index) is null:
+                    current = index.Receiver;
+                    break;
+
                 default:
                     return null;
             }
@@ -78,6 +82,11 @@ internal static class ReadonlyLocalReceivers
 
     private static string Path(Expression receiver)
     {
-        return receiver is MemberAccessExpression access ? $"{Path(access.Receiver)}.{access.MemberName}" : ((LocalReferenceExpression)receiver).Local.Name;
+        return receiver switch
+        {
+            MemberAccessExpression access => $"{Path(access.Receiver)}.{access.MemberName}",
+            IndexExpression index => $"{Path(index.Receiver)}[]",
+            _ => ((LocalReferenceExpression)receiver).Local.Name,
+        };
     }
 }

@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -195,6 +197,93 @@ public sealed class ReadonlyLocalReceiverTests
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal(expected, refusal.Value.Receiver);
         Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+    }
+
+    [Theory]
+    [InlineData("span element")]
+    [InlineData("span field")]
+    [InlineData("span property")]
+    [InlineData("span compound")]
+    [InlineData("span increment")]
+    [InlineData("ref indexer")]
+    public void WritesThroughAddressableStructElementsAreRefused(string form)
+    {
+        var element = Indexed(form == "ref indexer" ? "ref indexer" : "span");
+        Expression target = form switch
+        {
+            "span element" => element,
+            "span field" => Access(element, Hold(plain, "X", f.Int32)),
+            _ => Property(element),
+        };
+        var write = form switch
+        {
+            "span compound" => Compound(target, BinaryOperatorKind.Add, IncrementForm.None),
+            "span increment" => Compound(target, BinaryOperatorKind.Add, IncrementForm.Postfix),
+            _ => Assign(target),
+        };
+
+        var hit = ReadonlyLocalReceivers.WriteOf(write);
+
+        Assert.NotNull(hit);
+        Assert.Equal("MIST0207", hit.Descriptor.Number.Value);
+        Assert.Equal("value", hit.Name);
+        Assert.Same(target, hit.At);
+    }
+
+    [Theory]
+    [InlineData("span")]
+    [InlineData("ref indexer")]
+    public void CallsThroughAddressableStructElementsRequireReadonlyMethods(string form)
+    {
+        var element = Indexed(form);
+        var call = Call(Access(element, Hold(plain, "Inner", plain)));
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal("'value[].Inner', reached through readonly local variable 'value'", refusal.Value.Receiver);
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.WriteOf(Property(element)));
+    }
+
+    [Theory]
+    [InlineData("writable span")]
+    [InlineData("array")]
+    [InlineData("class element")]
+    [InlineData("indexer by value")]
+    [InlineData("slice")]
+    public void IndexingBeyondReadonlyStructStorageDoesNotRefuseMutation(string form)
+    {
+        var element = Indexed(form);
+
+        Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(element))));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(element), _ => false));
+    }
+
+    private IndexExpression Indexed(string form)
+    {
+        var elementType = form == "class element" ? (ConcreteType)f.Counter : plain;
+        var span = new ConstructedType(
+            new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [elementType, UnknownType.Instance]);
+        var array = new ConstructedType(
+            new ClassType(WellKnownTypes.Array.Name, "Standard", null, null, null), [plain, UnknownType.Instance]);
+        IMistType receiverType = form switch
+        {
+            "ref indexer" or "indexer by value" => plain,
+            "array" => array,
+            _ => span,
+        };
+
+        var receiver = Ref(new LocalVariable("value", receiverType) { IsReadonly = form != "writable span" });
+        var index = form == "slice" ? HandBuiltModel.Literal(new HandBuiltModel().Type(WellKnownTypes.Range.Name)) : Int(0);
+
+        return new IndexExpression(HandBuiltModel.Node(), receiver, index, form == "slice" ? span : elementType)
+        {
+            Indexer = form is "ref indexer" or "indexer by value"
+                ? new Indexer(plain, [new Parameter("index", f.Int32)], new MemberModifiers { IsRef = form == "ref indexer" })
+                : null,
+        };
     }
 
     private static TypeParameter TypeParameterWith(TypeParameterConstraintKind? constraint)

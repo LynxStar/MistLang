@@ -244,7 +244,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level)?.Report(context, position);
+            var hit = ReadonlyLocalReceivers.WriteThrough(source)
+                ?? ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level);
+            hit?.Report(context, position);
         }
     }
 

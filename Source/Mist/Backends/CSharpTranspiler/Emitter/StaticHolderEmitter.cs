@@ -21,7 +21,8 @@ internal static class StaticHolderEmitter
     }
 
     public static void EmitNativeStructStorage(
-        FlattenedStruct flattened, IReadOnlyList<InheritedSlot> inheritedSlots, ReadonlyEmission readonlyMembers,
+        StructType type, FlattenedStruct flattened, bool initializeInConstructor,
+        IReadOnlyList<InheritedSlot> inheritedSlots, ReadonlyEmission readonlyMembers,
         bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
@@ -32,21 +33,39 @@ internal static class StaticHolderEmitter
 
         var fields = flattened.Fields.Where(field => field.Field.Modifiers.IsStatic)
             .ToDictionary<FlattenedField, Field>(field => field.Field, ReferenceEqualityComparer.Instance);
+        var properties = flattened.Properties.Where(HasNativeStorage).ToList();
         using var statics = SlotReach.OfInheritedStatics(inheritedSlots);
 
-        foreach(var member in StaticHolders.InitializerOrder(flattened, [.. fields.Keys], flattened.Properties.Where(HasNativeStorage)))
+        foreach(var member in StaticHolders.InitializerOrder(flattened, [.. fields.Keys], properties))
         {
             if(member is Field field)
             {
-                FieldEmitter.Emit(fields[field], inReadonlyType, writer, diagnostics);
+                FieldEmitter.Emit(fields[field], inReadonlyType, writer, diagnostics, deferInitializer: initializeInConstructor);
                 anyEmitted = true;
             }
             else if(member is Property property)
             {
                 using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, property));
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                PropertyEmitter.Emit(property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property), writer, diagnostics);
+                PropertyEmitter.Emit(property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
+                    writer, diagnostics, deferInitializer: initializeInConstructor);
             }
+        }
+
+        if(initializeInConstructor)
+        {
+            var hosted = new List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)>();
+            using var construction = ConstructorWitnesses.NativeScope();
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            writer.WriteLine($"static {TypeEmitter.CleanName(type)}()");
+
+            using(writer.Block())
+            {
+                var order = StaticHolders.InitializerOrder(flattened, [.. fields.Keys], properties, StaticHolders.Constructors(type, flattened));
+                EmitInitializers(type, flattened, order, hosted, writer, diagnostics, inHolder: false);
+            }
+
+            EmitHosted(hosted, writer, diagnostics, inHolder: false);
         }
     }
 
@@ -54,7 +73,7 @@ internal static class StaticHolderEmitter
     {
         var held = (flattened?.Fields.Select(field => field.Field) ?? type.FieldsList).Where(field => StaticHolders.IsHeld(field, type)).ToList();
         var heldProperties = (flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList).Where(property => StaticHolders.IsHeld(property, type)).ToList();
-        var bodies = type.ConstructorsList.Where(StaticHolders.IsHeld).ToList();
+        var bodies = StaticHolders.Keeps(type) ? StaticHolders.Constructors(type, flattened).ToList() : [];
 
         if(held.Count == 0 && heldProperties.Count == 0 && bodies.Count == 0)
         {
@@ -117,33 +136,11 @@ internal static class StaticHolderEmitter
 
                 writer.WriteLine($"{StaticHolders.Table}.Enter({StaticHolders.Key(slots)}, this);");
 
-                foreach(var member in StaticHolders.InitializerOrder(flattened, held, heldProperties.Where(property => property.Initializer is not null || property.HasBackingStorage)))
-                {
-                    if(member is Field field)
-                    {
-                        var path = StaticHolders.InheritedPath(flattened, field);
-                        using var inherited = TypeEmitter.Substituting(path);
-                        Initialize(IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, path, hosted, writer, diagnostics);
-                    }
-                    else if(member is Property property)
-                    {
-                        var path = StaticHolders.InheritedPath(flattened, property);
-                        using var inherited = TypeEmitter.Substituting(path);
-                        Initialize(BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name), property.Name, property.Initializer, property.Type, path, hosted, writer, diagnostics);
-                    }
-                }
-
-                foreach(var constructor in bodies.Where(constructor => constructor.Body is not null))
-                {
-                    BodyEmitter.EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: type);
-                }
+                var order = StaticHolders.InitializerOrder(flattened, held, heldProperties.Where(HasNativeStorage), bodies);
+                EmitInitializers(type, flattened, order, hosted, writer, diagnostics, inHolder: true);
             }
 
-            foreach(var (method, path) in hosted)
-            {
-                using var inherited = TypeEmitter.Substituting(path);
-                StatementHost.EmitMethods([method], writer, diagnostics, instance: true);
-            }
+            EmitHosted(hosted, writer, diagnostics, inHolder: true);
         }
 
         var key = StaticHolders.KeyType(slots);
@@ -173,6 +170,67 @@ internal static class StaticHolderEmitter
             var routed = SlotRoutes.Carried(type);
             var factories = ConstructorWitnesses.Names(StaticHolders.Factories(type));
             writer.WriteLine($"_ = {StaticHolders.Through(TypeNameEmitter.Emit(new ConstructedType(type!, type!.TypeParametersList)), SlotRoutes.HiddenNames(routed).Concat(factories))};");
+        }
+    }
+
+    private static void EmitInitializers(
+        ConcreteType type, FlattenedStruct? flattened, IEnumerable<object> order,
+        List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)> hosted,
+        CSharpWriter writer, DiagnosticBag diagnostics, bool inHolder)
+    {
+        var receiver = inHolder ? "this." : "";
+        var constructorIndex = 0;
+
+        foreach(var member in order)
+        {
+            switch(member)
+            {
+                case Field field:
+                    var fieldPath = StaticHolders.InheritedPath(flattened, field);
+                    Initialize(receiver + IdentifierSpelling.Of(field.Name), field.Name, field.Initializer, field.Type, fieldPath, hosted, writer, diagnostics);
+                    break;
+                case Property property:
+                    var propertyPath = StaticHolders.InheritedPath(flattened, property);
+                    var target = BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name);
+                    Initialize(receiver + target, property.Name, property.Initializer, property.Type, propertyPath, hosted, writer, diagnostics);
+                    break;
+                case Constructor { Body: { } body } constructor:
+                    using(var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, constructor)))
+                    {
+                        var absorbed = flattened is not null && !ReferenceEquals(constructor.DeclaringType, type);
+                        if(!absorbed && constructorIndex == 0)
+                        {
+                            BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: type);
+                        }
+                        else
+                        {
+                            // C# permits writes to readonly storage only in the constructor itself.
+                            var exit = absorbed ? new BodyEmitter.ConstructorExit(constructorIndex++) : null;
+                            using(writer.Block())
+                            {
+                                BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: type, constructorExit: exit);
+                            }
+
+                            if(exit is { Used: true })
+                            {
+                                writer.WriteLine($"{exit.Label}: ;");
+                            }
+                        }
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static void EmitHosted(
+        List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)> hosted,
+        CSharpWriter writer, DiagnosticBag diagnostics, bool inHolder)
+    {
+        foreach(var (method, path) in hosted)
+        {
+            using var inherited = TypeEmitter.Substituting(path);
+            StatementHost.EmitMethods([method], writer, diagnostics, instance: inHolder);
         }
     }
 
@@ -261,17 +319,19 @@ internal static class StaticHolderEmitter
         IReadOnlyList<ConstructedType>? path, List<(StatementHost.Hosted Method, IReadOnlyList<ConstructedType>? Path)> hosted,
         CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var inherited = TypeEmitter.Substituting(path);
+
         if(initializer is null)
         {
             if(StructStamp.Of(type, diagnostics) is { } stamp)
             {
-                writer.WriteLine($"this.{target} = {stamp};");
+                writer.WriteLine($"{target} = {stamp};");
             }
 
             return;
         }
 
-        writer.Write($"this.{target} = ");
+        writer.Write($"{target} = ");
 
         if(StatementHost.Emit(initializer, $"__Initialize{name}", type, [], writer, diagnostics) is { } host)
         {

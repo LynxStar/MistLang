@@ -83,6 +83,9 @@ public sealed class StaticHolderPathDecisionTests
         var middleProperty = property("MiddleProperty", middle, 80);
         var outerProperty = property("OuterProperty", outer, 20);
         var outerField = field("OuterField", outer, 30);
+        var rootConstructor = constructor(root, 110);
+        var middleConstructor = constructor(middle, 75);
+        var outerConstructor = constructor(outer, 10);
         var flattened = new FlattenedStruct(
             [flattenedField(rootField, root), flattenedField(middleField, middle), flattenedField(outerField, outer)],
             [],
@@ -91,9 +94,24 @@ public sealed class StaticHolderPathDecisionTests
             Ancestors = [new AbsorbedAncestor(root, root), new AbsorbedAncestor(middle, middle)],
         };
 
-        var ordered = StaticHolders.InitializerOrder(flattened, [rootField, middleField, outerField], [rootProperty, middleProperty, outerProperty]);
+        var ordered = StaticHolders.InitializerOrder(flattened,
+            [rootField, middleField, outerField], [rootProperty, middleProperty, outerProperty],
+            [outerConstructor, middleConstructor, rootConstructor]);
 
-        Assert.Equal([rootProperty, rootField, middleField, middleProperty, outerProperty, outerField], ordered);
+        Assert.Equal([
+            rootProperty, rootField, rootConstructor,
+            middleField, middleProperty, middleConstructor,
+            outerProperty, outerField, outerConstructor,
+        ], ordered);
+
+        static Constructor constructor(StructType declaring, int offset)
+        {
+            return new Constructor(declaring.Name, declaring, [], new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = declaring,
+                DeclarationNode = HandBuiltModel.Node(offset),
+            };
+        }
 
         Field field(string name, StructType declaring, int offset)
         {

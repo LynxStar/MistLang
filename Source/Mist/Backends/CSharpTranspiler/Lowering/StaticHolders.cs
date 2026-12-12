@@ -78,9 +78,10 @@ internal static class StaticHolders
     }
 
     public static IEnumerable<object> InitializerOrder(
-        FlattenedStruct? flattened, IReadOnlyList<Field> fields, IEnumerable<Property> properties)
+        FlattenedStruct? flattened, IReadOnlyList<Field> fields, IEnumerable<Property> properties,
+        IEnumerable<Constructor>? constructors = null)
     {
-        var members = fields.Cast<object>().Concat(properties);
+        var members = fields.Cast<object>().Concat(properties).Concat(constructors ?? []);
 
         if(flattened is null)
         {
@@ -91,6 +92,7 @@ internal static class StaticHolders
         {
             Field field => flattened.Fields.FirstOrDefault(candidate => ReferenceEquals(candidate.Field, field))?.DeclaringStruct,
             Property property => property.DeclaringType,
+            Constructor constructor => constructor.DeclaringType,
             _ => null,
         }))
             .ThenBy(member => (member switch
@@ -124,9 +126,28 @@ internal static class StaticHolders
         return flattened?.PropertyPaths.GetValueOrDefault(property);
     }
 
+    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Constructor constructor)
+    {
+        return flattened?.Ancestors.FirstOrDefault(ancestor => ReferenceEquals(ancestor.Definition, constructor.DeclaringType))?.Path;
+    }
+
+    public static IEnumerable<Constructor> Constructors(ConcreteType type, FlattenedStruct? flattened)
+    {
+        return (flattened?.Ancestors.SelectMany(ancestor => ancestor.Definition.ConstructorsList) ?? [])
+            .Concat(type.ConstructorsList)
+            .Where(constructor => constructor.Modifiers.IsStatic);
+    }
+
+    public static bool HasAbsorbedConstructor(IEnumerable<AbsorbedAncestor> ancestors)
+    {
+        return ancestors.Any(ancestor => ancestor.Definition.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic));
+    }
+
     public static bool HasStaticConstructor(MemberType? type)
     {
-        return type is ConcreteType concrete && Keeps(concrete) && concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);
+        return type is ConcreteType concrete && Keeps(concrete)
+            && (concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic)
+                || (concrete is StructType derived && HasAbsorbedConstructor(StructFlattener.CollectAncestors(derived))));
     }
 
     public static string Runtime()

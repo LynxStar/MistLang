@@ -81,10 +81,13 @@ internal static partial class BodyEmitter
     /// </summary>
     public static void EmitMethodBody(
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
+        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
+        ConstructorExit? constructorExit = null)
     {
         var previous = EnclosingType;
+        var previousExit = activeConstructorExit;
         EnclosingType = owner ?? method.DeclaringType ?? previous;
+        activeConstructorExit = constructorExit;
         try
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -101,6 +104,7 @@ internal static partial class BodyEmitter
         finally
         {
             EnclosingType = previous;
+            activeConstructorExit = previousExit;
         }
     }
 

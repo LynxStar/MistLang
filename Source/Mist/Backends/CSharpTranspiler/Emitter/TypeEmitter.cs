@@ -176,6 +176,8 @@ internal static class TypeEmitter
             var readonlyMembers = ReadonlyEmission.For(type);
             var inheritedSlots = InheritedSlots.Of(type, diagnostics);
             using var inheritedReach = SlotReach.OfInherited(inheritedSlots);
+            var nativeStaticConstructor = flattened is not null && !StaticHolders.Keeps(type)
+                && StaticHolders.HasAbsorbedConstructor(flattened.Ancestors);
 
             if(concrete is not null)
             {
@@ -189,7 +191,8 @@ internal static class TypeEmitter
             {
                 if(!StaticHolders.Keeps(type))
                 {
-                    StaticHolderEmitter.EmitNativeStructStorage(flattened, inheritedSlots, readonlyMembers, inReadonlyType, writer, diagnostics, ref anyEmitted);
+                    StaticHolderEmitter.EmitNativeStructStorage((StructType)type, flattened, nativeStaticConstructor, inheritedSlots,
+                        readonlyMembers, inReadonlyType, writer, diagnostics, ref anyEmitted);
                 }
                 else
                 {
@@ -241,7 +244,8 @@ internal static class TypeEmitter
                 IntrinsicCloneEmitter.EmitWrapper(concrete!, writer);
             }
 
-            foreach(var constructor in concrete?.ConstructorsList.Where(constructor => !StaticHolders.IsHeld(constructor)) ?? [])
+            foreach(var constructor in concrete?.ConstructorsList.Where(constructor => !StaticHolders.IsHeld(constructor)
+                && (!nativeStaticConstructor || !constructor.Modifiers.IsStatic)) ?? [])
             {
                 SeparateMember(writer, ref anyEmitted);
                 ConstructorEmitter.Emit(constructor, type, writer, diagnostics, initNames);

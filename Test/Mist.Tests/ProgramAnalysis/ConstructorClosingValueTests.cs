@@ -12,9 +12,10 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ConstructorClosingValueTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AConstructorConstraintReportsTheClosingThatNamesNoSingleValue(bool parameterized)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ConstructorConstraintsReportTheClosingThatNamesNoSingleValueOnce(bool parameterized, bool multiple)
     {
         var fragment = new DeclarationFragments();
         var slots = new HandBuiltSlots();
@@ -30,6 +31,15 @@ public sealed class ConstructorClosingValueTests
             product.ConstructorsList.Add(new Constructor("Ring", product, [new Parameter("tag", slots.Int)],
                 new MemberModifiers { Accessibility = Accessibility.Public })
             { DeclaringType = product });
+        }
+
+        if(multiple)
+        {
+            parameter.ConstraintsList.Add(new ConstructorConstraint([]));
+            product.ConstructorsList.Add(new Constructor("Ring", product, [], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = product,
+            });
         }
 
         var refinement = slots.Refinements.Built.Interner.GetOrCreateRefinement(

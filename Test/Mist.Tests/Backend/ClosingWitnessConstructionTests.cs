@@ -287,6 +287,30 @@ public sealed class ClosingWitnessConstructionTests
         Assert.Equal(1, emitted.Split("p.Count", StringSplitOptions.None).Length - 1);
     }
 
+    [Fact]
+    public void AFactoryReadsAnInferredSlotAfterTheArgumentThatCapturesIt()
+    {
+        var capture = Capture(slots, Count(slots));
+        var product = slots.Closed(ring, capture.Value);
+        var p = new TypeParameter("P", 0, creator.Scope, null);
+        p.ConstraintsList.Add(new ConstructorConstraint([]));
+        var copy = Inferring("Copy", p, p, new Parameter("source", p));
+        var allocation = New(product, capture);
+        var call = Call(copy, [product], [allocation], [product]);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([], [p]);
+        using var kept = Kept((capture, 11, 29));
+
+        var lines = Statements(new LocalDeclarationStatement(new LocalVariable("made", product), call));
+
+        Assert.Equal("int __c1;", lines[0]);
+        var emitted = string.Join("\n", lines);
+        var evaluated = emitted.IndexOf("__c1 = p.Count", StringComparison.Ordinal);
+        var supplied = emitted.IndexOf("((int)(__c1)) switch", StringComparison.Ordinal);
+        Assert.True(evaluated >= 0 && supplied > evaluated, emitted);
+        Assert.Equal(1, emitted.Split("p.Count", StringSplitOptions.None).Length - 1);
+    }
+
     private static NewExpression New(IMistType type, params SlotCapture[] captures)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };

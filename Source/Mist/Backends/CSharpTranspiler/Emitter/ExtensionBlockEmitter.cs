@@ -95,7 +95,7 @@ internal static class ExtensionBlockEmitter
             var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
             writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
             ConstraintEmitter.Emit(typeParameters, writer);
-            if(values is not null && !AsyncPromotion.EmitsAsync(method))
+            if(LendingOverloads.ForwardsToLocation(method, values))
             {
                 var self = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
                 writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({self}{MethodEmitter.ForwardingArguments(method)});");

@@ -52,10 +52,12 @@ internal static class ConformanceEmitter
         }
 
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var arguments = MethodEmitter.ForwardingArguments(slot, mapping.Source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";
-        var signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-        SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{IdentifierSpelling.Of(mapping.Source.Name)}{typeParams}", arguments, aliased);
+        var name = $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}";
+        foreach(var (signature, arguments) in MethodEmitter.Forwarders(slot, mapping.Source, name, diagnostics))
+        {
+            SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{IdentifierSpelling.Of(mapping.Source.Name)}{typeParams}", arguments, aliased);
+        }
     }
 
     private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)

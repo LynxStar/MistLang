@@ -14,8 +14,9 @@ internal static class AsyncSlotBridgeEmitter
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
-            .Select(mapping => MethodEmitter.EmitSignature(mapping.Target, diagnostics,
-                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}"))
+            .SelectMany(mapping => MethodEmitter.Forwarders(mapping.Target, mapping.Source,
+                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}", diagnostics))
+            .Select(form => form.Signature)
             .ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
@@ -39,23 +40,7 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                string signature;
-
-                using(TypeNameEmitter.Substituting(substitution))
-                {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-                }
-
-                if(!bridged.Add(signature))
-                {
-                    continue;
-                }
-
-                var typeParameters = MethodEmitter.ForwardingTypeArguments(slot, source);
-                var arguments = MethodEmitter.ForwardingArguments(slot, source, SlotSignatures.Closing(slot, source, substitution));
-
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                SlotBridgeBody.Emit(type, source, writer, signature, $"{IdentifierSpelling.Of(source.Name)}{typeParameters}", arguments);
+                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
     }

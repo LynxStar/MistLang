@@ -397,9 +397,7 @@ internal static class OwnershipReports
             {
                 int position when previous is not null && SpreadMember.IsSpread(previous.Type) => $"{path}{position + 1}",
                 int position => $"{path}.{TupleType.PositionalName(position + 1)}",
-                Int128 index => $"{path}[{index}]",
-                LocalVariable index => $"{path}[{index.Name}]",
-                IndexExpression => $"{path}[...]",
+                ElementPosition position => $"{path}{position}",
                 Field field => $"{path}.{field.Name}",
                 Property property => $"{path}.{property.Name}",
                 _ => throw new NotSupportedException($"ICE: a Place's path holds a {key.GetType().Name}, which no field spelling names."),

@@ -497,22 +497,10 @@ internal static class TypeEmitter
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
             (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
         var name = interfaceName is null ? generatedName : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
-        writer.WriteLine($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
-        if(generatedName is not null)
-        {
-            writer.Indent();
-            foreach(var constraint in MethodEmitter.ConstraintLines(method))
-            {
-                writer.WriteLine(constraint);
-            }
-
-            writer.Dedent();
-        }
-
-        using(writer.Block())
+        foreach(var values in LendingOverloads.Forms(method))
         {
             using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
-            EmitDefaultBody(method, writer, diagnostics, owner);
+            EmitSlot(method, writer, diagnostics, accessibility, values, name, owner, constraints: generatedName is not null);
         }
     }
 
@@ -554,48 +542,42 @@ internal static class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics);
-        var hiding = hides ? "new " : "";
-        var constraints = MethodEmitter.ConstraintLines(method);
-
-        if(method.Body is null)
+        foreach(var values in LendingOverloads.Forms(method))
         {
-            writer.WriteLine(constraints.Count == 0 ? $"{hiding}{signature};" : hiding + signature);
-            writer.Indent();
-
-            for(var i = 0; i < constraints.Count; i++)
-            {
-                writer.WriteLine(i == constraints.Count - 1 ? $"{constraints[i]};" : constraints[i]);
-            }
-
-            writer.Dedent();
-            return;
-        }
-
-        writer.WriteLine($"{hiding}{(method.Modifiers.IsAsync ? "async " : "")}{signature}");
-        writer.Indent();
-
-        foreach(var constraint in constraints)
-        {
-            writer.WriteLine(constraint);
-        }
-
-        writer.Dedent();
-        using(writer.Block())
-        {
-            EmitDefaultBody(method, writer, diagnostics);
+            EmitSlot(method, writer, diagnostics, hides ? "new " : "", values);
         }
     }
 
-    private static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
+        IReadOnlySet<Parameter>? values, string? name = null, MemberType? owner = null, bool constraints = true)
     {
-        if(method.Modifiers.IsAsync)
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, values: values);
+        var lines = constraints ? MethodEmitter.ConstraintLines(method) : [];
+        var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
+        var end = method.Body is null && lines.Count == 0 ? ";" : "";
+        writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");
+        writer.Indent();
+        for(var i = 0; i < lines.Count; i++)
         {
-            BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
+            writer.WriteLine(method.Body is null && i == lines.Count - 1 ? $"{lines[i]};" : lines[i]);
         }
-        else
+
+        writer.Dedent();
+        if(method.Body is null)
         {
-            BodyEmitter.EmitSynchronousMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
+            return;
+        }
+
+        using(writer.Block())
+        {
+            if(method.Modifiers.IsAsync)
+            {
+                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner, values: values);
+            }
+            else
+            {
+                BodyEmitter.EmitSynchronousMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+            }
         }
     }
 

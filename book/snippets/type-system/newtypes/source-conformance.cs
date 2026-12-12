@@ -23,6 +23,8 @@ public class Money : Snippet.IPriced
     }
 
     int Snippet.IPriced.Price() => this.ReadAmount();
+
+    protected int __conformanceλ536e69707065742e4d6f6e6579_0_0() => this.ReadAmount();
 }
 
 internal class Cash

@@ -67,22 +67,43 @@ internal sealed class LendingOverloads
             }
         }
 
-        Propagate(relays);
-        foreach(var caller in relays.Keys)
+        var implementations = SourceTypes.Of(model).OfType<ConcreteType>()
+            .Where(type => type.BaseAbstractTypes.Count > 0 || type.ConformancesList.Count > 0)
+            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
+            .Where(answer => Offers(answer.Slot) || Offers(answer.Answer.Member))
+            .ToLookup(answer => answer.Slot, answer => AsyncPromotion.Declaration(answer.Answer.Member));
+
+        // Supply unused slots and forwarding bodies only after real calls have selected their signatures.
+        Propagate(relays, implementations);
+        foreach(var group in implementations)
         {
-            if(!caller.Modifiers.IsStatic || !signatures.ContainsKey(caller))
+            if(!signatures.ContainsKey(group.Key))
             {
-                Register(caller, []);
+                Register(group.Key, []);
             }
         }
 
-        Propagate(relays);
+        Propagate(relays, implementations);
+        foreach(var caller in relays.Keys.Where(caller => !signatures.ContainsKey(caller)))
+        {
+            Register(caller, []);
+        }
+
+        Propagate(relays, implementations);
     }
 
-    private void Propagate(Dictionary<Method, List<Relay>> relays)
+    private void Propagate(Dictionary<Method, List<Relay>> relays, ILookup<Method, Method> implementations)
     {
         while(pending.TryDequeue(out var form))
         {
+            foreach(var answer in implementations[form.Caller])
+            {
+                var values = form.Caller.ParametersList.Zip(answer.ParametersList)
+                    .Where(pair => form.Values.Contains(pair.First) && Eligible(answer, pair.Second))
+                    .Select(pair => pair.Second);
+                Register(answer, [.. values]);
+            }
+
             if(relays.TryGetValue(form.Caller, out var sites))
             {
                 foreach(var site in sites)
@@ -126,17 +147,14 @@ internal sealed class LendingOverloads
         if(!forms.Exists(form => form.SetEquals(values)))
         {
             forms.Add(values);
-            if(AsyncPromotion.EmitsAsync(method))
-            {
-                pending.Enqueue((method, values));
-            }
+            pending.Enqueue((method, values));
         }
     }
 
     private static bool Offers(Method method)
     {
-        return method is { ImplementedClosing: null } and not (Constructor or Operator or CastOperator)
-            && (method.DeclaringType is ConcreteType || method.DeclaringBlock is not null)
+        return method is not (Constructor or Operator or CastOperator)
+            && (method.DeclaringType is ConcreteType or AbstractType || method.DeclaringBlock is not null)
             && method.ParametersList.Exists(parameter => Eligible(method, parameter));
     }
 
@@ -163,6 +181,17 @@ internal sealed class LendingOverloads
         return index < method.ParametersList.Count && Offers(method) && ByValue(method, method.ParametersList[index], argument, LocalNames.HasCell);
     }
 
+    public static bool ForwardsToLocation(Method method, IReadOnlySet<Parameter>? values)
+    {
+        return values is not null && !AsyncPromotion.EmitsAsync(method) && HasLocationForm(method);
+    }
+
+    private static bool HasLocationForm(Method method)
+    {
+        var forms = AsyncPromotion.Overloads?.signatures.GetValueOrDefault(method);
+        return forms is null || forms.Exists(form => form.Count == 0);
+    }
+
     public static IEnumerable<IReadOnlySet<Parameter>?> Forms(Method method)
     {
         if(!Offers(method))
@@ -185,7 +214,7 @@ internal sealed class LendingOverloads
             }
         }
 
-        if(!method.Modifiers.IsStatic || !AsyncPromotion.EmitsAsync(method) || forms is null || forms.Exists(form => form.Count == 0))
+        if(HasLocationForm(method))
         {
             yield return null;
         }

@@ -39,15 +39,7 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        var signature = RelayVisibility(MethodEmitter.SignatureTypes(method.Target))
-                            + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
-                        var constraints = MethodEmitter.ConstraintLines(method.Target);
-                        if(constraints.Count != 0)
-                        {
-                            signature += " " + string.Join(" ", constraints);
-                        }
-
-                        EmitMethod(type, method.Target, method.Source, signature, IdentifierSpelling.Of(method.SourceName), writer);
+                        EmitMethod(type, method.Target, method.Source, relay, IdentifierSpelling.Of(method.SourceName), writer, diagnostics, isRelay: true);
                         break;
 
                     case PropertyMapping property:
@@ -87,8 +79,8 @@ internal static class InheritedDefaultBridges
                     if(QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        var signature = MethodEmitter.EmitSignature(method, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}");
-                        EmitMethod(type, method, answer, signature, QualifiedCall.HiddenName(answer), writer);
+                        var name = $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
+                        EmitMethod(type, method, answer, name, QualifiedCall.HiddenName(answer), writer, diagnostics);
                     }
                 }
 
@@ -123,8 +115,7 @@ internal static class InheritedDefaultBridges
                     switch(mapping)
                     {
                         case MethodMapping method:
-                            var signature = MethodEmitter.EmitSignature(method.Target, diagnostics, name);
-                            EmitMethod(type, method.Target, source: null, signature, relay, writer);
+                            EmitMethod(type, method.Target, source: null, name, relay, writer, diagnostics);
                             break;
 
                         case PropertyMapping property:
@@ -153,12 +144,18 @@ internal static class InheritedDefaultBridges
         return visibility.Contains(Accessibility.Internal) ? "private protected " : "protected ";
     }
 
-    private static void EmitMethod(ConcreteType type, Method slot, Method? source, string signature, string target, CSharpWriter writer)
+    private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
-        var arguments = MethodEmitter.ForwardingArguments(slot, source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";
-        SlotBridgeBody.Emit(type, source, writer, signature, target + typeArguments, arguments, aliased);
+        var visibility = isRelay ? RelayVisibility(MethodEmitter.SignatureTypes(slot)) : "";
+        var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
+        var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
+        foreach(var (signature, arguments) in MethodEmitter.Forwarders(slot, source, name, diagnostics))
+        {
+            SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, aliased);
+        }
     }
 
     private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)

@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -7,6 +9,21 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class SlotBridgeBody
 {
+    public static void EmitForwarders(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var name = $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}";
+        var target = IdentifierSpelling.Of(source.Name) + MethodEmitter.ForwardingTypeArguments(slot, source);
+        foreach(var (signature, arguments) in MethodEmitter.Forwarders(slot, source, name, diagnostics, substitution))
+        {
+            if(bridged.Add(signature))
+            {
+                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                Emit(type, source, writer, signature, target, arguments, slot.Modifiers.IsRef ? "ref " : "");
+            }
+        }
+    }
+
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,
         string member, string arguments, string aliased = "")
     {

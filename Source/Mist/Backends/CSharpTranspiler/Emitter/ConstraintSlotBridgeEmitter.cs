@@ -51,23 +51,7 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                string signature;
-
-                using(TypeNameEmitter.Substituting(substitution))
-                {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-                }
-
-                if(!bridged.Add(signature))
-                {
-                    continue;
-                }
-
-                var reference = slot.Modifiers.IsRef ? "ref " : "";
-
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine(
-                    $"{signature} => {reference}this.{IdentifierSpelling.Of(source.Name)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)});");
+                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
     }

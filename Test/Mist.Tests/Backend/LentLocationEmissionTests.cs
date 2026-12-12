@@ -68,6 +68,41 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
+    public void AnAbstractBorrowAcceptsAReadonlyClosingWithoutATemporaryReference()
+    {
+        var f = new LifetimeFragments();
+        var contract = new AbstractType("IReader", "Probe", new Scope(null), null, null);
+        var open = (TypeParameter)LendingConventionTests.Type("owned type parameter");
+        var parameter = LendingConventionTests.Declared(open, "borrowed");
+        var slot = new Method("Peek", f.Int32, [parameter], default)
+        {
+            DeclaringType = contract,
+            TypeParametersList = { open },
+        };
+        var point = LendingConventionTests.Type("readonly owned struct");
+        var argument = Ref(new LocalVariable("point", point));
+        var caller = new Method("Call", f.Int32, [], default)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(Run(f.Call(slot, argument))),
+        };
+        f.AddSourceTypes(contract, f.Sink);
+        contract.MethodsList.Add(slot);
+        f.Sink.MethodsList.Add(caller);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        var declaration = new CSharpWriter();
+        var arguments = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        TypeEmitter.EmitInterfaceMethod(slot, declaration, diagnostics);
+        BodyEmitter.EmitArguments([argument], [parameter], [point], arguments, diagnostics, slot);
+
+        Assert.Contains("Peek<T>(T p)", declaration.ToString());
+        Assert.DoesNotContain("ref ", declaration.ToString());
+        Assert.Equal("point", arguments.ToString());
+    }
+
+    [Fact]
     public void EachGenericBorrowUsesItsOwnClosing()
     {
         var open = LendingConventionTests.Type("owned type parameter");

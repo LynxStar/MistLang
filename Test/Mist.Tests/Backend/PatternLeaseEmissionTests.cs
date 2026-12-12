@@ -77,6 +77,30 @@ public sealed class PatternLeaseEmissionTests
     }
 
     [Fact]
+    public void AFieldPatternKeepsItsSelectedObjectAcrossTheGuard()
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var binding = f.Local("e", plain, OwnershipKind.Borrowed);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), plain, binding);
+        var box = f.Local("box", f.Box);
+        var field = OwnedSlotFragments.Hold(f.Box, "Slot", plain);
+        var source = OwnedSlotFragments.Access(Ref(box), field);
+        var guard = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Ready", f.Boolean);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Value", f.Int32);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), source,
+            [new SwitchArm(HandBuiltModel.Node(), pattern, guard, read)], f.Int32);
+        using var active = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+
+        var receiver = Regex.Match(emitted, @"box is var (__e\d+)").Groups[1].Value;
+        Assert.NotEmpty(receiver);
+        Assert.Contains(receiver + ".Slot.Ready", emitted);
+        Assert.Contains(receiver + ".Slot.Value", emitted);
+        Assert.DoesNotContain("box.Slot", emitted);
+    }
+
+    [Fact]
     public void AnArrayPatternEvaluatesTheIndexOnceAndBorrowsThatElement()
     {
         var array = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Lease, 2)));

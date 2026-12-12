@@ -93,6 +93,7 @@ public sealed class UsesTableDeclarationDecisionTests
     [InlineData("local")]
     [InlineData("array")]
     [InlineData("indexed")]
+    [InlineData("fromEnd")]
     public void ALoanOfAnElementOrInstanceFieldHoldsOnlyThatPathUntilBlockExit(string receiver)
     {
         var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
@@ -101,7 +102,7 @@ public sealed class UsesTableDeclarationDecisionTests
         var field = OwnedSlotFragments.Hold(box, "Current", plain);
         var other = OwnedSlotFragments.Hold(box, "Other", plain);
         var array = new ConstructedType(u.F.Model.Type("Array<,>"), [plain]);
-        var owner = u.Local("b", receiver is "array" or "indexed" ? array : box);
+        var owner = u.Local("b", receiver is "array" or "indexed" or "fromEnd" ? array : box);
         var index = u.Local("i", u.F.Int32);
         var second = u.Local("j", u.F.Int32);
         var lease = u.Local("e", plain, Holder.Borrowed);
@@ -113,6 +114,9 @@ public sealed class UsesTableDeclarationDecisionTests
             {
                 "this" => new FieldReferenceExpression(HandBuiltModel.Node(), slot),
                 "indexed" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner), UsesFragments.Ref(sibling ? second : index), plain),
+                "fromEnd" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner),
+                    sibling ? HandBuiltModel.Literal(u.F.Int32, 1L)
+                        : new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.FromEnd, HandBuiltModel.Literal(u.F.Int32, 1L), u.F.Model.Type("Index")), plain),
                 "array" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner),
                     HandBuiltModel.Literal(u.F.Int32, sibling ? 1L : 0L), plain),
                 _ => OwnedSlotFragments.Access(UsesFragments.Ref(owner), slot),

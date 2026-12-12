@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -109,17 +110,68 @@ public sealed class AsyncLentParameterEmissionTests
             Body = HandBuiltModel.Block(Run(f.Call(forward, Fresh(plain)))),
             DeclaringType = f.Sink,
         };
-        var assembly = f.Model.Model.AddSelfAssembly("Probe");
-        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
-        assembly.CompilationUnits.Add(unit);
-        unit.Types.Add(f.Sink);
-        f.Sink.Assembly = assembly;
+        f.AddSourceTypes(f.Sink);
         f.Sink.MethodsList.AddRange([later, forward, caller]);
 
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
         Assert.Contains(parameter, Assert.Single(LendingOverloads.Forms(forward))!);
         Assert.Contains(other, Assert.Single(LendingOverloads.Forms(later))!);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AnAsyncSlotAndItsAnswerAgreeOnFieldAndLocalArguments(bool alsoLocal, bool mapped)
+    {
+        var f = new LifetimeFragments();
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var field = OwnedSlotFragments.Hold(f.Box, "Field", plain);
+        var contract = new AbstractType("IWorker", "Probe", f.Sink.Scope, null, null);
+        var modifiers = new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public };
+        var slot = new Method("Later", f.Int32, [Owned("p", plain, OwnershipKind.Borrowed)], modifiers) { DeclaringType = contract };
+        var answer = new Method(mapped ? "Work" : "Later", f.Int32, [Owned("q", plain, OwnershipKind.Borrowed)], modifiers)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var owner = f.Local("owner", plain, OwnershipKind.Owned);
+        var read = Run(f.Call(slot, OwnedSlotFragments.Access(Ref(f.Local("box", f.Box)), field)));
+        var caller = new Method("Call", f.Int32, [], modifiers)
+        {
+            DeclaringType = f.Sink,
+            Body = alsoLocal ? HandBuiltModel.Block(read, Declare(owner, Fresh(plain)), Run(f.Call(slot, Ref(owner)))) : HandBuiltModel.Block(read),
+        };
+        f.AddSourceTypes(contract, f.Sink);
+        contract.MethodsList.Add(slot);
+        if(mapped)
+        {
+            f.Sink.ConformancesList.Add(new ConformanceDeclaration(f.Sink, contract, "Probe",
+                [new MethodMapping(answer, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            f.Sink.BaseAbstractTypes.Add(contract);
+        }
+
+        f.Sink.MethodsList.AddRange([answer, caller]);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        foreach(var method in new[] { slot, answer })
+        {
+            var forms = LendingOverloads.Forms(method).ToArray();
+            Assert.Contains(method.ParametersList[0], Assert.Single(forms.OfType<IReadOnlySet<Parameter>>()));
+            Assert.Equal(alsoLocal, forms.Contains(null));
+        }
+
+        if(mapped)
+        {
+            var writer = new CSharpWriter();
+            var emitted = false;
+            ConformanceEmitter.Emit(f.Sink, writer, new DiagnosticBag(), ref emitted);
+            Assert.Contains("Later(Plain p) => this.Work(p);", writer.ToString());
+        }
     }
 
     [Fact]

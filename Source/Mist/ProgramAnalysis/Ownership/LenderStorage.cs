@@ -1,6 +1,8 @@
+using System.Globalization;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -31,7 +33,7 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
                 var value = OwnedTypes.IsValueHolder(receiver.Type);
                 var prefix = Of(receiver, value ? writable : null);
                 var place = LocalStoragePath.Keys(receiver.Type, field).Aggregate(prefix?.Place ?? new Place(receiver), (at, key) => at.Field(key));
-                if(!value && (prefix is null || prefix.RequiresSelection))
+                if(!value && receiver is not ThisExpression)
                 {
                     return new LenderStorage(place, Receiver: receiver);
                 }
@@ -48,13 +50,34 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
 
     public bool RequiresSelection => Receiver is not null || Element is not null;
 
-    private static object Position(IndexExpression item)
+    private static ElementPosition Position(IndexExpression item)
     {
-        return Operands.Unwrapped(item.Index) switch
+        var index = Operands.Unwrapped(item.Index);
+        var (fromEnd, offset) = index is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } end
+            ? (true, Operands.Unwrapped(end.Operand))
+            : (false, index);
+        object key = offset switch
         {
-            LiteralExpression literal when IntegralConstant.Of(literal.Value) is { } index => index,
             LocalReferenceExpression local => local.Local,
+            _ when IntegralConstant.Fold(offset) is { } constant => constant,
             _ => item,
         };
+
+        return new ElementPosition(fromEnd, key);
+    }
+}
+
+internal readonly record struct ElementPosition(bool FromEnd, object Offset)
+{
+    public override string ToString()
+    {
+        var offset = Offset switch
+        {
+            LocalVariable local => local.Name,
+            Int128 constant => constant.ToString(CultureInfo.InvariantCulture),
+            _ => "...",
+        };
+
+        return FromEnd ? $"[^{offset}]" : $"[{offset}]";
     }
 }

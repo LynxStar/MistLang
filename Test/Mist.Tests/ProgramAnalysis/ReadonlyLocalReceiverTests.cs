@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -118,6 +119,93 @@ public sealed class ReadonlyLocalReceiverTests
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(field));
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Property(receiver)));
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct)]
+    [InlineData(TypeParameterConstraintKind.Stampable)]
+    public void WritesThroughReadonlyStructConstrainedLocalsAreRefused(TypeParameterConstraintKind constraint)
+    {
+        var target = Property(Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = true }));
+
+        var hit = ReadonlyLocalReceivers.WriteOf(Assign(target));
+
+        Assert.NotNull(hit);
+        Assert.Equal("MIST0207", hit.Descriptor.Number.Value);
+        Assert.Equal("value", hit.Name);
+        Assert.Same(target, hit.At);
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct)]
+    [InlineData(TypeParameterConstraintKind.Stampable)]
+    public void CallsThroughReadonlyStructConstrainedLocalsRequireAReadonlyMethod(TypeParameterConstraintKind constraint)
+    {
+        var call = Call(Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = true }));
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal("readonly local variable 'value'", refusal.Value.Receiver);
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(TypeParameterConstraintKind.Class, true)]
+    [InlineData(TypeParameterConstraintKind.Struct, false)]
+    public void OtherGenericLocalsCanBeWrittenAndCalled(TypeParameterConstraintKind? constraint, bool isReadonly)
+    {
+        var receiver = Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = isReadonly });
+
+        Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WritesThroughReadonlyRefStructLocalsAreRefused(bool nested)
+    {
+        var root = Ref(new LocalVariable("value", plain) { IsRef = true, IsReadonly = true });
+        Expression receiver = nested ? Access(root, Hold(plain, "Inner", plain)) : root;
+        var target = Property(receiver);
+
+        var hit = ReadonlyLocalReceivers.WriteOf(Assign(target));
+
+        Assert.NotNull(hit);
+        Assert.Equal("MIST0207", hit.Descriptor.Number.Value);
+        Assert.Equal("value", hit.Name);
+        Assert.Same(target, hit.At);
+    }
+
+    [Theory]
+    [InlineData(false, "readonly local variable 'value'")]
+    [InlineData(true, "'value.Inner', reached through readonly local variable 'value'")]
+    public void CallsThroughReadonlyRefStructLocalsRequireAReadonlyMethod(bool nested, string expected)
+    {
+        var root = Ref(new LocalVariable("value", plain) { IsRef = true, IsReadonly = true });
+        Expression receiver = nested ? Access(root, Hold(plain, "Inner", plain)) : root;
+        var call = Call(receiver);
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal(expected, refusal.Value.Receiver);
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+    }
+
+    private static TypeParameter TypeParameterWith(TypeParameterConstraintKind? constraint)
+    {
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        if(constraint is { } kind)
+        {
+            type.ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        return type;
     }
 
     private MemberAccessExpression Property(Expression receiver)

@@ -58,6 +58,8 @@ The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (ex
 8. WHEN code writes through a readonly local of a struct type, THE Type_Checker SHALL refuse the write with MIST0207. This applies to field, property, and indexer writes, compound assignments, increments and decrements, and writes to nested struct members.
 9. WHEN code calls a member on a readonly struct local or a struct field or tuple element held by that local, THE Type_Checker SHALL report MIST0253 unless the member is declared or inferred readonly. Reads and passing the struct by value SHALL remain permitted. Class-typed and non-readonly locals retain their existing rules.
 
+These rules include locals bound by `readonly ref` and locals of a type parameter constrained by `struct` or `stampable`.
+
 The owner described the iteration binding as “The struct is implicit `foreach(readonly var structName in structCollection)`” and ruled that “you cannot call non-readonly methods on structs” in this context. Asked whether explicitly readonly struct locals follow the same rule, the owner answered “Yes, same rule”.
 
 ### Requirement 4: Readonly Local Diagnostics

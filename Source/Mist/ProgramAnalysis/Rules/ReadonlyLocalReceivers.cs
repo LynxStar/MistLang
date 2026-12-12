@@ -56,11 +56,11 @@ internal static class ReadonlyLocalReceivers
     {
         var current = receiver;
 
-        while(current is not null && OwnedTypes.IsValueHolder(current.Type))
+        while(current is not null && OwnedTypes.IsStructStorage(current.Type))
         {
             switch(current)
             {
-                case LocalReferenceExpression { Local: { IsReadonly: true, IsRef: false, IsFailed: false, Parameter: null } } local:
+                case LocalReferenceExpression { Local: { IsReadonly: true, IsFailed: false, Parameter: null } } local:
                     return local;
 
                 case MemberAccessExpression

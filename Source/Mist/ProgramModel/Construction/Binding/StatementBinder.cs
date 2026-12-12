@@ -347,7 +347,7 @@ internal static class StatementBinder
             var type = elementTypes?[i] ?? ErrorType.Instance;
             var local = new LocalVariable(names[i].Lexeme, type)
             {
-                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsValueHolder(type),
+                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(type),
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -389,7 +389,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
-                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsValueHolder(declaredTypes[i]),
+                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(declaredTypes[i]),
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };

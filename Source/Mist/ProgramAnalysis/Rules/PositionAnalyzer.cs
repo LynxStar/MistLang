@@ -66,13 +66,16 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
                     break;
 
+                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case AssignmentExpression { Target: not LocalReferenceExpression and var target } assignment
                     when PositionDecision.ReadonlyReference(target) is { } through:
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case AssignmentExpression { Target: var target } assignment
-                    when(HolderOf(context, target, level) ?? ReadonlyLocalReceivers.WriteOf(assignment)) is { } held:
+                case AssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -85,13 +88,16 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
                     break;
 
+                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case CompoundAssignmentExpression { Target: not LocalReferenceExpression and var target } compound
                     when PositionDecision.ReadonlyReference(target) is { } through:
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression { Target: var target } compound
-                    when(HolderOf(context, target, level) ?? ReadonlyLocalReceivers.WriteOf(compound)) is { } held:
+                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -165,13 +171,17 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 ReportReadonly(context, reassigned, written.Node, target, action);
             }
         }
+        else if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
+        {
+            localWrite.Report(context, action);
+        }
         else if(PositionDecision.ReadonlyReference(written) is { } through)
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
         }
         else
         {
-            (HolderOf(context, written, level) ?? ReadonlyLocalReceivers.WriteThrough(written))?.Report(context, action);
+            HolderOf(context, written, level)?.Report(context, action);
         }
     }
 

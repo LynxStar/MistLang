@@ -156,7 +156,7 @@ public sealed class StructReceiverDeclarationEmissionTests
     }
 
     [Theory]
-    [InlineData("readonly owned struct", "ref value")]
+    [InlineData("readonly owned struct", "ref (new Point[] { value })[0]")]
     [InlineData("owned struct", "ref value")]
     public void AClosedCarrierCallUsesTheOpenDeclarationCallingConvention(string shape, string argument)
     {

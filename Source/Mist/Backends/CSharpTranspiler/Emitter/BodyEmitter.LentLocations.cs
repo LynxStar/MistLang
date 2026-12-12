@@ -104,45 +104,26 @@ internal static partial class BodyEmitter
         return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
     }
 
-    internal enum ArgumentTiming
-    {
-        Immediate,
-        BeforeEffects,
-        AcrossAwait,
-    }
-
     private static LentLocation PlanArgument(IReadOnlyList<Expression> arguments, int index, IMistType? target)
     {
         var argument = arguments[index];
+        var lendsStorage = LendingConvention.LendsStorage(argument.Type);
         if(target is not null && !SameLocationType(argument.Type, target))
         {
             return new LentLocation(LocationKind.Temporary, false, target);
         }
 
-        var following = arguments.Skip(index + 1);
-        if(following.Any(ContainsAwait))
-        {
-            return PlanArgument(argument, ArgumentTiming.AcrossAwait);
-        }
-
-        return PlanArgument(argument, following.All(UnitHoisting.IsInert) ? ArgumentTiming.Immediate : ArgumentTiming.BeforeEffects);
+        return lendsStorage
+            ? PlanStorageArgument(LocationOperand(argument), arguments.Skip(index + 1).Any(ContainsAwait))
+            : new LentLocation(LocationKind.Temporary, false);
     }
 
-    private static LentLocation PlanArgument(Expression argument, ArgumentTiming timing = ArgumentTiming.Immediate)
+    private static LentLocation PlanStorageArgument(Expression source, bool acrossAwait)
     {
-        var source = LocationOperand(argument);
-        if(LendingConvention.Located(source.Type))
-        {
-            return timing == ArgumentTiming.AcrossAwait && LendingConvention.AllowsCopy(source.Type)
-                && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
-                    ? new LentLocation(LocationKind.Temporary, false)
-                    : PlanLocation(source);
-        }
-
-        return timing == ArgumentTiming.Immediate && source is not LocalReferenceExpression { IsNarrowed: true }
-            && ReferenceEquals(Operands.Unwrapped(source), source) && LenderStorage.Of(source) is not null
-                ? new LentLocation(LocationKind.Direct, true)
-                : new LentLocation(LocationKind.Temporary, false);
+        return acrossAwait && LendingConvention.AllowsCopy(source.Type)
+            && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
+                ? new LentLocation(LocationKind.Temporary, false)
+                : PlanLocation(source);
     }
 
     private static LentLocation PlanLocation(Expression source, IMistType? target = null)
@@ -270,22 +251,26 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static bool SpillsAsTemporary(Expression argument, ArgumentTiming timing = ArgumentTiming.Immediate)
+    internal static bool SpillsAsTemporary(Expression argument, bool acrossAwait = false)
     {
-        return !NeedsHeldLocation(argument)
-            && PlanArgument(argument, timing).KindFor(LocationOperand(argument), readOnly: false) == LocationKind.Temporary;
+        if(!LendingConvention.LendsStorage(argument.Type))
+        {
+            return true;
+        }
+
+        var source = LocationOperand(argument);
+        return !NeedsHeldLocation(source)
+            && PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) == LocationKind.Temporary;
     }
 
     private static bool NeedsHeldLocation(Expression value)
     {
-        return LifetimeLowering.LentAt(value) is not null && LendingConvention.Located(value.Type);
+        return LendingConvention.LendsStorage(value.Type) && LifetimeLowering.LentAt(value) is not null;
     }
 
     private static bool NeedsWritableTemporary(Expression argument)
     {
         return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
-            || (argument is ThisExpression && constructing is null && !ReceiverSpelling.Carries
-                && PurityJudge.DefinitionOf(argument.Type) is StructType { IsReadonly: true })
             || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }
                 && ReferenceEquals(root, BodyView.ThisRoot))
             || (argument is IndexExpression { Receiver.Type: ConstructedType { Definition.FullyQualifiedName: var name } }

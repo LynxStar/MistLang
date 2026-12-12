@@ -57,7 +57,7 @@ public sealed class GenericBorrowEmissionTests
 
         Assert.Contains("Read<T>(global::Mist.Emission.CSharp.__Borrow __borrow0, scoped ref T p)", MethodEmitter.EmitSignature(borrow, diagnostics));
         Assert.Contains($"Read<T>({declaration} T p)", MethodEmitter.EmitSignature(other, diagnostics));
-        Assert.Equal("Read<int>(default(global::Mist.Emission.CSharp.__Borrow), ref value)", call(borrow));
+        Assert.Equal("Read<int>(default(global::Mist.Emission.CSharp.__Borrow), ref (new int[] { value })[0])", call(borrow));
         Assert.Equal($"Read<int>({passing} value)", call(other));
         Assert.Empty(diagnostics.ToImmutableArray());
 

@@ -38,13 +38,15 @@ public sealed class BorrowReceiverEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "ref (new int[] { this.Value })[0]")]
-    [InlineData(false, "ref this.Value")]
-    public void AnAccessorBorrowsItsFieldThroughTheEmittedReceiver(bool readOnly, string argument)
+    [InlineData(true, false, "ref (new int[] { this.Value })[0]")]
+    [InlineData(false, false, "ref (new int[] { this.Value })[0]")]
+    [InlineData(true, true, "ref (new Gauge[] { this.Value })[0]")]
+    [InlineData(false, true, "ref this.Value")]
+    public void AnAccessorBorrowsItsFieldThroughTheEmittedReceiver(bool readOnly, bool mutable, string argument)
     {
-        var owner = HandBuiltModel.OwnedStruct("Gauge");
+        var owner = HandBuiltModel.OwnedStruct("Holder");
         var integer = new HandBuiltModel().Type("Int32");
-        var field = new Field("Value", integer, default, default) { DeclaringType = owner };
+        var field = new Field("Value", mutable ? LendingConventionTests.Type("owned struct") : integer, default, default) { DeclaringType = owner };
         var property = new Property("Answer", integer, default) { DeclaringType = owner };
         var getter = new PropertyAccessor { ExpressionBody = Show(Ref(field)) };
         var writer = new CSharpWriter();

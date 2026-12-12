@@ -303,7 +303,7 @@ public sealed partial class StructLeaseEmissionTests
     [Theory]
     [InlineData(false, true, "ref (new int[] { r })[0], await Next()")]
     [InlineData(true, false, "ref (new int[] { n })[0], 2")]
-    [InlineData(false, false, "ref r, 2")]
+    [InlineData(false, false, "ref (new int[] { r })[0], 2")]
     public void AGenericBorrowKeepsOnlyTheStorageRequiredAtTheCall(bool readOnly, bool awaitArgument, string expected)
     {
         var integer = model.Type("Int32");

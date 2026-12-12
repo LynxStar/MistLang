@@ -60,7 +60,9 @@ public sealed class LendingConventionTests
 
     [Theory]
     [InlineData("readonly owned struct", false)]
+    [InlineData("owned class", false)]
     [InlineData("owned struct", true)]
+    [InlineData("type parameter", true)]
     [InlineData("owned type parameter", true)]
     public void TheOwnershipCheckJudgesTheArgumentsStorage(string closing, bool expected)
     {
@@ -126,6 +128,7 @@ public sealed class LendingConventionTests
             "refined linear struct" => HandBuiltModel.Refined(Type("linear struct")),
             "linear type parameter" => Constrained(scope, TypeParameterConstraintKind.Linear),
             "affine type parameter" => Constrained(scope, TypeParameterConstraintKind.Affine),
+            "type parameter" => new TypeParameter("T", 0, scope, null),
             "owned type parameter" => Constrained(scope, TypeParameterConstraintKind.Owned),
             _ when shape.StartsWith("optional ", StringComparison.Ordinal)
                 => new UnionType([Type(shape["optional ".Length..]), new StructType("Void", "Standard", scope, null, null)]),

@@ -46,7 +46,12 @@ internal static class LendingConvention
 
     public static bool LendsStorage(Parameter parameter, IMistType argument)
     {
-        return BorrowsTypeParameter(parameter) ? Located(argument) : ByLocation(parameter);
+        return BorrowsTypeParameter(parameter) ? LendsStorage(argument) : ByLocation(parameter);
+    }
+
+    public static bool LendsStorage(IMistType argument)
+    {
+        return Requirement.Unrefined(argument) is TypeParameter || Located(argument);
     }
 
     public static bool PassesLocation(Parameter parameter, bool asynchronous = false)
@@ -78,6 +83,11 @@ internal static class LendingConvention
     public static bool AllowsPrivateCopy(Parameter parameter)
     {
         return ByLocation(parameter) && AllowsCopy(parameter.Type);
+    }
+
+    public static bool AllowsPrivateCopy(Parameter parameter, IMistType argument)
+    {
+        return AllowsPrivateCopy(parameter) && AllowsCopy(argument);
     }
 
     public static bool RequiresOriginal(Parameter parameter)

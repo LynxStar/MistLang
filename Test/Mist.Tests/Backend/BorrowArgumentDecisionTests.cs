@@ -40,10 +40,12 @@ public sealed class BorrowArgumentDecisionTests
     }
 
     [Theory]
-    [InlineData("owned class", false, false, false)]
+    [InlineData("owned class", false, false, true)]
     [InlineData("owned class", false, true, true)]
     [InlineData("readonly owned struct", true, false, true)]
     [InlineData("readonly owned struct", false, true, true)]
+    [InlineData("owned struct", false, false, false)]
+    [InlineData("owned struct", true, false, true)]
     [InlineData("owned struct", false, true, true)]
     [InlineData("linear struct", false, true, false)]
     [InlineData("affine struct", false, true, false)]
@@ -51,8 +53,7 @@ public sealed class BorrowArgumentDecisionTests
     {
         var alias = new LocalVariable("alias", LendingConventionTests.Type(shape)) { IsRef = true, IsReadonly = readOnly };
 
-        var timing = acrossAwait ? BodyEmitter.ArgumentTiming.AcrossAwait : BodyEmitter.ArgumentTiming.Immediate;
-        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(Ref(alias), timing));
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(Ref(alias), acrossAwait));
     }
 
     [Theory]
@@ -62,29 +63,29 @@ public sealed class BorrowArgumentDecisionTests
     [InlineData("owned type parameter", false)]
     [InlineData("linear struct", false)]
     [InlineData("affine struct", false)]
-    public void OnlyAStorageBorrowMustStillReachTheLocalAfterLaterEffects(string shape, bool temporary)
+    public void TheArgumentTypeDeterminesWhetherTheLocalIsLent(string shape, bool temporary)
     {
         var value = Ref(new LocalVariable("value", LendingConventionTests.Type(shape)));
 
-        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value, BodyEmitter.ArgumentTiming.BeforeEffects));
-        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value, BodyEmitter.ArgumentTiming.AcrossAwait));
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value));
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(value, acrossAwait: true));
     }
 
     [Theory]
-    [InlineData("local", false)]
-    [InlineData("parameter", false)]
-    [InlineData("field", false)]
-    [InlineData("array element", false)]
-    [InlineData("readonly local", true)]
-    [InlineData("readonly field", true)]
-    [InlineData("narrowed", true)]
-    [InlineData("literal", true)]
-    [InlineData("call", true)]
-    [InlineData("property", true)]
-    [InlineData("assignment", true)]
-    [InlineData("coalesce", true)]
-    [InlineData("sum", true)]
-    public void AValueNeedsATemporaryUnlessItsStorageIsWritable(string shape, bool temporary)
+    [InlineData("local")]
+    [InlineData("parameter")]
+    [InlineData("field")]
+    [InlineData("array element")]
+    [InlineData("readonly local")]
+    [InlineData("readonly field")]
+    [InlineData("narrowed")]
+    [InlineData("literal")]
+    [InlineData("call")]
+    [InlineData("property")]
+    [InlineData("assignment")]
+    [InlineData("coalesce")]
+    [InlineData("sum")]
+    public void APrimitiveAlwaysUsesATemporary(string shape)
     {
         var node = HandBuiltModel.Node();
         var integer = new HandBuiltModel().Type("Int32");
@@ -110,6 +111,6 @@ public sealed class BorrowArgumentDecisionTests
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
 
-        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(argument));
+        Assert.True(BodyEmitter.SpillsAsTemporary(argument));
     }
 }

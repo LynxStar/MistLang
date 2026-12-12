@@ -56,7 +56,7 @@ internal static class MethodEmitter
         writer.WriteLine(modifiers + signature);
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
 
-        using var mutability = ReceiverSpelling.WithReadonly(receiver is null && emitReadonly);
+        using var mutability = ReceiverSpelling.WithReadonly(receiver is null && (emitReadonly || self is StructType { IsReadonly: true }));
         using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
         using(writer.Block())
         {

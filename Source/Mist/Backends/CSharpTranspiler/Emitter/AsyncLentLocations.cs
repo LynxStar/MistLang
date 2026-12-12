@@ -215,7 +215,7 @@ internal sealed class AsyncLentLocations
 
         var slot = method.ParametersList.IndexOf(parameter);
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
-        if(LendingConvention.AllowsPrivateCopy(declared) && LendingConvention.AllowsCopy(argument.Type))
+        if(LendingConvention.AllowsPrivateCopy(declared, argument.Type))
         {
             writer.Append($"new {CellType(TypeNameEmitter.EmitInferable(target ?? argument.Type))}(");
             EmitValue(argument, declared, writer, diagnostics);

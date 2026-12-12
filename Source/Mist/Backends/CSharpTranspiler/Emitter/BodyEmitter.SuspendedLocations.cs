@@ -10,7 +10,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument)
     {
         var source = LocationOperand(argument);
-        return PlanArgument(source).KindFor(source, readOnly: false) switch
+        return PlanLocation(source).KindFor(source, readOnly: false) switch
         {
             LocationKind.Temporary => NeedsHeldLocation(source),
             LocationKind.Direct => source is LocalReferenceExpression { IsNarrowed: true } || LenderStorage.Of(source) is null,

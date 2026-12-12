@@ -45,7 +45,7 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "ref x, 9")]
+    [InlineData(false, "ref (new int[] { x })[0], 9")]
     [InlineData(true, "ref (new int[] { x })[0], x = 9")]
     public void ASubsequentAssignmentCannotChangeTheEarlierArgument(bool overwrite, string expected)
     {

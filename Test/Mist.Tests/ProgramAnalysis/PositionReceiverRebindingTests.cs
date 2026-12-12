@@ -139,6 +139,27 @@ public sealed class PositionReceiverRebindingTests
     }
 
     [Theory]
+    [InlineData("owned struct", null)]
+    [InlineData("linear struct", "MIST0207")]
+    [InlineData("affine struct", "MIST0207")]
+    public void AGenericBorrowCanReadReadonlyStorageOnlyWhenACopyIsAllowed(string shape, string? refusal)
+    {
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var local = new LocalVariable("item", LendingConventionTests.Type(shape)) { IsReadonly = true };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), Call(Static("Touch", f.Void, parameter), Ref(local)));
+
+        if(refusal is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(refusal, Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Theory]
     [InlineData("borrowed ref", "passed as a ref argument")]
     [InlineData("borrowed", "lent by location")]
     public void AWritableBorrowThroughAReadonlyRefIsRefused(string borrow, string action)

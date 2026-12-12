@@ -242,8 +242,14 @@ internal static class UnitHoisting
             parameters = AsyncPromotion.Declaration(method).ParametersList;
         }
 
-        return arguments.Select((argument, i) => new Operand(argument, conditional,
-            ArgumentReading(parameters, parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i), method)));
+        return arguments.Select((argument, i) =>
+        {
+            var slot = parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i);
+            var reading = ArgumentReading(parameters, slot, method);
+            return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
+                ? new Operand(argument, conditional, CaptureValue: true)
+                : new Operand(argument, conditional, reading);
+        });
     }
 
     private static Reading CastReading(CastOperator? conversion)
@@ -292,7 +298,7 @@ internal static class UnitHoisting
         return new Operand(receiver, Reading: TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(receiver.Type)) ? Reading.Receiver : Reading.Value);
     }
 
-    internal static bool IsInert(Expression expression)
+    private static bool IsInert(Expression expression)
     {
         return expression is LiteralExpression
             or VoidLiteralExpression
@@ -509,8 +515,8 @@ internal static class UnitHoisting
         private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false, bool acrossAwait = false)
         {
             var expression = operand.Expression;
-            var stable = expression is ResultPropagationExpression
-                || (IsInert(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression));
+            var capture = (captureLocal || operand.CaptureValue) && operand.Reading == Reading.Value && expression is LocalReferenceExpression;
+            var stable = expression is ResultPropagationExpression || (IsInert(expression) && !capture);
 
             if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression))
             {
@@ -520,8 +526,7 @@ internal static class UnitHoisting
             if(operand.Reading == Reading.Location)
             {
                 var source = BodyEmitter.LocationOperand(expression);
-                var timing = acrossAwait ? BodyEmitter.ArgumentTiming.AcrossAwait : BodyEmitter.ArgumentTiming.BeforeEffects;
-                if(BodyEmitter.SpillsAsTemporary(source, timing))
+                if(BodyEmitter.SpillsAsTemporary(source, acrossAwait))
                 {
                     return Spills(new Operand(source), captureLocal: true);
                 }
@@ -584,7 +589,7 @@ internal static class UnitHoisting
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, bool CaptureValue = false);
 
     internal sealed class Body : IDisposable
     {

@@ -42,12 +42,14 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData("readonly owned struct", "ref value")]
-    [InlineData("owned class", "ref value")]
+    [InlineData("readonly owned struct", "ref (new Point[] { value })[0]")]
+    [InlineData("owned class", "ref (new Engine[] { value })[0]")]
+    [InlineData("int", "ref (new int[] { value })[0]")]
+    [InlineData("owned type parameter", "ref value")]
     [InlineData("owned struct", "ref value")]
     public void AnOpenBorrowHasOneReferenceSignatureForEveryClosing(string shape, string expected)
     {
-        var type = LendingConventionTests.Type(shape);
+        var type = shape == "int" ? new HandBuiltModel().Type("Int32") : LendingConventionTests.Type(shape);
         var open = (TypeParameter)LendingConventionTests.Type("owned type parameter");
         var parameter = LendingConventionTests.Declared(open, "borrowed");
         var method = new Method("Peek", new HandBuiltModel().Type("Int32"), [parameter], new MemberModifiers { IsStatic = true })
@@ -69,7 +71,7 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
-    public void AnAbstractBorrowTakesAReadonlyStructLocalByReference()
+    public void AnAbstractBorrowTakesAReferenceToTheReadonlyStructsValue()
     {
         var f = new LifetimeFragments();
         var contract = new AbstractType("IReader", "Probe", new Scope(null), null, null);
@@ -99,7 +101,7 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitArguments([argument], [parameter], [point], arguments, diagnostics, slot);
 
         Assert.Contains("Peek<T>(scoped ref T p)", declaration.ToString());
-        Assert.Equal("ref point", arguments.ToString());
+        Assert.Equal("ref (new Point[] { point })[0]", arguments.ToString());
     }
 
     [Theory]
@@ -132,8 +134,8 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "ref gauge, default(System.ValueTuple), ref point")]
-    [InlineData(true, "ref point, (8, 9), ref gauge")]
+    [InlineData(false, "ref gauge, default(System.ValueTuple), ref (new Point[] { point })[0]")]
+    [InlineData(true, "ref (new Point[] { point })[0], (8, 9), ref gauge")]
     public void FixedBorrowsOnEitherSideOfAPackUseTheirDeclaredSlots(bool populated, string expected)
     {
         var f = new LifetimeFragments();
@@ -170,14 +172,14 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([p, q], [first, second], [point, gauge], writer, diagnostics, method);
 
-        Assert.Equal("ref point, ref gauge", writer.ToString());
+        Assert.Equal("ref (new Point[] { point })[0], ref gauge", writer.ToString());
         Assert.Equal("scoped ref T p, scoped ref T q", ParameterEmitter.Emit([first, second], diagnostics, method: method));
     }
 
     [Theory]
-    [InlineData(true, "ref (new int[] { Sink.Number })[0]")]
-    [InlineData(false, "ref Sink.Number")]
-    public void AGenericBorrowRequiresWritableStorageForAField(bool readOnly, string expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGenericBorrowReadsAPrimitiveFieldOnce(bool readOnly)
     {
         var f = new LifetimeFragments();
         var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = readOnly }) { DeclaringType = f.Sink };
@@ -185,6 +187,34 @@ public sealed class LentLocationEmissionTests
         var writer = new CSharpWriter();
 
         BodyEmitter.EmitArguments([new FieldReferenceExpression(HandBuiltModel.Node(), field)], [parameter], [f.Int32], writer, new DiagnosticBag());
+
+        Assert.Equal("ref (new int[] { Sink.Number })[0]", writer.ToString());
+    }
+
+    [Theory]
+    [InlineData("readonly field", "ref (new Gauge[] { Sink.Source })[0]")]
+    [InlineData("field", "ref Sink.Source")]
+    [InlineData("iteration variable", "ref (new Gauge[] { item })[0]")]
+    [InlineData("readonly parameter", "ref (new Gauge[] { p })[0]")]
+    [InlineData("element", "ref items[Sink.Risky()]")]
+    public void AMutableBorrowUsesTheOriginalStorageWhenWritable(string shape, string expected)
+    {
+        var f = new LifetimeFragments();
+        var type = LendingConventionTests.Type("owned struct");
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        Expression argument = shape switch
+        {
+            "field" or "readonly field" => Ref(new Field("Source", type, default,
+                new MemberModifiers { IsStatic = true, IsReadonly = shape == "readonly field" })
+            { DeclaringType = f.Sink }),
+            "iteration variable" => Ref(new LocalVariable("item", type) { IsReadonly = true }),
+            "readonly parameter" => Ref(LendingConventionTests.Declared(type, "readonly ref")),
+            "element" => new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("items", SizedSequenceTypes.ArrayOf(type, null))), f.Call(f.Risky), type),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([argument], [parameter], [type], writer, new DiagnosticBag());
 
         Assert.Equal(expected, writer.ToString());
     }

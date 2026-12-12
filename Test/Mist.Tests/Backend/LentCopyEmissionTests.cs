@@ -20,6 +20,31 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class LentCopyEmissionTests
 {
+    [Fact]
+    public void ABorrowedOwnedStructIndexIsDeclaredAndPassedByValue()
+    {
+        var reader = HandBuiltModel.Class("Reader");
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var indexer = new Indexer(new HandBuiltModel().Type("Int32"), [parameter], CloneFragments.Public)
+        {
+            DeclaringType = reader,
+            Getter = new PropertyAccessor(),
+        };
+        reader.IndexersList.Add(indexer);
+        var receiver = CloneFragments.Ref(new LocalVariable("reader", reader));
+        var argument = CloneFragments.Ref(new LocalVariable("value", type));
+        var access = new IndexExpression(HandBuiltModel.Node(), receiver, argument, indexer.Type) { Indexer = indexer, ParameterType = type };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        IndexerEmitter.Emit(indexer, false, false, writer, diagnostics);
+
+        Assert.Contains("this[Gauge p]", writer.ToString());
+        Assert.Equal("reader[value]", BodyEmitter.Render(access, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

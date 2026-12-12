@@ -62,7 +62,7 @@ internal static class AsyncAccessorEmitter
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
-        var parameters = ParameterEmitter.Emit(index, diagnostics);
+        var parameters = ParameterEmitter.Emit(index, diagnostics, isIndexer: true);
         if(setter)
         {
             parameters += (parameters.Length == 0 ? "" : ", ") + $"{type} value";

@@ -47,7 +47,7 @@ internal static class IndexerEmitter
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
         var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
         var type = TypeNameEmitter.Emit(indexer.Type);
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{type} this[{parameters}]");

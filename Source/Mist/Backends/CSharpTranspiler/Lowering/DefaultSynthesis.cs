@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -48,7 +49,9 @@ internal static class DefaultSynthesis
             return $"{DefaultConstraintWitness.Name(parameter)}()";
         }
 
-        if(Defaultability.DeclarationOf(type) is { } declaration && IsDefaultable(declaration))
+        if(Defaultability.DeclarationOf(type) is { } declaration
+            && RefinementClosings.UnspecifiedSlot(type) is null
+            && IsDefaultable(declaration))
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses) : null;
         }

@@ -73,6 +73,16 @@ internal static class RefinementClosings
         return FindSlot(type, (_, argument) => argument is UnknownType or UnknownValueType)?.Parameter;
     }
 
+    public static bool StorageNeedsValue(IMistType type)
+    {
+        return Ancestry.Unwrap(type) switch
+        {
+            ITupleType tuple => tuple.ElementTypes.Any(StorageNeedsValue),
+            ConstructedType { Definition: ConcreteType { IsIntrinsic: false } } closing => Slot(closing) is not null,
+            _ => false,
+        };
+    }
+
     private static (TypeParameter Parameter, IMistType Argument)? FindSlot(IMistType? type, Func<IMistType, IMistType, bool> matches)
     {
         for(var current = type is null ? null : Ancestry.Unwrap(type) as ConstructedType; current is not null; current = current.Enclosing)

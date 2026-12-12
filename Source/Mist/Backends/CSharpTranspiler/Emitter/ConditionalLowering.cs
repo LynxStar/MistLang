@@ -118,7 +118,7 @@ internal static class ConditionalLowering
             : BodyEmitter.Render(assignment.Target, diagnostics)
             ;
 
-        writer.WriteLine($"if ({target} is null)");
+        writer.WriteLine($"if ({TaggedOptional.AbsenceTest(assignment.Target.Type, target)})");
 
         using(writer.Block())
         {

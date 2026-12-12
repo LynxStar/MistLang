@@ -285,6 +285,7 @@ internal static class UnitHoisting
             var hoisted = VisitAll(operands);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+                || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
             {
@@ -347,9 +348,11 @@ internal static class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
+                var captureLocal = expression is AssignmentExpression { IsCoalescing: true } assignment
+                    && TaggedOptional.VoidArm(assignment.Target.Type) is not null;
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
-                    Steps.AddRange(Spills(operand));
+                    Steps.AddRange(Spills(operand, captureLocal));
                 }
             }
 

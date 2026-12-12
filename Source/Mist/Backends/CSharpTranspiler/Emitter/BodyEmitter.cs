@@ -874,37 +874,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var conversion = loop.ElementConversion;
-        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
-        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
-        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? LocalNames.Of(loop.Variable) : TemporaryName();
-        EvaluateAhead(loop.Captures, writer, diagnostics);
-
-        using(EmitHoisted(loop.Collection, writer, diagnostics))
-        {
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!))} {element} in ");
-            EmitExpression(loop.Collection, writer, diagnostics);
-            writer.Append(")");
-            writer.AppendLine();
-        }
-
-        using(writer.Block())
-        {
-            if(conversion is not null)
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {CastLowering.Implicit(conversion, element, diagnostics)};");
-            }
-            else if(based is var (opening, closing))
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {opening}{element}{closing};");
-            }
-
-            EmitBlock(loop.Body, writer, diagnostics);
-        }
-    }
-
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)

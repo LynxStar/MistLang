@@ -309,7 +309,8 @@ internal static partial class BodyEmitter
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
-            ExpressionStatement statement when DropInsertion.IsDiscardedTask(statement.Expression) => true,
+            ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
+                || DropInsertion.IsDiscardedTask(statement.Expression) => true,
             Block block => Enumerable.Range(0, block.Statements.Count)
                 .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index])),
             _ => BodyWalker.ChildrenOf(node).Any(ContainsAwait),

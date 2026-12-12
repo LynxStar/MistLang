@@ -173,7 +173,6 @@ internal static class TypeEmitter
             var concrete = type as ConcreteType;
             var anyEmitted = false;
             var inStruct = type is StructType;
-            var inReadonlyType = type.IsReadonly;
             var readonlyMembers = ReadonlyEmission.For(type);
 
             if(concrete is not null)
@@ -182,23 +181,17 @@ internal static class TypeEmitter
                 anyEmitted = DefaultWitnesses.Stored(concrete).Count > 0 || ConstructorWitnesses.Stored(concrete).Count > 0;
             }
 
-            // Each field is a single line, so they run together as one block with no separator
-            // between them.
             if(flattened is not null)
             {
                 foreach(var field in flattened.Fields)
                 {
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
+                    FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics);
                     anyEmitted = true;
                 }
             }
-            else
+            else if(type is ClassType classOwner)
             {
-                foreach(var field in concrete?.FieldsList ?? [])
-                {
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
-                    anyEmitted = true;
-                }
+                ClassStorageEmitter.Emit(classOwner, writer, diagnostics, ref anyEmitted);
             }
 
             foreach(var parameter in Parameters(type))
@@ -246,7 +239,7 @@ internal static class TypeEmitter
 
             var properties = flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList;
 
-            foreach(var property in properties)
+            foreach(var property in properties.Where(property => type is not ClassType || !ClassStorageEmitter.HasStaticInitializer(property)))
             {
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 SeparateMember(writer, ref anyEmitted);

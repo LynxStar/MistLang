@@ -19,9 +19,9 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
-        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
+        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
-            Judge(graph, state, step);
+            Judge(graph, state, step, replacements);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
             {

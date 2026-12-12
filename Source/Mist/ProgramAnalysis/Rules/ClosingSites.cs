@@ -263,7 +263,7 @@ internal sealed class ClosingSites
             {
                 var element = literal.Elements[i];
                 var met = meeting with { Declared = declared?[i] };
-                if(!ReferenceEquals(element.Type, expected[i]) || met.Receiver is not null)
+                if(!ReferenceEquals(element.Type, expected[i]) || met.Receiver is not null || SlotIdentity.OwesThroughOperands(element, expected[i]))
                 {
                     if(deferred is null)
                     {
@@ -272,7 +272,10 @@ internal sealed class ClosingSites
                     else
                     {
                         _ = targets.Remove(element);
-                        deferred.Add((element, expected[i], met));
+                        if(Owes(element, expected[i], met))
+                        {
+                            deferred.Add((element, expected[i], met));
+                        }
                     }
                 }
 

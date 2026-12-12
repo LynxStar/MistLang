@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -87,18 +88,23 @@ public sealed class TupleLiteralClosingProofTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void ACallMeetsTupleLiteralElementsByTheSameEqualityAsScalarArguments(bool inUnion, bool nested)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public void ACallMeetsTupleLiteralElementsByTheSameEqualityAsScalarArguments(bool inUnion, bool nested, bool switched)
     {
         var source = new LocalVariable("m", slots.Int);
         var destination = new LocalVariable("k", slots.Int);
         var captured = slots.Capture(destination, slots.Int);
         var closed = slots.Closed(ring, captured.Value);
         var scalar = Call(Make(source), WithUnion(closed, inUnion), captured);
-        var tuple = Tuple(Make(source), closed, nested);
+        var made = Make(source);
+        Expression element = switched
+            ? PatternFragments.Switch(HandBuiltRefinements.Read(source), closed, PatternFragments.Arm(new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null), made))
+            : made;
+        var tuple = Tuple(element, closed, nested);
         var literal = Call(tuple, WithUnion(tuple.Type, inUnion), captured);
 
         AssertSameRefusal(scalar, literal);
@@ -191,6 +197,53 @@ public sealed class TupleLiteralClosingProofTests
         var destination = new LocalVariable("k", slots.Int);
 
         Assert.Empty(Analyze(new RefinementAnalyzer(), Declared(source, destination, inUnion: false)));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AReplacementChecksTheEvaluatedDestinationUnderEachSwitchArmsFacts(bool tuple, bool changesDestination)
+    {
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
+        var source = new LocalVariable("m", slots.Int);
+        var destination = new LocalVariable("k", slots.Int);
+        var capture = slots.Capture(destination, slots.Int);
+        var owner = slots.Closed(box, capture.Value);
+        var interner = slots.Refinements.Built.Interner;
+        var declaredSlot = slots.Closed(ring, box.TypeParametersList[0]);
+        var actualSlot = slots.Closed(ring, capture.Value);
+        var declared = tuple ? interner.GetOrCreateTupleType([declaredSlot, slots.Int]) : (IMistType)declaredSlot;
+        var actual = tuple ? interner.GetOrCreateTupleType([actualSlot, slots.Int]) : (IMistType)actualSlot;
+        var field = new Field("Value", declared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = box };
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), owner);
+        var storage = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, actual, member: new FieldResult(field, owner, [])) { Captures = [capture] };
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(source), BinaryOperatorKind.Equal, HandBuiltRefinements.Read(destination));
+        var other = slots.Refinements.Literal(1L);
+        Expression second = changesDestination
+            ? new AssignmentExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(destination), other, slots.Int)
+            : other;
+        var made = Make(source);
+        var fallback = Make(destination);
+        var switched = PatternFragments.Switch(HandBuiltRefinements.Read(source), actual,
+            PatternFragments.Arm(new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null), tuple ? pack(made, second) : made, equal),
+            PatternFragments.Arm(new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null), tuple ? pack(fallback, other) : fallback));
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), storage, switched, actual);
+
+        var diagnostics = Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(replace));
+        if(changesDestination)
+        {
+            Assert.Equal("MIST0626", Assert.Single(diagnostics).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+
+        TupleLiteralExpression pack(Expression first, Expression next)
+        {
+            return new TupleLiteralExpression(HandBuiltModel.Node(), [first, next], [null, null], actual);
+        }
     }
 
     private NewExpression Make(LocalVariable source)

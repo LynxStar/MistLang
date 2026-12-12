@@ -1,9 +1,11 @@
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -43,6 +45,105 @@ internal sealed partial class RefinementAnalyzer
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i))).Any(),
                 _ => false,
             });
+        }
+
+        private void NeedExchanges(FactState state, Expression exchange, Lazy<ReplacementFacts> replacements)
+        {
+            Func<Expression, FactState?>? continuing = null;
+            if(exchange is ReplaceExpression replace)
+            {
+                continuing = value => replacements.Value.AtWrite(value, replace);
+                foreach(var (element, expected, meeting) in sites.Replaced(replace))
+                {
+                    if(continuing(element) is { } reached)
+                    {
+                        NeedClosing(reached, element, expected, meeting with { Continuing = continuing });
+                    }
+                }
+            }
+
+            foreach(var (target, value) in Exchanges.Stores(exchange).Where(store => StorageLocations.NotAssignable(store.Target) is null))
+            {
+                var meeting = StorageClosing.Meeting(target, alike: exchange is SwapExpression) with { Continuing = continuing };
+                Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: meeting);
+
+                if(target is IndexExpression exchanged)
+                {
+                    NeedIndex(state, exchanged);
+                }
+            }
+        }
+
+        private void NeedIndex(FactState state, IndexExpression index)
+        {
+            if(FactFlow.Refused(state, index.Receiver, lifted))
+            {
+                return;
+            }
+
+            var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
+
+            if((receiverType is ConstructedType { Definition: var definition, TypeArguments.Count: 2 } && Lengths.IsIndexable(definition))
+                || (receiverType.FullyQualifiedName == "Standard.String" && RangeBound.IsIndex(index.Index.Type)))
+            {
+                var length = FactFlow.Length(state, index.Receiver, lifted);
+
+                if(Lengths.IsRangeSlice(index))
+                {
+                    NeedRange(state, index, length);
+                    return;
+                }
+
+                var known = Reaching(state, index, length);
+
+                if(known is null)
+                {
+                    return;
+                }
+
+                var symbolic = new Requirement(Admitted.AtLeast(0), [new SymbolicBound("Length", ComparisonKind.LessThan)]);
+                var required = Lengths.Shortest(length) is { } shortest ? new Requirement(Admitted.Between(0, shortest - 1), []) : symbolic;
+
+                if(!Satisfied(known, symbolic, index.Receiver) && Proves(state, index.Index, symbolic, Reading.None, index.Receiver) is var proof and not Proven)
+                {
+                    Need(known, index.Index, Lengths.Exact(length) is null ? symbolic : required, onIndex: index.Receiver, alsoSatisfies: required, proof);
+                }
+
+                return;
+            }
+
+            if(Lengths.IsRangeSlice(index))
+            {
+                NeedRange(state, index, FactFlow.Length(state, index.Receiver, lifted));
+                return;
+            }
+
+            if(index.Slice is { Method: { } slice } sliced)
+            {
+                var (start, length) = FactFlow.Range(state, index.Index, lifted) is { } range
+                    ? Offsets(range, Counted(sliced.Count))
+                    : (Admitted.Everything, Admitted.Everything);
+                var shown = RefinementFindings.Display(index.Index);
+
+                NeedSliceArguments(slice, sliced.Count, start, length, index.Index.Node, ($"the start of {shown}", $"the length of {shown}"), [index.Index]);
+                return;
+            }
+
+            if(index.FromEnd is { } counted)
+            {
+                var written = index.Index is ImplicitConversionExpression conversion ? conversion.Operand : index.Index;
+                var position = written is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset }
+                    ? Counted(counted).Minus(Known(state, offset).Values)
+                    : Admitted.Everything;
+
+                NeedPosition(position, counted, written.Node, RefinementFindings.Display(written), [written]);
+                return;
+            }
+
+            if(index is { ParameterType: { } slot, Indexer.ParametersList: [var parameter] })
+            {
+                Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type });
+            }
         }
 
         public void NeedArguments(

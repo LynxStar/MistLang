@@ -381,18 +381,20 @@ internal static partial class PostfixBinder
         {
             var untargeted = ArgumentBinder.Bind(arguments, ctx, context);
 
-            return Callability.Refuses(receiver, node, context)
+            return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
                 ? new ErrorExpression(node, [receiver, .. untargeted])
-                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures };
+                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures }, untargeted);
         }
 
         var bound = ArgumentBinder.BindTargeted(arguments, function.ParameterTypes, ctx, context);
 
         if(bound.Count != function.ParameterTypes.Count)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
-
-            return new ErrorExpression(node, [receiver, .. bound]);
+            return RetainReceiverFailure(receiver, context.Diagnostics, () =>
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
+                return new ErrorExpression(node, [receiver, .. bound]);
+            }, bound);
         }
 
         // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
@@ -419,7 +421,7 @@ internal static partial class PostfixBinder
     /// itself and binds as if the access were unconditional -- reporting that misuse is an
     /// analyzer's, as nothing stops the model building.
     /// </summary>
-    private static Expression BindConditionalAccess(
+    private static Expression BindConditionalAccessCore(
         Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
     {
         if(!OptionalUnion.AdmitsConditionalAccess(receiver.Type))
@@ -479,7 +481,7 @@ internal static partial class PostfixBinder
         return true;
     }
 
-    internal static Expression BindMemberAccess(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
+    private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
     {
         // A namespace is not a value, so `Simpliest.Program` is one qualified name
         // rather than a member access on a receiver. Resolve the qualification instead

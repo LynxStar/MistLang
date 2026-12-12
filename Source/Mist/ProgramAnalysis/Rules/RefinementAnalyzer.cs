@@ -182,7 +182,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     NeedIndex(state, index);
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
+                case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call } when !context.HasFailure(call.Receiver):
                     NeedArguments(
                         state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
                         [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call));

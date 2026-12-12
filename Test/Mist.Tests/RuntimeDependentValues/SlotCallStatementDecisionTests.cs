@@ -16,6 +16,29 @@ public sealed class SlotCallStatementDecisionTests
     private readonly HandBuiltSlots slots = new();
 
     [Theory]
+    [InlineData(false, false, "Value")]
+    [InlineData(true, false, "Location")]
+    [InlineData(true, true, "ReadonlyLocation")]
+    public void AReferenceResultBindsAccordingToHowItIsRead(bool readsLocation, bool readOnly, string kind)
+    {
+        var node = HandBuiltModel.Node();
+        var method = new Method("Locate", slots.Int, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var operand = new InvocationExpression(node, new MethodReferenceExpression(node, method), [], slots.Int, method, []);
+
+        Assert.Equal(kind, BodyEmitter.StatementSlotBinding(operand, readsLocation, readOnly).ToString());
+    }
+
+    [Theory]
+    [InlineData(true, "None")]
+    [InlineData(false, "Value")]
+    public void ALocalKeepsItsStorageWhenReadByLocation(bool readsLocation, string kind)
+    {
+        var operand = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("local", slots.Int));
+
+        Assert.Equal(kind, BodyEmitter.StatementSlotBinding(operand, readsLocation, readOnly: false).ToString());
+    }
+
+    [Theory]
     [InlineData(true, true, true, true)]
     [InlineData(true, true, false, false)]
     [InlineData(true, false, true, false)]

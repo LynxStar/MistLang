@@ -195,14 +195,18 @@ internal static partial class BodyEmitter
             && boundParts?.ContainsKey(part) != true;
     }
 
-    private static IEnumerable<Expression> BoundAhead(Expression operand, Reading reading, bool preserveReads)
+    private static IEnumerable<Expression> BoundAhead(Expression operand, Reading reading)
     {
+        if(UnitHoisting.Substitution(operand) is not null || boundParts?.ContainsKey(operand) == true)
+        {
+            return [];
+        }
+
         var sequence = new Sequence();
         Place(operand, reading, sequence);
 
         return sequence.Steps.Where(step => !step.InPlace).Select(step => step.Part).OfType<Expression>()
-            .Where(part => (!IsPlainRead(part) || (preserveReads && part is not ThisExpression))
-                && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true);
+            .Where(part => !IsPlainRead(part) && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true);
     }
 
     private static bool RunsInPlace(Expression receiver)

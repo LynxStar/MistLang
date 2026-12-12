@@ -365,6 +365,7 @@ internal static partial class BodyEmitter
     internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var emitting = Emitting(statement);
         DeclareKeptLocals(statement, writer);
         using var patterns = EnterStatementPatterns(statement, writer);
         using var evaluating = AtStatement((statement as ExpressionStatement)?.Expression, writer, diagnostics);
@@ -1109,7 +1110,10 @@ internal static partial class BodyEmitter
                 blockingAwaits = false;
                 try
                 {
-                    EmitExpression(lift.Operand, writer, diagnostics);
+                    using(Emitting(lift.Operand))
+                    {
+                        EmitExpression(lift.Operand, writer, diagnostics);
+                    }
                 }
                 finally
                 {
@@ -1416,7 +1420,12 @@ internal static partial class BodyEmitter
 
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
-                EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+
+                using(LocatingValue(elementAccess.Receiver))
+                {
+                    EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+                }
+
                 writer.Append("[");
 
                 if(OverloadNames.Marker(elementAccess.Indexer) is { } indexMarker)
@@ -1595,7 +1604,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):
-                writer.Append(LocalNames.Of(localRef.Local));
+                writer.Append(LocalPlace(localRef));
                 break;
 
             case LocalReferenceExpression localRef:
@@ -3043,6 +3052,7 @@ internal static partial class BodyEmitter
         }
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
+            using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }
 

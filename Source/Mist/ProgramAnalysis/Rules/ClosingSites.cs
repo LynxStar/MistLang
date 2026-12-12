@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -36,9 +38,9 @@ internal sealed class ClosingSites
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, InvocationExpression> calls = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SlotCapture, Storm.Runtime.SyntaxNode> at = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, SyntaxNode> at = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> declared = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, List<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, SyntaxNode At)>> received = new(ReferenceEqualityComparer.Instance);
 
     public IReadOnlySet<SlotCapture> Values => values;
 
@@ -95,7 +97,7 @@ internal sealed class ClosingSites
                     break;
 
                 case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    sites.targets[ambient.Value] = (ambient.KeyType, null);
+                    sites.targets[ambient.Value] = (ambient.KeyType, SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode });
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
@@ -171,9 +173,14 @@ internal sealed class ClosingSites
 
         foreach(var root in context.Bodies)
         {
-            if(root.Root is Expression expression && Declared(root) is { } declared)
+            if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
-                sites.targets[expression] = (declared, null);
+                var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
+                sites.targets[expression] = (type, meeting);
+                if(HasTuple(expression))
+                {
+                    sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);
+                }
             }
         }
 
@@ -221,29 +228,73 @@ internal sealed class ClosingSites
                 _ => [],
             };
 
-            foreach(var argument in arguments.Where(argument => !argument.TypeOnly && argument.Meeting is not { Exact.Count: 0, Receiver: null, Alike: false }))
+            foreach(var argument in arguments.Where(argument => !argument.TypeOnly && argument.Meeting is not { Exact.Count: 0, Receiver: null, Alike: false, TargetSite: null }))
             {
                 MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
             }
 
-            if(node is ObjectInitializerAssignment { IsTargetFailed: false, Add: null, TargetType: { } target } member
-                && CreatorOf(member) is { Count: > 0 } captures && HasTuple(member.Value))
+            switch(node)
             {
-                MeetTuple(member.Value, target, new SlotMeeting(captures) { Inner = SlotMeeting.Inside(captures, StatedFor(member)) }, interner);
-            }
+                case ObjectInitializerAssignment { IsTargetFailed: false, Add: null, TargetType: { } target } member when HasTuple(member.Value):
+                    MeetTuple(member.Value, target, MemberMeeting(member), interner);
+                    break;
 
-            if(node is AssignmentExpression assignment && HasTuple(assignment.Value) && StorageLocations.NotAssignable(assignment.Target) is null)
-            {
-                MeetTuple(assignment.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(assignment.Target), interner);
-            }
+                case LocalDeclarationStatement { Initializer: { } value, Local: var local } when HasTuple(value):
+                    MeetTuple(value, local.Type, SlotMeeting.Fit with { Declared = local.Type, TargetSite = local.DeclarationNode }, interner);
+                    break;
 
-            if(node is ReplaceExpression replace && HasTuple(replace.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replace.Slot) is null)
-            {
-                // A replace evaluates its value before it evaluates the slot and declares the slot's captures.
-                replacements[replace] = [];
-                MeetTuple(replace.Value, replace.Slot.Type, StorageClosing.Meeting(replace.Slot), interner, replacements[replace]);
+                case WithBlockStatement ambient when HasTuple(ambient.Value):
+                    MeetTuple(ambient.Value, ambient.KeyType,
+                        SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode }, interner);
+                    break;
+
+                case ReturnStatement { Value: { } value, TargetType: { } target } when HasTuple(value):
+                    MeetTuple(value, target, SlotMeeting.Fit with { Declared = target, TargetSite = ReturnSite(value, context.MemberOf(node)) }, interner);
+                    break;
+
+                case AssignmentExpression assignment when HasTuple(assignment.Value) && StorageLocations.NotAssignable(assignment.Target) is null:
+                    MeetTuple(assignment.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(assignment.Target), interner);
+                    break;
+
+                case ReplaceExpression replace when HasTuple(replace.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replace.Slot) is null:
+                    // A replace evaluates its value before it evaluates the slot and declares the slot's captures.
+                    replacements[replace] = [];
+                    MeetTuple(replace.Value, replace.Slot.Type, StorageClosing.Meeting(replace.Slot), interner, replacements[replace]);
+                    break;
             }
         }
+
+        foreach(var constructor in context.Types.OfType<ConcreteType>().SelectMany(type => type.ConstructorsList))
+        {
+            if(constructor.ChainedConstructor is not { } chained || !constructor.ChainArgumentsList.Any(HasTuple))
+            {
+                continue;
+            }
+
+            foreach(var argument in ArgumentClosing.Of(interner, constructor.ChainArgumentsList, constructor.ChainParameterTypes,
+                chained.ParametersList, null, chained, null, null, null).Where(argument => !argument.TypeOnly))
+            {
+                MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
+            }
+        }
+    }
+
+    private static SyntaxNode? ReturnSite(Expression value, object? member)
+    {
+        for(var node = value.Node.Parent; node is not null; node = node.Parent)
+        {
+            if(node is LambdaExpressionNode or AsyncBlockExpressionUnaryNode)
+            {
+                return null;
+            }
+
+            if(SlotIdentity.ReturnTypeSite(node) is { } site)
+            {
+                return site;
+            }
+        }
+
+        return SlotIdentity.ReturnSite(member);
     }
 
     private static bool HasTuple(Expression value)
@@ -291,6 +342,18 @@ internal sealed class ClosingSites
         }
     }
 
+    public SlotMeeting MemberMeeting(ObjectInitializerAssignment entry)
+    {
+        var (type, site) = StorageClosing.Declaration(entry.Member);
+        var exact = CreatorOf(entry);
+        return new SlotMeeting(exact)
+        {
+            Inner = SlotMeeting.Inside(exact, StatedFor(entry)),
+            Declared = type,
+            TargetSite = site,
+        };
+    }
+
     public IReadOnlyList<SlotCapture> CreatorOf(ObjectInitializerAssignment entry)
     {
         return creators.GetValueOrDefault(entry)?.Captures ?? [];
@@ -326,12 +389,12 @@ internal sealed class ClosingSites
         return declared.Contains(capture);
     }
 
-    public IReadOnlyList<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, Storm.Runtime.SyntaxNode At)> ReceivedBy(Expression receiver)
+    public IReadOnlyList<(IReadOnlyDictionary<TypeParameter, IMistType> Closing, SyntaxNode At)> ReceivedBy(Expression receiver)
     {
         return received.GetValueOrDefault(receiver) ?? [];
     }
 
-    public Storm.Runtime.SyntaxNode? SiteOf(SlotCapture capture)
+    public SyntaxNode? SiteOf(SlotCapture capture)
     {
         return at.GetValueOrDefault(capture);
     }
@@ -348,14 +411,15 @@ internal sealed class ClosingSites
         return OptionalUnion.IsVoid(declared) ? null : declared;
     }
 
-    private static IMistType? Declared(SourceRoot root)
+    private static (IMistType? Type, SyntaxNode? Site) Declaration(SourceRoot root)
     {
         return root.Member switch
         {
-            Field field when ReferenceEquals(root.Root, field.Initializer) => field.Type,
-            Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody) => property.Type,
-            Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => indexer.Type,
-            _ => null,
+            Field field when ReferenceEquals(root.Root, field.Initializer) => (field.Type, field.DeclarationNode),
+            Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody)
+                => (property.Type, property.DeclarationNode),
+            Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => (indexer.Type, indexer.DeclarationNode),
+            _ => default,
         };
     }
 

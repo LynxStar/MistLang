@@ -214,7 +214,12 @@ internal static class SlotReads
             : [];
     }
 
-    public static FactState LearnStamped(FactState state, Term term, RefinementArgument argument)
+    public static FactState LearnStamped(FactState state, Term term, IMistType argument, TypeParameter parameter)
+    {
+        return LearnStamped(state, term, StampedTypes(argument, parameter) ?? []);
+    }
+
+    private static FactState LearnStamped(FactState state, Term term, IEnumerable<IMistType> types)
     {
         if(term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
         {
@@ -222,11 +227,7 @@ internal static class SlotReads
         }
 
         var known = state.Details.GetValueOrDefault(value) ?? Knowledge.Unknown;
-        var refinements = AddRefinements(known.StampedRefinements, argument.Refinement);
-        if(argument.Contract is { } contract)
-        {
-            refinements = AddRefinements(refinements, contract);
-        }
+        var refinements = types.Aggregate(known.StampedRefinements, AddRefinements);
 
         return ReferenceEquals(refinements, known.StampedRefinements)
             ? state : state with { Details = state.Details.SetItem(value, known with { StampedRefinements = refinements }) };
@@ -430,9 +431,16 @@ internal static class SlotReads
 
     public static FactState Tested(FactState state, FactReading reading, Expression scrutinee, IMistType tested)
     {
-        var value = Written(scrutinee);
+        var plain = Plain(tested);
+        if(Requirement.Refined(tested) is RefinedType { IsAnonymous: false } && plain is StructType structure
+            && ReferenceEquals(Plain(scrutinee.Type), structure) && DependentDomains.KindOf(structure) == DependentKind.ReadonlyStampable)
+        {
+            var matched = reading.Evaluated(ref state, scrutinee);
+            state = LearnStamped(state, matched, [tested]);
+        }
 
-        if(Plain(tested) is not ConstructedType { Definition: IHasTypeParameters declared } closing || Closing(value.Type, closing.Definition) is not { } source)
+        var value = Written(scrutinee);
+        if(plain is not ConstructedType { Definition: IHasTypeParameters declared } closing || Closing(value.Type, closing.Definition) is not { } source)
         {
             return state;
         }
@@ -467,9 +475,9 @@ internal static class SlotReads
             {
                 state = state with { Bag = state.Bag.AddAlternatives(ContractReader.Intervals(admitted, read)) };
             }
-            else if(slot is RefinementArgument named && IsStamped(parameter))
+            else if(slot is CapturedValue or RefinementArgument && IsStamped(parameter))
             {
-                state = LearnStamped(state, read, named);
+                state = LearnStamped(state, read, slot, parameter);
             }
         }
 

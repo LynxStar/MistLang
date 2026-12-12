@@ -18,9 +18,9 @@ internal sealed class FactReading(LiftedReturns lifted)
     {
         var term = ReadTerm(ref state, expression);
         if(expression is MemberAccessExpression access && SlotReads.Parameter(access) is { } slot
-            && SlotReads.Argument(access, slot) is RefinementArgument refinement && SlotReads.IsStamped(slot))
+            && SlotReads.Argument(access, slot) is (CapturedValue or RefinementArgument) and var argument && SlotReads.IsStamped(slot))
         {
-            state = SlotReads.LearnStamped(state, term, refinement);
+            state = SlotReads.LearnStamped(state, term, argument, slot);
         }
 
         return term;

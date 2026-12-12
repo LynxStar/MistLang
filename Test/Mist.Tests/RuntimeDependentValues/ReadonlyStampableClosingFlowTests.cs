@@ -177,6 +177,82 @@ public sealed class ReadonlyStampableClosingFlowTests
             new LocalDeclarationStatement(new LocalVariable("outside", bound.Type), HandBuiltRefinements.Read(subject)))).Number.Value);
     }
 
+    [Fact]
+    public void TestingTheStoredValueProvesItsNamedClosing()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
+
+        Assert.Empty(Analyze(HandBuiltRefinements.If(TestsRight(read, right), Narrow(cell, right))));
+    }
+
+    [Fact]
+    public void TestingTheUnchangedCaptureSourceProvesTheStoredValue()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var (cell, created) = Created(p, "cell");
+
+        Assert.Empty(Analyze(created, HandBuiltRefinements.If(TestsRight(HandBuiltRefinements.Read(p), right), Narrow(cell, right))));
+    }
+
+    [Fact]
+    public void AGuardOnAnotherSlotOrOnAnOverwrittenReceiverCannotProveTheClosing()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var type = slots.Closed(marker, new UnknownValueType(point));
+        var cell = new LocalVariable("cell", type);
+        var other = new LocalVariable("other", type);
+        var slot = marker.TypeParametersList[0];
+        var wrongSlot = TestsRight(SlotReads.Read(HandBuiltRefinements.Read(other), slot), right);
+        var correctSlot = TestsRight(SlotReads.Read(HandBuiltRefinements.Read(cell), slot), right);
+        var replace = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(cell), HandBuiltRefinements.Read(other)));
+
+        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(wrongSlot, Narrow(cell, right)))).Number.Value);
+        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(correctSlot, replace, Narrow(cell, right)))).Number.Value);
+    }
+
+    [Fact]
+    public void ASlotGuardCannotProveTheClosingAfterAnUnprovenPathJoins()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
+
+        var diagnostic = Assert.Single(Analyze(HandBuiltRefinements.If(TestsRight(read, right)), Narrow(cell, right)));
+        Assert.Equal("MIST0627", diagnostic.Number.Value);
+    }
+
+    [Fact]
+    public void AClosingPatternWithARefinedCaptureProvesTheStoredSlotRead()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var example = new LocalVariable("example", right);
+        var capture = Capture(example);
+        var source = new LocalVariable("source", UnknownType.Instance);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var bound = new LocalVariable("bound", slots.Closed(marker, capture.Value));
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), bound.Type, bound) { Captures = [capture] };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(source), pattern, slots.Refinements.Bool);
+        var testCell = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(cell), pattern, slots.Refinements.Bool);
+        var read = SlotReads.Read(HandBuiltRefinements.Read(bound), marker.TypeParametersList[0]);
+
+        Assert.Empty(Analyze(HandBuiltRefinements.If(test, new LocalDeclarationStatement(new LocalVariable("proof", right), read))));
+        Assert.Empty(Analyze(HandBuiltRefinements.If(testCell, Narrow(cell, right))));
+    }
+
+    private IsPatternExpression TestsRight(Expression subject, RefinedType right)
+    {
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), right, null);
+        return new IsPatternExpression(HandBuiltModel.Node(), subject, pattern, slots.Refinements.Bool);
+    }
+
+    private LocalDeclarationStatement Narrow(LocalVariable source, RefinedType right)
+    {
+        var type = slots.Closed(marker, new RefinementArgument(point, right, point));
+        return new LocalDeclarationStatement(new LocalVariable("narrow", type), HandBuiltRefinements.Read(source));
+    }
+
     private RefinedType PointWithPositiveField(string name, int ordinal)
     {
         var type = HandBuiltModel.Refined(point, name);

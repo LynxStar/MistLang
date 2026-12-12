@@ -44,7 +44,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         foreach(var (root, graph) in bodies)
         {
-            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member as Method)).Judge(
+            new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
                 graph, FactFlow.Nothing, root.Member switch
                 {
                     Method method => method.ParametersList,
@@ -81,7 +81,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(constructor is { ChainedConstructor: { } chained, DeclarationNode: { } declared } && context.IsInSource(declared))
                 {
-                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap).NeedArguments(
+                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written).NeedArguments(
                         FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
                 }
             }
@@ -94,11 +94,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
-        private void Judge(FactState state, FlowStep step)
+        private void Judge(FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
-                NeedClosing(state, met, closing);
+                NeedClosing(state, met, closing.Type, closing.Meeting);
             }
 
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })
@@ -123,7 +123,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }:
                     Need(state, initializer, declaration.Local.Type, initializer,
-                        meeting: SlotMeeting.Fit with { Alike = declaration.Local.IsRef, TargetSite = declaration.Local.DeclarationNode });
+                        meeting: SlotMeeting.Fit with { Alike = declaration.Local.IsRef, Declared = declaration.Local.Type, TargetSite = declaration.Local.DeclarationNode });
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
@@ -142,14 +142,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                 case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
                     when StorageLocations.NotAssignable(assignment.Target) is null:
-                    var (declaredType, declaredSite) = StorageDeclaration(assignment.Target);
-                    Need(state, assignment.Value, assignment.IsCoalescing ? StorageLocations.AssignedType(assignment, context.Model.TypeInterner) : Stored(assignment.Target), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target),
-                        meeting: new SlotMeeting(SlotCapture.Of(assignment.Target), Receiver: Through(assignment.Target))
-                        {
-                            Declared = declaredType,
-                            Path = OwnSlots.Path(assignment.Target),
-                            TargetSite = declaredSite,
-                        });
+                    Need(state, assignment.Value, StorageClosing.Assigned(assignment, context.Model.TypeInterner), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: StorageClosing.Meeting(assignment.Target));
 
                     if(!assignment.IsCoalescing && assignment.Target is IndexExpression written)
                     {
@@ -163,7 +156,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     var result = CompoundValue(ref state, compound);
                     if(NeedOperands(state, (BinaryExpression)result))
                     {
-                        Need(state, result, Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: new SlotMeeting(SlotCapture.Of(compound.Target), Receiver: Through(compound.Target)) { Declared = StorageDeclaration(compound.Target).Type, Path = OwnSlots.Path(compound.Target) });
+                        Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target));
                     }
 
                     if(compound.Target is IndexExpression incremented)
@@ -174,20 +167,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } when !context.HasFailure((Expression)step.Node):
-                    foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => StorageLocations.NotAssignable(store.Target) is null))
-                    {
-                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: Exchanged(step.Node, target));
-
-                        if(target is IndexExpression exchanged)
-                        {
-                            NeedIndex(state, exchanged);
-                        }
-                    }
-
+                    NeedExchanges(state, (Expression)step.Node, replacements);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } value, TargetType: { } target } }:
-                    Need(state, value, target, value, meeting: SlotMeeting.Fit with { TargetSite = returnSite });
+                    Need(state, value, target, value, meeting: SlotMeeting.Fit with { Declared = target, TargetSite = returnSite });
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation }:
@@ -214,7 +198,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, TargetType: { } member } entry }:
-                    Need(state, entry.Value, member, entry.Value, onConstraint: entry.MemberName, meeting: new SlotMeeting(sites.CreatorOf(entry)) { Inner = SlotMeeting.Inside(sites.CreatorOf(entry), sites.StatedFor(entry)) });
+                    Need(state, entry.Value, member, entry.Value, onConstraint: entry.MemberName, meeting: sites.MemberMeeting(entry));
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: FunctionReferenceExpression { Type: IFunctionType target } reference }:
@@ -224,78 +208,6 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 case { Kind: FlowStepKind.Evaluate, Node: CastExpression cast } when CastAnalyzer.Converts(context, cast):
                     Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast, meeting: SlotMeeting.Fit with { TargetSite = cast.Node });
                     break;
-            }
-        }
-
-        private void NeedIndex(FactState state, IndexExpression index)
-        {
-            if(FactFlow.Refused(state, index.Receiver, lifted))
-            {
-                return;
-            }
-
-            var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
-
-            if((receiverType is ConstructedType { Definition: var definition, TypeArguments.Count: 2 } && Lengths.IsIndexable(definition))
-                || (receiverType.FullyQualifiedName == "Standard.String" && RangeBound.IsIndex(index.Index.Type)))
-            {
-                var length = FactFlow.Length(state, index.Receiver, lifted);
-
-                if(Lengths.IsRangeSlice(index))
-                {
-                    NeedRange(state, index, length);
-                    return;
-                }
-
-                var known = Reaching(state, index, length);
-
-                if(known is null)
-                {
-                    return;
-                }
-
-                var symbolic = new Requirement(Admitted.AtLeast(0), [new SymbolicBound("Length", ComparisonKind.LessThan)]);
-                var required = Lengths.Shortest(length) is { } shortest ? new Requirement(Admitted.Between(0, shortest - 1), []) : symbolic;
-
-                if(!Satisfied(known, symbolic, index.Receiver) && Proves(state, index.Index, symbolic, Reading.None, index.Receiver) is var proof and not Proven)
-                {
-                    Need(known, index.Index, Lengths.Exact(length) is null ? symbolic : required, onIndex: index.Receiver, alsoSatisfies: required, proof);
-                }
-
-                return;
-            }
-
-            if(Lengths.IsRangeSlice(index))
-            {
-                NeedRange(state, index, FactFlow.Length(state, index.Receiver, lifted));
-                return;
-            }
-
-            if(index.Slice is { Method: { } slice } sliced)
-            {
-                var (start, length) = FactFlow.Range(state, index.Index, lifted) is { } range
-                    ? Offsets(range, Counted(sliced.Count))
-                    : (Admitted.Everything, Admitted.Everything);
-                var shown = RefinementFindings.Display(index.Index);
-
-                NeedSliceArguments(slice, sliced.Count, start, length, index.Index.Node, ($"the start of {shown}", $"the length of {shown}"), [index.Index]);
-                return;
-            }
-
-            if(index.FromEnd is { } counted)
-            {
-                var written = index.Index is ImplicitConversionExpression conversion ? conversion.Operand : index.Index;
-                var position = written is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset }
-                    ? Counted(counted).Minus(Known(state, offset).Values)
-                    : Admitted.Everything;
-
-                NeedPosition(position, counted, written.Node, RefinementFindings.Display(written), [written]);
-                return;
-            }
-
-            if(index is { ParameterType: { } slot, Indexer.ParametersList: [var parameter] })
-            {
-                Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type });
             }
         }
 

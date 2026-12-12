@@ -1,14 +1,14 @@
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,7 +19,7 @@ internal sealed partial class RefinementAnalyzer
         // Every site judged by Judge must participate here.
         private bool NeedsFacts(FlowGraph graph)
         {
-            return graph.Blocks.SelectMany(block => block.Steps).Any(step => (step.Node is Expression met && sites.TargetOf(met) is { } target && SlotIdentity.OwesThroughOperands(met, target)) || step.Node switch
+            return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step.Node switch
             {
                 ForEachStatement loop => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 TupleDeconstructionStatement deconstruction => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
@@ -27,11 +27,11 @@ internal sealed partial class RefinementAnalyzer
                 LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
-                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), StorageDeclaration(assignment.Target).Type, OwnSlots.Path(assignment.Target)),
+                    || StorageClosing.OwesThrough(assignment.Target, StorageClosing.Assigned(assignment, context.Model.TypeInterner)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), StorageDeclaration(compound.Target).Type, OwnSlots.Path(compound.Target)),
+                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
                 SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, StorageDeclaration(store.Target).Type, OwnSlots.Path(store.Target))),
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
@@ -47,6 +47,105 @@ internal sealed partial class RefinementAnalyzer
             });
         }
 
+        private void NeedExchanges(FactState state, Expression exchange, Lazy<ReplacementFacts> replacements)
+        {
+            Func<Expression, FactState?>? continuing = null;
+            if(exchange is ReplaceExpression replace)
+            {
+                continuing = value => replacements.Value.AtWrite(value, replace);
+                foreach(var (element, expected, meeting) in sites.Replaced(replace))
+                {
+                    if(continuing(element) is { } reached)
+                    {
+                        NeedClosing(reached, element, expected, meeting with { Continuing = continuing });
+                    }
+                }
+            }
+
+            foreach(var (target, value) in Exchanges.Stores(exchange).Where(store => StorageLocations.NotAssignable(store.Target) is null))
+            {
+                var meeting = StorageClosing.Meeting(target, alike: exchange is SwapExpression) with { Continuing = continuing };
+                Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: meeting);
+
+                if(target is IndexExpression exchanged)
+                {
+                    NeedIndex(state, exchanged);
+                }
+            }
+        }
+
+        private void NeedIndex(FactState state, IndexExpression index)
+        {
+            if(FactFlow.Refused(state, index.Receiver, lifted))
+            {
+                return;
+            }
+
+            var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
+
+            if((receiverType is ConstructedType { Definition: var definition, TypeArguments.Count: 2 } && Lengths.IsIndexable(definition))
+                || (receiverType.FullyQualifiedName == "Standard.String" && RangeBound.IsIndex(index.Index.Type)))
+            {
+                var length = FactFlow.Length(state, index.Receiver, lifted);
+
+                if(Lengths.IsRangeSlice(index))
+                {
+                    NeedRange(state, index, length);
+                    return;
+                }
+
+                var known = Reaching(state, index, length);
+
+                if(known is null)
+                {
+                    return;
+                }
+
+                var symbolic = new Requirement(Admitted.AtLeast(0), [new SymbolicBound("Length", ComparisonKind.LessThan)]);
+                var required = Lengths.Shortest(length) is { } shortest ? new Requirement(Admitted.Between(0, shortest - 1), []) : symbolic;
+
+                if(!Satisfied(known, symbolic, index.Receiver) && Proves(state, index.Index, symbolic, Reading.None, index.Receiver) is var proof and not Proven)
+                {
+                    Need(known, index.Index, Lengths.Exact(length) is null ? symbolic : required, onIndex: index.Receiver, alsoSatisfies: required, proof);
+                }
+
+                return;
+            }
+
+            if(Lengths.IsRangeSlice(index))
+            {
+                NeedRange(state, index, FactFlow.Length(state, index.Receiver, lifted));
+                return;
+            }
+
+            if(index.Slice is { Method: { } slice } sliced)
+            {
+                var (start, length) = FactFlow.Range(state, index.Index, lifted) is { } range
+                    ? Offsets(range, Counted(sliced.Count))
+                    : (Admitted.Everything, Admitted.Everything);
+                var shown = RefinementFindings.Display(index.Index);
+
+                NeedSliceArguments(slice, sliced.Count, start, length, index.Index.Node, ($"the start of {shown}", $"the length of {shown}"), [index.Index]);
+                return;
+            }
+
+            if(index.FromEnd is { } counted)
+            {
+                var written = index.Index is ImplicitConversionExpression conversion ? conversion.Operand : index.Index;
+                var position = written is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset }
+                    ? Counted(counted).Minus(Known(state, offset).Values)
+                    : Admitted.Everything;
+
+                NeedPosition(position, counted, written.Node, RefinementFindings.Display(written), [written]);
+                return;
+            }
+
+            if(index is { ParameterType: { } slot, Indexer.ParametersList: [var parameter] })
+            {
+                Need(state, index.Index, slot, index.Index, onConstraint: parameter.Name, reading: Reading.ForReceiver(index.Receiver), meeting: new SlotMeeting(index.Captures, Receiver: index.Receiver) { Declared = parameter.Type });
+            }
+        }
+
         public void NeedArguments(
             FactState state, IReadOnlyList<Expression> arguments,
             IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<Parameter>? parameters, Expression? receiver = null, Method? callee = null,
@@ -57,43 +156,20 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            var flattened = parameters is not null && ValuePack.FlattenedSlot(parameters) is not null;
-            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, flattened, this, receiver);
-            var inner = SlotMeeting.Inside(exact ?? [], stated);
-            var targets = flattened
-                ? ArgumentTargets.Of(
-                    parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)],
-                    context.Model.TypeInterner)
-                : parameterTypes;
+            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentClosing.HasPack(parameters), this, receiver);
 
-            for(var i = 0; targets is not null && i < arguments.Count && i < targets.Count; i++)
+            foreach(var (argument, target, parameter, meeting, typeOnly) in ArgumentClosing.Of(
+                context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path))
             {
-                var slot = flattened ? ValuePack.SlotOf(parameters!, arguments.Count, i) : i;
-                var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
-                var declared = flattened ? null : SlotIdentity.Declared(callee, slot) ?? parameter?.Type;
-
-                if(targets[i] is not { } target || (flattened && arguments[i] is SpreadExpression))
+                if(typeOnly)
                 {
-                    continue;
-                }
-
-                if(parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter)))
-                {
-                    NeedClosing(state, arguments[i].Type, target, arguments[i].Node, [arguments[i]],
-                        SlotMeeting.Equal with { TargetSite = parameter.DeclarationNode });
+                    NeedClosing(state, argument.Type, target, argument.Node, [argument], meeting);
                     continue;
                 }
 
                 Need(
-                    state, arguments[i], target, arguments[i], onConstraint: parameter?.Name ?? RefinementFindings.Display(arguments[i]), measured: Measured(receiver),
-                    reading: reading,
-                    meeting: new SlotMeeting(exact ?? [], Alike: parameter is { Modifier.Direction: ByRefDirection.Ref }, Receiver: receiver)
-                    {
-                        Inner = inner,
-                        Declared = declared,
-                        Path = path,
-                        TargetSite = parameter?.DeclarationNode,
-                    });
+                    state, argument, target, argument, onConstraint: parameter?.Name ?? RefinementFindings.Display(argument), measured: Measured(receiver),
+                    reading: reading, meeting: meeting);
             }
         }
 
@@ -123,41 +199,6 @@ internal sealed partial class RefinementAnalyzer
         private static bool Operates(BinaryExpression operation)
         {
             return SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
-        }
-
-        // The value a written member, or a user operator's owner, is reached through, whose own slots each value met there meets.
-        private static Expression? Through(Expression target)
-        {
-            return target switch
-            {
-                MemberAccessExpression { Member: FieldResult or PropertyResult } member => member.Receiver,
-                IndexExpression { Indexer: not null } index => index.Receiver,
-                _ => null,
-            };
-        }
-
-        private static SlotMeeting Exchanged(object exchange, Expression target)
-        {
-            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = StorageDeclaration(target).Type, Path = OwnSlots.Path(target) };
-        }
-
-        private static IMistType Stored(Expression target)
-        {
-            return target is MemberAccessExpression { IsConditional: true } && OptionalUnion.InnerType(target.Type) is { } stored
-                && !OptionalUnion.ContainsVoid(StorageDeclaration(target).Type ?? stored) ? stored : target.Type;
-        }
-
-        private static (IMistType? Type, SyntaxNode? Site) StorageDeclaration(Expression target)
-        {
-            return target switch
-            {
-                FieldReferenceExpression { Field: var field } => (field.Type, field.DeclarationNode),
-                PropertyReferenceExpression { Property: var property } => (property.Type, property.DeclarationNode),
-                MemberAccessExpression { Member: FieldResult { Field: var field } } => (field.Type, field.DeclarationNode),
-                MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Type, property.DeclarationNode),
-                IndexExpression { Indexer: { } indexer } => (indexer.Type, indexer.DeclarationNode),
-                _ => (null, SlotIdentity.LocalSite(target)),
-            };
         }
 
         private static bool Lent(IReadOnlyList<Parameter>? parameters)

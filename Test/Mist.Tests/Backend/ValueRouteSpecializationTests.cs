@@ -20,7 +20,7 @@ namespace Mist.Tests.Backend;
 /// without it; a copy of any declaration with a closing of the type standing in a type argument, the type's own
 /// members included, carries no value of the slot and refuses each read of it, while the slot normalized into the
 /// copy's own ordinal stays in reach; a union carrier names a closing of the type by the slot's domain whatever stands in the
-/// slot, and refuses two closings of one such type; a variadic reference leaves the slot out of its arguments.
+/// slot; a variadic reference leaves the slot out of its arguments.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteSpecializationTests
@@ -259,19 +259,15 @@ public sealed class ValueRouteSpecializationTests
     }
 
     [Fact]
-    public void AUnionOverTwoClosingsOfOneValueRoutedTypeIsRefusedWhereItIsSpelled()
+    public void AUnionOverTwoClosingsOfOneValueRoutedTypeSpellsOneEntry()
     {
         var union = Union(slots.Closed(ring, slots.Literal(5)), slots.Closed(ring, slots.Literal(7)));
         using var routes = SlotRoutes.Enter([capacity]);
         var diagnostics = new DiagnosticBag();
 
-        _ = TypeNameEmitter.Emit(union, diagnostics);
-
-        var refused = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0501", refused.Number.Value);
-        Assert.Equal(
-            "'Ring<5> | Ring<7>' cannot be carried by the C# backend: 'Ring<5>' and 'Ring<7>' are one C# type, so its carrier cannot tell them apart.",
-            refused.Message);
+        Assert.StartsWith("Union_Ring_1_Int32ǀ", TypeNameEmitter.Emit(union, diagnostics), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(union.Constituents, Assert.Single(UnionStorage.Members(union)).Constituents);
     }
 
     [Fact]

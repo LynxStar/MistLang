@@ -1,13 +1,16 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Storm.Runtime;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
@@ -16,12 +19,23 @@ public sealed class WrittenMemberClosingFlowTests
 {
     private readonly HandBuiltSlots slots = new();
 
+    public enum WriteSite
+    {
+        Assignment,
+        Initializer,
+        Replacement,
+    }
+
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ARefusedMemberSlotDoesNotAlsoOweAnAssignmentFit(bool property, bool qualified)
+    [InlineData(WriteSite.Assignment, false, false)]
+    [InlineData(WriteSite.Assignment, true, false)]
+    [InlineData(WriteSite.Assignment, false, true)]
+    [InlineData(WriteSite.Assignment, true, true)]
+    [InlineData(WriteSite.Initializer, false, true)]
+    [InlineData(WriteSite.Initializer, true, true)]
+    [InlineData(WriteSite.Replacement, false, false)]
+    [InlineData(WriteSite.Replacement, true, true)]
+    public void ARefusedMemberSlotDoesNotAlsoOweAWriteFit(WriteSite site, bool property, bool qualified)
     {
         var owner = HandBuiltModel.Class("Holder<>");
         var length = Slot(owner, "N", slots.Int);
@@ -30,13 +44,16 @@ public sealed class WrittenMemberClosingFlowTests
         var receiver = qualified ? HandBuiltRefinements.Local(slots.Closed(owner, reached), "holder") : null;
         var target = Member(owner, ring, [length], [reached], property, receiver);
 
-        var findings = Assign(owner, target, slots.Closed(ring, slots.Literal(3)));
+        var findings = Write(site, owner, target, slots.Closed(ring, slots.Literal(3)));
 
         Assert.Equal("MIST0279", Assert.Single(findings).Number.Value);
     }
 
-    [Fact]
-    public void ARefusedMemberSlotLeavesAnIndependentAssignmentFit()
+    [Theory]
+    [InlineData(WriteSite.Assignment)]
+    [InlineData(WriteSite.Initializer)]
+    [InlineData(WriteSite.Replacement)]
+    public void ARefusedMemberSlotLeavesAnIndependentWriteFit(WriteSite site)
     {
         var owner = HandBuiltModel.Class("Holder<,>");
         var length = Slot(owner, "N", slots.Int);
@@ -46,7 +63,7 @@ public sealed class WrittenMemberClosingFlowTests
         IMistType[] arguments = [length, slots.Literal(4)];
         var target = Member(owner, ring, arguments, arguments, property: false);
 
-        var findings = Assign(owner, target, slots.Closed(ring, slots.Literal(3), other));
+        var findings = Write(site, owner, target, slots.Closed(ring, slots.Literal(3), other));
 
         Assert.Collection(findings,
             refusal => Assert.Equal("MIST0279", refusal.Number.Value),
@@ -57,8 +74,11 @@ public sealed class WrittenMemberClosingFlowTests
             });
     }
 
-    [Fact]
-    public void AnOwnerWhereProvesTheMemberClosingWhileItsAssignmentStillOwesAFit()
+    [Theory]
+    [InlineData(WriteSite.Assignment)]
+    [InlineData(WriteSite.Initializer)]
+    [InlineData(WriteSite.Replacement)]
+    public void AnOwnerWhereProvesTheMemberClosingWhileItsWriteStillOwesAFit(WriteSite site)
     {
         var owner = HandBuiltModel.Class("Holder<,>");
         var minimum = Slot(owner, "A", slots.Int);
@@ -70,10 +90,51 @@ public sealed class WrittenMemberClosingFlowTests
         var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "K", slots.ZeroOrPositive);
         var target = Member(owner, ring, [length], [length], property: false);
 
-        var fit = Assert.Single(Assign(owner, target, slots.Closed(ring, slots.Literal(3))));
+        var fit = Assert.Single(Write(site, owner, target, slots.Closed(ring, slots.Literal(3))));
 
         Assert.Equal("MIST0626", fit.Number.Value);
         Assert.Contains("'3' and 'N'", fit.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnAmbientBindingOrTupleElementPreservesWrittenSlotRefusals(bool tuple, bool otherSlotDiffers)
+    {
+        var owner = HandBuiltModel.Class("Holder<,>");
+        var length = Slot(owner, "N", slots.Int);
+        var other = Slot(owner, "T", slots.Int);
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<,>"), "K", slots.ZeroOrPositive);
+        _ = Slot(ring, "L", slots.Int);
+        var declaration = HandBuiltModel.Node();
+        var written = HandBuiltModel.Node();
+        written.Parent = declaration;
+        var fourth = slots.Literal(4);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(ring, [length, fourth], written, boundIn: new TypeScope(null, owner));
+        var target = slots.Closed(ring, length, fourth);
+        var value = new NewExpression(HandBuiltModel.Node(8), slots.Closed(ring, slots.Literal(3), otherSlotDiffers ? other : fourth), [], null, [], null);
+        var statement = tuple
+            ? TupleDeclaration(target, value, declaration)
+            : new WithBlockStatement(value, HandBuiltModel.Block(), keyType: target) { DeclarationNode = declaration };
+
+        var findings = slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(statement), owner: owner);
+
+        string[] expected = otherSlotDiffers ? ["MIST0279", "MIST0626"] : ["MIST0279"];
+        Assert.Equal(expected, findings.Select(d => d.Number.Value));
+        if(otherSlotDiffers)
+        {
+            Assert.Contains("'T' and '4'", findings[1].Message, StringComparison.Ordinal);
+        }
+    }
+
+    private Statement TupleDeclaration(IMistType target, Expression value, SyntaxNode declaration)
+    {
+        var type = slots.Refinements.Built.Interner.GetOrCreateTupleType([target, slots.Int]);
+        var literal = new TupleLiteralExpression(HandBuiltModel.Node(6), [value, slots.Refinements.Literal(1)], [null, null], type) { IsTargetTyped = true };
+        var local = new LocalVariable("tuple", type) { DeclarationNode = declaration };
+        return new LocalDeclarationStatement(local, literal);
     }
 
     private Expression Member(ClassType owner, MemberType ring, IMistType[] declared, IMistType[] reached, bool property, Expression? receiver = null)
@@ -111,11 +172,31 @@ public sealed class WrittenMemberClosingFlowTests
         return slot;
     }
 
-    private IReadOnlyList<Diagnostic> Assign(ClassType owner, Expression target, IMistType type)
+    private IReadOnlyList<Diagnostic> Write(WriteSite site, ClassType owner, Expression target, IMistType type)
     {
         var value = new NewExpression(HandBuiltModel.Node(8), type, [], null, [], null);
-        var assignment = new AssignmentExpression(HandBuiltModel.Node(6), target, value, target.Type);
-        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(assignment));
+        var node = HandBuiltModel.Node(6);
+        Expression write = site switch
+        {
+            WriteSite.Initializer => Initialize(owner, target, value),
+            WriteSite.Replacement => new ReplaceExpression(node, target, value, target.Type),
+            _ => new AssignmentExpression(node, target, value, target.Type),
+        };
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(write));
         return slots.Refinements.Built.Analyze(new RefinementAnalyzer(), body, owner: owner);
+    }
+
+    private static NewExpression Initialize(ClassType owner, Expression target, Expression value)
+    {
+        var member = target switch
+        {
+            MemberAccessExpression access => access.Member,
+            FieldReferenceExpression field => new FieldResult(field.Field, owner, []),
+            PropertyReferenceExpression property => new PropertyResult(property.Property, owner, []),
+            _ => throw new ArgumentException(nameof(target)),
+        };
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(6), "Item", value, target.Type, member: member);
+        var type = target is MemberAccessExpression qualified ? qualified.Receiver.Type : owner;
+        return new NewExpression(HandBuiltModel.Node(4), type, [], null, [entry], null);
     }
 }

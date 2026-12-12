@@ -17,9 +17,20 @@ internal static partial class SlotIdentity
         return value is LocalReferenceExpression local ? local.Local.DeclarationNode ?? local.Local.Parameter?.DeclarationNode : null;
     }
 
-    public static SyntaxNode? ReturnSite(Method? method)
+    public static SyntaxNode? ReturnSite(object? member)
     {
-        return method?.DeclarationNode switch
+        return member switch
+        {
+            Method method => ReturnTypeSite(method.DeclarationNode),
+            Property property => property.DeclarationNode,
+            Indexer indexer => indexer.DeclarationNode,
+            _ => null,
+        };
+    }
+
+    public static SyntaxNode? ReturnTypeSite(SyntaxNode? node)
+    {
+        return node switch
         {
             MethodDeclarationNode declaration => declaration.ReturnType,
             LocalFunctionDeclarationNode declaration => declaration.ReturnType,

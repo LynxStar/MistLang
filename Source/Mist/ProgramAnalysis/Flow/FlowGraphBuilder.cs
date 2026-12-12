@@ -528,6 +528,7 @@ internal sealed partial class FlowGraphBuilder
                 }
 
             case NewExpression { Initializer.Count: > 0 } creation:
+                current = Captured(creation, current);
                 foreach(var argument in creation.Arguments)
                 {
                     current = Expression(argument, current);

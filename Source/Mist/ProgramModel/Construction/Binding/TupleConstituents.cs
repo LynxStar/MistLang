@@ -16,6 +16,36 @@ internal static class TupleConstituents
         return [.. union.Constituents.OfType<ITupleType>().Where(constituent => Agrees(tuple, constituent))];
     }
 
+    /// <summary>
+    /// The tuple of a union that a tuple value enters where the two differ only in dependent slots: the one
+    /// tuple of the value's arity, as <see cref="TupleLiteralSlots.Expected"/> picks it for a literal, each
+    /// element differing from its own in nothing else. Stage 5 proves that each such slot fits and does not widen
+    /// (runtime-dependent-values Requirements 2.1 and 2.8). A tuple met outside a union is left to the tuple conversion.
+    /// </summary>
+    public static ITupleType? Entered(UnionType union, IMistType value)
+    {
+        if(ConversionClassifier.Normalized(value, null) is not ITupleType tuple)
+        {
+            return null;
+        }
+
+        var tuples = union.Constituents.Select(constituent => ConversionClassifier.Normalized(constituent, null)).OfType<ITupleType>()
+            .Where(constituent => constituent.ElementTypes.Count == tuple.ElementTypes.Count).ToList();
+
+        return tuples is [var only] && Enters(tuple, only) ? only : null;
+    }
+
+    private static bool Enters(ITupleType value, ITupleType expected)
+    {
+        return value.ElementTypes.Count == expected.ElementTypes.Count && value.ElementTypes.Zip(expected.ElementTypes).All(pair =>
+            (ConversionClassifier.Normalized(pair.First, null), ConversionClassifier.Normalized(pair.Second, null)) switch
+            {
+                (ITupleType inner, ITupleType outer) => Enters(inner, outer),
+                var (element, met) => Same(element, met) || ConversionRelation.IsWithin(element, met)
+                    || ConversionClassifier.AgreesUpToUnknownValues(element, met) || ConversionClassifier.AgreesUpToProof(element, met),
+            });
+    }
+
     private static bool HasDependentElements(ITupleType tuple)
     {
         return tuple.ElementTypes.Any(element => element switch

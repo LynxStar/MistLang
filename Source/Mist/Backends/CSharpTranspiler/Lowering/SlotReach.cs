@@ -34,13 +34,15 @@ internal sealed class SlotReach : IDisposable
 
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
+    private readonly IReadOnlyList<ConstructorFactoryWitness> factories;
     private readonly bool every;
     private readonly string site;
 
-    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site)
+    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site, IReadOnlyList<ConstructorFactoryWitness>? factories = null)
     {
         enclosing = current;
         this.sources = sources;
+        this.factories = factories ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -177,7 +179,20 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
-        return new SlotReach(sources, every: false, "the static method of the absorbing struct");
+        return new SlotReach(sources, every: false, "the static method of the absorbing struct", StaticHolders.AbsorbingFactories(holder));
+    }
+
+    public static string? AbsorbingFactory(ConstructorFactoryWitness witness)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.factories.Any(factory => ReferenceEquals(factory.Parameter, witness.Parameter) && factory.Index == witness.Index))
+            {
+                return StaticHolders.AbsorbingFactory(witness);
+            }
+        }
+
+        return null;
     }
 
     public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)

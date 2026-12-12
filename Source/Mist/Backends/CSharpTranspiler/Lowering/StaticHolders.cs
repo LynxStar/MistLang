@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -77,6 +79,42 @@ internal static class StaticHolders
         return $"__holderǀ{SlotRoutes.Hidden(slot)}";
     }
 
+    public static string AbsorbingFactory(ConstructorFactoryWitness factory)
+    {
+        return $"__holderǀ{ConstructorWitnesses.Name(factory)}";
+    }
+
+    public static IReadOnlyList<ConstructorFactoryWitness> AbsorbingFactories(StructType? holder)
+    {
+        return HasStaticConstructor(holder) ? Factories(holder) : [];
+    }
+
+    public static MemberType? MethodEntryHolder(Method method, MemberType? owner, StructType? absorbing)
+    {
+        if(method is not { Modifiers.IsStatic: true, Body: not null })
+        {
+            return null;
+        }
+
+        return absorbing ?? (owner is null || ReferenceEquals(owner, method.DeclaringType) ? method.DeclaringType : null);
+    }
+
+    public static bool SameClosing(IMistType? left, IMistType? right)
+    {
+        return (left, right) switch
+        {
+            _ when ReferenceEquals(left, right) => true,
+            (ConstructedType first, ConstructedType second) =>
+                ReferenceEquals(first.Definition, second.Definition)
+                && SameClosing(first.Enclosing, second.Enclosing)
+                && first.TypeArguments.Count == second.TypeArguments.Count
+                && first.TypeArguments.Zip(second.TypeArguments).All(pair => SameClosing(pair.First, pair.Second)),
+            (LiftedType first, LiftedType second) => SameClosing(first.Type, second.Type) && Equals(first.Value, second.Value),
+            (not null, not null) => ConversionRelation.IsIdentity(left, right),
+            _ => false,
+        };
+    }
+
     public static IEnumerable<object> InitializerOrder(
         FlattenedStruct? flattened, IReadOnlyList<Field> fields, IEnumerable<Property> properties,
         IEnumerable<Constructor>? constructors = null)
@@ -124,11 +162,6 @@ internal static class StaticHolders
     public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Property property)
     {
         return flattened?.PropertyPaths.GetValueOrDefault(property);
-    }
-
-    public static IReadOnlyList<ConstructedType>? InheritedPath(FlattenedStruct? flattened, Constructor constructor)
-    {
-        return flattened?.Ancestors.FirstOrDefault(ancestor => ReferenceEquals(ancestor.Definition, constructor.DeclaringType))?.Path;
     }
 
     public static IEnumerable<Constructor> Constructors(ConcreteType type, FlattenedStruct? flattened)

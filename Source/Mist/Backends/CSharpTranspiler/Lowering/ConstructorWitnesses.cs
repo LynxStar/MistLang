@@ -63,10 +63,15 @@ internal static class ConstructorWitnesses
 
     public static string Parameter(ConstructorFactoryWitness witness)
     {
+        return Parameter(witness, Name(witness));
+    }
+
+    public static string Parameter(ConstructorFactoryWitness witness, string name)
+    {
         var inputs = witness.Signature.Select(TypeNameEmitter.Emit).ToList();
         var types = UsesTuple(witness) ? [$"({string.Join(", ", inputs)})", TypeNameEmitter.Emit(witness.Parameter)]
             : inputs.Append(TypeNameEmitter.Emit(witness.Parameter)).ToList();
-        return $"System.Func<{string.Join(", ", types)}> {Name(witness)}";
+        return $"System.Func<{string.Join(", ", types)}> {name}";
     }
 
     public static bool UsesTuple(ConstructorFactoryWitness witness)
@@ -123,7 +128,7 @@ internal static class ConstructorWitnesses
             if(product is TypeParameter parameter && Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature)) is { } forwarded)
             {
                 var name = Name(forwarded);
-                arguments.Add(witnessReceiver is null ? name : $"{witnessReceiver}.{name}");
+                arguments.Add(witnessReceiver is null ? SlotReach.AbsorbingFactory(forwarded) ?? name : $"{witnessReceiver}.{name}");
             }
             else
             {

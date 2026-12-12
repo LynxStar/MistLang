@@ -413,21 +413,27 @@ internal static partial class BodyEmitter
             return hidden;
         }
 
-        if(absorbingValues is not null)
-        {
-            hidden.AddRange(absorbingValues);
-            return hidden;
-        }
-
-        var owner = AbsorbingStaticHolder(method, receiver) ?? declaring;
-
+        var absorbing = AbsorbingStaticHolder(method, receiver);
+        var owner = absorbing ?? declaring;
         if(SlotRoutes.Carried(owner).Count == 0)
         {
             return hidden;
         }
 
-        hidden.AddRange(StaticOwnerValues(owner, receiver, diagnostics));
+        hidden.AddRange(absorbingValues ?? StaticOwnerValues(owner, receiver, diagnostics));
+        var factories = StaticHolders.AbsorbingFactories(absorbing);
+        if(factories.Count > 0)
+        {
+            var closing = receiver is TypeReferenceExpression reference ? WrittenClosing(owner, reference) : OpenStaticOwner(owner);
+            hidden.AddRange(ConstructorWitnesses.Arguments(factories, closing));
+        }
+
         return hidden;
+    }
+
+    private static IMistType OpenStaticOwner(MemberType owner)
+    {
+        return SlotRoutes.ClosingFrom(EnclosingType ?? FieldReceiver.Emitting, owner) ?? new ConstructedType(owner, owner.TypeParametersList);
     }
 
     internal static IEnumerable<string> StaticOwnerValues(MemberType owner, Expression? receiver, DiagnosticBag? diagnostics)

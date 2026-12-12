@@ -51,6 +51,41 @@ public sealed class StaticHolderPathDecisionTests
         Assert.Null(StaticHolders.InheritedPath(flattened, property));
     }
 
+    [Fact]
+    public void AQualifiedConstructorAccessDistinguishesTheAbsorbedClosing()
+    {
+        var ancestor = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "N");
+        var other = Struct("Other<>", "N");
+        var five = slots.Closed(ancestor, slots.Literal(5));
+        var forwarded = slots.Closed(ancestor, outer.TypeParametersList[0]);
+
+        Assert.True(StaticHolders.SameClosing(five, new ConstructedType(ancestor, [new LiftedType(slots.Int, 5L)])));
+        Assert.False(StaticHolders.SameClosing(five, slots.Closed(ancestor, slots.Literal(6))));
+        Assert.False(StaticHolders.SameClosing(five, slots.Closed(other, slots.Literal(5))));
+        Assert.True(StaticHolders.SameClosing(forwarded, new ConstructedType(ancestor, [outer.TypeParametersList[0]])));
+        Assert.False(StaticHolders.SameClosing(forwarded, slots.Closed(ancestor, other.TypeParametersList[0])));
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AnAbsorbedStaticMethodWithABodyEntersTheReceivingHolder(bool isStatic, bool hasBody, bool touchesHolder)
+    {
+        var ancestor = Struct("Base<>", "N");
+        var outer = Struct("Outer<>", "M");
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = isStatic })
+        {
+            DeclaringType = ancestor,
+            Body = hasBody ? HandBuiltModel.Block() : null,
+        };
+
+        var holder = StaticHolders.MethodEntryHolder(method, outer, outer);
+
+        Assert.Same(touchesHolder ? outer : null, holder);
+    }
+
     [Theory]
     [InlineData("M", false)]
     [InlineData("N", false)]

@@ -163,13 +163,14 @@ internal static class StaticHolderEmitter
         }
     }
 
-    public static void Touch(MemberType? type, CSharpWriter writer)
+    public static void Touch(MemberType? type, CSharpWriter writer, StructType? absorbing = null)
     {
         if(StaticHolders.HasStaticConstructor(type))
         {
             var routed = SlotRoutes.Carried(type);
-            var factories = ConstructorWitnesses.Names(StaticHolders.Factories(type));
-            writer.WriteLine($"_ = {StaticHolders.Through(TypeNameEmitter.Emit(new ConstructedType(type!, type!.TypeParametersList)), SlotRoutes.HiddenNames(routed).Concat(factories))};");
+            var values = absorbing is null ? SlotRoutes.HiddenNames(routed) : routed.Select(StaticHolders.AbsorbingParameter);
+            var factories = StaticHolders.Factories(type).Select(factory => absorbing is null ? ConstructorWitnesses.Name(factory) : StaticHolders.AbsorbingFactory(factory));
+            writer.WriteLine($"_ = {StaticHolders.Through(TypeNameEmitter.Emit(new ConstructedType(type!, type!.TypeParametersList)), values.Concat(factories))};");
         }
     }
 
@@ -195,17 +196,18 @@ internal static class StaticHolderEmitter
                     Initialize(receiver + target, property.Name, property.Initializer, property.Type, propertyPath, hosted, writer, diagnostics);
                     break;
                 case Constructor { Body: { } body } constructor:
-                    using(var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, constructor)))
                     {
-                        var absorbed = flattened is not null && !ReferenceEquals(constructor.DeclaringType, type);
-                        if(!absorbed && constructorIndex == 0)
+                        var ancestor = flattened?.Ancestors.FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, constructor.DeclaringType));
+                        using var inherited = TypeEmitter.Substituting(ancestor?.Path);
+                        using var copied = ancestor is null ? null : BodyEmitter.CopyingStaticConstructor((StructType)type, ancestor);
+                        if(ancestor is null && constructorIndex == 0)
                         {
                             BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: type);
                         }
                         else
                         {
                             // C# permits writes to readonly storage only in the constructor itself.
-                            var exit = absorbed ? new BodyEmitter.ConstructorExit(constructorIndex++) : null;
+                            var exit = ancestor is null ? null : new BodyEmitter.ConstructorExit(constructorIndex++);
                             using(writer.Block())
                             {
                                 BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: type, constructorExit: exit);

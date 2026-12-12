@@ -23,12 +23,25 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static AbsorbedStaticConstructor? absorbedStaticConstructor;
+
+    internal static IDisposable CopyingStaticConstructor(StructType owner, AbsorbedAncestor ancestor)
+    {
+        var closing = Unaliased(TypeNameEmitter.Closed(ancestor.Reference));
+        var scope = new AbsorbedStaticConstructor(owner, ancestor.Definition, closing, absorbedStaticConstructor);
+        absorbedStaticConstructor = scope;
+        return scope;
+    }
+
     private static string? HeldStorage(LookupResult? member, Expression? receiver, DiagnosticBag diagnostics)
     {
         return member switch
         {
-            FieldResult { Field: var field } => HeldStorage(field, receiver, diagnostics),
-            PropertyResult { Property: var property } => HeldStorage(property, receiver, diagnostics),
+            FieldResult { Field: var field } => HeldStorage(field, receiver, diagnostics)
+                ?? (field.Modifiers.IsStatic ? CopiedNativeStorage(field.DeclaringType ?? field.StorageSource?.DeclaringType, receiver, field.Name) : null),
+            PropertyResult { Property: var property } => HeldStorage(property, receiver, diagnostics)
+                ?? (property.Modifiers.IsStatic ? CopiedNativeStorage(property.DeclaringType, receiver, property.Name) : null),
             _ => null,
         };
     }
@@ -67,6 +80,11 @@ internal static partial class BodyEmitter
 
     private static MemberType StorageOwner(MemberType declaring, Expression? receiver)
     {
+        if(CopiedStorageOwner(declaring, receiver) is { } owner)
+        {
+            return owner;
+        }
+
         var through = receiver is TypeReferenceExpression reference
             ? Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)) switch
             {
@@ -76,6 +94,21 @@ internal static partial class BodyEmitter
             : FieldReceiver.Emitting;
 
         return through is StructType copier && !ReferenceEquals(copier, declaring) && UnsafeReach.DerivesFrom(copier, declaring) ? copier : declaring;
+    }
+
+    private static StructType? CopiedStorageOwner(MemberType? declaring, Expression? receiver)
+    {
+        return absorbedStaticConstructor is { } copy && declaring is not null && copy.Qualifies(receiver)
+            && UnsafeReach.DerivesFrom(copy.Declaring, declaring)
+            ? copy.Owner
+            : null;
+    }
+
+    private static string? CopiedNativeStorage(MemberType? declaring, Expression? receiver, string name)
+    {
+        return CopiedStorageOwner(declaring, receiver) is { } owner && !StaticHolders.Keeps(owner)
+            ? $"{TypeNameEmitter.Emit(new ConstructedType(owner, owner.TypeParametersList))}.{IdentifierSpelling.Of(name)}"
+            : null;
     }
 
     private static string? HeldReceiver(Expression target, Expression part, DiagnosticBag diagnostics)
@@ -90,6 +123,11 @@ internal static partial class BodyEmitter
         if(receiver is not null && boundParts?.GetValueOrDefault(receiver) is { } bound)
         {
             return bound;
+        }
+
+        if(StaticHolders.IsBuilding(owner) && absorbedStaticConstructor is { } copy && ReferenceEquals(owner, copy.Owner) && copy.Qualifies(receiver))
+        {
+            return "this";
         }
 
         var closing = receiver is TypeReferenceExpression reference
@@ -150,5 +188,23 @@ internal static partial class BodyEmitter
     private static bool Mentions(IMistType type)
     {
         return TypeParameterReach.Collect(type).Any(parameter => SlotRoutes.IsValueRouted(parameter) || ClosingWitnesses.IsWitnessed(parameter));
+    }
+
+    private sealed class AbsorbedStaticConstructor(StructType owner, StructType declaring, IMistType closing, AbsorbedStaticConstructor? outer) : IDisposable
+    {
+        public StructType Owner { get; } = owner;
+
+        public StructType Declaring { get; } = declaring;
+
+        public bool Qualifies(Expression? receiver)
+        {
+            return receiver is TypeReferenceExpression reference
+                && StaticHolders.SameClosing(Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)), closing);
+        }
+
+        public void Dispose()
+        {
+            absorbedStaticConstructor = outer;
+        }
     }
 }

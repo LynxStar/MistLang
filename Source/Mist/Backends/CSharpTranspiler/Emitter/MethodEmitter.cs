@@ -35,14 +35,12 @@ internal static class MethodEmitter
         RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, absorbing: StaticHolders.AbsorbingHolder(method, owner))}");
+        var absorbing = StaticHolders.AbsorbingHolder(method, owner);
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, absorbing: absorbing)}");
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
-            if(method is { Modifiers.IsStatic: true, Body: not null } && (owner is null || ReferenceEquals(owner, method.DeclaringType)))
-            {
-                StaticHolderEmitter.Touch(method.DeclaringType, writer);
-            }
+            StaticHolderEmitter.Touch(StaticHolders.MethodEntryHolder(method, owner, absorbing), writer, absorbing);
 
             if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
             {
@@ -135,6 +133,7 @@ internal static class MethodEmitter
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var ownerSlots = absorbing is not null
             ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
+                .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
             : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
             .Concat(ownerSlots)

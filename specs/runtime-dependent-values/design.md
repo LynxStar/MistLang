@@ -2148,6 +2148,12 @@ signature. It can create several instances from the same description.
   the synthesized constructor interface. A routed product needs no native
   factory interface. Generics and products reached only by the carrier
   route keep the existing lowering.
+- A value whose closing requires a constructor factory receives it from
+  the enclosing scope. The backend resolves that input by the substituted
+  product and constructor signature. This applies to explicit construction,
+  synthesized defaults, and the initial values of array elements. A callable
+  captures an input it reads from the enclosing scope, and an instance
+  initializer that reads a stored factory runs after the constructor sets it.
 - A literal supplies that literal, a name supplies the value read where the
   closing is written, and a dependent parameter supplies its own value
   through its usual slot read. The factory binds the hidden slot values

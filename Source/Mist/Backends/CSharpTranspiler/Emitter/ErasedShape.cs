@@ -69,7 +69,7 @@ internal static class ErasedShape
         return $"{{ {string.Join(", ", members)} }}";
     }
 
-    public static IMistType? UnstatedElements(IMistType type)
+    public static IMistType? UnstatedElements(IMistType type, bool checksTupleSlots = false)
     {
         return Unwrapped(type) switch
         {
@@ -79,7 +79,7 @@ internal static class ErasedShape
                     : constructed,
             ConstructedType constructed when constructed.TypeArguments.Any(Routed) => constructed,
             ITupleType tuple => TypeNameEmitter.Expand(tuple.ElementTypes)
-                .Select(element => RuntimeRouted(element) ? tuple : UnstatedElements(element))
+                .Select(element => !checksTupleSlots && RuntimeRouted(element) ? tuple : UnstatedElements(element, checksTupleSlots))
                 .FirstOrDefault(found => found is not null),
             UnionType union when OptionalUnion.InnerType(union) is { } inner => UnstatedElements(inner),
             _ => null,

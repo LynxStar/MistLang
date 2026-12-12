@@ -68,7 +68,8 @@ internal static class ArgumentBinder
         bool defersLambdas = false,
         bool defersContextual = false,
         PackSlot? absorbing = null,
-        IReadOnlyList<bool>? targetFailures = null)
+        IReadOnlyList<bool>? targetFailures = null,
+        IReadOnlyList<TypeParameter>? inferredParameters = null)
     {
         if(argumentList is null)
         {
@@ -95,10 +96,17 @@ internal static class ArgumentBinder
             }
 
             var target = targets is not null && i < targets.Count ? targets[i] : null;
+            // A switch must contribute the type of its arms before inference can close the slot.
+            var expressionTarget = target is not null
+                && inferredParameters is { Count: > 0 }
+                && ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                && TypeParameterOccurrences.In(target).Overlaps(inferredParameters)
+                    ? null
+                    : target;
 
             // Pushed even when null, so that an enclosing target type stops here rather than
             // reaching an argument it has nothing to say about.
-            using(ctx.PushTargetType(target, targetFailed))
+            using(ctx.PushTargetType(expressionTarget, targetFailed))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
                 var argument = defersContextual && !targetFailed && !written[i]
@@ -158,7 +166,7 @@ internal static class ArgumentBinder
     /// </summary>
     internal readonly record struct PackSlot(int Index, TypeParameter? Own, bool Inferring);
 
-    private static PostfixNode? ValueOf(SyntaxNode argument)
+    private static PostfixNode? ValueOf(SyntaxNode argument, bool readCoalescingLeft = false)
     {
         PostfixNode? value = null;
         var node = argument;
@@ -166,6 +174,12 @@ internal static class ArgumentBinder
         while(node is not null)
         {
             value = node as PostfixNode ?? value;
+
+            if(readCoalescingLeft && node is VoidCoalescingNode coalescing)
+            {
+                node = coalescing.Left;
+                continue;
+            }
 
             var children = node.Children().Where(child => child is not null).Take(2).ToList();
             node = children.Count == 1 ? children[0] : null;
@@ -377,7 +391,8 @@ internal static class ArgumentBinder
             defersLambdas: settled && candidates.Count > 0,
             defersContextual: candidates.Count > 0 && (sole is null || (typeArguments is null && sole.TypeParametersList.Count > 0)),
             absorbing: sole is null ? null : Absorbing(sole, inferring: typeArguments is null),
-            targetFailures: targetFailures);
+            targetFailures: targetFailures,
+            inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
     }
 
     private static PackSlot? Absorbing(Method sole, bool inferring)

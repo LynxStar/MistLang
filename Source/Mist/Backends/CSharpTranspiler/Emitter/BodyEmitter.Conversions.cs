@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -8,6 +9,21 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static void EmitLocalRead(LocalReferenceExpression local, CSharpWriter writer)
+    {
+        writer.Append(LocalNames.Of(local.Local));
+
+        if(TaggedOptional.Narrows(local))
+        {
+            writer.Append(".WithoutVoid()");
+        }
+        else if(local.IsNarrowed && OptionalUnion.IsOptional(TypeNameEmitter.Closed(local.Local.Type))
+            && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(local.Type)))
+        {
+            writer.Append(".Value");
+        }
+    }
+
     /// <summary>
     /// The operand is emitted ONCE in every form, which is what makes a side-effecting one safe. C#'s two
     /// runtime-checked spellings each bind what they tested -- <c>as</c> answers the value or null, an

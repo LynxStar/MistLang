@@ -294,8 +294,8 @@ internal static partial class BodyEmitter
             {
                 var saved = CaptureLocationRoot(root, binding.ReadOnly, diagnostics);
                 var storage = TemporaryName();
-                replacements.Add(part, RestoreLocation(part, root, storage, binding.ReadOnly, diagnostics));
-                writeBinding(saved, storage);
+                replacements.Add(part, saved.Restore(part, storage, binding.ReadOnly, diagnostics));
+                writeBinding(saved.Value, storage);
                 continue;
             }
 

@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -507,6 +509,46 @@ public sealed class LaterSlotCallEmissionTests
 
         Assert.Contains($", {(readOnly ? "in" : "ref")} __e1.Array[__e1.Index], ", text, StringComparison.Ordinal);
         Assert.DoesNotContain("MistIndexLocation", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AbsorbedStaticFieldKeepsTheSelectedStorageAcrossAnAwait(bool hoisted)
+    {
+        var model = slots.Refinements.Built;
+        var ancestor = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Base<>"), "K", slots.Int);
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "M", slots.Int);
+        outer.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        var field = new Field("F", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var capture = slots.Capture(new LocalVariable("selected", slots.Int));
+        var refinements = new SlotRefinements();
+        refinements.Keep(capture, IntegralSet.Everything);
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(ancestor, capture.Value));
+        var location = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, ancestor, []));
+        var pause = StaticCall("Pause", slots.Int);
+        model.Model.TaskDrops.RecordDrop(pause.Method!);
+        var direction = hoisted ? ByRefDirection.In : ByRefDirection.Ref;
+        var modifier = new ParameterModifier(false, true, default, direction);
+        var (call, slot) = LaterCall(location, slots.Int, slots.Int, modifier, carrier => hoisted
+            ? StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", model.Type("Void")), pause)
+            : StaticCall("Carry", carrier.Type, carrier, pause));
+        using var routes = SlotRoutes.Enter([slot, ancestor.TypeParametersList[0], outer.TypeParametersList[0]]);
+        using var predicates = SlotPredicates.Enter(refinements);
+        using var anchors = SlotAnchors.Enter([]);
+        using var enclosing = BodyEmitter.Within(outer);
+        using var copying = BodyEmitter.CopyingStatics(outer, ancestor);
+        using var holder = SlotReach.OfAbsorbingHolder(outer);
+        using var promotion = AsyncPromotion.Enter(model.Model);
+
+        var text = Statement(CallStatement(call, valued: true));
+
+        var match = "EqualityComparer<int>.Default.Equals(selected, 5)";
+        Assert.Equal(2, text.Split(match, StringSplitOptions.None).Length);
+        Assert.Contains(".__StaticsOf(__holderǀ__M) : null", text, StringComparison.Ordinal);
+        Assert.Contains(".__StaticsOf(selected)", text, StringComparison.Ordinal);
+        Assert.True(text.IndexOf(match, StringComparison.Ordinal) < text.IndexOf("await Pause()", StringComparison.Ordinal), text);
+        Assert.Contains($"{(hoisted ? "in" : "ref")} (__e2.Copy is not null ? ref __e2.Copy!.F : ref __e2.Original!.F)", text, StringComparison.Ordinal);
     }
 
     private Expression CallReceiver(string shape)

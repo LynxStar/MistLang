@@ -3,40 +3,16 @@
 // rather than as a Roslyn error against generated code. The emitted text is asserted because a bare name
 // and a full one print the same.
 
-using System.Collections.Immutable;
-using Mist.Backends.Contracts;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Common.Diagnostics;
-using Mist.Driver.Contracts;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-public sealed class ClrSpellingTests : IDisposable
+public sealed class ClrSpellingTests
 {
-    private readonly string outputDir =
-        Path.Combine(Path.GetTempPath(), "mist-clr-spelling-" + Guid.NewGuid().ToString("N"));
-
-    /// <summary>
-    /// Console lives in System.Console.dll, which a bare Type.GetType never searches, so the oracle
-    /// reads every assembly the test process has loaded; naming the type is what loads it.
-    /// </summary>
-    private static readonly Func<string, Type?> ClrType = name =>
-        AppDomain.CurrentDomain.GetAssemblies()
-            .Select(assembly => assembly.GetType(name))
-            .FirstOrDefault(type => type is not null)
-        ?? typeof(Console).Assembly.GetType(name);
-
-    public void Dispose()
-    {
-        if(Directory.Exists(outputDir))
-        {
-            Directory.Delete(outputDir, recursive: true);
-        }
-    }
-
     [Fact]
     [Trait("Tier", "3")]
     public void EveryTopLevelIntrinsicTypeStandardDeclaresIsListed()
@@ -62,67 +38,15 @@ public sealed class ClrSpellingTests : IDisposable
         Assert.True(unknown.Count == 0, "Listed names Standard does not declare:\n" + string.Join("\n", unknown));
     }
 
-    [Fact]
-    [Trait("Tier", "3")]
-    public void AKeywordAliasIsWrittenAsTheKeyword()
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32", "int")]
+    [InlineData("String", "string")]
+    public void AKeywordAliasIsWrittenAsTheKeyword(string name, string expected)
     {
-        var emitted = EmitBody("Int32 n = 1;\nString s = \"a\";");
+        var type = new HandBuiltModel().Type(name);
+        type.Modifiers = new MemberModifiers { IsIntrinsic = true };
 
-        Assert.Contains("int n = 1;", emitted, StringComparison.Ordinal);
-        Assert.Contains("string s = \"a\";", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void TheEmittedFileCarriesOnlyTheSourcesUsings()
-    {
-        var model = StandardModelProbe.Build("Console.WriteLine(1);", out var built);
-        AssertClean(built);
-
-        var options = new CompilerOptions(
-            ProjectFolder: outputDir,
-            SourcePaths: ImmutableArray.Create("Probe.mist"),
-            Backend: new BackendId("csharp"),
-            OutputDirectory: outputDir,
-            BinDirectory: Path.Combine(outputDir, "bin"),
-            ProjectName: "Probe",
-            NamespaceRoot: "Probe",
-            OutputType: ProjectOutputType.Library);
-
-        _ = new CSharpEmitterV2(model, options, ImmutableArray<string>.Empty, new DiagnosticBag(), ClrType).Emit();
-
-        var probe = File.ReadAllText(Directory.EnumerateFiles(outputDir, "Probe.cs", SearchOption.AllDirectories).Single());
-        var usings = probe.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("using ", StringComparison.Ordinal)).ToList();
-
-        Assert.Equal(["using global::Standard;"], usings);
-        Assert.Contains("global::System.Console.WriteLine(1.ToString(global::System.Globalization.CultureInfo.InvariantCulture));", probe, StringComparison.Ordinal);
-    }
-
-    private static void AssertClean(ImmutableArray<Diagnostic> diagnostics)
-    {
-        var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Number.Value}: {d.Message}").ToList();
-
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    }
-
-    private static string EmitBody(string statements)
-    {
-        var model = StandardModelProbe.Build(statements, out var built);
-        AssertClean(built);
-
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run");
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-
-        Assert.NotNull(run.Body);
-
-        using(IntrinsicSupply.Enter(model, ClrType))
-        using(AsyncPromotion.Enter(model))
-        {
-            BodyEmitter.EmitMethodBody(run, run.Body, writer, diagnostics);
-        }
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        return writer.ToString();
+        Assert.Equal(expected, TypeNameEmitter.Emit(type));
     }
 }

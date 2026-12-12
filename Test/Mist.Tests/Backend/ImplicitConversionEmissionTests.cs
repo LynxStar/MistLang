@@ -1,203 +1,241 @@
-// how an implicit conversion is spelled in C#, over the real Standard sources. Asserted on
-// the emitted text because each shape here is a Roslyn error with the operand written bare -- C# has no implicit
-// conversion from an enum to its value, will not apply a declared operator beside a second user-defined one, and
-// has no conversion from Regex to string at all. No sample can hold them: the baseline is shared with classic,
-// which cannot declare the first or run the rest.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class ImplicitConversionEmissionTests
 {
-    private const string Types = """
-        public struct Point
-        {
-            public int X;
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
+    private readonly HandBuiltModel built = new();
+    private readonly Storm.Runtime.SyntaxNode node = HandBuiltModel.Node();
+    private readonly ClassType level = Class("Level");
+    private readonly EnumType priority;
+    private readonly IMistType integer;
+    private readonly IMistType text;
+    private readonly IMistType regex;
 
-            public Point(int x) { this.X = x; }
-        }
-
-        public type Position = new Point;
-
-        public class Beacon
-        {
-            public Beacon() { }
-
-            public static implicit operator Position(Beacon b) { return (Position)new Point(2); }
-        }
-
-        public enum Priority : int { Low = 1, High = 6 }
-
-        public class Level
-        {
-            public Level() { }
-
-            public static implicit operator Level(int value) { return new Level(); }
-
-            public static int operator +(Level a, Level b) { return 1; }
-        }
-
-        public class Panel
-        {
-            public static Level Kept = Panel.Current();
-
-            public Level Needle { get; set; }
-
-            public Panel() { this.Needle = new Level(); }
-
-            public static Priority Current() { return Priority.High; }
-
-            public int this[Level l] { get { return 1; } }
-        }
-
-        public class Tally
-        {
-            public Tally() { }
-
-            public static implicit operator int(Tally t) { return 1; }
-        }
-
-        public class Box<T>
-        {
-            public Box() { }
-
-            public static implicit operator Box<T>(T value) { return new Box<T>(); }
-        }
-
-        public class Label
-        {
-            public Label() { }
-
-            public static implicit operator Label(string text) { return new Label(); }
-        }
-
-        public class Pattern
-        {
-            public Pattern() { }
-
-            public static implicit operator regex(Pattern p) { return `x+`; }
-        }
-
-        public class Sink
-        {
-            public static int Length(string text) { return text.Length; }
-
-            public static string Back(regex pattern) { return pattern; }
-        }
-        """;
+    public ImplicitConversionEmissionTests()
+    {
+        integer = built.Type("Int32");
+        text = built.Type("String");
+        regex = built.Type("Regex");
+        priority = HandBuiltModel.Enum("Priority", integer);
+        priority.Assembly = Source;
+    }
 
     [Fact]
-    public void AnOperandReachingTheParameterByALosslessStep_IsCastToTheParameterFirst()
+    public void AnOperandReachingTheParameterByALosslessStepIsCastToTheParameterFirst()
     {
-        Assert.Contains("global::Probe.Level level = ((global::Probe.Level)((int)(priority)));", Emit("Priority priority = Priority.High; Level level = priority;"), StringComparison.Ordinal);
+        var initializer = ToLevel(Local("priority", priority));
+        var declaration = new LocalDeclarationStatement(new LocalVariable("level", level), initializer);
+
+        Assert.Equal("global::Probe.Level level = ((global::Probe.Level)((int)(priority)));", Emit(declaration));
     }
 
     [Theory]
-    [InlineData("Level[] levels = [priority];")]
-    [InlineData("(Level, int) pair = (priority, 1);")]
-    [InlineData("Level? maybe = void; Level fallback = maybe ?? priority;")]
-    [InlineData("bool flag = true; Level chosen = flag switch { true => priority, false => priority };")]
-    [InlineData("var panel = new Panel { Needle = priority };")]
-    [InlineData("var panel = new Panel(); var read = panel[priority];")]
-    [InlineData("var total = new Level() + priority;")]
-    public void AtAPositionWithItsOwnEmissionPath_TheOperandIsStillCastToTheParameter(string statement)
+    [InlineData("array")]
+    [InlineData("tuple")]
+    [InlineData("fallback")]
+    [InlineData("switch")]
+    [InlineData("initializer")]
+    [InlineData("index")]
+    [InlineData("operator")]
+    [InlineData("lambda")]
+    public void EachExpressionPathKeepsTheConversionToTheParameter(string site)
     {
-        Assert.Contains("((global::Probe.Level)((int)(priority)))", Emit("Priority priority = Priority.High; " + statement), StringComparison.Ordinal);
+        var boolean = built.Type("Boolean");
+        var panel = Class("Panel");
+        var operand = new LocalVariable("priority", priority);
+        var conversion = ToLevel(new LocalReferenceExpression(node, operand));
+        var tuple = new TupleType([level, integer]);
+        var one = HandBuiltModel.Literal(integer, 1);
+        var flag = Local("flag", boolean);
+        var array = new ConstructedType(built.Type("Array<,>"), [level, new UnknownValueType(integer)]);
+        Expression expression = site switch
+        {
+            "array" => new ArrayLiteralExpression(node, level, [conversion], array),
+            "tuple" => new TupleLiteralExpression(node, [conversion, one], [null, null], tuple),
+            "fallback" => new CoalesceExpression(node, Local("maybe", new UnionType([level, built.Type("Void")])), conversion, level),
+            "switch" => new SwitchExpression(node, flag, [new SwitchArm(node, new CatchAllPattern(node, boolean, null), null, conversion)], level),
+            "initializer" => new NewExpression(node, panel, [], null, [new ObjectInitializerAssignment(node, "Needle", conversion, level)], []),
+            "index" => new IndexExpression(node, Local("panel", panel), conversion, integer) { ParameterType = level },
+            "operator" => new BinaryExpression(node, New(level), BinaryOperatorKind.Add, conversion, integer),
+            "lambda" => new LambdaExpression(node, [operand], conversion, null, false, new FunctionType([priority], level)),
+            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+        };
+
+        Assert.Contains("((global::Probe.Level)((int)(priority)))", Emit(expression), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AForeachWhoseElementConverts_ReadsTheElementAndDeclaresTheVariableFromIt()
+    public void AForeachWhoseElementConvertsReadsTheElementAndDeclaresTheVariableFromIt()
     {
-        var emitted = Emit("Priority[] priorities = [Priority.High]; foreach(Level each in priorities) { }");
+        var array = new ConstructedType(built.Type("Array<,>"), [priority, new UnknownValueType(integer)]);
+        var loop = new ForEachStatement(new LocalVariable("each", level), Local("priorities", array),
+            HandBuiltModel.Block(), ToLevel(Local("element", priority)));
 
-        Assert.Matches(@"foreach \(global::Probe\.Priority (__element\d+) in priorities\)\s*\{\s*global::Probe\.Level each = \(\(global::Probe\.Level\)\(\(int\)\(\1\)\)\);", emitted);
+        Assert.Matches(@"foreach \(global::Probe\.Priority (__element\d+) in priorities\)\s*\{\s*global::Probe\.Level each = \(\(global::Probe\.Level\)\(\(int\)\(\1\)\)\);", Emit(loop));
     }
 
     [Fact]
-    public void ADeconstructionWhoseElementConverts_ReadsEachElementOfOneEvaluation()
+    public void ADeconstructionWhoseElementConvertsReadsEachElementOfOneEvaluation()
     {
-        var emitted = Emit("(Priority, int) pair = (Priority.High, 1); (Level first, int second) = pair;");
+        var tuple = new TupleType([priority, integer]);
+        var deconstruction = new TupleDeconstructionStatement([new LocalVariable("first", level), new LocalVariable("second", integer)],
+            Local("pair", tuple), [ToLevel(Local("element", priority)), null]);
 
-        Assert.Matches(@"\(global::Probe\.Priority, int\) (__tuple\d+) = pair;\s*global::Probe\.Level first = \(\(global::Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", emitted);
+        Assert.Matches(@"\(global::Probe\.Priority, int\) (__tuple\d+) = pair;\s*global::Probe\.Level first = \(\(global::Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", Emit(deconstruction));
     }
 
     [Fact]
-    public void ALambdaResult_IsCastToTheParameter()
+    public void AFieldInitializerUsesTheBoundConversion()
     {
-        Assert.Contains("((global::Probe.Level)((int)(p)))", Emit("func<Priority, Level> convert = p => p;"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AFieldInitializer_IsCastToTheParameter()
-    {
-        var model = StandardModelProbe.Build("", out var built, Types);
-        Assert.Empty(built.Where(d => d.Severity == DiagnosticSeverity.Error));
-
+        var panel = Class("Panel");
+        var current = new Method("Current", priority, [], new MemberModifiers { IsStatic = true }) { DeclaringType = panel };
+        var field = new Field("Kept", level, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = panel,
+            Initializer = ToLevel(Call(current, [])),
+        };
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
-        TypeEmitter.EmitTypeBody(
-            Assert.IsType<ClassType>(model.TypesByFQN["Probe.Panel"]), ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+        FieldEmitter.Emit(field, inReadonlyType: false, writer, diagnostics);
 
         Assert.Contains("((global::Probe.Level)((int)(global::Probe.Panel.Current())))", writer.ToString(), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("Point p = new Beacon();", "global::Probe.Point p = ((global::Probe.Position)(new global::Probe.Beacon()));")]
-    [InlineData("int | string u = new Tally();", "((int)(new global::Probe.Tally()))")]
-    [InlineData("Box<long> widened = 5;", "global::Probe.Box<long> widened = ((global::Probe.Box<long>)((long)(5)));")]
-    public void AResultReachingTheSlotLosslessly_IsCastToTheResultSoCSharpAppliesOneOperatorAtATime(string statement, string expected)
-    {
-        Assert.Contains(expected, Emit(statement), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("string declared = pattern;", "string declared = (pattern).ToString();")]
-    [InlineData("string assigned = \"\"; assigned = pattern;", "assigned = (pattern).ToString();")]
-    [InlineData("var length = Sink.Length(pattern);", "global::Probe.Sink.Length((pattern).ToString())")]
-    public void ARegexWhereAStringIsExpected_ReadsItsPatternAtEverySite(string statement, string expected)
-    {
-        Assert.Contains(expected, Emit("var pattern = `^[a-z]+$`; " + statement), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("Label label = pattern;", "global::Probe.Label label = ((global::Probe.Label)((pattern).ToString()));")]
-    [InlineData("string text = new Pattern();", "string text = (((global::System.Text.RegularExpressions.Regex)(new global::Probe.Pattern()))).ToString();")]
-    public void ARegexStepBesideADeclaredOperator_ReadsThePatternOnItsSideOfTheCall(string statement, string expected)
-    {
-        Assert.Contains(expected, Emit("var pattern = `^[a-z]+$`; " + statement), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Fact]
-    public void ARegexReturnedWhereAStringIsExpected_ReadsItsPattern()
+    public void AConversionIntoACloneCanLeaveItThroughTheAssignment()
     {
-        Assert.Contains("return (pattern).ToString();", Emit("", "Sink", "Back"), StringComparison.Ordinal);
+        var point = HandBuiltModel.Struct("Point");
+        point.Assembly = Source;
+        var position = HandBuiltModel.Struct("Position");
+        position.Assembly = Source;
+        position.CloneSource = point;
+        position.CloneSourceType = point;
+        var beacon = Class("Beacon");
+        var operand = New(beacon);
+        var conversion = Convert(operand, beacon, beacon, position, point);
+
+        Assert.Equal("global::Probe.Point p = ((global::Probe.Position)(new global::Probe.Beacon()));",
+            Emit(new LocalDeclarationStatement(new LocalVariable("p", point), conversion)));
     }
 
-    private static string Emit(string statements, string typeName = "Probe", string methodName = "Run")
+    [Fact]
+    public void AnOperatorResultEntersTheCarrier()
     {
-        var model = StandardModelProbe.Build(statements, out var built, Types);
-        Assert.Empty(built.Where(d => d.Severity == DiagnosticSeverity.Error));
+        var tally = Class("Tally");
+        var carrier = new UnionType([integer, text]);
+        var conversion = Convert(New(tally), tally, tally, integer, carrier);
 
-        var method = Assert.IsType<ClassType>(model.TypesByFQN[$"Probe.{typeName}"]).MethodsList.Single(m => m.Name == methodName);
+        Assert.Contains("((int)(new global::Probe.Tally()))", Emit(conversion), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClosedGenericConversionSpellsTheOperandAtItsClosedParameterType()
+    {
+        var definition = Class("Box<>");
+        var wide = built.Type("Int64");
+        var box = new ConstructedType(definition, [wide]);
+        var conversion = Convert(HandBuiltModel.Literal(integer, 5), definition, wide, box, box);
+
+        Assert.Equal("global::Probe.Box<long> widened = ((global::Probe.Box<long>)((long)(5)));",
+            Emit(new LocalDeclarationStatement(new LocalVariable("widened", box), conversion)));
+    }
+
+    [Fact]
+    public void ARegexWhereAStringIsExpectedReadsItsPatternAtEverySite()
+    {
+        var cast = HandBuiltModel.Conversion((ConcreteType)regex, regex, text, isIntrinsic: true);
+        var pattern = Local("pattern", regex);
+        var conversion = new ImplicitConversionExpression(node, pattern, text, [new ConversionFunction(cast, regex, text)]);
+        var destination = new LocalVariable("declared", text);
+        var sink = Class("Sink");
+        var length = new Method("Length", integer, [new Parameter("text", text)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = sink,
+        };
+
+        Assert.Equal("string declared = (pattern).ToString();", Emit(new LocalDeclarationStatement(destination, conversion)));
+        Assert.Equal("assigned = (pattern).ToString()", Emit(new AssignmentExpression(node, Local("assigned", text), conversion, text)));
+        Assert.Equal("global::Probe.Sink.Length((pattern).ToString())", Emit(Call(length, [conversion])));
+        Assert.Equal("return (pattern).ToString();", Emit(new ReturnStatement(conversion, text)));
+    }
+
+    [Fact]
+    public void ARegexStepBesideADeclaredOperatorReadsThePatternOnItsSideOfTheCall()
+    {
+        var label = Class("Label");
+        var pattern = Class("Pattern");
+        var toLabel = Convert(Local("pattern", regex), label, text, label, label);
+        var toRegex = Convert(New(pattern), pattern, pattern, regex, text);
+
+        Assert.Equal("((global::Probe.Label)((pattern).ToString()))", Emit(toLabel));
+        Assert.Equal("(((global::System.Text.RegularExpressions.Regex)(new global::Probe.Pattern()))).ToString()", Emit(toRegex));
+    }
+
+    private ImplicitConversionExpression ToLevel(Expression operand)
+    {
+        return Convert(operand, level, integer, level, level);
+    }
+
+    private ImplicitConversionExpression Convert(Expression operand, ConcreteType owner, IMistType parameter, IMistType result, IMistType target)
+    {
+        var conversion = HandBuiltModel.Conversion(owner, parameter, result);
+        return new ImplicitConversionExpression(node, operand, target, [new ConversionFunction(conversion, parameter, result)]);
+    }
+
+    private InvocationExpression Call(Method method, IReadOnlyList<Expression> arguments)
+    {
+        var receiver = new TypeReferenceExpression(node, method.DeclaringType!);
+        var member = new MemberAccessExpression(node, receiver, method.Name, method.ReturnType);
+        return new InvocationExpression(node, member, arguments, method.ReturnType, method, method.ParametersList.ConvertAll(parameter => parameter.Type));
+    }
+
+    private LocalReferenceExpression Local(string name, IMistType type)
+    {
+        return new LocalReferenceExpression(node, new LocalVariable(name, type));
+    }
+
+    private NewExpression New(IMistType type)
+    {
+        return new NewExpression(node, type, [], null, [], []);
+    }
+
+    private static ClassType Class(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.Assembly = Source;
+        return type;
+    }
+
+    private static string Emit(Expression expression)
+    {
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(expression, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return emitted;
+    }
+
+    private static string Emit(Statement statement)
+    {
+        BodyEmitter.ResetTemporaries();
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
-
-        Assert.NotNull(method.Body);
-
-        using(IntrinsicSupply.Enter(model, Type.GetType))
-        using(AsyncPromotion.Enter(model))
-        {
-            BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics);
-        }
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        return writer.ToString();
+        BodyEmitter.EmitStatement(statement, writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().Trim();
     }
 }

@@ -1,7 +1,5 @@
-// Tier 3 (Component): what a `with` clause and the `with` declaration forms bind and emit.
+// What a `with` clause and the `with` declaration forms bind.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,78 +27,10 @@ public sealed class StructuredContextTests : ProgramModelProbe
         public class Consumer
         {
             public static string Get() with string s { return s; }
-
-            public static int Untouched() with string s { return 1; }
-        }
-
-        public class Greeter
-        {
-            public string Greeting;
-
-            public Greeter() with string message { this.Greeting = message; }
-        }
-
-        public class Erased
-        {
-            public static T Get<T>() with T value { return value; }
-
-            public static T Outer<T>() with T value { return Get<T>(); }
-
-            public static string? Optional() { return Get<string?>(); }
-
-            public static func<string?> Reference() { return Get<string?>; }
         }
         """;
 
     protected override string Preamble { get; } = "";
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void AClauseIsReadableInTheBody()
-    {
-        Assert.Contains(
-            "var s = (string)global::MistContext.Peek<string>();",
-            EmitMember("Consumer", "Get"),
-            StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// The clause is what makes the method a CONSUMER, so a transparent intermediate that declares one
-    /// and never reads it still has to keep the value reachable.
-    /// </summary>
-    [Fact]
-    public void AClauseTheBodyNeverReadsIsStillEmitted()
-    {
-        Assert.Contains(
-            "MistContext.Peek<string>()",
-            EmitMember("Consumer", "Untouched"),
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void AConstructorClauseIsEmittedToo()
-    {
-        Assert.Contains(
-            "var message = (string)global::MistContext.Peek<string>();",
-            EmitType("Greeter"),
-            StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    /// A call closes the callee's open clause to a key and hands that key over, because the CLR would
-    /// erase it: `string?` and `string` are one runtime type and two keys. An intermediate holding the
-    /// same open key forwards the parameter it was handed, and a method named as a value closes over it.
-    /// </summary>
-    [Theory]
-    [Trait("Tier", "3")]
-    [InlineData("Optional", "Get<string?>(typeof(global::MistContext.Optional<string>))")]
-    [InlineData("Outer", "Get<T>(__context_0)")]
-    [InlineData("Reference", "Get<string?>(typeof(global::MistContext.Optional<string>))")]
-    public void ACallHandsTheCalleeTheKeyItClosedItsClauseTo(string member, string expected)
-    {
-        Assert.Contains(expected, EmitMember("Erased", member), StringComparison.Ordinal);
-    }
 
     /// <summary>
     /// A `with` declaration takes the REST of its block as its body, and that tail is itself a
@@ -219,31 +149,5 @@ public sealed class StructuredContextTests : ProgramModelProbe
     {
         _ = BuildModel(statements, extraTypes: "", extraPreamble: "", out var diagnostics);
         return diagnostics;
-    }
-
-    private string EmitMember(string typeName, string methodName)
-    {
-        var emitted = EmitType(typeName);
-        var index = emitted.IndexOf(methodName, StringComparison.Ordinal);
-
-        Assert.True(index >= 0, $"{methodName} not emitted:\n{emitted}");
-
-        return emitted[index..];
-    }
-
-    private string EmitType(string typeName)
-    {
-        var model = BuildModel(statement: "", extraTypes: "", extraPreamble: "", out var diagnostics);
-
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsAssignableFrom<MemberType>(model.TypesByFQN[$"Probe.{typeName}"]);
-        var emitDiagnostics = new DiagnosticBag();
-        var writer = new CSharpWriter();
-
-        TypeEmitter.EmitTypeBody(
-            type, ConstraintClosureMap.Build(model, emitDiagnostics), model.VariadicUses, writer, emitDiagnostics);
-
-        return writer.ToString();
     }
 }

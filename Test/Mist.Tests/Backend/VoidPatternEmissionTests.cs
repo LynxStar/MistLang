@@ -1,90 +1,131 @@
-// `void` in pattern position. Against an optional, C# spells it as a null test however
-// the optional is represented; the literal entering a carrier is the unit value because `null` would bind
-// to whichever reference constituent's conversion C# finds first.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class VoidPatternEmissionTests
 {
-    private const string Types = """
-        public struct Point
-        {
-            public int X;
-
-            public Point(int x) { this.X = x; }
-        }
-
-        public class Node
-        {
-            public Node? Next;
-            public int? Weight;
-
-            public Node() { }
-        }
-
-        public class Slot<K> where K : struct
-        {
-            public static bool IsAbsent(K? value) { return value is void; }
-        }
-        """;
+    private static readonly MistAssembly Standard = new(MistAssembly.StandardName, MistAssemblyKind.Standard);
+    private readonly HandBuiltModel built = new();
+    private readonly Storm.Runtime.SyntaxNode node = HandBuiltModel.Node();
 
     [Theory]
-    [InlineData("int? number = void; var absent = number is void;", "bool absent = number is null;")]
-    [InlineData("int? number = void; var present = number is not void;", "bool present = number is not null;")]
-    [InlineData("string? text = void; var absent = text is void;", "bool absent = text is null;")]
-    [InlineData("Point? point = void; var absent = point is void;", "bool absent = point is null;")]
-    [InlineData("Node? node = void; var absent = node is void;", "bool absent = node is null;")]
-    [InlineData("int? number = void; var shown = number switch { void => 0, int held => held };", "number switch { null => 0, int held => held }")]
-    [InlineData("var node = new Node(); var last = node is { Next: void, Weight: not void };", "node is { Next: null, Weight: not null }")]
-    public void VoidTestedAgainstAnOptional_AsksWhetherTheValueIsAbsent(string statements, string expected)
+    [InlineData("Int32", false, "value is null")]
+    [InlineData("Int32", true, "value is not null")]
+    [InlineData("String", false, "value is null")]
+    [InlineData("Point", false, "value is null")]
+    [InlineData("Node", false, "value is null")]
+    [InlineData("K", false, "value is null")]
+    public void VoidTestedAgainstAnOptionalAsksWhetherTheValueIsAbsent(string type, bool negated, string expected)
     {
-        Assert.Contains(expected, EmitRun("Probe", statements));
+        IMistType payload = type switch
+        {
+            "Point" => HandBuiltModel.Struct("Point"),
+            "Node" => HandBuiltModel.Class("Node"),
+            "K" => new TypeParameter("K", 0, HandBuiltModel.Class("Slot<>").Scope, null),
+            _ => built.Type(type),
+        };
+        var optional = new UnionType([payload, built.Type("Void")]);
+        var absence = new TypeTestPattern(node, built.Type("Void"), binding: null) { TestsAbsence = true };
+        Pattern pattern = negated ? new NegatedPattern(node, optional, absence) : absence;
+
+        Assert.Equal(expected, Test(new LocalVariable("value", optional), pattern));
     }
 
     [Fact]
-    public void VoidTestedAgainstAnOptionalOverATypeParameter_IsTheSameNullTest()
+    public void VoidInASwitchOverAnOptionalBecomesANullPattern()
     {
-        Assert.Contains("return value is null;", EmitRun("Slot<>", ""));
-    }
+        var integer = built.Type("Int32");
+        var nothing = built.Type("Void");
+        var optional = new UnionType([integer, nothing]);
+        var absent = new TypeTestPattern(node, nothing, binding: null) { TestsAbsence = true };
+        var held = new LocalVariable("held", integer);
+        var present = new TypeTestPattern(node, integer, held);
+        var number = new LocalReferenceExpression(node, new LocalVariable("number", optional));
+        var choice = new SwitchExpression(node, number,
+            [new SwitchArm(node, absent, null, HandBuiltModel.Literal(integer, 0)), new SwitchArm(node, present, null, new LocalReferenceExpression(node, held))],
+            integer);
 
-    [Theory]
-    [InlineData("int | string | void held = void;", "Union_Int32_String_Void held = global::Standard.Void.Instance;")]
-    [InlineData("int | string | void held = 3; var absent = held is void;", "bool absent = held.AsVoidOrNull is global::Standard.Void;")]
-    [InlineData("int? number = void;", "int? number = null;")]
-    public void ACarrierUnion_KeepsItsTagTestAndTakesTheUnitValue(string statements, string expected)
-    {
-        Assert.Contains(expected, EmitRun("Probe", statements));
+        Assert.Contains("number switch { null => 0, int held => held }", Emit(choice));
     }
 
     [Fact]
-    public void VoidTestedAgainstAValueOfNoUnion_FindsAnAbsentOptionalOrTheUnitValue()
+    public void VoidInOptionalPropertyPatternsTestsAbsence()
     {
-        Assert.Contains(
-            "bool absent = widened is (null or global::Standard.Void);",
-            EmitRun("Probe", "int? number = void; unknown widened = number; var absent = widened is void;"));
+        var owner = HandBuiltModel.Class("Node");
+        var nothing = built.Type("Void");
+        var next = new UnionType([owner, nothing]);
+        var weight = new UnionType([built.Type("Int32"), nothing]);
+        var absent = new TypeTestPattern(node, nothing, binding: null) { TestsAbsence = true };
+        var nextField = new Field("Next", next, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        var weightField = new Field("Weight", weight, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        var pattern = new PropertyPattern(node, owner,
+            [
+                new PropertySubpattern(node, "Next", absent, next, new FieldResult(nextField, owner, [])),
+                new PropertySubpattern(node, "Weight", new NegatedPattern(node, weight, absent), weight, new FieldResult(weightField, owner, [])),
+            ]);
+
+        Assert.Equal("node is { Next: null, Weight: not null }", Test(new LocalVariable("node", owner), pattern));
     }
 
-    private static string EmitRun(string typeName, string statements)
+    [Theory]
+    [InlineData(false, "Union_Int32_String_Void held = global::Standard.Void.Instance;")]
+    [InlineData(true, "int? held = null;")]
+    public void AVoidLiteralEntersACarrierAsUnitAndAnOptionalAsNull(bool optional, string expected)
     {
-        var model = StandardModelProbe.Build(statements, out var buildDiagnostics, Types);
-        Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsAssignableFrom<MemberType>(model.TypesByFQN[$"Probe.{typeName}"]);
-        var diagnostics = new DiagnosticBag();
+        var nothing = built.Type("Void");
+        var integer = built.Type("Int32");
+        var slot = optional ? new UnionType([integer, nothing]) : new UnionType([integer, built.Type("String"), nothing]);
+        var value = new VoidLiteralExpression(node, optional ? VoidReading.Absence : VoidReading.Singleton, optional ? slot : nothing);
         var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
 
-        BodyEmitter.ResetTemporaries();
-        TypeEmitter.EmitTypeBody(type, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("held", slot), value), writer, diagnostics);
 
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Equal(expected, writer.ToString().Trim());
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
 
-        return string.Join("\n", writer.ToString().ReplaceLineEndings("\n").Split('\n').Select(line => line.Trim()));
+    [Fact]
+    public void AVoidPatternAgainstACarrierTestsItsTag()
+    {
+        var nothing = built.Type("Void");
+        nothing.Assembly = Standard;
+        var held = new LocalVariable("held", new UnionType([built.Type("Int32"), built.Type("String"), nothing]));
+
+        Assert.Equal("held.AsVoidOrNull is global::Standard.Void", Test(held, new TypeTestPattern(node, nothing, binding: null, constituent: nothing)));
+    }
+
+    [Fact]
+    public void VoidTestedAgainstAValueOfNoUnionFindsAnAbsentOptionalOrTheUnitValue()
+    {
+        var widened = new LocalVariable("widened", UnknownType.Instance);
+
+        Assert.Equal("widened is (null or global::Standard.Void)",
+            Test(widened, new TypeTestPattern(node, built.Type("Void"), binding: null)));
+    }
+
+    private string Test(LocalVariable scrutinee, Pattern pattern)
+    {
+        return Emit(new IsPatternExpression(node, new LocalReferenceExpression(node, scrutinee), pattern, built.Type("Boolean")));
+    }
+
+    private static string Emit(Expression expression)
+    {
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(expression, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return emitted;
     }
 }

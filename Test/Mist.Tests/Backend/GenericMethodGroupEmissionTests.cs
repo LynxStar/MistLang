@@ -1,91 +1,137 @@
-// a generic method named as a value on the experimental pipeline. The model holds the
-// type arguments the target taught it, and the emitter states them, C# inferring a method group's only
-// from a delegate it may not be looking at -- a carrier's parameter, a method emitted per instantiation.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class GenericMethodGroupEmissionTests
 {
-    private const string Types = """
-        public class Api
-        {
-            public static T Same<T>(T value) { return value; }
+    private readonly HandBuiltModel built = new();
+    private readonly ClassType api = HandBuiltModel.Class("Api");
+    private readonly Storm.Runtime.SyntaxNode node = HandBuiltModel.Node();
 
-            public static string Lift<K>(K? value) { return "lifted"; }
-
-            public static int Apply(func<int, int> f, int value) { return f(value); }
-
-            public static T Twice<T>(T value, func<T, T> f) { return f(f(value)); }
-
-            public static R Pass<T, R>(T value, func<T, R> f) { return f(value); }
-        }
-
-        public class Box
-        {
-            public Box() { }
-
-            public string Show<T>(T value) { return "shown"; }
-        }
-
-        public class Keeper<K>
-        {
-            public K Keep(K value)
-            {
-                func<K, K> same = Api.Same;
-                return same(value);
-            }
-        }
-        """;
+    public GenericMethodGroupEmissionTests()
+    {
+        api.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+    }
 
     [Theory]
-    [InlineData("func<int, int> same = Api.Same;", "= global::Probe.Api.Same<int>;")]
-    [InlineData("func<string, string> same = Api.Same;", "= global::Probe.Api.Same<string>;")]
-    [InlineData("var applied = Api.Apply(Api.Same, 3);", "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
-    [InlineData("var box = new Box(); func<bool, string> show = box.Show;", "= box.Show<bool>;")]
-    [InlineData("func<int?, string> lift = Api.Lift;", "= global::Probe.Api.Lift__Standard_Int32;")]
-    [InlineData("func<long, long> same = Api.Same<long>;", "= global::Probe.Api.Same<long>;")]
-    [InlineData("func<string?, string> lift = Api.Lift<string>;", "= global::Probe.Api.Lift__Standard_String;")]
-    [InlineData("var applied = Api.Apply(Api.Same<int>, 3);", "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
-    [InlineData("var twice = Api.Twice(3, Api.Same);", "global::Probe.Api.Twice<int>(3, global::Probe.Api.Same<int>)")]
-    public void AGenericMethodNamedAsAValue_StatesTheTypeArgumentsTheTargetTaughtIt(string statements, string expected)
+    [InlineData("Int32", "int")]
+    [InlineData("String", "string")]
+    [InlineData("Int64", "long")]
+    [InlineData("K", "K")]
+    public void AStaticMethodValueSpellsItsBoundTypeArgument(string name, string spelling)
     {
-        Assert.Contains(expected, Emit("Probe", statements));
+        var type = name == "K" ? (IMistType)new TypeParameter("K", 0, api.Scope, api) : built.Type(name);
+        var same = Generic("Same", isStatic: true);
+
+        Assert.Equal($"global::Probe.Api.Same<{spelling}>", Emit(Group(same, type, type)));
     }
 
     [Fact]
-    public void AnInferringCall_StatesTheTypeArgumentsItsLambdaTaughtIt()
+    public void AnInstanceMethodValueKeepsItsReceiverAndSpellsItsBoundTypeArgument()
     {
-        Assert.Contains("global::Probe.Api.Pass<int, bool>(3, (int x) => x > 1)", Emit("Probe", "var passed = Api.Pass(3, x => x > 1);"));
+        var show = Generic("Show", isStatic: false);
+        var receiver = new LocalReferenceExpression(node, new LocalVariable("box", api));
+
+        Assert.Equal("box.Show<bool>", Emit(Group(show, built.Type("Boolean"), built.Type("String"), receiver)));
     }
 
-    [Fact]
-    public void AGenericMethodNamedInsideGenericCode_IsStatedAtThatCodesOwnParameter()
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("String")]
+    public void AMethodValueNamesTheSpecializedDeclarationForItsBoundTypeArgument(string name)
     {
-        Assert.Contains("= global::Probe.Api.Same<K>;", Emit("Keeper<>", ""));
-    }
-
-    private static string Emit(string typeName, string statements)
-    {
-        var model = StandardModelProbe.Build(statements, out var buildDiagnostics, Types);
-        Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsAssignableFrom<MemberType>(model.TypesByFQN[$"Probe.{typeName}"]);
+        var type = built.Type(name);
+        var text = built.Type("String");
+        var lift = Generic("Lift", isStatic: true);
+        var optional = built.Interner.GetOrCreateUnionType([lift.TypeParametersList[0], built.Type("Void")]);
+        lift.ParametersList.Add(new Parameter("value", optional));
+        _ = built.Model.RegisterType(api);
+        built.Model.GenericCalls.Record(lift, [type]);
         var diagnostics = new DiagnosticBag();
-        using var specialization = UnionSpecialization.Enter(model, diagnostics);
-        var writer = new CSharpWriter();
+        using var specializing = UnionSpecialization.Enter(built.Model, diagnostics);
+        var reference = new FunctionReferenceExpression(node, new TypeReferenceExpression(node, api), lift,
+            new FunctionType([new UnionType([type, built.Type("Void")])], text))
+        {
+            TypeArguments = [type],
+        };
 
-        BodyEmitter.ResetTemporaries();
-        TypeEmitter.EmitTypeBody(type, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+        Assert.Equal($"global::Probe.Api.Lift__Standard_{name}", BodyEmitter.Render(reference, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
 
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+    [Theory]
+    [InlineData(false, "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
+    [InlineData(true, "global::Probe.Api.Twice<int>(3, global::Probe.Api.Same<int>)")]
+    public void AMethodValueKeptInAnArgumentRetainsItsQualificationAndTypeArgument(bool generic, string expected)
+    {
+        var integer = built.Type("Int32");
+        var group = Group(Generic("Same", isStatic: true), integer, integer);
+        var value = HandBuiltModel.Literal(integer, 3);
+        var method = new Method(generic ? "Twice" : "Apply", integer, [], new MemberModifiers { IsStatic = true }) { DeclaringType = api };
+        IMistType[] types = generic ? [integer] : [];
+        Expression[] arguments = generic ? [value, group] : [group, value];
 
-        return writer.ToString();
+        Assert.Equal(expected, Emit(Call(method, arguments, types)));
+    }
+
+    [Fact]
+    public void ACallStatesItsBoundTypeArgumentsWhenOneArgumentIsALambda()
+    {
+        var integer = built.Type("Int32");
+        var boolean = built.Type("Boolean");
+        var argument = new LocalVariable("x", integer);
+        var predicate = new BinaryExpression(node, new LocalReferenceExpression(node, argument), BinaryOperatorKind.GreaterThan,
+            HandBuiltModel.Literal(integer, 1), boolean);
+        var lambda = new LambdaExpression(node, [argument], predicate, null, false, new FunctionType([integer], boolean));
+        var method = new Method("Pass", boolean, [], new MemberModifiers { IsStatic = true }) { DeclaringType = api };
+
+        Assert.Equal("global::Probe.Api.Pass<int, bool>(3, (int x) => x > 1)",
+            Emit(Call(method, [HandBuiltModel.Literal(integer, 3), lambda], [integer, boolean])));
+    }
+
+    private Method Generic(string name, bool isStatic)
+    {
+        var parameter = new TypeParameter("T", 0, api.Scope, null);
+        var method = new Method(name, name == "Same" ? parameter : built.Type("String"), [],
+            new MemberModifiers { IsStatic = isStatic, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = api,
+        };
+        method.TypeParametersList.Add(parameter);
+        api.MethodsList.Add(method);
+        return method;
+    }
+
+    private FunctionReferenceExpression Group(Method method, IMistType argument, IMistType result, Expression? receiver = null)
+    {
+        return new FunctionReferenceExpression(node, receiver ?? new TypeReferenceExpression(node, api), method,
+            new FunctionType([argument], result))
+        {
+            TypeArguments = [argument],
+        };
+    }
+
+    private InvocationExpression Call(Method method, Expression[] arguments, IMistType[] types)
+    {
+        var reference = new MemberAccessExpression(node, new TypeReferenceExpression(node, api), method.Name, method.ReturnType, types);
+        return new InvocationExpression(node, reference, arguments, method.ReturnType, method, arguments.Select(argument => argument.Type).ToArray());
+    }
+
+    private static string Emit(Expression expression)
+    {
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(expression, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return emitted;
     }
 }

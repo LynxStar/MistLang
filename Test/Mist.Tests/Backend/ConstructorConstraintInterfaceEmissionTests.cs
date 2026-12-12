@@ -6,54 +6,37 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "4")]
+[Trait("Tier", "2")]
 public sealed class ConstructorConstraintInterfaceEmissionTests
 {
-    private const string Types = """
-        public class Box<V>
-        {
-            public V Held;
+    private readonly HandBuiltModel built = new();
+    private readonly ClassType box = HandBuiltModel.Class("Box<>");
+    private readonly ClassType widget = HandBuiltModel.Class("Widget");
+    private readonly TypeParameter argument;
+    private readonly ClassType integer;
+    private readonly ClassType text;
+    private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
-            public Box(V held) { this.Held = held; }
-        }
-
-        public class Widget
-        {
-            public Widget(int size) { }
-            public Widget(string name) { }
-            public Widget(int size, string name) { }
-            public Widget(Box<int> box) { }
-        }
-
-        public class Factory<T, A> where T : new(A) { public T Make(A arg) { return new T(arg); } }
-        public class Sized<T> where T : new(int) { public T Make(int arg) { return new T(arg); } }
-        public class Mixed<T, A> where T : new(int, A) { public T Make(int size, A arg) { return new T(size, arg); } }
-        public class Boxed<T, A> where T : new(Box<A>) { public T Make(A arg) { return new T(new Box<A>(arg)); } }
-        public class Builder { public static T Build<T, A>(A arg) where T : new(A) { return new T(arg); } }
-        """;
-
-    private const string Closings = """
-        var a = new Factory<Widget, int>().Make(5);
-        var b = new Factory<Widget, string>().Make("w");
-        var c = new Sized<Widget>().Make(6);
-        var d = new Mixed<Widget, string>().Make(7, "m");
-        var e = new Boxed<Widget, int>().Make(8);
-        var f = Builder.Build<Widget, int>(9);
-        """;
-
-    private static readonly Lazy<ProgramModel.Model.ProgramModel> Model = new(() =>
+    public ConstructorConstraintInterfaceEmissionTests()
     {
-        var model = StandardModelProbe.Build(Closings, out var diagnostics, Types);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        return model;
-    });
+        var source = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.Assembly = source;
+        widget.Assembly = source;
+        widget.Modifiers = Public;
+        argument = new TypeParameter("A", 1, widget.Scope, null);
+        integer = built.Type("Int32");
+        text = built.Type("String");
+    }
 
     [Theory]
     [InlineData("Factory", "where T : global::Mist.Emission.CSharp.__IConstruct_0<T, A>")]
@@ -63,7 +46,7 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     [InlineData("Sized", "where T : global::Mist.Emission.CSharp.__IConstruct_int<T>")]
     public void AConstraintClosesTheInterfaceWithItsOwnOpenPositions(string typeName, string clause)
     {
-        Assert.Contains(clause, Lines(EmitDeclaration(typeName)));
+        Assert.Contains(clause, Lines(EmitDeclaration(Declaration(typeName))));
     }
 
     [Theory]
@@ -74,7 +57,7 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     [InlineData("global::Mist.Emission.CSharp.__IConstruct_0<Widget, global::Probe.Box<int>>")]
     public void AClosingTypeImplementsEachInterfaceItsUsesClose_Once(string closed)
     {
-        var declaration = Lines(EmitDeclaration("Widget")).Single(line => line.StartsWith("public class Widget", StringComparison.Ordinal));
+        var declaration = Lines(EmitDeclaration(ClosedWidget())).Single(line => line.StartsWith("public class Widget", StringComparison.Ordinal));
 
         _ = Assert.Single(Regex.Matches(declaration, $@"{Regex.Escape(closed)}(,|$)"));
     }
@@ -86,7 +69,7 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     [InlineData("public static Widget __New(global::Probe.Box<int> arg0)")]
     public void AClosingTypeDeclaresEachFactoryItsInterfacesAskFor_Once(string factory)
     {
-        _ = Assert.Single(Lines(EmitDeclaration("Widget")), line => line == factory);
+        _ = Assert.Single(Lines(EmitDeclaration(ClosedWidget())), line => line == factory);
     }
 
     [Theory]
@@ -96,7 +79,7 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     [InlineData("Sized", "__IConstruct_int<T>", "int arg0")]
     public void AnInterfaceIsDeclaredOverItsSignaturesOpenPositions(string typeName, string declared, string parameters)
     {
-        var signature = Assert.Single(Declared(typeName).TypeParametersList[0].ConstraintsList.OfType<ConstructorConstraint>()).ParameterTypes;
+        var signature = Signature(typeName);
 
         Assert.Equal(
             declared,
@@ -104,23 +87,82 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         Assert.Equal(parameters, ConstructorConstraintInterfaces.DeclaredParameters(signature));
     }
 
-    private static MemberType Declared(string typeName)
+    private IMistType[] Signature(string name)
     {
-        return Model.Value.TypesByFQN.Values.OfType<MemberType>()
-            .Single(type => type.NamespaceName == "Probe" && MistType.StripArity(type.Name) == typeName);
+        return name switch
+        {
+            "Mixed" => [integer, argument],
+            "Boxed" => [new ConstructedType(box, [argument])],
+            "Sized" => [integer],
+            _ => [argument],
+        };
     }
 
-    private static string EmitDeclaration(string typeName)
+    private ClassType Declaration(string name)
     {
-        var model = Model.Value;
+        var declaration = HandBuiltModel.Class(name == "Builder" ? name : name == "Sized" ? "Sized<>" : $"{name}<,>");
+        var product = new TypeParameter("T", 0, declaration.Scope, declaration);
+        product.ConstraintsList.Add(new ConstructorConstraint(Signature(name)));
+
+        if(name == "Builder")
+        {
+            var build = new Method("Build", product, [new Parameter("arg", argument)], Public with { IsStatic = true })
+            {
+                DeclaringType = declaration,
+                Body = HandBuiltModel.Block(),
+            };
+            build.TypeParametersList.AddRange([product, argument]);
+            declaration.MethodsList.Add(build);
+        }
+        else
+        {
+            declaration.TypeParametersList.Add(product);
+            if(name != "Sized")
+            {
+                declaration.TypeParametersList.Add(argument);
+            }
+        }
+
+        return declaration;
+    }
+
+    private ClassType ClosedWidget()
+    {
+        var boxedInteger = new ConstructedType(box, [integer]);
+        foreach(var parameters in new IMistType[][] { [integer], [text], [integer, text], [boxedInteger] })
+        {
+            widget.ConstructorsList.Add(new Constructor("Widget", widget,
+                parameters.Select((type, i) => new Parameter($"p{i}", type)).ToList(), Public)
+            {
+                DeclaringType = widget,
+                Body = HandBuiltModel.Block(),
+            });
+        }
+
+        var closures = built.Model.ConstructorConstraintClosures;
+        var factory = Declaration("Factory");
+        closures.RecordType(factory, [widget, integer], HandBuiltModel.Node());
+        closures.RecordType(factory, [widget, text], HandBuiltModel.Node());
+        closures.RecordType(Declaration("Sized"), [widget], HandBuiltModel.Node());
+        closures.RecordType(Declaration("Mixed"), [widget, text], HandBuiltModel.Node());
+        closures.RecordType(Declaration("Boxed"), [widget, integer], HandBuiltModel.Node());
+        var method = Assert.Single(Declaration("Builder").MethodsList);
+        closures.RecordMethod(method, [widget, integer], TypeSubstitution.ForParameters(method.TypeParametersList, [widget, integer]),
+            HandBuiltModel.Node());
+
+        return widget;
+    }
+
+    private string EmitDeclaration(MemberType declaration)
+    {
+        var model = built.Model;
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
 
         TypeEmitter.EmitTypeBody(
-            Declared(typeName), ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+            declaration, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
 
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
     }
 

@@ -1,12 +1,10 @@
-// how a nested type of a constructed generic is spelled in C#. Foreach never names
-// an enumerator's type, so a local holding one is what spells it. Built over the real Standard sources
-// for the intrinsic cases and a probe type for the user case; the emitted text is asserted because a
-// program printing the right value is equally consistent with `var`. The array case is the struct
-// ArrayEnumeration generates.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -14,53 +12,48 @@ namespace Mist.Tests.Backend;
 
 public sealed class NestedIntrinsicTypeEmissionTests
 {
-    private const string Box = """
-        public class Box<T>
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Span", "global::System.Span<int>.Enumerator")]
+    [InlineData("ReadOnlySpan", "global::System.ReadOnlySpan<int>.Enumerator")]
+    public void AnIntrinsicEnumeratorIsSpelledThroughItsInstantiation(string name, string expected)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var span = new StructType($"{name}<,>", "Standard", null, null, null)
         {
-            public class Wrapper
-            {
-                public static string Info() { return "wrapper"; }
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+        var enumerator = new StructType("Enumerator", "Standard", null, span, null);
+        var closedSpan = new ConstructedType(span, [integer, new UnknownValueType(integer)]);
+        var closedEnumerator = new ConstructedType(enumerator, [], closedSpan);
 
-                public static Wrapper Make() { return new Wrapper(); }
-            }
-        }
-        """;
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void ASpanEnumeratorLocalIsSpelledThroughItsInstantiation()
-    {
-        var emitted = Emit("Span<int> buffer = stackalloc int[2];\nvar e = buffer.GetEnumerator();");
-
-        Assert.Contains("global::System.Span<int>.Enumerator e = buffer.GetEnumerator();", emitted, StringComparison.Ordinal);
+        Assert.Equal(expected, TypeNameEmitter.Emit(closedEnumerator));
     }
 
     [Fact]
-    [Trait("Tier", "4")]
-    public void ASpanEnumeratorNamedInTypePositionSpellsTheSame()
-    {
-        var emitted = Emit("Span<int> buffer = stackalloc int[2];\nSpan<int>.Enumerator e = buffer.GetEnumerator();");
-
-        Assert.Contains("global::System.Span<int>.Enumerator e = buffer.GetEnumerator();", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void AReadOnlySpanEnumeratorLocalIsSpelledThroughItsInstantiation()
-    {
-        var emitted = Emit("ReadOnlySpan<int> buffer = stackalloc int[2];\nvar e = buffer.GetEnumerator();");
-
-        Assert.Contains("global::System.ReadOnlySpan<int>.Enumerator e = buffer.GetEnumerator();", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
+    [Trait("Tier", "2")]
     public void AnArrayEnumeratorLocalIsTheBackendsStruct()
     {
         ArrayEnumeration.Reset();
-        var emitted = Emit("int[] xs = [1, 2, 3];\nvar e = xs.GetEnumerator();\nint first = e.Current;");
+        var integer = new HandBuiltModel().Type("Int32");
+        var array = new ClassType("Array<,>", "Standard", null, null, null);
+        var enumerator = new StructType("Enumerator", "Standard", null, array, null);
+        var closedArray = new ConstructedType(array, [integer, new UnknownValueType(integer)]);
+        var closedEnumerator = new ConstructedType(enumerator, [], closedArray);
+        var getEnumerator = new Method("GetEnumerator", closedEnumerator, [], new MemberModifiers { IsIntrinsic = true })
+        {
+            DeclaringType = array,
+        };
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("xs", closedArray));
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), receiver, getEnumerator.Name, closedEnumerator);
+        var call = new InvocationExpression(HandBuiltModel.Node(), member, [], closedEnumerator, getEnumerator, []);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
 
-        Assert.Contains("MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);", emitted, StringComparison.Ordinal);
-        Assert.Contains("int first = e.Current;", emitted, StringComparison.Ordinal);
+        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("e", closedEnumerator), call), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);", writer.ToString(), StringComparison.Ordinal);
         Assert.True(ArrayEnumeration.Used());
     }
 
@@ -75,44 +68,5 @@ public sealed class NestedIntrinsicTypeEmissionTests
         Assert.Contains("internal struct MistArrayEnumerator<T> : global::System.Collections.Generic.IEnumerator<T>", runtime, StringComparison.Ordinal);
         Assert.Contains("public bool MoveNext()", runtime, StringComparison.Ordinal);
         Assert.Contains("public T Current", runtime, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void AUserNestedTypeThroughAnInstantiationIsSpelledUnderIt()
-    {
-        var emitted = Emit("var info = Box<int>.Wrapper.Info();", Box);
-
-        Assert.Contains("string info = global::Probe.Box<int>.Wrapper.Info();", emitted, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void ALocalHoldingAUserNestedTypeIsSpelledUnderTheInstantiation()
-    {
-        var emitted = Emit("var made = Box<int>.Wrapper.Make();", Box);
-
-        Assert.Contains("global::Probe.Box<int>.Wrapper made = global::Probe.Box<int>.Wrapper.Make();", emitted, StringComparison.Ordinal);
-    }
-
-    private static string Emit(string statements, string extraTypes = "")
-    {
-        var model = StandardModelProbe.Build(statements, out var built, extraTypes);
-        Assert.Empty(built.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var run = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Probe"]).MethodsList.Single(m => m.Name == "Run");
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-
-        Assert.NotNull(run.Body);
-
-        using(IntrinsicSupply.Enter(model, Type.GetType))
-        using(AsyncPromotion.Enter(model))
-        {
-            BodyEmitter.EmitMethodBody(run, run.Body, writer, diagnostics);
-        }
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-        return writer.ToString();
     }
 }

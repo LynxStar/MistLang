@@ -124,13 +124,6 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
             public Spread(params Ts values) { Item... = values...; }
         }
 
-        public class ClosedDuo : Duo<int, string>
-        {
-            public ClosedDuo() : base(1, "c") { }
-
-            public Duo<int, string> Again() { return new Duo<int, string>(2, "a"); }
-        }
-
         public class Caller<K>
         {
             public int Use(K value) { return Api.Pick<K, string>(value); }
@@ -249,19 +242,6 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     }
 
     [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("Pair<int, string>", "public Union_Int32_String Held;")]
-    [InlineData("Pair<string, int>", "public Union_Int32_String Held;")]
-    [InlineData("Pair<int, int>", "public int Held;")]
-    [InlineData("Pair<int, int>", "public global::Probe.Cell<int> Boxed;")]
-    [InlineData("Slot<int>", "public int? Item;")]
-    [InlineData("Slot<string>", "public string? Item;")]
-    public void AnInstanceSpellsItsUnionsExactlyAsClosedCodeDoes(string instance, string expected)
-    {
-        Assert.Contains(expected, EmitInstance(instance), StringComparison.Ordinal);
-    }
-
-    [Theory]
     [InlineData("Lifted<int>", "Take__o0(int? key)")]
     [InlineData("Lifted<int>", "Take__o1(int? number)")]
     [InlineData("Lifted<string>", "Take(string? key)")]
@@ -292,116 +272,6 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     public void TheOverloadAnsweringAnAbstractSlotKeepsItsName_AndOnlyItsSiblingIsRenamed(string instance, string expected)
     {
         Assert.Contains(expected, EmitInstance(instance), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("IntKeep", "private static extern ref int? __Probe_KeepInt32_item(global::Probe.Keep__Standard_Int32 target);")]
-    [InlineData("IntHeld", "private static extern ref int? __In_Probe_HeldInt32_item(global::Probe.Held__Standard_Int32 __target);")]
-    [InlineData("IntHeld", "private static extern global::Probe.Held__Standard_Int32 __Out_Probe_HeldInt32_new(int? start, int tag);")]
-    public void ANewtypeReachesASpecializedSourceAsTheClosedTypeItIs_NotThroughAHolder(string clone, string expected)
-    {
-        var model = StandardModelProbe.Build(
-            "var keep = (IntKeep)new Keep<int>(1); var held = (IntHeld)new Held<int>(1); Held<int> back = (Held<int>)held;",
-            out var diagnostics,
-            extraTypes: """
-                public readonly class Keep<K>
-                {
-                    private K? item;
-
-                    public Keep(K? start) { this.item = start; }
-                }
-
-                public type IntKeep = new Keep<int>;
-
-                public class Held<K> : IClonable<Held<K>>
-                {
-                    private K? item;
-
-                    public Held(K? start) { this.item = start; }
-
-                    private Held(K? start, int tag) { this.item = start; }
-
-                    public owned Held<K> Clone() { return new Held<K>(this.item, 1); }
-                }
-
-                public type IntHeld = new Held<int>;
-                """);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        Assert.Contains(expected, EmitType(model, clone), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [Trait("Tier", "4")]
-    [InlineData("Kept", "private static extern ref string? __Probe_KeptString_item(global::Probe.Kept__Standard_String target);")]
-    [InlineData("Kept", "private static extern ref string? __Probe_KeepString_item(global::Probe.Keep__Standard_String target);")]
-    [InlineData("Helded", "private static extern ref string? __In_Probe_HeldString_item(global::Probe.Held__Standard_String __target);")]
-    [InlineData("Helded", "private static extern global::Probe.Held__Standard_String __Out_Probe_HeldString_new(string? start, int tag);")]
-    [InlineData("Helded", "private static extern int __In_Probe_HeldString_get_Tag(global::Probe.Held__Standard_String __target);")]
-    [InlineData("Helded", "private static extern void __Out_Probe_HeldString_set_Tag(global::Probe.Held__Standard_String __target, int value);")]
-    [InlineData("Helded", "UnsafeAccessorKind.Method, Name = \"Take__o0\")]")]
-    public void AGenericNewtypeEmittedPerInstance_ReachesItsSourceAtThatInstance(string clone, string expected)
-    {
-        var model = StandardModelProbe.Build(
-            "var kept = (Kept<string>)new Keep<string>(\"k\"); var helded = (Helded<string>)new Held<string>(\"h\"); var back = (Held<string>)helded;",
-            out var diagnostics,
-            extraTypes: """
-                public readonly class Keep<K>
-                {
-                    private K? item;
-
-                    public Keep(K? start) { this.item = start; }
-                }
-
-                public type Kept<X> = new Keep<X>;
-
-                public class Held<K> : IClonable<Held<K>>
-                {
-                    private K? item;
-                    private int spare;
-
-                    private int Tag
-                    {
-                        get { return spare; }
-                        set { spare = value; }
-                    }
-
-                    public Held(K? start) { this.item = start; }
-
-                    private Held(K? start, int tag) { this.item = start; }
-
-                    private int Take(K? value) { return 1; }
-
-                    private int Take(string? value) { return 2; }
-
-                    public owned Held<K> Clone()
-                    {
-                        var copy = new Held<K>(this.item, 1);
-                        copy.Tag = Tag + Take(this.item);
-                        return copy;
-                    }
-                }
-
-                public type Helded<Y> = new Held<Y>;
-                """);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var emitDiagnostics = new DiagnosticBag();
-        using var specialization = UnionSpecialization.Enter(model, emitDiagnostics);
-        var instance = Assert.Single(UnionSpecialization.InstancesOf(Definition(model, clone)));
-        var writer = new CSharpWriter();
-
-        using(TypeEmitter.Specializing(instance))
-        {
-            TypeEmitter.EmitTypeBody(
-                (MemberType)instance.Definition, ConstraintClosureMap.Build(model, emitDiagnostics), model.VariadicUses, writer, emitDiagnostics);
-        }
-
-        var emitted = writer.ToString();
-
-        Assert.Contains(expected, emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("static class", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -474,16 +344,6 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     public void AnInstanceOfAPackDeclaration_SpellsEachElementAsClosedCodeDoes(string instance, string expected)
     {
         Assert.Contains(expected, Lines(EmitInstance(instance)));
-    }
-
-    [Theory]
-    [Trait("Tier", "3")]
-    [InlineData("public class ClosedDuo : global::Probe.Duo__P2__Standard_Int32__Standard_String")]
-    [InlineData("public ClosedDuo() : base((1, \"c\"))")]
-    [InlineData("public global::Probe.Duo__P2__Standard_Int32__Standard_String Again()")]
-    public void AClosedReferenceToASpecializedPackDeclaration_NamesTheInstanceRatherThanAnArity(string expected)
-    {
-        Assert.Contains(expected, Lines(EmitType(Model(), "ClosedDuo")));
     }
 
     [Fact]

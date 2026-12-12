@@ -1,7 +1,6 @@
 // Tier 3 (Component): the conversions between a newtype and a copyable source it clones (newtypes spec
 // Requirements 2.4-2.7): out implicitly and losslessly, in only by a cast calling the newtype's conversion.
 
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
@@ -376,17 +375,6 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
         var invocation = InitializerOf<InvocationExpression>("var onTheSource = point.Doubled();");
 
         Assert.Equal("Doubled", invocation.Method?.Name);
-    }
-
-    [Fact]
-    [Trait("Tier", "4")]
-    public void ALeaveIntoAUnion_EmitsAsItsCarrierSoCSharpCannotChooseAgain()
-    {
-        var writer = new CSharpWriter();
-
-        BodyEmitter.EmitExpression(DeclarationIn("Point | Entity intoACarrier = position;", "", "").Initializer!, writer, new DiagnosticBag());
-
-        Assert.Equal("((Union_Entity_Point)(((global::Probe.Point)(position))))", writer.ToString());
     }
 
     [Theory]

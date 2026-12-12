@@ -3,6 +3,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -38,27 +44,26 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
     }
 
     [Fact]
-    [Trait("Tier", "4")]
+    [Trait("Tier", "2")]
     public void ACarriedBodyNamesTheReceiverWhereItWroteThisOrNothing()
     {
-        var model = BuildModel(
-            statement: "",
-            extraTypes: """
-                public struct Widget
-                {
-                    public int Value;
-                    public bool IsEven() { return Value % 2 == 0; }
-                    public bool IsOdd() { return !IsEven(); }
-                    public Widget Same() { return this; }
-                    public bool Negative { get { return Value < 0; } }
-                    public bool Positive { get { return !Negative; } }
-                    public static int Zero() { return 0; }
-                    public static int One() { return Zero() + 1; }
-                }
-                """,
-            extraPreamble: "",
-            out _);
-        var widget = Assert.IsAssignableFrom<ConcreteType>(model.TypesByFQN["Probe.Widget"]);
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var boolean = built.Type("Boolean");
+        var node = HandBuiltModel.Node();
+        var widget = HandBuiltModel.Struct("Widget");
+        widget.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var value = new Field("Value", integer, OwnershipKind.Unrestricted, default) { DeclaringType = widget };
+        var number = new FieldReferenceExpression(node, value);
+        var remainder = new BinaryExpression(node, number, BinaryOperatorKind.Modulo, HandBuiltModel.Literal(integer, 2), integer);
+        var isEven = add("IsEven", new BinaryExpression(node, remainder, BinaryOperatorKind.Equal, HandBuiltModel.Literal(integer, 0), boolean));
+        _ = add("IsOdd", new UnaryExpression(node, UnaryOperatorKind.LogicalNot, call(isEven), boolean));
+        _ = add("Same", new ThisExpression(node, widget));
+        var zero = add("Zero", HandBuiltModel.Literal(integer, 0), isStatic: true);
+        _ = add("One", new BinaryExpression(node, call(zero), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1), integer), isStatic: true);
+        var negative = property("Negative", new BinaryExpression(node, number, BinaryOperatorKind.LessThan, HandBuiltModel.Literal(integer, 0), boolean));
+        _ = property("Positive", new UnaryExpression(node, UnaryOperatorKind.LogicalNot, new PropertyReferenceExpression(node, negative), boolean));
+
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
@@ -74,6 +79,33 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
         AssertCarries(carrier, "extension(global::Probe.Widget)");
         AssertCarries(carrier, "public static int One()");
         AssertCarries(carrier, "return global::Probe.Widget.Zero() + 1;");
+
+        Method add(string name, Expression result, bool isStatic = false)
+        {
+            var method = new Method(name, result.Type, [], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = isStatic })
+            {
+                DeclaringType = widget,
+                Body = HandBuiltModel.Block(new ReturnStatement(result, result.Type)),
+            };
+            widget.MethodsList.Add(method);
+            return method;
+        }
+
+        InvocationExpression call(Method method)
+        {
+            return new InvocationExpression(node, new MethodReferenceExpression(node, method), [], method.ReturnType, method, []);
+        }
+
+        Property property(string name, Expression result)
+        {
+            var member = new Property(name, boolean, new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = widget,
+                Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(result, boolean)) },
+            };
+            widget.PropertiesList.Add(member);
+            return member;
+        }
     }
 
     internal static void AssertCarries(string carrier, string expected)

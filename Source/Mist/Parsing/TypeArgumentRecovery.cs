@@ -36,11 +36,21 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     }
 
     public IEnumerable<(AdditiveNode Operand, ImmutableArray<SourceSpan> Arguments)> FindAmbiguousTypeArguments(
-        VoidCoalescingNode expression)
+        VoidCoalescingNode expression, ExpressionNode? assignmentValue)
     {
         var angles = new List<(Token Operator, AdditiveNode Left)>();
         CollectComparisonAngles(expression, angles);
-        for(var i = 0; i + 1 < angles.Count; i++)
+        var targetAngleCount = angles.Count;
+        if(assignmentValue is not null && angles.Any(angle => angle.Operator.Kind == (int)TokenKind.LESS_THAN))
+        {
+            while(assignmentValue is AssignmentFormExpressionNode form)
+            {
+                CollectComparisonAngles(form.Assignment.Target, angles);
+                assignmentValue = form.Assignment.Group0?.Value;
+            }
+        }
+
+        for(var i = 0; i < targetAngleCount && i + 1 < angles.Count; i++)
         {
             var (op, left) = angles[i];
             if(op.Kind != (int)TokenKind.LESS_THAN)
@@ -110,7 +120,6 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private bool TryReportIncompleteList(int start)
     {
-        var construction = FindConstructionStart(start);
         var depth = 0;
         for(var close = start + 1; close < tokens.Length; close++)
         {
@@ -118,7 +127,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             {
                 case TokenKind.GREATER_THAN when depth == 0:
                     var expressions = ReadExpressions(start, close);
-                    if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, construction))
+                    if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, incomplete: true))
                     {
                         break;
                     }
@@ -154,7 +163,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return false;
     }
 
-    private int? FindConstructionStart(int angle)
+    private int FindTypeNameStart(int angle)
     {
         var first = angle - 1;
         while(first >= 2 && tokens[first - 1].Kind == (int)TokenKind.DOT
@@ -163,7 +172,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             first -= 2;
         }
 
-        return first > 0 && tokens[first - 1].Kind == (int)TokenKind.NEW ? first - 1 : null;
+        return first;
     }
 
     private ImmutableArray<SourceSpan> ReadExpressions(int start, int close)
@@ -184,10 +193,12 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             .Select(argument => argument.Span)];
     }
 
-    private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions, int? construction = null)
+    private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions, bool incomplete = false)
     {
+        var typeStart = incomplete ? FindTypeNameStart(start) : -1;
+        var construction = typeStart > 0 && tokens[typeStart - 1].Kind == (int)TokenKind.NEW;
         var repaired = ImmutableArray.CreateBuilder<Token>();
-        repaired.AddRange(tokens.AsSpan()[(construction ?? 0)..start]);
+        repaired.AddRange(tokens.AsSpan()[(construction ? typeStart - 1 : 0)..start]);
         var index = start;
         foreach(var expression in expressions)
         {
@@ -207,14 +218,27 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
 
         repaired.AddRange(tokens.AsSpan()[index..]);
-        var trial = new TokenStream(stream.Source, repaired.ToImmutable());
+        var repairedTokens = repaired.ToImmutable();
+        var trial = new TokenStream(stream.Source, repairedTokens);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
-        SyntaxNode? root = construction.HasValue
+        SyntaxNode? root = construction
             ? Generated.MistParser.ParsePrimary(trial, trialDiagnostics)
             : Generated.MistParser.ParseCompilationUnit(trial, trialDiagnostics);
         var open = tokens[start].Span.Start;
         var end = tokens[close].Span.End;
-        return root is not null && ContainsList(root, open, end);
+        if(root is not null && ContainsList(root, open, end))
+        {
+            return true;
+        }
+
+        if(typeStart < 0 || construction)
+        {
+            return false;
+        }
+
+        var fieldTrial = new TokenStream(stream.Source, [.. repairedTokens.AsSpan()[typeStart..]]);
+        var field = Generated.MistParser.ParseFieldDeclaration(fieldTrial, new Storm.Runtime.DiagnosticBag());
+        return field?.Type is { } type && ContainsList(type, open, end);
     }
 
     private static bool ContainsList(SyntaxNode node, int start, int end)

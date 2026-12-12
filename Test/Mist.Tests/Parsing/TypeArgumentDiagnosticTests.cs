@@ -89,6 +89,33 @@ public sealed class TypeArgumentDiagnosticTests
         Assert.Equal("n + 1", stream.Source.Contents.Substring(location.Offset, location.Length));
     }
 
+    [Fact]
+    public void ASecondMalformedFieldDoesNotHideTheFirstSlot()
+    {
+        (TokenKind Kind, string Text)[] type = [
+            (TokenKind.IDENTIFIER, "Ring"), (TokenKind.LESS_THAN, "<"), (TokenKind.INTEGER_LITERAL, "16"),
+            (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.GREATER_THAN, ">"),
+        ];
+        (TokenKind Kind, string Text)[] initializer = [
+            (TokenKind.EQUAL, "="), (TokenKind.NEW, "new"), (TokenKind.IDENTIFIER, "Ring"),
+            (TokenKind.LESS_THAN, "<"), (TokenKind.INTEGER_LITERAL, "17"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.SEMICOLON, ";"),
+        ];
+        var stream = ClassBody([.. type, (TokenKind.IDENTIFIER, "first"), .. initializer,
+            .. type, (TokenKind.IDENTIFIER, "second"), .. initializer]);
+        var diagnostics = new DiagnosticBag();
+
+        _ = new MistParser().Parse(stream, diagnostics);
+
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, finding.Descriptor);
+        Assert.Equal(PipelineStage.Parsing, finding.Stage);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, finding.Message);
+        var location = Assert.IsType<SourceRange>(finding.Location);
+        Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, location.Offset);
+        Assert.Equal("16 + 1", stream.Source.Contents.Substring(location.Offset, location.Length));
+    }
+
     [Theory]
     [InlineData("Use", "2", TokenKind.INTEGER_LITERAL, true)]
     [InlineData("a", "bound", TokenKind.IDENTIFIER, false)]
@@ -123,6 +150,10 @@ public sealed class TypeArgumentDiagnosticTests
     [InlineData(TokenKind.LOGICAL_OR, "||")]
     [InlineData(TokenKind.LOGICAL_AND, "&&")]
     [InlineData(TokenKind.QUESTION_QUESTION, "??")]
+    [InlineData(TokenKind.EQUAL, "=")]
+    [InlineData(TokenKind.QUESTION_QUESTION_EQUAL, "??=")]
+    [InlineData(TokenKind.PLUS_EQUAL, "+=")]
+    [InlineData(TokenKind.EQUAL_COLON, "=:")]
     public void ComparisonsSplitByAnOperatorStillRecordThePossibleSlot(TokenKind kind, string op)
     {
         var stream = MethodBody([
@@ -184,12 +215,18 @@ public sealed class TypeArgumentDiagnosticTests
 
     private static TokenStream MethodBody((TokenKind Kind, string Text)[] statement)
     {
+        return ClassBody([
+            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Run"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.LEFT_BRACE, "{"), .. statement, (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+    }
+
+    private static TokenStream ClassBody((TokenKind Kind, string Text)[] members)
+    {
         (TokenKind Kind, string Text)[] parts =
         [
             (TokenKind.CLASS, "class"), (TokenKind.IDENTIFIER, "Program"), (TokenKind.LEFT_BRACE, "{"),
-            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Run"), (TokenKind.LEFT_PARENTHESIS, "("),
-            (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.LEFT_BRACE, "{"), .. statement,
-            (TokenKind.RIGHT_BRACE, "}"), (TokenKind.RIGHT_BRACE, "}"),
+            .. members, (TokenKind.RIGHT_BRACE, "}"),
         ];
         var source = new SourceText("slot.mist", string.Join(" ", parts.Select(token => token.Text)));
         var built = new List<Token>();

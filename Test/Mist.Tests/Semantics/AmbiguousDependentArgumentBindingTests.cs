@@ -79,6 +79,10 @@ public sealed class AmbiguousDependentArgumentBindingTests
     [InlineData("||")]
     [InlineData("&&")]
     [InlineData("??")]
+    [InlineData("=")]
+    [InlineData("??=")]
+    [InlineData("+=")]
+    [InlineData("=:")]
     public void ARejectedSlotStopsBindingAcrossTheSplitComparison(string op)
     {
         var fragments = new BindingFragments();
@@ -131,6 +135,16 @@ public sealed class AmbiguousDependentArgumentBindingTests
                 break;
             case "??":
                 coalescing.LogicalOrs = [new LogicalOrNode { Left = rightLogicalAnd }];
+                break;
+
+            default:
+                var value = Assert.IsType<AssignmentFormExpressionNode>(BindingFragments.Expression(new IdentifierExpressionPrimaryNode
+                {
+                    Name = BindingFragments.Token("unbound"),
+                    Origin = origin,
+                }));
+                value.Assignment.Target.Left.Left.Left = rightEquality;
+                expression.Assignment.Group0 = new() { Operator = BindingFragments.Token(op), Value = value };
                 break;
         }
 

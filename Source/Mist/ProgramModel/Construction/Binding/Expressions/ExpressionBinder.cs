@@ -41,10 +41,16 @@ internal static class ExpressionBinder
             if(assignmentOp.Operator.Lexeme == "=" || isCoalescing)
             {
                 Expression target;
+                bool rejectedTypeArguments;
                 using(ctx.PushWriteTarget(
                     AssignmentTargets.AccessNodeOf(assignment.Target), isCoalescing ? StorageAccess.ReadWrite : StorageAccess.Write))
                 {
-                    target = OperatorBinder.BindVoidCoalescing(assignment.Target, ctx, context);
+                    target = OperatorBinder.BindVoidCoalescing(assignment.Target, ctx, context, out rejectedTypeArguments);
+                }
+
+                if(rejectedTypeArguments)
+                {
+                    return target;
                 }
 
                 // A target takes what the local was declared to hold, whatever a `??=` narrowed its

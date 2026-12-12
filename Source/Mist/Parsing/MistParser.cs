@@ -80,7 +80,8 @@ public sealed class MistParser : IParser
         Storm.Runtime.SyntaxNode root,
         ParsedOrigin origin,
         DiagnosticBag diagnostics,
-        TypeArgumentRecovery recovery)
+        TypeArgumentRecovery recovery,
+        Generated.ExpressionNode? assignmentValue = null)
     {
         root.Origin ??= origin;
         if(root is Generated.IHasModifiersNode hasModifiers)
@@ -90,7 +91,7 @@ public sealed class MistParser : IParser
 
         if(root is Generated.VoidCoalescingNode expression)
         {
-            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(expression))
+            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(expression, assignmentValue))
             {
                 operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments };
             }
@@ -100,7 +101,10 @@ public sealed class MistParser : IParser
         {
             if(child is not null)
             {
-                ValidateSyntax(child, origin, diagnostics, recovery);
+                var value = root is Generated.AssignmentNode assignment && ReferenceEquals(child, assignment.Target)
+                    ? assignment.Group0?.Value
+                    : null;
+                ValidateSyntax(child, origin, diagnostics, recovery, value);
             }
         }
     }

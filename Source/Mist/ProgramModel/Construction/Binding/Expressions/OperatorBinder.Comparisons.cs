@@ -9,7 +9,13 @@ internal static partial class OperatorBinder
 {
     internal static Expression BindVoidCoalescing(VoidCoalescingNode node, BindingContext ctx, BuilderContext context)
     {
-        var left = BindLogicalOr(node.Left, ctx, context, out var rejectedTypeArguments);
+        return BindVoidCoalescing(node, ctx, context, out _);
+    }
+
+    internal static Expression BindVoidCoalescing(
+        VoidCoalescingNode node, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+    {
+        var left = BindLogicalOr(node.Left, ctx, context, out rejectedTypeArguments);
 
         if(rejectedTypeArguments || IsBare(node.LogicalOrs))
         {

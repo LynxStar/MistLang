@@ -126,6 +126,15 @@ public sealed class OperatorAndCastFlowTests
     }
 
     [Fact]
+    public void ACastToALiteralClosingRequiresProofThatTheOperandHoldsIt()
+    {
+        var target = slots.Closed(ring, slots.Literal(15));
+        var cast = new CastExpression(HandBuiltModel.Node(), Made(ring, n), target, [], target);
+
+        Refused(Analyze(HandBuiltRefinements.Evaluate(cast)), "'Ring<n>' is not proven to be 'Ring<15>'");
+    }
+
+    [Fact]
     public void ACompoundAssignmentMeetsItsOperatorWithTheTargetsOwnSlotAndAMemberWithTheReceiversOwn()
     {
         var parameter = cell.TypeParametersList[0];

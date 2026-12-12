@@ -77,7 +77,7 @@ internal static partial class BodyEmitter
             case InvocationExpression invocation:
                 if(invocation.Receiver is MemberAccessExpression { Receiver: var receiver and not TypeReferenceExpression })
                 {
-                    Place(receiver, Held(receiver), sequence);
+                    Place(receiver, CallReceiverReading(invocation, receiver), sequence);
                 }
 
                 Own(invocation, sequence);
@@ -200,6 +200,11 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<Expression> BoundAhead(Expression operand, Reading reading, bool includeReads)
     {
+        if(UnitHoisting.Substitution(operand) is not null || boundParts?.ContainsKey(operand) == true)
+        {
+            return [];
+        }
+
         var sequence = new Sequence();
         Place(operand, reading, sequence);
 

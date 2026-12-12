@@ -164,8 +164,22 @@ internal static partial class BodyEmitter
             }
 
             var temporary = TemporaryName();
-            var text = Render(step.Expression, diagnostics);
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(step.Expression.Type)} {temporary} = {text};");
+            if(step.Argument is { } argument)
+            {
+                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(parameter.Type, function)
+                    ? UnitResultSlots.Function(function)
+                    : TypeNameEmitter.EmitInferable(argument.Type);
+                writer.Write($"{type} {temporary} = ");
+                EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
+                writer.Append(";");
+                writer.AppendLine();
+            }
+            else
+            {
+                var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
+                writer.WriteLine($"{type} {temporary} = {Render(step.Expression, diagnostics)};");
+            }
+
             hoisting.Bind(step, temporary);
         }
 

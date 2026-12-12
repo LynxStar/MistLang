@@ -1,0 +1,175 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal sealed partial class SlotBases
+{
+    public static Discovered Discover(ProgramModelClass model)
+    {
+        var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
+        var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
+        var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
+        var reaches = new List<(Reach Reach, IMistType? Type)>();
+        var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var properties = new List<PropertyPattern>();
+        var sites = new List<(Pattern Pattern, IMistType Held)>();
+
+        foreach(var root in SourceBodies.Of(model))
+        {
+            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
+            {
+                if(BaseMembers.Of(node) is { } reach)
+                {
+                    reaches.Add((reach, (node as Expression)?.Type));
+                }
+
+                if(node is PropertyPattern property)
+                {
+                    properties.Add(property);
+                }
+                else if(node is IsPatternExpression tested)
+                {
+                    sites.Add((tested.Pattern, tested.Scrutinee.Type));
+                }
+                else if(node is SwitchExpression switched)
+                {
+                    foreach(var arm in switched.Arms)
+                    {
+                        sites.Add((arm.Pattern, switched.Scrutinee.Type));
+                    }
+                }
+
+                lent.UnionWith(LentWhole(node));
+
+                if(Placed(node) is { Definition: MemberType placed })
+                {
+                    _ = asked.Add(placed);
+                }
+
+                foreach(var named in Named(node))
+                {
+                    if(Asked(named) is not { Definition: MemberType definition } closing || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+                    {
+                        continue;
+                    }
+
+                    _ = asked.Add(definition);
+
+                    if(NeedsGetters(node, closing))
+                    {
+                        _ = answering.Add(definition);
+                    }
+
+                    if(node is TypeTestPattern { Binding: { } local })
+                    {
+                        bindings.Add((local, definition, IsCopied(closing)));
+                    }
+                }
+            }
+        }
+
+        _ = FollowMemberTypes(reaches, asked);
+        var aggregates = DiscoverAggregates(model, asked);
+        var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
+        var subjects = new MatchedSubjects(matched, asked);
+
+        // Pattern lowering needs the nominal bases before their pattern forwarders can be collected.
+        using(Enter(asked, answering, aggregates))
+        {
+            foreach(var (pattern, held) in sites)
+            {
+                subjects.Record(pattern, held);
+            }
+        }
+
+        foreach(var property in properties)
+        {
+            var subject = matched.GetValueOrDefault(property) ?? property.NarrowedType;
+
+            foreach(var subpattern in property.Subpatterns)
+            {
+                if(BaseMembers.PatternRead(subject, subpattern) is { } reach)
+                {
+                    reaches.Add((reach, subpattern.MemberType));
+                }
+            }
+        }
+
+        if(FollowMemberTypes(reaches, asked))
+        {
+            aggregates = DiscoverAggregates(model, asked);
+        }
+
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
+
+        foreach(var (reach, _) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
+        {
+            var definition = (MemberType)reach.Closing.Definition;
+            var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
+
+            if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
+            {
+                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path)];
+            }
+        }
+
+        var based = bindings.Where(binding => asked.Contains(binding.Definition)).ToList();
+
+        return new Discovered(
+            asked,
+            answering,
+            aggregates,
+            [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
+            [.. based.Select(binding => binding.Local)],
+            [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
+            forwarded,
+            matched);
+    }
+
+    private static bool FollowMemberTypes(List<(Reach Reach, IMistType? Type)> reaches, HashSet<MemberType> asked)
+    {
+        var before = asked.Count;
+
+        while(reaches.Any(each => asked.Contains(each.Reach.Closing.Definition)
+            && Asked(each.Type) is { Definition: MemberType next }
+            && !next.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
+            && asked.Add(next)))
+        {
+        }
+
+        return asked.Count > before;
+    }
+
+    private static IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> DiscoverAggregates(ProgramModelClass model, HashSet<MemberType> asked)
+    {
+        var aggregates = new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance);
+
+        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
+        {
+            var found = AnsweredTwice(type, asked, model.TypeInterner).ToList();
+
+            if(found.Count > 0)
+            {
+                aggregates[type] = found;
+            }
+        }
+
+        foreach(var unanswerable in aggregates.Values.SelectMany(found => found).Where(each => !each.Closings.All(Answerable)).Select(each => each.Abstract).ToList())
+        {
+            _ = asked.Remove(unanswerable);
+
+            foreach(var type in aggregates.Keys.ToList())
+            {
+                aggregates[type] = [.. aggregates[type].Where(each => !ReferenceEquals(each.Abstract, unanswerable))];
+            }
+        }
+
+        return aggregates.Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value, (IEqualityComparer<MemberType>)ReferenceEqualityComparer.Instance);
+    }
+}

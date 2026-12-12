@@ -10,17 +10,18 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
 {
     public void Record(Pattern pattern, IMistType held)
     {
-        _ = Record(pattern, held, null);
+        _ = Record(pattern, held, null, held, inGuard: false);
     }
 
     // C# carries narrowing to the next conjunct, while a converted struct is matched in a separate guard.
-    private IMistType? Record(Pattern pattern, IMistType held, IMistType? subject)
+    private IMistType? Record(Pattern pattern, IMistType held, IMistType? subject, IMistType? comparisonSubject, bool inGuard)
     {
         var directCopy = AncestorPatterns.Tested(pattern, held);
         if(directCopy is not null)
         {
             AskForCopy(directCopy);
             held = directCopy.Closing;
+            comparisonSubject = held;
         }
 
         switch(pattern)
@@ -35,10 +36,11 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
                     {
                         AskForCopy(ancestor);
                         held = ancestor.Closing;
+                        comparisonSubject = held;
                         onCopy = true;
                     }
 
-                    subject = Record(operand, held, subject);
+                    subject = Record(operand, held, subject, comparisonSubject, inGuard && !onCopy);
 
                     if(!onCopy)
                     {
@@ -49,11 +51,12 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
                 return outsideCopy;
 
             case DisjunctionPattern disjunction:
-                var branches = disjunction.Operands.Select(operand => Record(operand, held, subject) ?? held).ToList();
-                return BooleanPatternConditions.Requires(disjunction, held) ? subject : Common(branches) ?? subject;
+                var separate = inGuard || BooleanPatternConditions.Requires(disjunction, held, comparisonSubject);
+                var branches = disjunction.Operands.Select(operand => Record(operand, held, subject, comparisonSubject, separate) ?? held).ToList();
+                return separate ? subject : Common(branches) ?? subject;
 
             case NegatedPattern negated:
-                _ = Record(negated.Operand, held, subject);
+                _ = Record(negated.Operand, held, subject, comparisonSubject, inGuard || BooleanPatternConditions.Requires(negated, held, comparisonSubject));
                 break;
 
             case TypeTestPattern { TestsAbsence: false } test:
@@ -72,13 +75,15 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
 
                 if(property.TypeTest is { } typeTest)
                 {
-                    _ = Record(typeTest, held, subject);
+                    _ = Record(typeTest, held, subject, comparisonSubject, inGuard);
                     return !typeTest.TestsAbsence && directCopy is null ? typeTest.NarrowedType : subject;
                 }
 
                 if(subject is not null)
                 {
-                    matched[property] = subject;
+                    matched[property] = inGuard && Nominal(subject) is { } closing && !BaseMembers.PatternCanReadFrom(closing, property)
+                        ? property.NarrowedType
+                        : subject;
                 }
 
                 break;
@@ -87,7 +92,7 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
                 && tupleType.ElementTypes.Count == tuple.Elements.Count:
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
-                    Record(tuple.Elements[i], tupleType.ElementTypes[i]);
+                    _ = Record(tuple.Elements[i], tupleType.ElementTypes[i], null, null, inGuard: false);
                 }
 
                 break;
@@ -97,7 +102,7 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
                 {
                     if(element is { Subpattern: { } nested, ScrutineeType: { } elementType })
                     {
-                        Record(nested, elementType);
+                        _ = Record(nested, elementType, null, null, inGuard: false);
                     }
                 }
 

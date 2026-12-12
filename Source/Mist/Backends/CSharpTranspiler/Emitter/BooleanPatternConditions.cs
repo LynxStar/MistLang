@@ -9,36 +9,36 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class BooleanPatternConditions
 {
-    public static bool Requires(Pattern pattern, IMistType? subject)
+    public static bool Requires(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
     {
         return pattern switch
         {
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
-            NegatedPattern negated => ContainsCondition(negated.Operand, subject),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject)),
+            NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
         };
     }
 
-    private static bool ContainsCondition(Pattern pattern, IMistType? subject)
+    private static bool ContainsCondition(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
     {
         return pattern switch
         {
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
-            TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType) => true,
+            TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
-            NegatedPattern negated => ContainsCondition(negated.Operand, subject),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(operand => ContainsCondition(operand, subject)),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject)),
-            TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject),
-            PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType))
-                || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject))
-                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType)),
-            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType)),
-            ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType)),
+            NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+            TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
+            PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
+                || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
+                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject)),
+            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
+            ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
     }

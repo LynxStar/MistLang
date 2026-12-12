@@ -31,7 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// top of the test gets the base, and only of a declaration whose shape the base can answer; any other closing
 /// holding <c>unknown</c> keeps the route <see cref="SlotRoutes"/> gives it.
 /// </summary>
-internal sealed class SlotBases : IDisposable
+internal sealed partial class SlotBases : IDisposable
 {
     [ThreadStatic]
     private static SlotBases? current;
@@ -403,139 +403,6 @@ internal sealed class SlotBases : IDisposable
         return node is Expression { Type: { } type } && Asked(type) is { Definition: MemberType definition } closing && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
             ? closing
             : null;
-    }
-
-    public static Discovered Discover(ProgramModelClass model)
-    {
-        var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
-        var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
-        var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
-        var reaches = new List<(Reach Reach, IMistType? Type)>();
-        var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-        var properties = new List<PropertyPattern>();
-        var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
-        var subjects = new MatchedSubjects(matched, asked);
-
-        foreach(var root in SourceBodies.Of(model))
-        {
-            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
-            {
-                if(BaseMembers.Of(node) is { } reach)
-                {
-                    reaches.Add((reach, (node as Expression)?.Type));
-                }
-
-                if(node is PropertyPattern property)
-                {
-                    properties.Add(property);
-                }
-                else if(node is IsPatternExpression tested)
-                {
-                    subjects.Record(tested.Pattern, tested.Scrutinee.Type);
-                }
-                else if(node is SwitchExpression switched)
-                {
-                    foreach(var arm in switched.Arms)
-                    {
-                        subjects.Record(arm.Pattern, switched.Scrutinee.Type);
-                    }
-                }
-
-                lent.UnionWith(LentWhole(node));
-
-                if(Placed(node) is { Definition: MemberType placed })
-                {
-                    _ = asked.Add(placed);
-                }
-
-                foreach(var named in Named(node))
-                {
-                    if(Asked(named) is not { Definition: MemberType definition } closing || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
-                    {
-                        continue;
-                    }
-
-                    _ = asked.Add(definition);
-
-                    if(NeedsGetters(node, closing))
-                    {
-                        _ = answering.Add(definition);
-                    }
-
-                    if(node is TypeTestPattern { Binding: { } local })
-                    {
-                        bindings.Add((local, definition, IsCopied(closing)));
-                    }
-                }
-            }
-        }
-
-        foreach(var property in properties)
-        {
-            var subject = matched.GetValueOrDefault(property) ?? property.NarrowedType;
-
-            foreach(var subpattern in property.Subpatterns)
-            {
-                if(BaseMembers.PatternRead(subject, subpattern) is { } reach)
-                {
-                    reaches.Add((reach, subpattern.MemberType));
-                }
-            }
-        }
-
-        while(reaches.Any(each => asked.Contains(each.Reach.Closing.Definition)
-            && Asked(each.Type) is { Definition: MemberType next }
-            && !next.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
-            && asked.Add(next)))
-        {
-        }
-
-        var aggregates = new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance);
-
-        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
-        {
-            var found = AnsweredTwice(type, asked, model.TypeInterner).ToList();
-
-            if(found.Count > 0)
-            {
-                aggregates[type] = found;
-            }
-        }
-
-        foreach(var unanswerable in aggregates.Values.SelectMany(found => found).Where(each => !each.Closings.All(Answerable)).Select(each => each.Abstract).ToList())
-        {
-            _ = asked.Remove(unanswerable);
-
-            foreach(var type in aggregates.Keys.ToList())
-            {
-                aggregates[type] = [.. aggregates[type].Where(each => !ReferenceEquals(each.Abstract, unanswerable))];
-            }
-        }
-
-        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
-
-        foreach(var (reach, _) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
-        {
-            var definition = (MemberType)reach.Closing.Definition;
-            var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
-
-            if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
-            {
-                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path)];
-            }
-        }
-
-        var based = bindings.Where(binding => asked.Contains(binding.Definition)).ToList();
-
-        return new Discovered(
-            asked,
-            answering,
-            aggregates.Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value, (IEqualityComparer<MemberType>)ReferenceEqualityComparer.Instance),
-            [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
-            [.. based.Select(binding => binding.Local)],
-            [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
-            forwarded,
-            matched);
     }
 
     // A binding lent whole by location is declared as the object its parameter's place holds.

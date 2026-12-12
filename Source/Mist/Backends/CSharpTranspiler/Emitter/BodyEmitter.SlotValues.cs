@@ -67,9 +67,14 @@ internal static partial class BodyEmitter
 
     internal static bool Compared(IMistType tested)
     {
+        return Compared(tested, patternSubject);
+    }
+
+    internal static bool Compared(IMistType tested, IMistType? subject)
+    {
         return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
                 || AbstractClosingEmitter.Closing(tested) is not null)
-            && (!SlotSensitivity.AdmitsOnly(patternSubject, tested) || CrossedBack(patternSubject, tested));
+            && (!SlotSensitivity.AdmitsOnly(subject, tested) || CrossedBack(subject, tested));
     }
 
     private static bool CrossedBack(IMistType? subject, IMistType tested)
@@ -238,10 +243,12 @@ internal static partial class BodyEmitter
     private static List<string> RuntimeComparisons(IMistType tested, string bound, DiagnosticBag diagnostics)
     {
         var comparisons = new List<string>();
+        var based = SlotBases.Answered(tested);
 
         foreach(var (slot, argument) in RuntimeSlots(tested))
         {
-            var read = LengthErasure.IsLengthSlot(slot) ? $"{bound}.Length" : $"{bound}.{SlotRoutes.Hidden(slot)}";
+            var member = based is not null ? SlotBases.Getter(slot) : LengthErasure.IsLengthSlot(slot) ? "Length" : SlotRoutes.Hidden(slot);
+            var read = $"{bound}.{member}";
 
             if(!SlotPredicates.Refines(slot, argument))
             {
@@ -260,7 +267,7 @@ internal static partial class BodyEmitter
 
         comparisons.AddRange(WitnessComparisons(tested, bound, diagnostics));
 
-        if(SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
+        if(based is not null && SlotBases.Counts(based))
         {
             comparisons.Add(SlotBaseEmitter.Counted(based, bound, argument => SlotValue(argument, diagnostics)));
         }

@@ -64,6 +64,21 @@ internal static class BaseMembers
         };
     }
 
+    public static bool PatternCanReadFrom(ConstructedType closing, PropertyPattern property)
+    {
+        return property.Subpatterns.All(subpattern => subpattern.Member switch
+        {
+            FieldResult field => onPath(field.DeclaringType, field.BaseConstructions),
+            PropertyResult member => onPath(member.DeclaringType, member.BaseConstructions),
+            _ => true,
+        });
+
+        bool onPath(IMistType owner, IReadOnlyList<ConstructedType> path)
+        {
+            return ReferenceEquals(owner, closing.Definition) || path.Any(step => ReferenceEquals(step.Definition, closing.Definition));
+        }
+    }
+
     private static Reach PatternReach(ConstructedType closing, object member, IReadOnlyList<ConstructedType> path)
     {
         if(ReferenceEquals(DeclaringType(member), closing.Definition))

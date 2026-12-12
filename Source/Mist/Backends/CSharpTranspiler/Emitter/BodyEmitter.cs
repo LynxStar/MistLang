@@ -2301,7 +2301,7 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(hoisted is not null && BooleanPatternConditions.Requires(pattern, matchedSubject))
+        if(hoisted is not null && BooleanPatternConditions.Requires(pattern, matchedSubject, patternSubject))
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");

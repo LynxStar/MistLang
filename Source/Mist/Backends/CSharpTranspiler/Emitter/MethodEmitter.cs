@@ -262,7 +262,15 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter, slot)}{IdentifierSpelling.Of(parameter.Name)}"));
+        foreach(var parameter in slot.ParametersList)
+        {
+            var name = IdentifierSpelling.Of(parameter.Name);
+            arguments.Add(LendingConvention.AllowsPrivateCopy(parameter) && !AsyncLentLocations.TakesCell(slot, parameter)
+                && AsyncLentLocations.TakesCell(answer, parameter)
+                ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})"
+                : $"{ArgumentKeywords.For(parameter, slot)}{name}");
+        }
+
         return string.Join(", ", arguments);
     }
 

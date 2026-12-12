@@ -115,6 +115,22 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
+    public void APlainFieldBorrowKeepsAValueWhenTheLeaseCrossesAnAwait()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var lease = Binding(structure);
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("Kept", structure, default, Public) { DeclaringType = box };
+        var source = Access(Ref(new LocalVariable("box", box)), field);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), EmitAwait(), Return(Access(Ref(lease), IntegerField(structure))));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("Plain lease = box.Kept;\nawait pending;\nreturn lease.N;", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnAwaitAfterTheLastReadOfTheLeaseKeepsTheRefSpelling()
     {
         var structure = Affine();

@@ -90,7 +90,7 @@ public sealed class UnionMemberLeaseEmissionTests
 
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, "o is Gauge _", "ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];")]
-    [InlineData(SubstructuralDiscipline.None, "o is Gauge e", null)]
+    [InlineData(SubstructuralDiscipline.None, "o is Gauge _", "ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];")]
     public void AnIsOverAnOptionalBorrowsThePresentPayload(SubstructuralDiscipline discipline, string test, string? lease)
     {
         var payload = Located("Gauge", discipline);

@@ -232,6 +232,11 @@ internal static partial class UsesTable
 
         if(stands.As == StandsAs.Copy)
         {
+            if(LendingConvention.ByLocation(parameter))
+            {
+                return (For(Takes.Location(stands, UseAction.Borrow, value, view), parameter), null);
+            }
+
             if(!parameter.Modifier.IsRef || stands.Places.IsEmpty)
             {
                 return ([], null);

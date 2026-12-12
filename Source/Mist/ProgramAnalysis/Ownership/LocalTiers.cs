@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -26,7 +27,13 @@ internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<obj
 
     public Holder? Of(LocalVariable local)
     {
-        return (BodyTiers.Written(local) ?? inferred(local)) is { } tier && OwnedTypes.IsOwnedValue(local.Type, clones ?? Alone) ? tier : null;
+        var tier = BodyTiers.Written(local) ?? inferred(local);
+        return tier is { } held && Applies(local, held, clones ?? Alone) ? held : null;
+    }
+
+    internal static bool Applies(LocalVariable local, Holder tier, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedValue(local.Type, clones) || (tier == Holder.Borrowed && LendingConvention.Located(local.Type));
     }
 
     public bool IsLoan(LocalVariable local)

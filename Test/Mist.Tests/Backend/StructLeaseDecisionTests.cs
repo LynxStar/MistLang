@@ -16,8 +16,8 @@ namespace Mist.Tests.Backend;
 public sealed class StructLeaseDecisionTests
 {
     [Theory]
-    [InlineData("owned struct", "Borrowed", true, false, "Clone")]
-    [InlineData("owned struct", "Borrowed", false, true, "Clone")]
+    [InlineData("owned struct", "Borrowed", true, false, "Location")]
+    [InlineData("owned struct", "Borrowed", false, true, "NonAddressable")]
     [InlineData("linear struct", "Borrowed", true, false, "Location")]
     [InlineData("affine struct", "Borrowed", true, false, "Location")]
     [InlineData("refined linear struct", "Borrowed", true, false, "Location")]
@@ -48,7 +48,7 @@ public sealed class StructLeaseDecisionTests
     [InlineData("linear struct", "Owner", false, false)]
     [InlineData("linear struct", "Frozen", true, false)]
     [InlineData("affine struct", "ReadonlyRef", false, false)]
-    [InlineData("owned struct", "Borrowed", false, false)]
+    [InlineData("owned struct", "Borrowed", false, true)]
     public void OnlyAMutableLocationLeaseUsesThePatternSource(string shape, string tier, bool held, bool located)
     {
         var binding = new LocalVariable("e", LendingConventionTests.Type(shape));

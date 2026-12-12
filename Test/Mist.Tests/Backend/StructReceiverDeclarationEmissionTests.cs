@@ -159,7 +159,7 @@ public sealed class StructReceiverDeclarationEmissionTests
     public void AClosedCarrierCallUsesTheOpenDeclarationCallingConvention()
     {
         var holder = HandBuiltModel.Class("Holder");
-        var ticket = LendingConventionTests.Type("linear struct");
+        var ticket = LendingConventionTests.Type("readonly owned struct");
         var receiver = new LocalVariable("self", holder) { IsReceiver = true };
         var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
         {
@@ -177,7 +177,7 @@ public sealed class StructReceiverDeclarationEmissionTests
         };
         var call = CloneFragments.Call(closed, CloneFragments.Ref(receiver), 0, CloneFragments.Ref(new LocalVariable("value", ticket)));
 
-        Assert.Equal("HolderExtensions.Read(self, value)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("HolderExtensions.Read(self, ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     private static Signatures For(Method method, ThisTier level, bool readOnly = false)

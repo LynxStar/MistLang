@@ -1,12 +1,14 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -25,7 +27,14 @@ internal static partial class UsesTable
 
     private static Stands Held(object node, LocalVariable local, BodyView view)
     {
-        return view.IsOwnedValue(local.Type) || TaskResult.Awaits(local.Type) ? Stands.Of(Named(node, new Place(local), view)) : Stands.Copy;
+        if(view.IsOwnedValue(local.Type) || TaskResult.Awaits(local.Type))
+        {
+            return Stands.Of(Named(node, new Place(local), view));
+        }
+
+        return LendingConvention.Located(local.Type) || (local.Type is UnionType union && union.Constituents.Any(LendingConvention.Located))
+            ? Stands.Copy with { Places = [Named(node, new Place(local), view)] }
+            : Stands.Copy;
     }
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)

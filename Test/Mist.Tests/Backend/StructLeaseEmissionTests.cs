@@ -23,7 +23,7 @@ public sealed partial class StructLeaseEmissionTests
     private readonly HandBuiltModel model = new();
 
     [Fact]
-    public void AnInferredBorrowClonesAStoredStructAndReachesItsOwnedCopy()
+    public void AnInferredBorrowUsesTheLenderWithoutDemandingAClone()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var structure = (StructType)type;
@@ -32,7 +32,7 @@ public sealed partial class StructLeaseEmissionTests
         var lender = Ref(new LocalVariable("lender", type) { Ownership = OwnershipKind.Owned });
         var lease = Binding(type);
         var field = IntegerField(structure);
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, lender), Write(lender, field), Return(Access(Ref(lease), field)));
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, lender), Write(Ref(lease), field), Return(Access(Ref(lease), field)));
         var tiers = Tiers(lease, Holder.Borrowed);
         var assembly = model.Model.AddSelfAssembly("Probe");
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
@@ -45,8 +45,8 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, tiers);
 
         Assert.Empty(diagnostics);
-        Assert.True(CloneDemand.Constructs(structure));
-        Assert.Contains("Probe.Mixed lease = lender.__CopyOwned();\nlender.N = 2;\nreturn lease.N;", code, StringComparison.Ordinal);
+        Assert.False(CloneDemand.Constructs(structure));
+        Assert.Contains("ref Probe.Mixed lease = ref lender;\nlease.N = 2;\nreturn lease.N;", code, StringComparison.Ordinal);
     }
 
     [Fact]

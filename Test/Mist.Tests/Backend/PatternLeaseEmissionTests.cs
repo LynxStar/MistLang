@@ -22,7 +22,7 @@ public sealed class PatternLeaseEmissionTests
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, "ref Gauge e = ref m;")]
     [InlineData(SubstructuralDiscipline.Affine, "ref Gauge e = ref m;")]
-    [InlineData(SubstructuralDiscipline.None, "m is Gauge e")]
+    [InlineData(SubstructuralDiscipline.None, "ref Gauge e = ref m;")]
     public void ABranchBorrowsOnlyLocatedStructs(SubstructuralDiscipline discipline, string expected)
     {
         var gauge = HandBuiltModel.Struct("Gauge");

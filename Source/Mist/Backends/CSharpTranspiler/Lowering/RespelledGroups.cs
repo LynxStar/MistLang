@@ -21,7 +21,7 @@ internal static class RespelledGroups
     public static bool Applies(FunctionReferenceExpression reference)
     {
         return AsyncLentLocations.NeedsLocationArgument(reference.Method)
-            || reference.Method.ParametersList.Any(parameter => ValuePack.PackParameterOf(parameter) is not null)
+            || reference.Method.ParametersList.Any(parameter => LendingConvention.AllowsPrivateCopy(parameter) || ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
@@ -36,7 +36,8 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(AsyncLentLocations.NeedsLocationArgument(reference.Method))
+        if(AsyncStructReceiver.NeedsCell(reference.Method) || reference.Method.ParametersList.Any(parameter =>
+            AsyncLentLocations.TakesCell(reference.Method, parameter) && !LendingConvention.AllowsPrivateCopy(parameter)))
         {
             AsyncLentLocations.Refuse(reference.Method, reference.Node, "the function value cannot supply the member's storage cell", diagnostics);
             return "default!";
@@ -59,7 +60,8 @@ internal static class RespelledGroups
 
         var captured = receiver is null ? null : Bound;
         var callArguments = DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
-            .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")).Concat(PackArguments(reference, arguments));
+            .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")).Concat(PackArguments(reference, arguments).Select((argument, index) =>
+                Forward(reference, argument, index)));
         var target = captured ?? (method.Modifiers.IsStatic
             ? method.DeclaringType is { } declaring
                 ? TypeNameEmitter.Emit(receiverType is null ? declaring : UnsafeReach.ClosedOwner(declaring, receiverType))
@@ -93,6 +95,19 @@ internal static class RespelledGroups
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"
             : $"((System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
+    }
+
+    private static string Forward(FunctionReferenceExpression reference, string argument, int index)
+    {
+        var method = reference.Method;
+        if(index >= method.ParametersList.Count || !LendingConvention.AllowsPrivateCopy(method.ParametersList[index]))
+        {
+            return argument;
+        }
+
+        return AsyncLentLocations.TakesCell(method, method.ParametersList[index])
+            ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(((IFunctionType)reference.Type).ParameterTypes[index]))}({argument})"
+            : $"ref {argument}";
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)

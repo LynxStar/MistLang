@@ -91,6 +91,22 @@ public sealed class AsyncLentParameterEmissionTests
     }
 
     [Fact]
+    public void APlainBorrowWithoutAnAsyncLenderUsesAPrivateCell()
+    {
+        var f = new LifetimeFragments();
+        var type = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = Owned("g", type, OwnershipKind.Borrowed);
+        var method = new Method("Peek", f.Int32, [parameter], new MemberModifiers { IsAsync = true }) { Body = HandBuiltModel.Block() };
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("StrongBox<Plain>(new Plain())", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ATemporaryCannotSupplyAnAsyncStorageCell()
     {
         var f = new LifetimeFragments();

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
@@ -106,6 +107,11 @@ internal sealed class CloneDemand
                     foreach(var pair in arguments)
                     {
                         NeedLentArgument(pair.Parameter, pair.Argument);
+                        if(AsyncLentLocations.TakesCell(CallArguments.Callee(node), pair.Parameter) && LendingConvention.AllowsCopy(pair.Argument.Type)
+                            && LendingConvention.ClonesStructCopy(pair.Parameter, pair.Argument.Type, clones, privateCell: true))
+                        {
+                            Need(pair.Argument.Type);
+                        }
                     }
                 }
 
@@ -113,6 +119,12 @@ internal sealed class CloneDemand
                 {
                     case LocalDeclarationStatement declaration:
                         var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
+                        if(lease == StructLease.Location && LendingConvention.AllowsCopy(declaration.Local.Type)
+                            && root.Member is Method method && AsyncLentLocations.AsyncBody(method) is not null)
+                        {
+                            lease = StructLease.Clone;
+                        }
+
                         if(LentCopies.Lease(lease, declaration, clones, copy => runsClone(copy) == false) is { } construction)
                         {
                             NeedConstruction(construction);

@@ -25,9 +25,10 @@ public sealed class UsesTableDeclarationDecisionTests
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear)]
     [InlineData(SubstructuralDiscipline.Affine)]
-    public void ABorrowedNameOfALinearOrAffineStructIsLentItsSourceInPlaceAndHoldsNoCopy(SubstructuralDiscipline discipline)
+    [InlineData(SubstructuralDiscipline.None)]
+    public void ABorrowedOwnedStructIsLentItsSourceInPlace(SubstructuralDiscipline discipline)
     {
-        var token = UsesFragments.Struct("Token", new MemberModifiers { Discipline = discipline });
+        var token = UsesFragments.Struct("Token", new MemberModifiers { Discipline = discipline, IsOwned = true });
         _ = OwnedSlotFragments.Hold(token, "Core", u.F.Engine);
         var b = u.Local("b", token, Holder.Borrowed);
 
@@ -35,6 +36,26 @@ public sealed class UsesTableDeclarationDecisionTests
 
         Assert.Equal(["k:Borrow", "+b"], StatementUsesFragments.Told(made));
         Assert.Same(b, Assert.Single(made.Uses).Until);
+    }
+
+    [Fact]
+    public void ACopyableStructLenderIsUnavailableOnlyInsideTheBorrowingBlock()
+    {
+        var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
+        var field = OwnedSlotFragments.Hold(plain, "Value", u.F.Int32);
+        var lender = u.Local("m", plain);
+        var lease = u.Local("e", plain, Holder.Borrowed);
+        var inside = OwnedSlotFragments.Access(UsesFragments.Ref(lender), field);
+        var block = HandBuiltModel.Block(
+            StatementUsesFragments.Declare(lease, UsesFragments.Ref(lender)),
+            StatementUsesFragments.Run(inside));
+        var outside = OwnedSlotFragments.Access(UsesFragments.Ref(lender), field);
+
+        var walked = s.Walk(HandBuiltModel.Block(block, StatementUsesFragments.Run(outside)), lender);
+
+        var refusal = Assert.Single(walked.Uses);
+        Assert.Same(inside, refusal.Use.At);
+        Assert.Same(lease, refusal.Lent?.Until);
     }
 
     [Fact]

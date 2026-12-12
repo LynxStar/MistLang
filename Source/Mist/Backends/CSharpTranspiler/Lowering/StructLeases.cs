@@ -44,7 +44,7 @@ internal static class StructLeases
 
     private static StructLease Of(IMistType type, Holder? tier, bool addressable, bool asynchronous)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(type)))
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(type)) && !(tier == Holder.Borrowed && LendingConvention.Located(type)))
         {
             return StructLease.AsDeclared;
         }

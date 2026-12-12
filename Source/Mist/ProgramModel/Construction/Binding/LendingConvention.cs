@@ -17,11 +17,8 @@ internal enum LendForm
 }
 
 /// <summary>
-/// How an object borrow lends its argument (ownership-v3 Requirement 7.1): a class by its reference, a struct by a copy that
-/// clones its owned slots, and a <c>linear</c> or <c>affine</c> struct by its storage location, which a copy would turn into a
-/// second holder. The convention is the declared parameter's, so a generic <c>borrowed T</c> under a <c>linear</c> or
-/// <c>affine</c> constraint takes every closing by location, and one under <c>owned</c> takes each closing in its own form, so
-/// the backend lends it through a copy made for the closing (<see cref="LendsCopy"/>).
+/// A borrowed owned struct denotes the lender's storage (Requirement 7.1). A readonly struct can keep
+/// its value representation. An open parameter needs a uniform signature for every mutable closing.
 /// </summary>
 internal static class LendingConvention
 {
@@ -39,9 +36,31 @@ internal static class LendingConvention
     {
         return Requirement.Unrefined(type) switch
         {
-            TypeParameter parameter => Constrained(parameter),
-            var unrefined => OwnedTypes.IsValue(unrefined) && Substructural(ResultTransfers.Discipline(unrefined)),
+            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter),
+            StructType structure => MutableOwner(structure),
+            ConstructedType { Definition: StructType structure } => MutableOwner(structure),
+            _ => false,
         };
+    }
+
+    private static bool MutableOwner(StructType structure)
+    {
+        return OwnedDeclarations.IsOwned(structure) && (!structure.IsReadonly || !AllowsCopy(structure));
+    }
+
+    public static bool AllowsCopy(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+    }
+
+    public static bool AllowsPrivateCopy(Parameter parameter)
+    {
+        return ByLocation(parameter) && AllowsCopy(parameter.Type);
+    }
+
+    public static bool RequiresOriginal(Parameter parameter)
+    {
+        return PassesLocation(parameter) && !AllowsPrivateCopy(parameter);
     }
 
     public static bool LendsCopy(Parameter parameter, IMistType argument)
@@ -50,12 +69,12 @@ internal static class LendingConvention
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
-    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
+    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones, bool privateCell = false)
     {
         return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
             && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
-            && !ByLocation(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(type))
-            && OwnedTypes.IsOwnedType(type, clones) && Of(type, clones) == LendForm.Clone
+            && (privateCell || !ByLocation(parameter)) && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsOwnedType(type, clones) && OwnedStructCopies.Of(type, clones).Required
             && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
@@ -122,16 +141,5 @@ internal static class LendingConvention
         {
             _ = visiting.Remove(concrete);
         }
-    }
-
-    private static bool Constrained(TypeParameter parameter)
-    {
-        return parameter.ConstraintsList.OfType<KeywordConstraint>()
-            .Any(constraint => constraint.Kind is TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine);
-    }
-
-    private static bool Substructural(SubstructuralDiscipline discipline)
-    {
-        return discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 }

@@ -23,7 +23,7 @@ public sealed class LentCopyEmissionTests
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public void BorrowingConversionClonesStoredOperandsAndDemandsTheirConstruction(bool implicitly, bool fresh)
+    public void BorrowingConversionUsesTheOperandLocationWithoutDemandingACopy(bool implicitly, bool fresh)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
@@ -32,7 +32,8 @@ public sealed class LentCopyEmissionTests
         var node = HandBuiltModel.Node();
         var source = fresh ? (Expression)new NewExpression(node, type, [], null, [], []) : CloneFragments.Ref(new LocalVariable("value", type));
         var parameter = LendingConventionTests.Declared(type, "borrowed");
-        var conversion = new CastOperator(target, parameter, implicitly, default);
+        var conversion = new CastOperator(target, parameter, implicitly, default) { DeclaringType = (StructType)type };
+        ((StructType)type).CastOperatorsList.Add(conversion);
         var function = new ConversionFunction(conversion, type, target);
         Expression cast = implicitly ? new ImplicitConversionExpression(node, source, target, [function])
             : new CastExpression(node, source, target, [function], target);
@@ -40,23 +41,26 @@ public sealed class LentCopyEmissionTests
 
         using var demand = CloneDemand.Enter(model.Model);
 
-        Assert.Equal(!fresh, CloneDemand.Constructs((StructType)type));
-        Assert.Equal(!fresh, BodyEmitter.Render(cast, new DiagnosticBag()).Contains("value.__CopyOwned()", StringComparison.Ordinal));
+        Assert.False(CloneDemand.Constructs((StructType)type));
+        var argument = fresh ? "MistOwnership.Lent(ref " : "value)";
+        Assert.StartsWith($"Mixed.__mistBorrowCast0(ref {argument}", BodyEmitter.Render(cast, new DiagnosticBag()), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("borrowed", "mixed", false, true)]
+    [InlineData("borrowed", "mixed", false, false)]
+    [InlineData("borrowed", "readonly", false, true)]
     [InlineData("borrowed", "mixed", true, false)]
     [InlineData("borrowed", "plain", false, false)]
     [InlineData("frozen", "mixed", false, false)]
     [InlineData("borrowed ref", "mixed", false, false)]
     [InlineData("readonly ref", "mixed", false, false)]
-    public void ACallClonesOnlyAStoredStructBorrowedByValue(string tier, string shape, bool fresh, bool cloned)
+    public void AReadonlyBorrowKeepsItsCopyAndAMutableBorrowNeedsNoClone(string tier, string shape, bool fresh, bool cloned)
     {
-        var (type, clones) = StructCopyDecisionTests.Mixed(shape);
+        var (type, clones) = StructCopyDecisionTests.Mixed(shape == "readonly" ? "mixed" : shape);
         var model = new HandBuiltModel();
         model.Model.Clones = clones;
         var structure = (StructType)type;
+        structure.Modifiers = structure.Modifiers with { IsReadonly = shape == "readonly" };
         structure.DerivedClone = new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, IsDerivedClone = true };
         var callee = new Method("Change", model.Type("Void"), [LendingConventionTests.Declared(type, tier)], default);
         var argument = fresh ? (Expression)new NewExpression(HandBuiltModel.Node(), type, [], null, [], []) : CloneFragments.Ref(new LocalVariable("value", type));
@@ -69,7 +73,7 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
-    public void ADeclaredCloneSuppliesTheBorrowedCopy()
+    public void ADeclaredCloneIsNotCalledForABorrow()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
@@ -82,7 +86,7 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(model.Model);
 
         Assert.False(CloneDemand.Emits(structure));
-        Assert.Equal("Change(value.Clone())", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("Change(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     [Theory]
@@ -102,7 +106,7 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(model.Model);
 
         Assert.False(CloneDemand.Emits(structure));
-        Assert.Equal("Change(value)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("Change(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     [Theory]
@@ -146,7 +150,7 @@ public sealed class LentCopyEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnExplicitDropIsTheOnlyReleaseOfABorrowedCopy(bool conditional)
+    public void AnExplicitDropDoesNotAddAnAutomaticRelease(bool conditional)
     {
         var fragments = new LifetimeFragments();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -167,7 +171,7 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
-    public void PassingABorrowedCopyOnReleasesNothing()
+    public void PassingABorrowOnReleasesNothing()
     {
         var fragments = new LifetimeFragments();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -204,7 +208,7 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
-    public void AStructWithAnInaccessibleDropIsStillLentAsAClone()
+    public void AStructWithAnInaccessibleDropIsLentInPlace()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
@@ -220,13 +224,13 @@ public sealed class LentCopyEmissionTests
         var writer = new CSharpWriter();
         BodyEmitter.EmitMethodBody(callee, callee.Body, writer, new DiagnosticBag());
 
-        Assert.Equal("Change(value.Clone())", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("Change(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
         Assert.DoesNotContain("Released(p)", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("p.Drop()", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void AnOpenOwnedArgumentLendsThroughItsClosingCopy()
+    public void AnOpenOwnedArgumentForwardsTheSameLocation()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var model = new HandBuiltModel();
@@ -247,8 +251,8 @@ public sealed class LentCopyEmissionTests
         model.Model.ConstructorConstraintClosures.RecordMethod(caller, [type], TypeSubstitution.Empty.With(open, type), call.Node);
         using var demand = CloneDemand.Enter(model.Model);
 
-        Assert.Equal("HolderExtensions.Read<T>(MistOwnership.LendCopy(value))", BodyEmitter.Render(call, new DiagnosticBag()));
-        Assert.True(CloneDemand.Constructs((StructType)type));
+        Assert.Equal("HolderExtensions.Read<T>(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.False(CloneDemand.Constructs((StructType)type));
     }
 
     [Fact]

@@ -17,7 +17,8 @@ public sealed class StoredLocationDecisionTests
     [InlineData("linear struct", "u.StoredTicket")]
     [InlineData("affine struct", "u.StoredChit")]
     [InlineData("refined linear struct", "u.StoredTicket")]
-    [InlineData("owned struct", null)]
+    [InlineData("owned struct", "u.StoredGauge")]
+    [InlineData("readonly owned struct", null)]
     [InlineData("linear class", null)]
     [InlineData("linear type parameter", null)]
     public void AUnionReachesOnlyALocatedStructMember(string member, string? expected)
@@ -70,7 +71,7 @@ public sealed class StoredLocationDecisionTests
     [Theory]
     [InlineData("linear struct", false, true)]
     [InlineData("affine struct", false, true)]
-    [InlineData("owned struct", false, false)]
+    [InlineData("owned struct", false, true)]
     [InlineData("linear class", false, false)]
     [InlineData("linear struct", true, false)]
     public void OnlyAUnionHoldingALocatedStructSharesItsValueWithACopy(string member, bool optional, bool expected)

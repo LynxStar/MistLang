@@ -46,11 +46,11 @@ public sealed class DropInsertionTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "None", "None")]
     [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
     [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
     [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
-    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
+    public void AStoredBorrowHasNoReleaseAndAFreshValueHasOneOwner(
         SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
     {
         var type = HandBuiltModel.OwnedStruct("Gauge");

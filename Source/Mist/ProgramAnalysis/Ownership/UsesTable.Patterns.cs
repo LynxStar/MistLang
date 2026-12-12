@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -81,6 +82,8 @@ internal static partial class UsesTable
 
         var stands = matched.Stands;
         var uses = Moves(pattern) ? []
+            : stands.As == StandsAs.Copy && LendingConvention.Located(name.Type)
+                ? For(Takes.Location(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name)
             : !view.IsOwnedValue(name.Type) ? Takes.By(stands, UseAction.Read, matched.At, view)
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);

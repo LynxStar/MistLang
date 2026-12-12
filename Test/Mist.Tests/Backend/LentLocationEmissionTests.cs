@@ -22,7 +22,9 @@ public sealed class LentLocationEmissionTests
     [Theory]
     [InlineData("linear struct", "borrowed", "scoped ref Ticket p", "ref value")]
     [InlineData("linear type parameter", "borrowed", "scoped ref T p", "ref value")]
-    [InlineData("owned struct", "borrowed", "Gauge p", "value")]
+    [InlineData("owned struct", "borrowed", "scoped ref Gauge p", "ref value")]
+    [InlineData("owned type parameter", "borrowed", "scoped ref T p", "ref value")]
+    [InlineData("readonly owned struct", "borrowed", "Point p", "value")]
     [InlineData("linear struct", "frozen", "Ticket p", "value")]
     [InlineData("linear struct", "borrowed ref", "ref Ticket p", "ref value")]
     public void DeclarationAndCallUseTheSameLocationConvention(string shape, string tier, string declaration, string argument)
@@ -37,6 +39,18 @@ public sealed class LentLocationEmissionTests
 
         Assert.Equal(declaration, ParameterEmitter.Emit([parameter], diagnostics));
         Assert.Equal(argument, writer.ToString());
+    }
+
+    [Fact]
+    public void AFunctionValuePassesItsOwnValueParameterToTheBorrowerByReference()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var result = new HandBuiltModel().Type("Int32");
+        var method = new Method("Tune", result, [parameter], new MemberModifiers { IsStatic = true });
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([type], result));
+
+        Assert.Contains("Tune(ref __arg0)", BodyEmitter.Render(group, new DiagnosticBag()), StringComparison.Ordinal);
     }
 
     [Fact]

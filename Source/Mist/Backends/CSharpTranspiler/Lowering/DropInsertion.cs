@@ -286,7 +286,8 @@ internal static partial class DropInsertion
         }
 
         var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
+        if((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, remainder))
+            || HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
         {
             return LifetimeRelease.AtExit;
         }
@@ -305,7 +306,8 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
     {
         var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows).Any();
-        return Releases(declaration.Local.Type) && HoldsLeaseCopy(declaration, lifetimes, lent) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
+        return Releases(declaration.Local.Type) && ((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, null))
+            || HoldsLeaseCopy(declaration, lifetimes, lent)) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
     }
 
     private static bool HoldsLeaseCopy(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool lent)

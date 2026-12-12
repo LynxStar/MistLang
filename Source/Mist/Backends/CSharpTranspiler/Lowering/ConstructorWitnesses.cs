@@ -77,6 +77,12 @@ internal static class ConstructorWitnesses
         return $"{DelegateType(witness.Parameter, witness.Signature)} {name}";
     }
 
+    public static string ArgumentType(ConstructorFactoryWitness witness, IMistType receiver)
+    {
+        var (product, signature, _) = Bind(witness, TypeSubstitution.ForReceiver(ClosedProduct(receiver) as ConstructedType));
+        return DelegateType(product, signature);
+    }
+
     private static string DelegateType(IMistType product, IReadOnlyList<IMistType> signature)
     {
         var inputs = signature.Select(TypeNameEmitter.Emit).ToList();

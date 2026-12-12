@@ -283,10 +283,10 @@ internal static partial class BodyEmitter
     }
 
     internal static List<string> GroupSlotArguments(
-        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IReadOnlyList<string>? absorbingValues = null)
+        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IReadOnlyList<string>? absorbingArguments = null)
     {
         var (typeArguments, parameters, method) = CallTypeArguments(reference.Method, reference.TypeArguments);
-        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver, absorbingValues);
+        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver, absorbingArguments);
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -315,7 +315,7 @@ internal static partial class BodyEmitter
     }
 
     private static List<string> OwnerSlotArguments(
-        Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingValues = null)
+        Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingArguments = null)
     {
         var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound);
 
@@ -336,7 +336,13 @@ internal static partial class BodyEmitter
             return hidden;
         }
 
-        hidden.AddRange(absorbingValues ?? StaticOwnerValues(owner, receiver, diagnostics));
+        if(absorbingArguments is not null)
+        {
+            hidden.AddRange(absorbingArguments);
+            return hidden;
+        }
+
+        hidden.AddRange(StaticOwnerValues(owner, receiver, diagnostics));
         var factories = StaticHolders.AbsorbingFactories(absorbing);
         if(factories.Count > 0)
         {
@@ -347,7 +353,7 @@ internal static partial class BodyEmitter
         return hidden;
     }
 
-    private static IMistType OpenStaticOwner(MemberType owner)
+    internal static IMistType OpenStaticOwner(MemberType owner)
     {
         return SlotRoutes.ClosingFrom(EnclosingType ?? FieldReceiver.Emitting, owner) ?? new ConstructedType(owner, owner.TypeParametersList);
     }

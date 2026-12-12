@@ -16,6 +16,30 @@ namespace Mist.Tests.Backend;
 public sealed class StaticHolderInheritedEmissionTests
 {
     [Fact]
+    public void AnAbsorbedStaticMethodGroupBindsTheHoldersConstructorFactory()
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = HandBuiltModel.Struct("Base");
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<,>"), "M", slots.Int);
+        outer.BaseType = ancestor;
+        var product = GenericDefaultShapes.Parameter(outer);
+        product.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        outer.ConstructorsList.Add(new Constructor(outer.Name, outer, [], new MemberModifiers { IsStatic = true }));
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([], slots.Int));
+        using var routes = SlotRoutes.Enter([outer.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([], [product]);
+        using var enclosing = BodyEmitter.Within(outer);
+        var diagnostics = new DiagnosticBag();
+
+        var output = BodyEmitter.Render(group, diagnostics);
+
+        Assert.Matches(@"Read\(__e\d+, __e\d+\)", output);
+        Assert.Contains("((int)(__M), (System.Func<int, T>)(__construct_T_0)) switch", output, StringComparison.Ordinal);
+        Assert.False(diagnostics.HasErrors);
+    }
+
+    [Fact]
     public void AQualifiedCallThroughARuntimeClosingSelectsTheCopiedOrOriginalMethod()
     {
         var slots = new HandBuiltSlots();

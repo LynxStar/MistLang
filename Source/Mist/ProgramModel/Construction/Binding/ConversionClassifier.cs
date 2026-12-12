@@ -135,7 +135,7 @@ internal static partial class ConversionClassifier
         // A fresh visited set per constituent: a type visited toward one target may still reach another.
         if(to is UnionType union
             && ConversionRelation.CloneSourceOf(from) is null
-            && union.Constituents.Any(constituent => Reaches(from, constituent, [])))
+            && (union.Constituents.Any(constituent => Reaches(from, constituent, [])) || TupleConstituents.Entered(union, from) is not null))
         {
             return true;
         }
@@ -159,6 +159,11 @@ internal static partial class ConversionClassifier
         }
 
         return false;
+    }
+
+    public static ITupleType? EnteredTuple(IMistType from, UnionType union)
+    {
+        return union.Constituents.Any(constituent => Reaches(from, constituent, [])) ? null : TupleConstituents.Entered(union, from);
     }
 
     private static bool Reaches(IMistType from, IMistType to, HashSet<string> visited)

@@ -661,20 +661,21 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
-    public void EveryTestBindingIsBoundAndOneLentWholeIsHeldAsAnObject()
+    public void AStructTestBindingIsCopiedAndAClassTestBindingCanBeHeldAsAnObject()
     {
         var r = new LocalVariable("r", slots.Closed(pair, UnknownType.Instance, UnknownType.Instance));
         var t = new LocalVariable("t", slots.Closed(tag, UnknownType.Instance));
         var declared = new LocalVariable("d", slots.Closed(tag, UnknownType.Instance));
 
-        using(SlotBases.Enter([pair, tag], [], copied: [t], bound: [r], held: [t]))
+        using(SlotBases.Enter([pair, tag], [], copied: [t], held: [r]))
         {
             Assert.True(SlotBases.Binds(r));
             Assert.True(SlotBases.Binds(t));
             Assert.False(SlotBases.Binds(declared));
             Assert.False(SlotBases.Copies(r));
-            Assert.True(SlotBases.Holds(t));
-            Assert.False(SlotBases.Holds(r));
+            Assert.True(SlotBases.Copies(t));
+            Assert.False(SlotBases.Holds(t));
+            Assert.True(SlotBases.Holds(r));
         }
     }
 

@@ -23,8 +23,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// nominal relation to the declaration fails the test. An object may implement an abstract at several closings, so
 /// a test against an abstract's closing counts the object's closings that fit and passes on exactly one
 /// (Requirement 11.6): the base answers the count, and a type reaching the abstract at more than one closing
-/// answers it for all of them. A struct's binding is a copy of the tested value, as a struct is, and a binding lent
-/// whole by location is held as the object its parameter's place holds. A member reached through the base is
+/// answers it for all of them. A struct's binding holds a copy of the tested value in a box typed as the nominal
+/// base. A member reached through the base is
 /// reached statically, by the forwarder <see cref="BaseMembers"/> gives it, and a closing holding <c>unknown</c> that
 /// such a member yields has its declaration based too, so what is reached through it is static as well. A declaration
 /// value-routed for another reason has one C# type already, and the test uses it. Only a closing written at the
@@ -417,7 +417,6 @@ internal sealed partial class SlotBases : IDisposable
             : null;
     }
 
-    // A binding lent whole by location is declared as the object its parameter's place holds.
     private static IEnumerable<LocalVariable> LentWhole(object node)
     {
         if(node is not InvocationExpression { Parameters: { } parameters } invocation)

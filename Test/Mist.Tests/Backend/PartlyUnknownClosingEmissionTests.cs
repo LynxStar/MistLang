@@ -27,7 +27,7 @@ namespace Mist.Tests.Backend;
 /// as a copy.
 /// </summary>
 [Trait("Tier", "2")]
-public sealed class PartlyUnknownClosingEmissionTests
+public sealed partial class PartlyUnknownClosingEmissionTests
 {
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType pair;
@@ -307,23 +307,6 @@ public sealed class PartlyUnknownClosingEmissionTests
         Assert.Contains("ref int ǀRef_Count { get; }", body);
         Assert.Contains("ref readonly int Rǀ1ǀAny.ǀRef_Kept => ref this.Kept;", body);
         Assert.Contains("ref readonly int ǀRef_Kept { get; }", body);
-    }
-
-    [Fact]
-    public void AStructBindingLentWholeIsDeclaredAsTheObjectItsParametersPlaceHolds()
-    {
-        var unknown = slots.Closed(tag, UnknownType.Instance);
-        var t = new LocalVariable("t", unknown);
-        var binding = new LocalReferenceExpression(HandBuiltModel.Node(), t);
-        var test = new TypeTestPattern(HandBuiltModel.Node(), unknown, t);
-        using var routes = Routed([], []);
-        using var bases = SlotBases.Enter([tag], [], copied: [t], held: [t]);
-
-        Assert.Equal(
-            "x is object and Probe.Tagǀ1ǀAny and Probe.Tagǀ1ǀAny { ǀCopy: object t }",
-            PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), test, slots.Refinements.Bool)));
-        Assert.Equal("ref t", Lent(binding, ByRefDirection.Ref));
-        Assert.Equal("((Probe.Tagǀ1ǀAny)t).ǀCopy", Lent(binding, ByRefDirection.None));
     }
 
     [Fact]

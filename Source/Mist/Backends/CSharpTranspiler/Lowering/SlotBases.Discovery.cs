@@ -157,7 +157,7 @@ internal sealed partial class SlotBases
             aggregates,
             [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
             [.. based.Select(binding => binding.Local)],
-            [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
+            [.. based.Where(binding => !binding.Copied && lent.Contains(binding.Local)).Select(binding => binding.Local)],
             forwarded,
             matched);
     }

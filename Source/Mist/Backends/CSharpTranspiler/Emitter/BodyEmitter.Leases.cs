@@ -155,6 +155,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
+                    using var throughBase = keyword.Length == 0 ? null : LocatingThroughBase(value);
                     EmitCoerced(value, local.Type, writer, diagnostics);
                 }
             }

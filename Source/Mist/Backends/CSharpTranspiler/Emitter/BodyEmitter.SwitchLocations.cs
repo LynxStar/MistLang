@@ -9,6 +9,7 @@ internal static partial class BodyEmitter
     private static void EmitSwitchLocation(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
         var subject = TemporaryName();
+        var readReceiver = SwitchReadsReceiver(selection);
         var narrowed = NarrowedUnion(selection);
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
 
@@ -19,12 +20,12 @@ internal static partial class BodyEmitter
             writer.Append("(");
             if(i == 0)
             {
-                EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics);
+                EmitScrutinee(selection.Scrutinee, readReceiver, RelationalPrecedence + 1, writer, diagnostics);
                 writer.Append($" is var {subject} && ");
             }
 
             writer.Append($"{subject} is ");
-            EmitArmHead(arm, selection.Scrutinee.Type, narrowed, writer, diagnostics, guardLead: " && ");
+            EmitArmHead(arm, selection.Scrutinee.Type, narrowed, writer, diagnostics, guardLead: " && ", readReceiver: readReceiver);
             writer.Append(" ? ref ");
             EmitLocation(arm.Result, writer, diagnostics, readOnly);
             writer.Append(" : ref ");

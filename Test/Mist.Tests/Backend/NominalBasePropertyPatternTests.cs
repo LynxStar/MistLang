@@ -333,6 +333,64 @@ public sealed class NominalBasePropertyPatternTests
         Assert.Contains(".ǀM ==", emitted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void APropertyPatternReadsTheStoredStructAndBindsAnIndependentValue(bool switched)
+    {
+        var property = new Property("Next", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        root.PropertiesList.Add(property);
+        var subject = slots.Closed(root, UnknownType.Instance);
+        var scrutinee = HandBuiltRefinements.Local(subject, "value");
+        var whole = new LocalVariable("whole", subject);
+        var members = new PropertyPattern(HandBuiltModel.Node(), subject,
+            [Read(property.Name, new PropertyResult(property, root, []))], whole);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), subject, new LocalVariable("fallback", subject));
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+        var zero = HandBuiltModel.Literal(slots.Int, 0);
+        Expression expression = switched
+            ? new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+                [new SwitchArm(HandBuiltModel.Node(), members, null, one), new SwitchArm(HandBuiltModel.Node(), fallback, null, zero)], slots.Int)
+            : new IsPatternExpression(HandBuiltModel.Node(), scrutinee, members, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, members).Model);
+
+        var emitted = PropertyPatternEmissionTests.Emit(expression);
+        if(switched)
+        {
+            Assert.Contains("value switch { { ǀProp_Next: 0 } __e1 when __e1.ǀCopy is var whole", emitted);
+            Assert.Contains("{ ǀCopy: var fallback } => 0", emitted);
+        }
+        else
+        {
+            Assert.Equal("(value is { ǀProp_Next: 0 } __e1 && __e1.ǀCopy is var whole)", emitted);
+        }
+
+        Assert.Equal("value.ǀCopy", PropertyPatternEmissionTests.Emit(scrutinee));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATypeBindingCopiesAfterTheStructuralMemberReadsInItsConjunction()
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var binding = new LocalVariable("bound", closing);
+        var tested = new TypeTestPattern(HandBuiltModel.Node(), closing, binding);
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), closing, [tested, members]);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing), both, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(closing, both).Model);
+
+        Assert.Equal("(value is object and Probe.Rootǀ1ǀAny and var __e1 and { ǀRef_Id: 0 } && __e1.ǀCopy is var bound)",
+            PropertyPatternEmissionTests.Emit(expression));
+    }
+
     private MemberType Generic(MemberType type)
     {
         type.Modifiers = DeclarationFragments.Public;

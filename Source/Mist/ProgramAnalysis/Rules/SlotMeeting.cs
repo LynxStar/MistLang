@@ -1,0 +1,100 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// How a site meets the slots of the type it expects. By default a slot is met by refinement. A site
+/// whose capture stands for one value, a call's own or a creation's own, meets it by equality (<see cref="Exact"/>),
+/// and a site the other side can write through, a <c>ref</c> or <c>out</c> argument or a <c>ref</c> local,
+/// by refinement equality (<see cref="Alike"/>), and by equality as well where the slot is exact. A member
+/// reached through a value the binder gave no read of its own slot still stands for that value's slot
+/// (Requirement 7.6), so a slot the <see cref="Receiver"/>'s type closes it with is met by equality with the
+/// read through the receiver as evaluated. A slot nested in a type argument meets by refinement equality, and
+/// by equality as well where it is exact, unless its capture was written inside a type the site states
+/// (<see cref="Inner"/>), as <c>First&lt;Ring&lt;n&gt;&gt;</c> writes <c>n</c>, which stands for the refinement.
+/// </summary>
+internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool Alike = false, Expression? Receiver = null)
+{
+    private static readonly HashSet<SlotCapture> NoValues = new(ReferenceEqualityComparer.Instance);
+
+    private static readonly Dictionary<SlotCapture, TypeParameter> NoneOwned = new(ReferenceEqualityComparer.Instance);
+
+    private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
+
+    private static readonly HashSet<Expression> NoneRefused = new(ReferenceEqualityComparer.Instance);
+
+    public static readonly SlotMeeting Fit = new([]);
+
+    public static readonly SlotMeeting Equal = new([], Alike: true);
+
+    public IReadOnlyCollection<SlotCapture> Inner { get; init; } = [];
+
+    public IReadOnlyCollection<SlotCapture> WrittenSignatureCaptures { get; init; } = [];
+
+    public IReadOnlySet<SlotCapture> Values { get; init; } = NoValues;
+
+    public IMistType? Declared { get; init; }
+
+    public IReadOnlyList<ConstructedType>? Path { get; init; }
+
+    public IReadOnlyDictionary<SlotCapture, TypeParameter> Owned { get; init; } = NoneOwned;
+
+    public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
+
+    public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
+
+    public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
+
+    public SyntaxNode? TargetSite { get; init; }
+
+    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
+
+    public Func<Expression, FactState?>? Continuing { get; init; }
+
+    public bool OneValue(IMistType argument)
+    {
+        return SlotReads.StandsForOneValue(argument) || (argument is CapturedValue captured && (Values.Contains(captured.Capture) || Reached.ContainsKey(captured.Capture)));
+    }
+
+    public static IReadOnlyCollection<SlotCapture> Inside(IReadOnlyCollection<SlotCapture> exact, IEnumerable<IMistType>? stated)
+    {
+        var written = stated?.Where(argument => argument is not CapturedValue).ToList() ?? [];
+
+        return written.Count == 0 ? [] : [.. exact.Where(capture => written.Exists(argument => CaptureScope.Mentions(argument, capture)))];
+    }
+
+    public bool IsExact(IMistType slot)
+    {
+        return (slot is CapturedValue captured && Exact.Any(capture => ReferenceEquals(capture, captured.Capture))) || ReceiverSlot(slot) is not null;
+    }
+
+    public bool HoldsNested(IMistType slot)
+    {
+        return IsExact(slot) && !(slot is CapturedValue captured && Inner.Any(capture => ReferenceEquals(capture, captured.Capture)));
+    }
+
+    public TypeParameter? ReceiverSlot(IMistType slot)
+    {
+        if(slot is CapturedValue marked && Owned.TryGetValue(marked.Capture, out var owned))
+        {
+            return owned;
+        }
+
+        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument))
+        {
+            return null;
+        }
+
+        return SlotReads.Holdings(Receiver.Type).SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
+            ? declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
+                && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot))
+            : []).FirstOrDefault();
+    }
+}

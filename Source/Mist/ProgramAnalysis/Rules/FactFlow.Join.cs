@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -32,14 +33,8 @@ internal sealed partial class FactFlow
         var mine = new List<Fact>();
         var theirs = new List<Fact>();
         var pairs = new Dictionary<(Value, Value), Value>();
-        foreach(var holder in left.Bindings.Order)
+        void bind(object holder, Value before, Value after)
         {
-            var before = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } after)
-            {
-                continue;
-            }
-
             if(!pairs.TryGetValue((before, after), out var value))
             {
                 value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
@@ -56,11 +51,42 @@ internal sealed partial class FactFlow
                 right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
         }
 
+        foreach(var holder in left.Bindings.Order)
+        {
+            if(right.Bindings.Get(holder) is { } after)
+            {
+                bind(holder, left.Bindings.Values[holder], after);
+            }
+        }
+
+        ILookup<Value, MemberHolder>? slots = null;
+        foreach(var ((before, after), value) in pairs.ToArray())
+        {
+            if(ReferenceEquals(before, after))
+            {
+                continue;
+            }
+
+            slots ??= left.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().ToLookup(holder => holder.Receiver);
+            foreach(var slot in slots[before])
+            {
+                if(right.Bindings.Get(slot with { Receiver = after }) is { } held)
+                {
+                    bind(slot with { Receiver = value }, left.Bindings.Values[slot], held);
+                }
+            }
+        }
+
         joined = joined with { Details = Carried(left, right, Carried(right, left, joined.Details)) };
         var live = joined.Bindings.Order.Select(holder => joined.Bindings.Values[holder])
             .Concat(joined.Results.Values.SelectMany(term => term.Variables))
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
         return joined with { Bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live) };
+    }
+
+    private static bool IsSlotHolder(object holder)
+    {
+        return holder is MemberHolder { Member: TypeParameter or AbstractSlot };
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

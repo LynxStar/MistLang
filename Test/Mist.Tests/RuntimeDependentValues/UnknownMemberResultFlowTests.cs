@@ -69,6 +69,36 @@ public sealed class UnknownMemberResultFlowTests
 
     [Theory]
     [InlineData("abstract closing", false)]
+    [InlineData("closing", false)]
+    [InlineData("abstract closing", true)]
+    [InlineData("closing", true)]
+    public void AJoinedClosingOnlyKeepsTheReceiverEqualityProvenOnBothPaths(string shape, bool replaceReceiver)
+    {
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
+        var capture = CaptureSlot(receiver);
+        var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
+        var declaration = new LocalDeclarationStatement(local, null) { Captures = [capture] };
+        var choose = new LocalVariable("choose", slots.Refinements.Built.Type("Boolean"));
+        var other = new LocalVariable("other", receiver.Type);
+        var first = Store(local, Result(receiver, declaring, shape));
+        var second = Store(local, Result(receiver, declaring, shape));
+        var otherwise = replaceReceiver ? HandBuiltModel.Block(second, Write(receiver, other)) : HandBuiltModel.Block(second);
+        var branch = new IfStatement(HandBuiltRefinements.Read(choose), HandBuiltModel.Block(first), otherwise);
+
+        var found = Analyze(declaration, branch, Guard(receiver, Pair(local, shape)));
+
+        if(replaceReceiver)
+        {
+            Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(found);
+        }
+    }
+
+    [Theory]
+    [InlineData("abstract closing", false)]
     [InlineData("abstract closing", true)]
     [InlineData("closing", false)]
     [InlineData("closing", true)]

@@ -38,11 +38,11 @@ internal sealed partial class FactFlow
             return ReferenceEquals(mine.Type, theirs.Type);
         }
 
-        foreach(var holder in left.Bindings.Order)
+        bool sameBinding(object holder, object other)
         {
             var mine = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } theirs
-                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(holder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
+            if(right.Bindings.Get(other) is not { } theirs
+                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(other)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
             {
                 return false;
             }
@@ -51,6 +51,25 @@ internal sealed partial class FactFlow
             var b = right.Details.GetValueOrDefault(theirs) ?? Knowledge.Unknown;
             if(!a.Values.Equals(b.Values) || !a.Bounds.SetEquals(b.Bounds) || !Equals(a.Length, b.Length) || !Equals(a.Slice, b.Slice)
                 || a.RefusedSlice != b.RefusedSlice || !Equals(a.Literal, b.Literal) || !Equals(a.IndexValue, b.IndexValue) || !Equals(a.Real, b.Real) || !a.Matches.SetEquals(b.Matches))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        foreach(var holder in left.Bindings.Order)
+        {
+            if(!IsSlotHolder(holder) && !sameBinding(holder, holder))
+            {
+                return false;
+            }
+        }
+
+        foreach(var slot in left.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>())
+        {
+            var owner = forward.GetValueOrDefault(slot.Receiver) ?? slot.Receiver;
+            if(!pair(slot.Receiver, owner) || !sameBinding(slot, slot with { Receiver = owner }))
             {
                 return false;
             }

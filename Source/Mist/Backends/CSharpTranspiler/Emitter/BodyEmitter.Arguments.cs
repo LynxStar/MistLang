@@ -43,7 +43,8 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var argument = arguments[next++];
+            var index = next++;
+            var argument = arguments[index];
             if(parameter is not null)
             {
                 writer.Append(ArgumentKeywords.Prefix(parameter, callee));
@@ -55,14 +56,15 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            EmitArgument(argument, parameter, target, writer, diagnostics, callee);
+            EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee);
         }
     }
 
     private static void EmitArgument(
-        Expression argument, Parameter? parameter, IMistType? closedTarget,
+        IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        var argument = arguments[index];
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))
         {
             AsyncLentLocations.EmitArgument(argument, callee!, parameter, closedTarget, writer, diagnostics);
@@ -72,15 +74,7 @@ internal static partial class BodyEmitter
         if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
-            if(closedTarget is not null && !SameLocationType(argument.Type, closedTarget))
-            {
-                EmitTemporaryLocation(argument, writer, diagnostics, target: closedTarget);
-            }
-            else
-            {
-                EmitLocation(argument, PlanArgument(argument), writer, diagnostics, readOnly: false);
-            }
-
+            EmitLocation(argument, PlanArgument(arguments, index, closedTarget), writer, diagnostics, readOnly: false);
             return;
         }
 

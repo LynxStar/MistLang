@@ -40,6 +40,21 @@ public sealed class BorrowArgumentDecisionTests
     }
 
     [Theory]
+    [InlineData("owned class", false, false, false)]
+    [InlineData("owned class", false, true, true)]
+    [InlineData("readonly owned struct", true, false, true)]
+    [InlineData("readonly owned struct", false, true, true)]
+    [InlineData("owned struct", false, true, true)]
+    [InlineData("linear struct", false, true, false)]
+    [InlineData("affine struct", false, true, false)]
+    public void AnAliasNeedsWritableStorageThatLastsUntilTheCall(string shape, bool readOnly, bool acrossAwait, bool temporary)
+    {
+        var alias = new LocalVariable("alias", LendingConventionTests.Type(shape)) { IsRef = true, IsReadonly = readOnly };
+
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(Ref(alias), acrossAwait));
+    }
+
+    [Theory]
     [InlineData("local", false)]
     [InlineData("parameter", false)]
     [InlineData("field", false)]

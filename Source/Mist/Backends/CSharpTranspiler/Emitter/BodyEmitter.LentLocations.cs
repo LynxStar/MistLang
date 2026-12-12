@@ -104,9 +104,24 @@ internal static partial class BodyEmitter
         return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
     }
 
-    private static LentLocation PlanArgument(Expression argument)
+    private static LentLocation PlanArgument(IReadOnlyList<Expression> arguments, int index, IMistType? target)
+    {
+        var argument = arguments[index];
+        return target is not null && !SameLocationType(argument.Type, target)
+            ? new LentLocation(LocationKind.Temporary, false, target)
+            : PlanArgument(argument, arguments.Skip(index + 1).Any(ContainsAwait));
+    }
+
+    private static LentLocation PlanArgument(Expression argument, bool acrossAwait = false)
     {
         var source = LocationOperand(argument);
+        // C# can retain a selected object or array, but a path rooted directly in a ref local expires at suspension.
+        if(acrossAwait && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
+            && LendingConvention.AllowsCopy(source.Type))
+        {
+            return new LentLocation(LocationKind.Temporary, false);
+        }
+
         if(LendingConvention.Located(source.Type))
         {
             return PlanLocation(source);
@@ -187,6 +202,12 @@ internal static partial class BodyEmitter
 
     private static void EmitLocation(Expression argument, LentLocation location, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
+        if(location.TemporaryType is { } target)
+        {
+            EmitTemporaryLocation(argument, writer, diagnostics, target: target);
+            return;
+        }
+
         if(UnitHoisting.ReplacementOf(argument) is { } replacement)
         {
             writer.Append(replacement.IsLocation ? replacement.Text : RenderTemporaryLocation(argument, replacement.Text, diagnostics));
@@ -237,9 +258,10 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static bool SpillsAsTemporary(Expression argument)
+    internal static bool SpillsAsTemporary(Expression argument, bool acrossAwait = false)
     {
-        return !NeedsHeldLocation(argument) && PlanArgument(argument).KindFor(argument, readOnly: false) == LocationKind.Temporary;
+        return !NeedsHeldLocation(argument)
+            && PlanArgument(argument, acrossAwait).KindFor(LocationOperand(argument), readOnly: false) == LocationKind.Temporary;
     }
 
     private static bool NeedsHeldLocation(Expression value)
@@ -291,7 +313,7 @@ internal static partial class BodyEmitter
         CompoundAssignment,
     }
 
-    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource)
+    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource, IMistType? TemporaryType = null)
     {
         public LocationKind KindFor(Expression argument, bool readOnly)
         {

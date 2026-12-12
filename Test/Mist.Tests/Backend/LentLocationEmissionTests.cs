@@ -204,16 +204,18 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "int __e1 = Sink.Number;\nawait pending;\n", "ref __e1")]
-    [InlineData(false, "await pending;\n", "ref Sink.Number")]
-    public void AHoistedAwaitStoresOnlyTheTemporaryBorrow(bool readOnly, string statements, string borrow)
+    [InlineData("readonly field", "int __e1 = Sink.Number;\nawait pending;\n", "ref __e1")]
+    [InlineData("field", "await pending;\n", "ref Sink.Number")]
+    [InlineData("alias", "int __e1 = alias;\nawait pending;\n", "ref __e1")]
+    public void AHoistedAwaitStoresOnlyTheTemporaryBorrow(string shape, string statements, string borrow)
     {
         var f = new LifetimeFragments();
-        var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = readOnly }) { DeclaringType = f.Sink };
+        var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = shape == "readonly field" }) { DeclaringType = f.Sink };
+        Expression argument = shape == "alias" ? Ref(new LocalVariable("alias", f.Int32) { IsRef = true }) : new FieldReferenceExpression(HandBuiltModel.Node(), field);
         var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
         var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
         Parameter[] parameters = [first, new Parameter("second", unit)];
-        Expression[] arguments = [new FieldReferenceExpression(HandBuiltModel.Node(), field), Drop(f.Local("pending", f.ValueTaskOf(unit)))];
+        Expression[] arguments = [argument, Drop(f.Local("pending", f.ValueTaskOf(unit)))];
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.ResetTemporaries();

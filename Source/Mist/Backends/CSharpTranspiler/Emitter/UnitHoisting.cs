@@ -512,7 +512,7 @@ internal static class UnitHoisting
             var expression = operand.Expression;
             var stable = IsStable(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression);
 
-            if(operand.Conditional || stable || Substitution(expression) is not null || spilled.Contains(expression))
+            if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression))
             {
                 return [];
             }
@@ -520,7 +520,7 @@ internal static class UnitHoisting
             if(acrossAwait)
             {
                 var source = BodyEmitter.LocationOperand(expression);
-                if(BodyEmitter.SpillsAsTemporary(source))
+                if(BodyEmitter.SpillsAsTemporary(source, acrossAwait: true))
                 {
                     return Spills(new Operand(source), captureLocal);
                 }
@@ -529,6 +529,11 @@ internal static class UnitHoisting
                 {
                     return Spills(new Operand(source, Reading: Reading.Reference), captureLocal);
                 }
+            }
+
+            if(stable)
+            {
+                return [];
             }
 
             if(IsLocationReading(operand.Reading))

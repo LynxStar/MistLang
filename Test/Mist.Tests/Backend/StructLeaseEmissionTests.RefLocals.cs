@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.CloneFragments;
 
 namespace Mist.Tests.Backend;
@@ -297,6 +298,34 @@ public sealed partial class StructLeaseEmissionTests
             Assert.Empty(diagnostics);
             Assert.Contains("Read(in r);", code, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData(false, true, "ref (new int[] { r })[0], await Next()")]
+    [InlineData(true, false, "ref (new int[] { n })[0], 2")]
+    [InlineData(false, false, "ref r, 2")]
+    public void AGenericBorrowKeepsOnlyTheStorageRequiredAtTheCall(bool readOnly, bool awaitArgument, string expected)
+    {
+        var integer = model.Type("Int32");
+        var alias = new LocalVariable("r", integer) { IsRef = true, IsReadonly = readOnly, DeclarationNode = HandBuiltModel.Node(3) };
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("N", integer, default, Public) { DeclaringType = box };
+        Expression source = readOnly ? Ref(new LocalVariable("n", integer)) : Access(Ref(new LocalVariable("box", box)), field);
+        var next = Static("Next", integer);
+        model.Model.TaskDrops.RecordDrop(next);
+        var open = (TypeParameter)LendingConventionTests.Type("owned type parameter");
+        var read = Static("Read", integer, LendingConventionTests.Declared(open, "borrowed"), new Parameter("suffix", integer));
+        read.TypeParametersList.Add(open);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), read),
+            [Ref(alias), awaitArgument ? Call(next, null, 0) : HandBuiltModel.Literal(integer, 2L)], integer, read, [integer, integer]);
+        var body = HandBuiltModel.Block([new LocalDeclarationStatement(alias, source),
+            .. readOnly ? new Statement[] { EmitAwait() } : [], Return(call)]);
+
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        Assert.Contains($"({expected})", code, StringComparison.Ordinal);
     }
 
     private static ExpressionStatement Set(LocalVariable local, long value)

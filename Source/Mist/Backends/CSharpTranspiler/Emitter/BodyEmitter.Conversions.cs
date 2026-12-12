@@ -129,6 +129,31 @@ internal static partial class BodyEmitter
         EmitEntering(expression, entered ?? target, writer, diagnostics);
     }
 
+    private static void EmitPinnedArgument(
+        Expression argument, IMistType target, string pinned, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append($"(({pinned})");
+
+        switch(argument)
+        {
+            case TupleLiteralExpression:
+                EmitCoerced(argument, target, writer, diagnostics);
+                break;
+
+            case LambdaExpression:
+                writer.Append("(");
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                writer.Append(")");
+                break;
+
+            default:
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                break;
+        }
+
+        writer.Append(")");
+    }
+
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
 

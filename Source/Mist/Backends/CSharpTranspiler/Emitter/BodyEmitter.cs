@@ -646,21 +646,9 @@ internal static partial class BodyEmitter
         }
 
         if(parameter is not null
-            && OverloadPinning.CastFor(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
+            && OverloadPinning.CastForArgument(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
         {
-            writer.Append($"(({pinned})");
-            if(argument is LambdaExpression)
-            {
-                writer.Append("(");
-            }
-
-            EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-            if(argument is LambdaExpression)
-            {
-                writer.Append(")");
-            }
-
-            writer.Append(")");
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, pinned, writer, diagnostics);
             return;
         }
 

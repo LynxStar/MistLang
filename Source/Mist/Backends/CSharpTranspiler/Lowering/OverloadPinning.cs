@@ -29,6 +29,19 @@ internal static class OverloadPinning
         return callee is not null && !parameter.Modifier.IsRef ? CastFor(argument, target, callee is Operator || Overloaded(callee)) : null;
     }
 
+    public static string? CastForArgument(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
+    {
+        if(argument is not TupleLiteralExpression tuple)
+        {
+            return CastFor(argument, parameter, closedTarget, callee);
+        }
+
+        return callee is not null && !parameter.Modifier.IsRef && Overloaded(callee)
+            && !UnknownUnions.Widens(tuple.Type, closedTarget) && ContainsUnpinnedLambda(tuple, closedTarget)
+                ? TypeNameEmitter.Emit(closedTarget)
+                : null;
+    }
+
     public static string? CastFor(Expression argument, IMistType target, bool overloaded)
     {
         if(!overloaded || UnknownUnions.Widens(argument.Type, target))
@@ -51,6 +64,21 @@ internal static class OverloadPinning
         }
 
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);
+    }
+
+    private static bool ContainsUnpinnedLambda(TupleLiteralExpression tuple, IMistType target)
+    {
+        if(TypeNameEmitter.TupleSlots(target) is not { } slots || slots.Count != tuple.Elements.Count)
+        {
+            return false;
+        }
+
+        return tuple.Elements.Zip(slots).Any(pair => pair.First switch
+        {
+            LambdaExpression lambda => CastFor(lambda, pair.Second, overloaded: true) is not null,
+            TupleLiteralExpression nested => ContainsUnpinnedLambda(nested, pair.Second),
+            _ => false,
+        });
     }
 
     public static bool Overloaded(Indexer indexer)

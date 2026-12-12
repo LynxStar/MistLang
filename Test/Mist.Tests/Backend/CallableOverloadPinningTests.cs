@@ -119,6 +119,29 @@ public sealed class CallableOverloadArgumentEmissionTests
     }
 
     [Theory]
+    [InlineData(false, "N((((int, System.Func<int, bool>))(4, (int n) => true)))")]
+    [InlineData(true, "N((((int, (int, System.Func<int, bool>)))(4, (4, (int n) => true))))")]
+    public void SelectedMethodPinsTupleLiteralWithLambda(bool nested, string expected)
+    {
+        var integer = model.Type("Int32");
+        var function = Function();
+        var value = HandBuiltModel.Literal(integer, 4L);
+        var tuple = new TupleType([integer, function]);
+        var argument = new TupleLiteralExpression(value.Node, [value, Lambda(function, false)], [null, null], tuple);
+        if(nested)
+        {
+            tuple = new TupleType([integer, tuple]);
+            argument = new TupleLiteralExpression(value.Node, [value, argument], [null, null], tuple);
+        }
+
+        var owner = HandBuiltModel.Class("Calls");
+        var selected = Add(owner, "N", tuple);
+        _ = Add(owner, "N", new TupleType([model.Type("String"), function]));
+
+        Assert.Equal(expected, Emit(Call(selected, argument, tuple)));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SelectedMethodPinsStaticAndInstanceGroups(bool isStatic)

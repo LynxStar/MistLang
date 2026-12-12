@@ -80,7 +80,7 @@ public sealed class SharedUnionEntryTests
         var widened = Carrier(target, wider, carriers);
 
         Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
-        Assert.Contains($"value.IsRing_1_Int32 ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Probe.Animal)value.AsDog)", widened, StringComparison.Ordinal);
+        Assert.Contains($"value.IsRing_1_Int32 ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Animal)value.AsDog)", widened, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class SharedUnionEntryTests
         var widened = Carrier(target, wider, carriers);
 
         Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
-        Assert.Contains($"(value.AsRing_1_Int32 is {{ __N: 5 }}) ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Probe.Animal)value.AsRing_1_Int32)", widened, StringComparison.Ordinal);
+        Assert.Contains($"(value.AsRing_1_Int32 is {{ __N: 5 }}) ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Animal)value.AsRing_1_Int32)", widened, StringComparison.Ordinal);
     }
 
     [Fact]

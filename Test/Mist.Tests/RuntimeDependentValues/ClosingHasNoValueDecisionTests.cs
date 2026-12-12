@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -53,6 +54,36 @@ public sealed class ClosingHasNoValueDecisionTests
         Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, slots.Literal(15))));
         Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, capture.Value)));
         Assert.Null(RefinementClosings.NoValue(slots.Int));
+    }
+
+    [Fact]
+    public void CreationRequiresAnActualValueForTheConstructedTypesOwnDependentSlot()
+    {
+        var diagnostics = new DiagnosticBag();
+        var unknown = slots.Closed(counter, UnknownType.Instance);
+        var holder = HandBuiltModel.Class("Box<>");
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
+
+        Assert.True(RefinementClosings.RefuseCreation(unknown, HandBuiltModel.Node(), diagnostics));
+        Assert.False(RefinementClosings.RefuseCreation(slots.Closed(holder, unknown), HandBuiltModel.Node(), diagnostics));
+        Assert.False(RefinementClosings.RefuseCreation(slots.Closed(counter, slots.Literal(15)), HandBuiltModel.Node(), diagnostics));
+        Assert.Equal("MIST0629", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SpanCreationCanTakeItsLengthFromItsSource(bool readOnly)
+    {
+        var kind = readOnly ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
+        var span = new StructType(kind.Name, kind.Namespace, new Scope(null), null, null);
+        span.TypeParametersList.Add(new TypeParameter("T", 0, span.Scope, span));
+        span.TypeParametersList.Add(new TypeParameter("Length", 1, span.Scope, span) { IsDependent = true, Domain = (MistType)slots.Int });
+        var diagnostics = new DiagnosticBag();
+
+        Assert.False(RefinementClosings.RefuseCreation(slots.Closed(span, slots.Int, UnknownType.Instance), HandBuiltModel.Node(), diagnostics));
+        Assert.True(RefinementClosings.RefuseCreation(slots.Closed(span, slots.Int, refinement), HandBuiltModel.Node(), diagnostics));
+        Assert.Equal("MIST0629", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]

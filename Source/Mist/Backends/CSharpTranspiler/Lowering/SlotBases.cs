@@ -136,6 +136,16 @@ internal sealed class SlotBases : IDisposable
         return current?.copied.Contains(local) == true || (Answered(local.Type) is { } based && IsCopied(based));
     }
 
+    /// <summary>
+    /// Whether a read of a local is a copy: the local is read as one, or a <c>??=</c> narrowed an optional of a
+    /// struct's closing the base answers, which holds the struct boxed as the base, a reference, rather than in a
+    /// Nullable whose Value would copy it.
+    /// </summary>
+    public static bool Copies(LocalReferenceExpression reference)
+    {
+        return Copies(reference.Local) || (reference.IsNarrowed && Answered(reference.Type) is { } based && IsCopied(based));
+    }
+
     public static bool Binds(LocalVariable local)
     {
         return current?.bound.Contains(local) == true;
@@ -222,7 +232,7 @@ internal sealed class SlotBases : IDisposable
     {
         if(Asked(to) is not { Definition: StructType target } closing || !IsRouted(target))
         {
-            return null;
+            return Reclosed(from, to);
         }
 
         if(Answered(from) is { Definition: StructType source } value)
@@ -233,9 +243,31 @@ internal sealed class SlotBases : IDisposable
         return Inherited(Unwrapped(from), target) is { } inherited ? new Converted(closing, Source: null, Slicer: null, inherited) : null;
     }
 
+    /// <summary>
+    /// A derived struct entering a value-routed ancestor at a closing other than the one its own operator yields, such
+    /// as a refinement, a literal or a method's dependent parameter: its operator yields the ancestor at the closing it
+    /// inherits, which <see cref="SlotAnchors.Reencode"/> then re-closes, since C# chains no two user-defined conversions.
+    /// The ancestor's anchor closing needs no re-closing, the ancestor's own operator reaching it.
+    /// </summary>
+    private static Converted? Reclosed(IMistType? from, IMistType? to)
+    {
+        return Unwrapped(to) is ConstructedType { Definition: StructType target } closing && IsRouted(target)
+            && Answered(from) is null && Unwrapped(from) is { } source && !ReferenceEquals((source as ConstructedType)?.Definition ?? source, target)
+            && Inherited(source, target) is { } ancestor
+                ? new Converted(closing, Source: null, Slicer: null, ancestor)
+                : null;
+    }
+
     public static (string Opening, string Closing) Entering(Converted converted)
     {
         var routed = Answered(converted.Target) is null;
+
+        if(routed && converted.Ancestor is { } reclosed && SlotAnchors.Reencoding(reclosed, converted.Target) is { } carriers
+            && !carriers.SequenceEqual(SlotAnchors.Own((MemberType)converted.Target.Definition).Select(SlotAnchors.Canonical)))
+        {
+            return ($"(({TypeNameEmitter.Emit(reclosed)})(", $")).{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>()");
+        }
+
         var (opening, closing) = converted switch
         {
             { Slicer: { } slicer, Source: { } source } => ($"(({Spelled(source)})(object)", $").{slicer})"),

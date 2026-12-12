@@ -36,12 +36,17 @@ internal static class InstanceSlotRead
 
     public static IMistType? Contract(TypeParameter slot)
     {
-        return slot switch
-        {
-            { Domain: { } domain, RefinementNode: { } predicateNode, Refinement: { } predicate } => new RefinedType(domain, predicateNode) { Predicate = predicate },
-            { Domain: { } domain } => domain,
-            _ => null,
-        };
+        return slot.ValueContract;
+    }
+
+    public static TypeResult ThroughReceiver(TypeResult found, ConstructedType? receiver, TypeInterner interner)
+    {
+        return receiver is { Definition: AbstractType definition }
+            && found is { Type: TypeParameter slot, BaseConstructions.Count: > 0 }
+            && TypeSubstitution.ForPath(null, found.BaseConstructions, interner).Apply(slot, interner) is TypeParameter { IsDependent: true } own
+            && ReferenceEquals(own.DeclaringType, definition)
+                ? new TypeResult(own)
+                : found;
     }
 
     public static ConstructedType? Closing(TypeResult found, ConstructedType? receiver, TypeInterner? interner)

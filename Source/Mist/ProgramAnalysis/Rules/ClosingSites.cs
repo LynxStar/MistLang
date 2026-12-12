@@ -1,4 +1,6 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,7 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
 /// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
-/// literal's element typed by the tuple it initializes (<see cref="ProgramModel.Construction.Binding.TupleLiteralSlots"/>), an
+/// literal's element typed by the tuple it initializes (<see cref="TupleLiteralSlots"/>), an
 /// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
 /// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
@@ -28,7 +30,8 @@ internal sealed class ClosingSites
 {
     public static readonly ClosingSites None = new();
 
-    private readonly Dictionary<Expression, IMistType> targets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, (IMistType Type, SlotMeeting? Meeting)> targets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ReplaceExpression, List<(Expression Value, IMistType Type, SlotMeeting Meeting)>> replacements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, IReadOnlyDictionary<TypeParameter, IMistType>> closings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
@@ -42,6 +45,7 @@ internal sealed class ClosingSites
     public static ClosingSites Of(AnalysisContext context)
     {
         var sites = new ClosingSites();
+        var bound = new List<Expression>();
 
         foreach(var node in context.Nodes)
         {
@@ -50,19 +54,19 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = switched.Type;
+                        sites.targets[arm.Result] = (switched.Type, null);
                     }
 
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = coalesce.Type;
+                    sites.targets[coalesce.Right] = (coalesce.Type, null);
                     break;
 
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = literal.ElementType;
+                        sites.targets[element] = (literal.ElementType, null);
                     }
 
                     break;
@@ -72,14 +76,14 @@ internal sealed class ClosingSites
                     {
                         if(!ReferenceEquals(element.Type, expected))
                         {
-                            sites.targets[element] = expected;
+                            sites.targets[element] = (expected, null);
                         }
                     }
 
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = target;
+                    sites.targets[result] = (target, null);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:
@@ -91,7 +95,7 @@ internal sealed class ClosingSites
                     break;
 
                 case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    sites.targets[ambient.Value] = ambient.KeyType;
+                    sites.targets[ambient.Value] = (ambient.KeyType, null);
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
@@ -109,6 +113,11 @@ internal sealed class ClosingSites
                         foreach(var capture in held)
                         {
                             sites.calls[capture] = invocation;
+                        }
+
+                        if(invocation is { Method.TypeParametersList: { Count: > 0 } inferred, ParameterTypes: not null })
+                        {
+                            bound.AddRange(invocation.Arguments.SelectMany(argument => MetByBinding(argument, inferred)));
                         }
                     }
 
@@ -130,6 +139,11 @@ internal sealed class ClosingSites
                     };
                 }
             }
+        }
+
+        foreach(var part in bound)
+        {
+            _ = sites.targets.Remove(part);
         }
 
         var registry = context.Model.ConstructorConstraintClosures;
@@ -159,16 +173,122 @@ internal sealed class ClosingSites
         {
             if(root.Root is Expression expression && Declared(root) is { } declared)
             {
-                sites.targets[expression] = declared;
+                sites.targets[expression] = (declared, null);
             }
         }
+
+        sites.FindTupleMeetings(context);
 
         return sites;
     }
 
-    public IMistType? TargetOf(Expression value)
+    public (IMistType Type, SlotMeeting? Meeting)? TargetOf(Expression value)
     {
-        return targets.GetValueOrDefault(value);
+        return targets.TryGetValue(value, out var target) ? target : null;
+    }
+
+    public bool OwesProof(object node)
+    {
+        return (node is Expression value && TargetOf(value) is { } target && Owes(value, target.Type, target.Meeting))
+            || (node is ReplaceExpression replace && Replaced(replace).Any(element => Owes(element.Value, element.Type, element.Meeting)));
+    }
+
+    private static bool Owes(Expression value, IMistType type, SlotMeeting? meeting)
+    {
+        return SlotIdentity.OwesThroughOperands(value, type)
+            || (meeting is not null && SlotIdentity.OwesThrough(meeting.Receiver, type, meeting.Declared, meeting.Path));
+    }
+
+    public IReadOnlyList<(Expression Value, IMistType Type, SlotMeeting Meeting)> Replaced(ReplaceExpression replace)
+    {
+        return replacements.GetValueOrDefault(replace) ?? [];
+    }
+
+    private void FindTupleMeetings(AnalysisContext context)
+    {
+        var interner = context.Model.TypeInterner;
+        foreach(var node in context.Nodes)
+        {
+            var arguments = node switch
+            {
+                InvocationExpression call when call.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, call.Arguments, call.ParameterTypes,
+                    call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
+                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call)),
+                NewExpression creation when creation.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, creation.Arguments, creation.ParameterTypes,
+                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null),
+                ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry when HasTuple(entry.Value) =>
+                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null),
+                _ => [],
+            };
+
+            foreach(var argument in arguments.Where(argument => !argument.TypeOnly && argument.Meeting is not { Exact.Count: 0, Receiver: null, Alike: false }))
+            {
+                MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
+            }
+
+            if(node is ObjectInitializerAssignment { IsTargetFailed: false, Add: null, TargetType: { } target } member
+                && CreatorOf(member) is { Count: > 0 } captures && HasTuple(member.Value))
+            {
+                MeetTuple(member.Value, target, new SlotMeeting(captures) { Inner = SlotMeeting.Inside(captures, StatedFor(member)) }, interner);
+            }
+
+            if(node is AssignmentExpression assignment && HasTuple(assignment.Value) && StorageLocations.NotAssignable(assignment.Target) is null)
+            {
+                MeetTuple(assignment.Value, StorageClosing.Assigned(assignment, interner), StorageClosing.Meeting(assignment.Target), interner);
+            }
+
+            if(node is ReplaceExpression replace && HasTuple(replace.Value) && !context.HasFailure(replace) && StorageLocations.NotAssignable(replace.Slot) is null)
+            {
+                // A replace evaluates its value before it evaluates the slot and declares the slot's captures.
+                replacements[replace] = [];
+                MeetTuple(replace.Value, replace.Slot.Type, StorageClosing.Meeting(replace.Slot), interner, replacements[replace]);
+            }
+        }
+    }
+
+    private static bool HasTuple(Expression value)
+    {
+        var written = SlotReads.Written(value);
+        return written is TupleLiteralExpression || SlotIdentity.Parts(written).Any(HasTuple);
+    }
+
+    private void MeetTuple(Expression value, IMistType target, SlotMeeting meeting, TypeInterner interner,
+        List<(Expression Value, IMistType Type, SlotMeeting Meeting)>? deferred = null)
+    {
+        var written = SlotReads.Written(value);
+        if(written is TupleLiteralExpression literal && TupleLiteralSlots.Expected(target, literal.Elements.Count, interner) is { } expected)
+        {
+            var declared = TupleLiteralSlots.Expected(meeting.Declared, literal.Elements.Count, interner);
+            for(var i = 0; i < literal.Elements.Count; i++)
+            {
+                var element = literal.Elements[i];
+                var met = meeting with { Declared = declared?[i] };
+                if(!ReferenceEquals(element.Type, expected[i]) || met.Receiver is not null || SlotIdentity.OwesThroughOperands(element, expected[i]))
+                {
+                    if(deferred is null)
+                    {
+                        targets[element] = (expected[i], met);
+                    }
+                    else
+                    {
+                        _ = targets.Remove(element);
+                        if(Owes(element, expected[i], met))
+                        {
+                            deferred.Add((element, expected[i], met));
+                        }
+                    }
+                }
+
+                MeetTuple(element, expected[i], met, interner, deferred);
+            }
+
+            return;
+        }
+
+        foreach(var part in SlotIdentity.Parts(written))
+        {
+            MeetTuple(part, target, meeting, interner, deferred);
+        }
     }
 
     public IReadOnlyList<SlotCapture> CreatorOf(ObjectInitializerAssignment entry)
@@ -237,6 +357,17 @@ internal sealed class ClosingSites
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => indexer.Type,
             _ => null,
         };
+    }
+
+    // A switch or ?? passed where a call infers the method's parameter is typed with that open parameter, so its arms and right
+    // operand meet the binding the call infers, through the argument's own operands (SlotIdentity.Judge), and not the open type.
+    private static IEnumerable<Expression> MetByBinding(Expression value, IReadOnlyList<TypeParameter> inferred)
+    {
+        var written = SlotReads.Written(value);
+
+        return written is SwitchExpression or CoalesceExpression && TypeParameterOccurrences.In(written.Type).Overlaps(inferred)
+            ? SlotIdentity.Parts(written).SelectMany(part => MetByBinding(part, inferred).Prepend(part))
+            : [];
     }
 
     private static Dictionary<TypeParameter, IMistType> Owned(IReadOnlyDictionary<TypeParameter, IMistType>? own, IReadOnlyDictionary<TypeParameter, IMistType> call)

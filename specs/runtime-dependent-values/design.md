@@ -799,6 +799,18 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   carrier, through its named factory where the constituent takes one. A tuple element that enters a value-routed class's
   or abstract's closing is cast through `object`, as an argument is
   (MIST-2608).
+- A derived struct entering a value-routed ancestor at a closing other than
+  the one it inherits, such as an `Outer<Range>` assigned to a `Base<Wide>`,
+  passed to `One<N:int>(Base<N> b)` or extended by `<N:int>
+  extension(Base<N> self)`, or an `Outer : Base<5>` assigned to a
+  `Base<Small>`, takes the same entry: its own operator yields the ancestor
+  at the closing it inherits, and `ǀAs` re-closes that to the target's
+  carriers, since C# chains no two user-defined conversions. Where the two
+  spell alike, as at a generic method's parameter, whose slot the argument's
+  own read closes, the entry is the operator alone, and C# applies the
+  ancestor's operator to the parameter's anchor closing. A closing the
+  inherited slot is not proven to fit is refused before emission, as the
+  class form is (MIST-2658).
 - A closing a reached member yields is spelled as its declaration's base.
 - A closing holding an unknown value, the slot a member's type carries when
   it is reached through a closing holding `unknown`, routes its declaration
@@ -1359,12 +1371,13 @@ value, since C# lets it capture none.
 
 ### Identity by value: unions and abstracts
 
-Item 6. Each program below runs at afd43acab while its types are closed only
-with literals, and prints what its comments say. Each is refused once the type
-is closed at run time anywhere in the program.
+Item 6. At afd43acab each program below ran while its types were closed only
+with literals and printed what its comments say. Closing a type at run time
+anywhere in the program triggered the refusals documented below.
 
-**A union that holds two closings of one type.** Add `var x = new Ring<n>();`
-anywhere and `Which` is MIST0501.
+**A union that holds two closings of one type.** Adding `var x = new Ring<n>();`
+anywhere made `Which` report MIST0501. *Identity by value: a union of two
+closings of one type* replaces that refusal.
 
 ```mist
 static string Which(Ring<5> | Ring<7> u)
@@ -2044,6 +2057,78 @@ closing fits by refinement above).
 | `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 
+### Identity by value: a union of two closings of one type
+
+A carrier groups constituents when they close the same declaration and
+their C# representations coincide after removing value-routed slots. An
+entry stores the value once and has one storage tag, one set of accessors
+and one entry conversion. The value itself carries its slots. Closings
+with different C# storage types keep their own entries. When the carrier
+holds a struct at its whole-domain anchor, conversion into the entry
+and narrowing from it re-encode the struct at the corresponding anchor.
+This re-encoding reaches through tuple elements and function signatures
+when their C# storage requires it.
+An invariant construction such as `Box<Ring<5>>` retains the anchor in
+its type argument, so it has a different storage entry from `Box<Ring<7>>`.
+
+The representation key records the full declaration name and the structure
+of its arguments, including nested tuples, functions and type arguments. Its
+delimiters distinguish a name from adjacent names and from enclosing type
+constructors. The usual entry name is retained where unique. Colliding
+names first qualify the declarations by namespace, then use an escaped
+structural key where qualification still leaves a collision. Separate
+declarations have separate entries and tests. Carriers with the same
+short name and different layouts also receive a structural suffix so
+both may provide an input to a widening conversion.
+
+| Site | Lowering |
+|---|---|
+| Conversion into a union | The binder's constituent selects the storage entry. The value enters that constituent before the carrier wraps it, including via a factory where C# requires one. Implicit conversion, explicit casts and widening `as` all use this entry path. A shared entry accepts a value from any of its closings without recording which closing admitted it. |
+| `is` and a pattern binding | Read the entry's narrowing accessor, then apply Requirement 9 to the payload, including to each carried slot within a tuple element. Where the test passes, the binding has the tested closing. |
+| `is not` | Negate the whole test, including the slot predicates. |
+| `as` | Read the same accessor and apply the same test, yielding the tested closing or absence. |
+| Switch arm | Test the entry as a property pattern and apply the slot predicates before the arm's guard. The original scrutinee is evaluated once. |
+| Assignment between unions | Widen when the destination covers the source constituents, even if both unions have the same constituent count. A destination entry may cover a whole shared entry, for example `Ring<unknown>` can take the payload from `Ring<5> \| Ring<7>`. If the source entry covers different destination entries, use the stored slots to select the destination tag, giving an exact constituent its own entry. Convert the payload to the destination entry's storage type before tagging it, keeping its slot values. |
+| Union nested in another type | The enclosing type contains the union carrier. Entry conversions and tests use that carrier when a value is stored or read. |
+| Drop, clone and owned copy | Dispatch once per storage entry, using the payload representation used by that entry. |
+
+A carrier that holds function types distinguished by purity keeps the
+admitting function type in its tag. The owner's December 11 ruling was
+“Pure by tag”. A pure test accepts an entry whose type converts to the
+tested pure type. An impure test can also accept a pure entry when the
+binder admits that conversion under the function type rules, including
+parameter and return positions through nested functions. The same type
+conversion decides tests when purity is nested in a constituent, for
+example in one element of a tuple. Entry names distinguish purity where
+their ordinary names coincide. A union with a single purity variant keeps
+its printed name, and union widening preserves the admission tag.
+
+Closings of a carrier-routed abstract keep one entry each, since each is its
+own C# interface, and a value enters through the closing its static type
+names. An object may implement several of them, so the tag does not answer a
+test (Requirement 11.6): a test against one of them, in `is`, `is not`, `as`
+or a switch arm, admits the tag of every entry that closes the same abstract
+with the same type arguments and asks the payload for the tested interface.
+With `Both : ISized<1>, ISized<2>`, a `Both` that entered `ISized<1> |
+ISized<2>` as `ISized<2>` passes `u is ISized<1>`, as it does on the value
+route, where the two share an entry. Entries of other declarations keep
+their tags.
+
+A function's parameter and return types keep their slot arguments and
+refinements in the entry and carrier layout keys. A delegate carries no slot
+that a test can read without calling it. Thus `func<Ring<5>> | func<Ring<7>>`
+keeps two admission tags even if both entries store the same CLR delegate
+type. Entry factories select the tags from the admitted signatures and
+narrowing uses those tags. The carriers for `func<Small> | string` and
+`func<Large> | string` also keep distinct layouts so widening can select
+the tag for the source signature. This applies when the function is nested
+in a tuple or another function signature.
+
+Widening prefers an exact destination constituent so it keeps the admission
+tag when both purity variants are present. If only the impure variant is
+present and the binder admits forgetting purity, widening maps the source
+tag to it, including between unions with the same constituent count.
+
 ### Where the C# backend falls short
 
 These were this design's first answer, written before the ruling above. Until
@@ -2086,7 +2171,6 @@ cannot be answered:
   type and a nested type were retired from it by item 7 of *Identity by
   value*.
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
-- A union that holds two closings of one value-routed type, MIST0501.
 
 Merging main's ownership v3 (MIST-2239) added MIST0628, a conversion of a
 value-routed type that borrows a `linear` or `affine` struct by location. It is

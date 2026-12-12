@@ -15,26 +15,75 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class RefinementClosings
 {
-    public static RefinementArgument? Argument(IMistType written, TypeParameter slot, TypeInterner interner)
+    public static RefinementArgument? Argument(
+        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null, bool domainsPending = false)
     {
-        if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null, Domain: { } domain }
-            || Requirement.Refined(written) is null
-            || !DependentDomains.Forwards(written, domain)
-            || InstanceSlotRead.Contract(slot) is not { } contract)
+        if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null } || Requirement.Refined(written) is null)
         {
             return null;
         }
 
-        return interner.GetOrCreateRefinement(ConversionRelation.Unrefined(domain), written, contract);
+        if(slot.Domain is null)
+        {
+            completeDomain?.Invoke(slot);
+        }
+
+        if(slot.Domain is not { } domain)
+        {
+            return null;
+        }
+
+        // The domain resolver validates struct storage after all member signatures are available.
+        var samePendingStruct = domainsPending && Requirement.Unrefined(domain) is StructType structure
+            && ReferenceEquals(Requirement.Unrefined(written), structure);
+        if(!samePendingStruct && !DependentDomains.Forwards(written, domain))
+        {
+            return null;
+        }
+
+        return interner.GetOrCreateRefinement(ConversionRelation.Unrefined(domain), written, contract: null, slot: slot);
     }
 
     public static bool LiesInDomain(RefinementArgument argument, IMistType domain)
     {
+        if(DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable)
+        {
+            return StampedTypeFits(argument.Refinement, domain);
+        }
+
         return Requirement.Refined(argument.Refinement) is null
             || (Requirement.ValuesOf(argument.Refinement) is { } values && values.IsSubsetOf(Requirement.ValuesOf(domain) ?? Admitted.Everything));
     }
 
+    public static bool StampedTypeFits(IMistType source, IMistType target)
+    {
+        return DependentDomains.Forwards(source, target)
+            && (Requirement.Refined(target) is not RefinedType refinement || ContractImplication.IncludesRefinement(source, refinement));
+    }
+
     public static (TypeParameter Parameter, RefinementArgument Argument)? Slot(IMistType? type)
+    {
+        return FindSlot(type, (_, argument) => argument is RefinementArgument) is (var parameter, RefinementArgument argument)
+            ? (parameter, argument)
+            : null;
+    }
+
+    public static TypeParameter? UnspecifiedSlot(IMistType type)
+    {
+        return FindSlot(type, (_, argument) => argument is UnknownType or UnknownValueType)?.Parameter;
+    }
+
+    public static bool StorageNeedsValue(IMistType type)
+    {
+        return Ancestry.Unwrap(type) switch
+        {
+            ITupleType tuple => tuple.ElementTypes.Any(StorageNeedsValue),
+            ConstructedType { Definition: ConcreteType { IsIntrinsic: false } } closing => Slot(closing) is not null,
+            _ => false,
+        };
+    }
+
+    private static (TypeParameter Parameter, IMistType Argument)? FindSlot(IMistType? type, Func<IMistType, IMistType, bool> matches)
     {
         for(var current = type is null ? null : Ancestry.Unwrap(type) as ConstructedType; current is not null; current = current.Enclosing)
         {
@@ -46,7 +95,7 @@ internal static class RefinementClosings
             foreach(var parameter in definition.TypeParametersList)
             {
                 if(parameter is { IsDependent: true, IsPack: false } && parameter.Ordinal < current.TypeArguments.Count
-                    && current.TypeArguments[parameter.Ordinal] is RefinementArgument argument)
+                    && current.TypeArguments[parameter.Ordinal] is { } argument && matches(current.Definition, argument))
                 {
                     return (parameter, argument);
                 }
@@ -63,7 +112,19 @@ internal static class RefinementClosings
 
     public static bool Refuse(IMistType type, LookupResult? member, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(NoValue(type, member) is not { } parameter)
+        return ReportRefusal(type, member, NoValue(type, member), node, diagnostics);
+    }
+
+    public static bool RefuseCreation(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        var slot = FindSlot(type, (definition, argument) => argument is RefinementArgument
+            || (argument is UnknownType or UnknownValueType && !RunTimeClosings.IsSpan(definition)));
+        return ReportRefusal(type, null, slot?.Parameter, node, diagnostics);
+    }
+
+    private static bool ReportRefusal(IMistType type, LookupResult? member, TypeParameter? parameter, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(parameter is null)
         {
             return false;
         }

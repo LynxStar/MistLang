@@ -41,7 +41,7 @@ internal sealed class MemberAccessExpression(
     /// What the name resolved to -- a field, a property, an enum variant -- with the type it was found on.
     /// Recorded because the expression otherwise keeps only the NAME, and a rule judging the access, as
     /// accessibility does, would have to resolve it a second time and could disagree with the binder.
-    /// Null where the access resolved no member of its own: a spread element, a callee.
+    /// A callee retains the lookup when its method was reached through an inherited construction.
     /// </summary>
     public LookupResult? Member { get; } = member;
 

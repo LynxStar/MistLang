@@ -212,12 +212,15 @@ internal static class OperatorSelection
 
     private static bool Applies(ClosedOperator candidate, IReadOnlyList<IMistType> operands, IReadOnlyList<Int128?>? constants)
     {
+        var requiresImplicitConversion = candidate.Declaration.UsesConstrainedDispatch
+            || candidate.Declaration.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual;
+
         for(var i = 0; i < operands.Count; i++)
         {
             var parameter = candidate.ParameterTypes[i];
             var constant = constants is not null && i < constants.Count ? constants[i] : null;
 
-            var accepts = candidate.Declaration.UsesConstrainedDispatch
+            var accepts = requiresImplicitConversion
                 ? ConversionClassifier.IsImplicit(operands[i], parameter, interner: null)
                 : OperatorAdmissibility.Accepts(parameter, operands[i]);
 

@@ -88,6 +88,47 @@ public sealed class EqualityRefusalDecisionTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void DeclaredEqualityChecksSubstitutedGenericParameter(
+        bool inequality, bool constrainedReceiver, bool canConvert)
+    {
+        var scope = new Scope(null);
+        var token = HandBuiltModel.Class("Token");
+        var item = new TypeParameter("TItem", 0, token.Scope, token);
+        token.TypeParametersList.Add(item);
+        var target = new TypeParameter("T", 0, scope, null);
+        var receiver = new ConstructedType(token, [target]);
+        var constrained = new TypeParameter("X", 1, scope, null);
+        constrained.ConstraintsList.Add(new TypeConstraint(receiver));
+        var operand = new TypeParameter("A", 2, scope, null);
+        if(canConvert)
+        {
+            operand.ConstraintsList.Add(new TypeConstraint(target));
+        }
+
+        var boolean = Primitive("Boolean");
+        var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
+        var declaration = inequality ? OperatorKind.NotEqual : OperatorKind.EqualEqual;
+        token.OperatorsList.Add(new Operator(declaration, boolean,
+            [new Parameter("left", new ConstructedType(token, [item])), new Parameter("right", item)],
+            new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = token,
+        });
+        IMistType left = constrainedReceiver ? constrained : receiver;
+
+        Assert.Same(canConvert ? null : ProgramAnalysisDiagnostics.OperatorNotApplicable,
+            OperatorDecision.Binary(kind, left, operand, _ => boolean));
+    }
+
+    [Theory]
     [InlineData(false, false, true, true, true)]
     [InlineData(true, false, true, true, true)]
     [InlineData(false, true, true, true, true)]

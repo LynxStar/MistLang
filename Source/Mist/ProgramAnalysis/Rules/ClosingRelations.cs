@@ -14,7 +14,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Requirements 5.2 to 5.6), so a body may rely on it as the facts of its declared refinement
 /// (flow-sensitive-refinement-inference Requirement 1.1). A closing is judged where all it names can be read:
 /// a bound naming a capture at the step the flow declares the last of them, whatever order the slots are written in,
-/// any other bound with no facts but the forwarded parameters' own. <c>judges</c> sees the slot's own argument first,
+/// any other bound with the enclosing declarations' refinements and the facts at the written closing.
+/// <c>judges</c> sees the slot's own argument first,
 /// then each slot the bound names.
 /// A sibling closed with <c>unknown</c> or a refinement is some object's own value, which its creation proved.
 /// A sibling is any slot the bound names: the method's own, or its owner's -- the receiver's type, an enclosing
@@ -37,6 +38,16 @@ internal static class ClosingRelations
     {
         var site = new Dictionary<TypeParameter, IMistType>(substitution.Bindings, ReferenceEqualityComparer.Instance);
 
+        foreach(var parameter in EnclosingParameters(boundIn))
+        {
+            _ = site.TryAdd(parameter, parameter);
+        }
+
+        return site;
+    }
+
+    public static IEnumerable<TypeParameter> EnclosingParameters(Scope? boundIn)
+    {
         for(var scope = boundIn; scope is not null; scope = scope.Parent)
         {
             var own = scope switch
@@ -49,11 +60,9 @@ internal static class ClosingRelations
 
             foreach(var parameter in own)
             {
-                _ = site.TryAdd(parameter, parameter);
+                yield return parameter;
             }
         }
-
-        return site;
     }
 
     public static Proof? Judge(

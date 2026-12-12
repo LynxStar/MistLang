@@ -43,7 +43,7 @@ internal sealed class ExpressionFailures
 
         if(expression is ErrorExpression { DeferredDiagnostic: { } pending } error)
         {
-            if(!error.Children.Any(Of))
+            if(!error.FallbackInputs.Any(Of))
             {
                 diagnostics.Replay(pending, error.Node);
             }

@@ -526,6 +526,6 @@ internal sealed record Discovered(
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded,
     IReadOnlyDictionary<Pattern, IMistType> Matched);
 
-internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
+internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path, bool WritesProperty = false);
 
 internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

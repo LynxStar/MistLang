@@ -176,7 +176,7 @@ internal static class SlotBaseEmitter
             Field field when name.StartsWith("ǀField_", StringComparison.Ordinal) =>
                 $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
             Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name} {{ get; }}",
-            Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
+            Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(forward.WritesProperty ? " set;" : "")} }}",
             Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name), .. MethodEmitter.ConstraintLines(method)])};",
             Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
             _ => "",
@@ -215,7 +215,7 @@ internal static class SlotBaseEmitter
             case Property property:
                 var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";
                 var getter = property.Getter is null ? "" : $" get => {held};";
-                var setter = property.Setter is null ? "" : $" set => {held} = {Cast(type, forward, property.Type)}value;";
+                var setter = forward.WritesProperty ? $" set => {held} = {Cast(type, forward, property.Type)}value;" : "";
                 return $"{Read(type, forward, property.Type)} {name} {{{getter}{setter} }}";
 
             case Method method:

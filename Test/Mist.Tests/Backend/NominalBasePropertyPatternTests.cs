@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -58,6 +60,54 @@ public sealed class NominalBasePropertyPatternTests
         using var bases = SlotBases.Enter(ModelWithTest(closing, members).Model);
 
         Assert.Collection(SlotBases.Forwards(root), forward => Assert.Same(id, forward.Member), forward => Assert.Same(count, forward.Member));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APatternReadsAnInheritedPropertyWithoutForwardingItsPrivateSetter()
+    {
+        var ancestor = HandBuiltModel.Class("Ancestor");
+        var derived = (ClassType)Generic(HandBuiltModel.Class("Derived<>"));
+        derived.BaseType = ancestor;
+        var property = new Property("Count", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = ancestor,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+            Setter = new PropertyAccessor { Accessibility = Accessibility.Private },
+        };
+        ancestor.PropertiesList.Add(property);
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), subject, [Read(property.Name, new PropertyResult(property, ancestor, []))]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, pattern).Model);
+        var lines = EmitForwarders(derived);
+
+        Assert.Contains("int ǀProp_Count { get; }", lines);
+        Assert.Contains("int Derivedǀ1ǀAny.ǀProp_Count { get => this.Count; }", lines);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APropertyReadByAPatternKeepsTheSetterNeededByAnAssignment()
+    {
+        var property = new Property("Count", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+            Setter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        root.PropertiesList.Add(property);
+        var subject = slots.Closed(root, UnknownType.Instance);
+        var result = new PropertyResult(property, root, []);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), subject, [Read(property.Name, result)]);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), property.Name, slots.Int, member: result);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(slots.Int, 1), slots.Int);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, pattern, new ExpressionStatement(assignment)).Model);
+        var lines = EmitForwarders(root);
+
+        Assert.Contains("int ǀProp_Count { get; set; }", lines);
+        Assert.Contains("int Rootǀ1ǀAny.ǀProp_Count { get => this.Count; set => this.Count = value; }", lines);
     }
 
     [Theory]
@@ -300,7 +350,18 @@ public sealed class NominalBasePropertyPatternTests
         return new PropertySubpattern(HandBuiltModel.Node(), name, zero, slots.Int, member);
     }
 
-    private HandBuiltModel ModelWithTest(IMistType subject, Pattern pattern)
+    private static IEnumerable<string> EmitForwarders(MemberType type)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var answered = false;
+        SlotBaseEmitter.EmitDeclaration(type, "public", writer, diagnostics);
+        SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref answered);
+        Assert.False(diagnostics.HasErrors);
+        return writer.ToString().Split('\n').Select(line => line.Trim());
+    }
+
+    private HandBuiltModel ModelWithTest(IMistType subject, Pattern pattern, params Statement[] then)
     {
         var built = new HandBuiltModel();
         var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), pattern, slots.Refinements.Bool);
@@ -310,7 +371,7 @@ public sealed class NominalBasePropertyPatternTests
             HasTopLevelStatements = true,
             TopLevelMethod = new Method("Run", built.Type("Void"), [], DeclarationFragments.Public)
             {
-                Body = HandBuiltModel.Block(new ExpressionStatement(expression)),
+                Body = HandBuiltModel.Block([new ExpressionStatement(expression), .. then]),
             },
         });
         return built;

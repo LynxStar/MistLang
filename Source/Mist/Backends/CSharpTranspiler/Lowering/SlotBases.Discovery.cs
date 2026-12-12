@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -18,6 +19,7 @@ internal sealed partial class SlotBases
         var reaches = new List<(Reach Reach, IMistType? Type)>();
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
+        var writtenProperties = new HashSet<(MemberType Definition, Property Property)>();
         var sites = new List<(Pattern Pattern, IMistType Held)>();
 
         foreach(var root in SourceBodies.Of(model))
@@ -27,6 +29,16 @@ internal sealed partial class SlotBases
                 if(BaseMembers.Of(node) is { } reach)
                 {
                     reaches.Add((reach, (node as Expression)?.Type));
+                }
+
+                foreach(var target in node switch
+                {
+                    AssignmentExpression assignment => [assignment.Target],
+                    CompoundAssignmentExpression compound => [compound.Target],
+                    _ => Exchanges.Written(node),
+                })
+                {
+                    RecordPropertyWrites(target, writtenProperties);
                 }
 
                 if(node is PropertyPattern property)
@@ -115,7 +127,8 @@ internal sealed partial class SlotBases
 
             if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
             {
-                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path)];
+                var writesProperty = reach.Member is Property property && writtenProperties.Contains((definition, property));
+                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path, writesProperty)];
             }
         }
 
@@ -130,6 +143,24 @@ internal sealed partial class SlotBases
             [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
             forwarded,
             matched);
+    }
+
+    private static void RecordPropertyWrites(Expression target, HashSet<(MemberType Definition, Property Property)> written)
+    {
+        switch(target)
+        {
+            case MemberAccessExpression when BaseMembers.Of(target) is
+            { Member: Property { Setter: not null } property, Closing.Definition: MemberType definition } reach && BaseMembers.Owner(reach) is null:
+                _ = written.Add((definition, property));
+                break;
+            case TupleLiteralExpression tuple:
+                foreach(var element in tuple.Elements)
+                {
+                    RecordPropertyWrites(element, written);
+                }
+
+                break;
+        }
     }
 
     private static bool FollowMemberTypes(List<(Reach Reach, IMistType? Type)> reaches, HashSet<MemberType> asked)

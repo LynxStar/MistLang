@@ -16,7 +16,11 @@ internal sealed class ErrorExpression(
 
     public Diagnostic? DeferredDiagnostic { get; } = deferredDiagnostic;
 
-    public bool IsReported => DeferredDiagnostic is null;
+    public ClosingAmbiguity? ClosingAmbiguity { get; init; }
+
+    public bool IsReported => DeferredDiagnostic is null && ClosingAmbiguity is null;
 
     public override IMistType Type { get; } = ErrorType.Instance;
 }
+
+internal readonly record struct ClosingAmbiguity(string Name, IMistType? Receiver, IReadOnlyList<IMistType> Closings);

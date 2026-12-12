@@ -39,7 +39,7 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        var signature = RelayVisibility(SignatureTypes(method.Target))
+                        var signature = RelayVisibility(MethodEmitter.SignatureTypes(method.Target))
                             + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
                         var constraints = MethodEmitter.ConstraintLines(method.Target);
                         if(constraints.Count != 0)
@@ -140,14 +140,6 @@ internal static class InheritedDefaultBridges
     {
         var identity = Convert.ToHexStringLower(Encoding.UTF8.GetBytes(owner.FullyQualifiedName));
         return $"__conformance_{identity}_{conformance}_{mapping}";
-    }
-
-    private static IEnumerable<IMistType> SignatureTypes(Method method)
-    {
-        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
-        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
-            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
-            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
     }
 
     private static string RelayVisibility(IEnumerable<IMistType> signature)

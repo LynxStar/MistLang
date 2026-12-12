@@ -489,6 +489,12 @@ internal static class TypeEmitter
         }
 
         var accessibility = explicitClosing is null ? "public " : "";
+        if(generatedName is not null)
+        {
+            var access = MethodEmitter.ClosedSignatureAccessibility(method);
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
+        }
+
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
             (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
         var name = interfaceName is null ? generatedName : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -93,6 +94,22 @@ public sealed class QualifiedDefaultRestatementTests
         using var closing = QualifiedCall.Restating(structure, restated.Method, restated.Path);
         Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot));
         Assert.Null(QualifiedCall.Through(structure, shape.Slot));
+    }
+
+    [Fact]
+    public void AGeneratedStructDefaultHonorsItsClosedSignatureAccessibility()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var payload = shape.Fragment.Class("Payload", access: Accessibility.Internal);
+        var closing = new ConstructedType(shape.Contract, [payload]);
+        using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+        var writer = new CSharpWriter();
+        var type = TypeNameEmitter.Emit(payload);
+
+        TypeEmitter.EmitRestatedDefault(shape.Slot, writer, new DiagnosticBag(), generatedName: "__default");
+
+        Assert.StartsWith($"internal {type} __default({type} value)", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -1576,9 +1576,11 @@ internal static partial class BodyEmitter
 
             case FunctionReferenceExpression functionRef:
                 if(functionRef.Receiver is { } functionTarget
-                    && NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method) is { } nativeTarget)
+                    && !functionRef.Method.Modifiers.IsStatic
+                    && (HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
+                        ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
-                    writer.Append($"(({TypeNameEmitter.Emit(nativeTarget)})");
+                    writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
                     EmitSubExpression(functionTarget, PrefixPrecedence, writer, diagnostics);
                     writer.Append(").");
                 }
@@ -1588,9 +1590,12 @@ internal static partial class BodyEmitter
                     writer.Append(".");
                 }
                 else if(EnclosingType is { } functionOwner
-                    && (NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method) ?? QualifiedCall.Through(functionOwner, functionRef.Method)) is { } nativeOwner)
+                    && !functionRef.Method.Modifiers.IsStatic
+                    && (HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
+                        ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method)
+                        ?? QualifiedCall.Through(functionOwner, functionRef.Method)) is { } functionBase)
                 {
-                    writer.Append($"(({TypeNameEmitter.Emit(nativeOwner)}){ReceiverSpelling.This}).");
+                    writer.Append($"(({TypeNameEmitter.Emit(functionBase)}){ReceiverSpelling.This}).");
                 }
                 else
                 {

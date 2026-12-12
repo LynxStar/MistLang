@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,6 +11,22 @@ namespace Mist.ProgramAnalysis;
 
 internal static class ConformanceAnswers
 {
+    public static bool FillsSlot(IMistType receiver, Method member, IReadOnlyList<ConformanceAnalyzer.Filler>? fillers = null)
+    {
+        member = member.SourceDeclaration ?? member;
+        if(member is not { Modifiers: { Accessibility: Accessibility.Public, IsStatic: false }, ImplementedClosing: null, DeclaringType: ConcreteType })
+        {
+            return false;
+        }
+
+        fillers ??= ConformanceAnalyzer.Fillers(receiver).ToList();
+
+        return QualifiedAnswers.Reached(receiver).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
+            slot.Name == member.Name && !slot.Modifiers.IsStatic
+            && QualifiedAnswers.Method(receiver, reached.Closing, slot, reached.Substitution, interner: null) is null
+            && ReferenceEquals(member, Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null)?.Member)));
+    }
+
     public static MethodAnswer? Method(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
         ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)

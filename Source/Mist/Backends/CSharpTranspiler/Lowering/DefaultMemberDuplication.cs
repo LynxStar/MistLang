@@ -96,7 +96,7 @@ internal static class DefaultMemberDuplication
                 if(!Claims(declared, method.Name, written.Count)
                     && !Claims(restated.Where(entry => !entry.Explicit).Select(entry => entry.Method), method.Name, method.ParametersList.Count)
                     && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
-                        && FillsSlot(type, filler.Method!, fillers)))
+                        && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
                 }
@@ -104,14 +104,6 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
-    }
-
-    private static bool FillsSlot(ConcreteType type, Method inherited, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
-    {
-        return QualifiedAnswers.Reached(type).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
-            slot.Name == inherited.Name && !slot.Modifiers.IsStatic && ReferenceEquals(inherited,
-                ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance,
-                    interner: null, receiver: type, closing: reached.Closing)?.Member)));
     }
 
     private static bool Claims(IEnumerable<Method> methods, string name, int parameterCount)

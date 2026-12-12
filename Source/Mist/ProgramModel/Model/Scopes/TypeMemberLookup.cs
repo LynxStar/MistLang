@@ -12,11 +12,16 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// </summary>
 internal static class TypeMemberLookup
 {
-    public static LookupResult Find(MistType type, LookupRequest request)
+    public static LookupResult Find(IMistType receiver, LookupRequest request)
     {
+        if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
+        {
+            return new NotFoundResult();
+        }
+
         var candidates = new CandidateSet();
         Gather(type, request, candidates);
-        return candidates.Resolve();
+        return candidates.Resolve(receiver);
     }
 
     /// <summary>

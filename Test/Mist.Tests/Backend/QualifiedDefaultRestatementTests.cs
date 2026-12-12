@@ -117,6 +117,29 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIntermediateRestatementDoesNotHideTheSelectedFiller(bool constrained)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var parent = shape.Fragment.Class("Parent");
+        var parameter = DeclarationFragments.Parameter(parent, parent.Scope, "U");
+        var filler = DeclarationFragments.Method(parent, "Pick", parameter);
+        var closedParent = new ConstructedType(parent, [shape.Integer]);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = closedParent;
+        middle.BaseAbstractTypes.Add(shape.OfText);
+        shape.Concrete.BaseType = middle;
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var constrainedType = new TypeParameter("TValue", 0, shape.Concrete.Scope, shape.Concrete);
+        constrainedType.ConstraintsList.Add(new TypeConstraint(shape.Concrete));
+
+        Assert.Null(HiddenBaseCall.ReceiverType(middle, filler));
+        Assert.Equal(TypeNameEmitter.Emit(closedParent),
+            TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(constrained ? constrainedType : shape.Concrete, filler)!));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AnInheritedMemberSuppressesTheDefaultOnlyWhenItsClosedSignatureMatches(bool matches)

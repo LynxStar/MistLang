@@ -96,7 +96,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void ABaseOrRefinedArmCanMatchDerivedEntries(bool includesDisjoint, bool testsRefinement)
+    public void ABaseArmCoversDerivedEntriesWhileARefinementLeavesWiderCases(bool includesDisjoint, bool testsRefinement)
     {
         var parent = HandBuiltModel.Class("Parent");
         var child = HandBuiltModel.Class("Child", parent);
@@ -109,7 +109,60 @@ public sealed class ExhaustivenessRefusalTests
         var arm = new SwitchArm(node, new TypeTestPattern(node, tested, null, tested, testsRefinement ? proven.Predicate : null), null, result);
         var expression = new SwitchExpression(node, HandBuiltModel.Literal(union), [arm], result.Type);
 
-        Assert.Equal(includesDisjoint ? ["Other"] : Array.Empty<string>(), ExhaustivenessAnalyzer.Missing(expression));
+        var expected = new List<string>();
+        if(testsRefinement)
+        {
+            expected.AddRange(["Parent", "Child"]);
+        }
+
+        if(includesDisjoint)
+        {
+            expected.Add("Other");
+        }
+
+        Assert.Equal(expected, ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbstractArmCoversOnlyConstituentsThatConform(bool extendsTested)
+    {
+        var first = new AbstractType("IA", "Probe", null, null, null);
+        var second = new AbstractType("IB", "Probe", null, null, null);
+        if(extendsTested)
+        {
+            second.BaseAbstractTypes.Add(first);
+        }
+
+        var union = new UnionType([first, second]);
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(new HandBuiltModel().Type("Boolean"), true);
+        var arm = new SwitchArm(node, new TypeTestPattern(node, first, null, first), null, result);
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(union), [arm], result.Type);
+
+        Assert.Equal(extendsTested ? [] : ["IB"], ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnsizedArmCoversSizedArraysWhileASizedArmOnlyCoversItsLength(bool testsSized)
+    {
+        var model = new HandBuiltModel();
+        var array = model.Type("Array<,>");
+        var integer = model.Type("Int32");
+        var unsized = new ConstructedType(array, [integer, new UnknownValueType(integer)]);
+        var sized = new ConstructedType(array, [integer, new LiftedType(integer, 3)]);
+        var tested = testsSized ? sized : unsized;
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(integer, 0L);
+        var arm = new SwitchArm(node, new TypeTestPattern(node, tested, null, tested), null, result);
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(new UnionType([unsized, sized])), [arm], result.Type);
+
+        Assert.Equal(testsSized ? ["int[]"] : Array.Empty<string>(), ExhaustivenessAnalyzer.Missing(expression));
     }
 
     [Fact]

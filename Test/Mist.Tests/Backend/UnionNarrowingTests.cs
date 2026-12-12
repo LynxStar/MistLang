@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Backend.SizedSequenceTypes;
 
 namespace Mist.Tests.Backend;
 
@@ -42,6 +43,17 @@ public sealed class UnionNarrowingTests
         var union = new UnionType([first, second]);
 
         Assert.Equal("_value is First matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, first, 1));
+    }
+
+    [Fact]
+    public void SharedArraySpellingsTestTheHeldArrayAndAnyRequiredLength()
+    {
+        var unsized = ArrayOf(IntegerType, null);
+        var sized = ArrayOf(IntegerType, 3);
+        var union = new UnionType([unsized, sized]);
+
+        Assert.Equal("_value is int[] matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, unsized, 1));
+        Assert.Equal("_value is int[] { Length: 3 } matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, sized, 2));
     }
 
     [Theory]

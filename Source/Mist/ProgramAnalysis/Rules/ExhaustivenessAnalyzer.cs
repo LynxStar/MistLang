@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -12,8 +13,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
 /// on unbounded inputs only guarded or constant arms prove a gap, since finitely many constants cannot cover it.
-/// A union constituent is missing only if no arm, even a guarded one, could match any of its values;
-/// partial coverage is not reported.
+/// For unions, the constituent check considers an arm's pattern independently of its guard.
+/// Type tests must cover the constituent's type. For other patterns, a possible match leaves the verdict open.
 /// </summary>
 internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 {
@@ -61,11 +62,17 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         return scrutinee switch
         {
             UnionType union
-                => [.. union.Constituents
-                    .Where(constituent => !Flatten(arms.Select(arm => arm.Pattern)).Any(pattern => MightMatch(pattern, constituent, interner)))
-                    .Select(TypeDisplay.Mist)],
+                => MissingUnion(union, arms, interner),
             _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyConstants(arms) ? ["_"] : null),
         };
+    }
+
+    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<SwitchArm> arms, TypeInterner? interner)
+    {
+        var patterns = Flatten(arms.Select(arm => arm.Pattern)).ToList();
+        return [.. union.Constituents
+            .Where(constituent => !patterns.Any(pattern => CoversOrMayMatch(pattern, constituent, interner)))
+            .Select(TypeDisplay.Mist)];
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)
@@ -75,15 +82,33 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
                 && ConversionRelation.IsIdentity(test.NarrowedType, scrutinee));
     }
 
-    private static bool MightMatch(Pattern pattern, IMistType constituent, TypeInterner? interner)
+    private static bool CoversOrMayMatch(Pattern pattern, IMistType constituent, TypeInterner? interner)
     {
         return pattern switch
         {
-            TypeTestPattern test => PatternAnalyzer.HeldValueMightMatch(constituent, test.NarrowedType),
+            TypeTestPattern test => CoversType(constituent, test.NarrowedType),
             TuplePattern { Constituent: { } selected } => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent),
             ComparisonPattern comparison => !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner),
             _ => true,
         };
+    }
+
+    private static bool CoversType(IMistType constituent, IMistType tested)
+    {
+        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested))
+        {
+            return true;
+        }
+
+        if(!PatternAnalyzer.IsAlways(Requirement.Unrefined(constituent), Requirement.Unrefined(tested)))
+        {
+            return false;
+        }
+
+        return Requirement.Refined(tested) is null
+            || (Requirement.OfType(tested) is { Bounds.Length: 0 } target
+                && Requirement.OfType(constituent) is { Bounds.Length: 0 } source
+                && source.Values.IsSubsetOf(target.Values));
     }
 
     private static bool OnlyConstants(IReadOnlyList<SwitchArm> arms)

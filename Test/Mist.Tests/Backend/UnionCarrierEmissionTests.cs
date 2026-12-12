@@ -45,7 +45,7 @@ public sealed class UnionCarrierEmissionTests
         Assert.DoesNotContain($"implicit operator {Sized}_String(int[] value)", emitted);
         Assert.Contains("public bool IsInt32Array3 => _tag == 1;", emitted);
         Assert.Contains("public bool IsInt32Array5 => _tag == 2;", emitted);
-        Assert.Contains("public int[] AsInt32Array5OrNull => _tag == 2 ? (int[])_value : null;", emitted);
+        Assert.Contains("public int[] AsInt32Array5OrNull => _value is int[] { Length: 5 } matched ? matched : null;", emitted);
         Assert.Contains("public string AsStringOrNull => _value is string matched ? matched : null;", emitted);
     }
 

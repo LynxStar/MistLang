@@ -134,7 +134,7 @@ internal static class UnionCarrierEmitter
                 using(writer.Block())
                 {
                     var unavailable = TestsPayload(union, constituent)
-                        ? $"_value is not {TypeNameEmitter.EmitAsPatternType(constituent)}"
+                        ? $"_value is not {ErasedShape.Tested(constituent)}"
                         : $"_tag != {tag}";
                     writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
@@ -151,16 +151,26 @@ internal static class UnionCarrierEmitter
     internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
     {
         return TestsPayload(union, constituent)
-            ? $"_value is {TypeNameEmitter.EmitAsPatternType(constituent)} matched ? matched : null"
+            ? $"_value is {ErasedShape.Tested(constituent)} matched ? matched : null"
             : $"_tag == {tag} ? ({TypeNameEmitter.Emit(constituent)})_value : null";
     }
 
     private static bool TestsPayload(UnionType union, IMistType constituent)
     {
-        return Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is not IFunctionType { IsPure: true }
-            && !UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true)
-            && ErasedShape.Members(constituent).Count == 0
-            && ErasedShape.UnstatedElements(constituent) is null;
+        if(Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is IFunctionType { IsPure: true }
+            || ErasedShape.UnstatedElements(constituent) is not null)
+        {
+            return false;
+        }
+
+        if(!UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true))
+        {
+            return true;
+        }
+
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spelling = TypeNameEmitter.Emit(constituent);
+        return union.Constituents.Any(other => ErasedShape.Members(other).Count > 0 && TypeNameEmitter.Emit(other) == spelling);
     }
 
     /// <summary>

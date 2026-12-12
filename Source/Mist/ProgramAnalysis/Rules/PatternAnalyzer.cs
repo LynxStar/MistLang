@@ -315,8 +315,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             TypeTestPattern { Refinement: null } wide when later is TypeTestPattern narrow && ReferenceEquals(narrow.Constituent, wide.Constituent)
                 => IsAlways(
                     ConversionClassifier.Normalized(narrow.NarrowedType, interner),
-                    ConversionClassifier.Normalized(wide.NarrowedType, interner),
-                    new HashSet<string>(StringComparer.Ordinal)),
+                    ConversionClassifier.Normalized(wide.NarrowedType, interner)),
             ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } }
                 when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } }
                 => SameConstant(first, second),
@@ -329,6 +328,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// passes, which asks what the value IS: a numeric widening, an implicit operator and a clone's copy each
     /// make a second value, so they count for <see cref="ConversionClassifier"/> and not here.
     /// </summary>
+    internal static bool IsAlways(IMistType narrow, IMistType wide)
+    {
+        return IsAlways(narrow, wide, new HashSet<string>(StringComparer.Ordinal));
+    }
+
     private static bool IsAlways(IMistType narrow, IMistType wide, HashSet<string> visited)
     {
         narrow = ConversionRelation.Unrefined(narrow);

@@ -18,6 +18,11 @@ internal static class UnionTypeKey
             return Of(nested, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors);
         }
 
+        string signature(IMistType nested)
+        {
+            return Of(nested, keepsRoutedSlots: true, keepsPurity, keepsRefinements);
+        }
+
         return type switch
         {
             TypeAlias { AliasedType: { } aliased } => part(aliased),
@@ -25,11 +30,11 @@ internal static class UnionTypeKey
             RefinedType refined => part(refined.BaseType),
             ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors),
             ITupleType tuple => $"({string.Join(",", tuple.ElementTypes.Select(part))})",
-            IFunctionType function => $"{(keepsPurity && function.IsPure ? "pure " : "")}func<{string.Join(",", function.ParameterTypes.Append(function.ReturnType).Select(part))}>",
+            IFunctionType function => $"{(keepsPurity && function.IsPure ? "pure " : "")}func<{string.Join(",", function.ParameterTypes.Append(function.ReturnType).Select(signature))}>",
             UnionType union => $"union({string.Join(",", union.Constituents.Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)))})",
             LiftedType { Value: TypePackValue pack } => $"pack({string.Join(",", pack.Elements.Select(part))})",
             LiftedType lifted => $"value({part(lifted.Type)},{DependentCarrierNames.Carrier(lifted.Value) ?? lifted.Name})",
-            RefinementArgument refinement => $"slot({part(refinement.Refinement)})",
+            RefinementArgument refinement => $"slot({Of(refinement.Refinement, keepsRoutedSlots, keepsPurity, keepsRefinements: true, erasesAnchors)})",
             UnknownValueType unknown => $"unknown({part(unknown.Domain)})",
             CapturedValue captured => $"capture({part(captured.Domain)},{captured.Name})",
             DeclaredType declared => Declaration(declared),

@@ -28,8 +28,12 @@ internal static partial class BodyEmitter
         AsExpression asExpression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var owned = asExpression.Captures.Where(Evaluates).ToList();
+        var reencodes = asExpression.Constituent is not null
+            && Unaliased(TypeNameEmitter.Closed(asExpression.TargetType)) is ITupleType or FunctionType
+            && TypeNameEmitter.ErasesDifferently(asExpression.TargetType);
+        var checkedAtRuntime = reencodes || CheckedAtRuntime(asExpression);
 
-        if(owned.Count > 0 && sequenced?.Contains(asExpression) != true && !CheckedAtRuntime(asExpression))
+        if(owned.Count > 0 && sequenced?.Contains(asExpression) != true && !checkedAtRuntime)
         {
             writer.Append(Evaluating(owned, asExpression, asExpression.Operand, () => Render(asExpression, diagnostics), diagnostics));
             return;
@@ -79,7 +83,6 @@ internal static partial class BodyEmitter
         }
 
         var accessor = Accessor(asExpression);
-        var checkedAtRuntime = CheckedAtRuntime(asExpression);
 
         if(checkedAtRuntime)
         {
@@ -103,10 +106,8 @@ internal static partial class BodyEmitter
         }
 
         using var subjectType = Subject(asExpression.Operand.Type);
-        var erasedTuple = accessor is not null && Unaliased(TypeNameEmitter.Closed(asExpression.TargetType)) is ITupleType
-            && TypeNameEmitter.ErasesDifferently(asExpression.TargetType);
         string tested;
-        using(erasedTuple ? TypeNameEmitter.Erasing() : null)
+        using(reencodes ? TypeNameEmitter.Erasing() : null)
         {
             tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
         }
@@ -126,7 +127,7 @@ internal static partial class BodyEmitter
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
         var narrowed = subject is null ? "" : $" && {subject}{accessor}";
 
-        if(!TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
+        if(!reencodes && !TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
             && ErasedShape.Members(asExpression.TargetType).Count == 0
             && compared.Count == 0)
         {
@@ -137,7 +138,7 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
-        if(erasedTuple)
+        if(reencodes)
         {
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
         }

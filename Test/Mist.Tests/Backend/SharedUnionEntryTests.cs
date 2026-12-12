@@ -266,6 +266,117 @@ public sealed class SharedUnionEntryTests
         Assert.Contains($"public override string ToString() => \"{displayName}\";", Carrier(impureName, impure, carriers), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WideningCanForgetPurityWithoutAddingAConstituent(bool nested)
+    {
+        var pure = new FunctionType([], slots.Int, isPure: true);
+        var impure = new FunctionType([], slots.Int);
+        var text = slots.Refinements.String;
+        var source = new UnionType([nested ? new TupleType([pure, slots.Int]) : pure, text]);
+        var target = new UnionType([nested ? new TupleType([impure, slots.Int]) : impure, text]);
+        using var names = UnionCarrierNames.Disambiguating([source, target]);
+        var sourceName = UnionCarrierNames.CarrierName(source);
+        var targetName = UnionCarrierNames.CarrierName(target);
+        var entry = UnionCarrierNames.ConstituentName(source.Constituents[0], source);
+        var carriers = new Dictionary<string, UnionType> { [sourceName] = source, [targetName] = target };
+
+        var widened = Carrier(targetName, target, carriers);
+
+        Assert.Contains($"implicit operator {targetName}({sourceName} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"value.Is{entry} ? new {targetName}(1, value.As{entry}) : new {targetName}(2, value.AsString)", widened, StringComparison.Ordinal);
+        Assert.DoesNotContain($"implicit operator {sourceName}({targetName} value)", Carrier(sourceName, source, carriers), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ErasedDelegateSignaturesEnterAndNarrowThroughTheirOwnTags(bool nested)
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var returnsFive = new FunctionType([], five);
+        var returnsSeven = new FunctionType([], seven);
+        var functions = nested
+            ? new UnionType([new TupleType([returnsFive, slots.Int]), new TupleType([returnsSeven, slots.Int])])
+            : new UnionType([returnsFive, returnsSeven]);
+        var name = UnionCarrierNames.CarrierName(functions);
+        var carrier = Carrier(name, functions, new Dictionary<string, UnionType> { [name] = functions });
+        var read = HandBuiltRefinements.Local(functions, "u");
+        var accessors = functions.Constituents.Select(member => UnionCarrierNames.NarrowingAccessor(member, functions)).ToArray();
+        Assert.NotEqual(accessors[0], accessors[1]);
+
+        for(var i = 0; i < functions.Constituents.Count; i++)
+        {
+            var member = functions.Constituents[i];
+            var factory = UnionCarrierNames.EntryFactory(member, functions);
+            var value = HandBuiltRefinements.Local(member, "f");
+            var node = HandBuiltModel.Node();
+            var test = new TypeTestPattern(node, member, new LocalVariable("matched", member), member);
+
+            Assert.Equal($"{name}.{factory}(f)", Emit(new CastExpression(node, value, functions, [], functions)));
+            Assert.Contains($"=> new {name}({i + 1}, value);", carrier, StringComparison.Ordinal);
+            Assert.Contains($"{accessors[i]} => _tag == {i + 1} ?", carrier, StringComparison.Ordinal);
+            Assert.StartsWith($"u.{accessors[i]} is ", Emit(new IsPatternExpression(node, read, test, slots.Refinements.Bool)), StringComparison.Ordinal);
+        }
+
+        var first = functions.Constituents[0];
+        var bare = new TypeTestPattern(HandBuiltModel.Node(), first, null, first);
+        var negated = new NegatedPattern(HandBuiltModel.Node(), functions, bare);
+        var negation = Emit(new IsPatternExpression(HandBuiltModel.Node(), read, negated, slots.Refinements.Bool));
+
+        Assert.Contains("&& !(", negation, StringComparison.Ordinal);
+        Assert.Contains($".{accessors[0]} is ", negation, StringComparison.Ordinal);
+        Assert.DoesNotContain(accessors[1], negation, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NarrowingAsReencodesTheDelegateFromItsStorageAnchor()
+    {
+        var cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        using var routes = SlotRoutes.Enter(cell.TypeParametersList);
+        var fiveResult = new FunctionType([], slots.Closed(cell, slots.Literal(5)));
+        var sevenResult = new FunctionType([], slots.Closed(cell, slots.Literal(7)));
+        var functions = new UnionType([fiveResult, sevenResult]);
+        var optional = new UnionType([fiveResult, slots.Refinements.Built.Type("Void")]);
+        var value = HandBuiltRefinements.Local(functions, "u");
+        var conversion = new AsExpression(HandBuiltModel.Node(7), value, fiveResult, AsConversionKind.UnionExtraction, fiveResult, optional);
+        var accessor = UnionCarrierNames.NarrowingAccessor(fiveResult, functions);
+
+        var emitted = Emit(conversion);
+
+        Assert.StartsWith($"(u.{accessor} is System.Func<Probe.Cell<Anchor_Integral_Min_Max>> __as7 ?", emitted, StringComparison.Ordinal);
+        Assert.Contains($".{SlotAnchors.Reencode}<Const_5>()", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(": default(System.Func<Probe.Cell<Const_5>>?))", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WideningKeepsTheSourceDelegateSignatureWithARefinementSlot()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var small = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 0L, 9L, "Small"), null);
+        var large = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 10L, 19L, "Large"), null);
+        var returnsSmall = new FunctionType([], slots.Closed(ring, small));
+        var returnsLarge = new FunctionType([], slots.Closed(ring, large));
+        var text = slots.Refinements.String;
+        var first = new UnionType([returnsSmall, text]);
+        var second = new UnionType([returnsLarge, text]);
+        var target = new UnionType([returnsSmall, returnsLarge, text]);
+        using var names = UnionCarrierNames.Disambiguating([first, second, target]);
+        var firstName = UnionCarrierNames.CarrierName(first);
+        var secondName = UnionCarrierNames.CarrierName(second);
+        var targetName = UnionCarrierNames.CarrierName(target);
+        var carriers = new Dictionary<string, UnionType> { [firstName] = first, [secondName] = second, [targetName] = target };
+
+        var widened = Carrier(targetName, target, carriers);
+
+        Assert.NotEqual(firstName, secondName);
+        Assert.Contains($"implicit operator {targetName}({firstName} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"new {targetName}(1, value.AsFunc_1_Ring_1_Int32)", widened, StringComparison.Ordinal);
+        Assert.Contains($"implicit operator {targetName}({secondName} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"new {targetName}(2, value.AsFunc_1_Ring_1_Int32)", widened, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void IsNotNegatesThePureAdmissionTag()
     {

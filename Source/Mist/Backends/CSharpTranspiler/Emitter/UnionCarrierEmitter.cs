@@ -127,10 +127,6 @@ internal static class UnionCarrierEmitter
         var source = UnionStorage.Members(narrow);
         var sharesEntry = source.Count < narrow.Constituents.Count || destination.Count < wide.Constituents.Count;
         var grows = narrow.Constituents.Count < wide.Constituents.Count;
-        if(!sharesEntry && !grows)
-        {
-            return null;
-        }
 
         var arms = new List<string>(source.Count);
         foreach(var entry in source)
@@ -188,12 +184,13 @@ internal static class UnionCarrierEmitter
         var key = UnionTypeKey.Of(source, keepsRoutedSlots: true);
         var exact = destination.FirstOrDefault(entry =>
             entry.Constituents.Any(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key));
-        if(exact is not null || !sharesEntry)
+        if(exact is not null)
         {
-            return (exact, exact is not null);
+            return (exact, true);
         }
 
-        var covered = destination.Where(entry => entry.Constituents.Any(target => Covers(source, target))).ToList();
+        var covered = destination.Where(entry => entry.Constituents.Any(target =>
+            sharesEntry ? Covers(source, target) : UnionStorage.CanForgetPurity(source, target))).ToList();
         if(covered is [var unique])
         {
             return (unique, false);
@@ -201,7 +198,7 @@ internal static class UnionCarrierEmitter
 
         // A source carrier can serve several Mist unions that agree on layout, so its representative may name a different closing.
         var storage = UnionTypeKey.Of(source);
-        var shared = grows ? destination.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage) : null;
+        var shared = sharesEntry && grows ? destination.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage) : null;
         return (shared, false);
     }
 

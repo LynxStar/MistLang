@@ -144,6 +144,13 @@ internal static class UnionEntry
         return UnionStorage.Members(union).Count(entry => TypeNameEmitter.EmitErased(entry.Member) == spelled) > 1;
     }
 
+    public static bool HasCoincidentEntries(UnionType union)
+    {
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spellings = new HashSet<string>(StringComparer.Ordinal);
+        return UnionStorage.Members(union).Any(entry => !spellings.Add(TypeNameEmitter.EmitErased(entry.Member)));
+    }
+
     public static IMistType? Entered(IMistType from, UnionType union)
     {
         var normalized = ConversionClassifier.Normalized(from, interner: null);

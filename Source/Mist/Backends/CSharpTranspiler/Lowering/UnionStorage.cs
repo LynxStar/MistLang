@@ -29,12 +29,19 @@ internal static class UnionStorage
 
     public static IReadOnlyList<Entry> AdmittedPurityVariants(UnionType union, IMistType tested)
     {
-        var key = UnionTypeKey.Of(tested);
-        var shape = UnionTypeKey.Of(tested, keepsPurity: false);
+        return [.. Members(union).Where(entry => CanForgetPurity(entry.Member, tested))];
+    }
+
+    public static bool CanForgetPurity(IMistType source, IMistType target)
+    {
+        if(UnionTypeKey.Of(source) == UnionTypeKey.Of(target)
+            || UnionTypeKey.Of(source, keepsPurity: false) != UnionTypeKey.Of(target, keepsPurity: false)
+            || !ConversionClassifier.IsFree(source, target, interner: null))
+        {
+            return false;
+        }
+
         using var unannotated = TypeNameEmitter.Oblivious();
-        return [.. Members(union).Where(entry => UnionTypeKey.Of(entry.Member) != key
-            && UnionTypeKey.Of(entry.Member, keepsPurity: false) == shape
-            && ConversionClassifier.IsFree(entry.Member, tested, interner: null)
-            && TypeNameEmitter.EmitErased(entry.Member) == TypeNameEmitter.EmitErased(tested))];
+        return TypeNameEmitter.EmitErased(source) == TypeNameEmitter.EmitErased(target);
     }
 }

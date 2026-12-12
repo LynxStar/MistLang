@@ -182,6 +182,11 @@ internal static class DerivedCloneEmitter
 
     internal static string? Copy(string read, IMistType type, CloneDerivation clones, ref int counter)
     {
+        return Copy(read, type, clones.Judge, ref counter);
+    }
+
+    internal static string? Copy(string read, IMistType type, Func<IMistType, CloneVerdict> judge, ref int counter)
+    {
         type = TypeNameEmitter.Closed(type);
         type = type switch
         {
@@ -190,7 +195,7 @@ internal static class DerivedCloneEmitter
             _ => type,
         };
 
-        if(clones.Judge(type).Kind == CloneKind.Unchangeable)
+        if(judge(type).Kind == CloneKind.Unchangeable)
         {
             return null;
         }
@@ -205,7 +210,7 @@ internal static class DerivedCloneEmitter
                     var bound = $"__present{counter++}";
                     var spelled = TypeNameEmitter.Emit(union);
 
-                    return Copy(bound, inner, clones, ref counter) is { } copied
+                    return Copy(bound, inner, judge, ref counter) is { } copied
                         ? $"({read} is {{ }} {bound} ? ({spelled})({copied}) : default({spelled}))"
                         : null;
                 }
@@ -215,11 +220,12 @@ internal static class DerivedCloneEmitter
                     var carrier = TypeNameEmitter.Emit(union);
                     var arms = new List<string>();
 
-                    foreach(var constituent in union.Constituents)
+                    foreach(var entry in UnionStorage.Members(union))
                     {
+                        var constituent = entry.Member;
                         var name = UnionCarrierNames.ConstituentName(constituent, union);
 
-                        if(Copy($"{read}.As{name}", constituent, clones, ref counter) is { } copied)
+                        if(Copy($"{read}.As{name}", constituent, judge, ref counter) is { } copied)
                         {
                             var entered = UnionEntry.Factory(constituent, union) is { } factory ? $"{factory}({copied})" : $"({carrier})({copied})";
                             arms.Add($"{read}.Is{name} ? {entered} : ");
@@ -237,7 +243,7 @@ internal static class DerivedCloneEmitter
                     for(var i = 0; i < tuple.ElementTypes.Count; i++)
                     {
                         var element = $"{read}.Item{i + 1}";
-                        var copied = Copy(element, tuple.ElementTypes[i], clones, ref counter);
+                        var copied = Copy(element, tuple.ElementTypes[i], judge, ref counter);
                         any |= copied is not null;
                         elements.Add(copied ?? element);
                     }

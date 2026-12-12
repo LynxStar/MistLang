@@ -12,6 +12,7 @@ internal static class RuntimeFiles
     {
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, emittedFiles);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, emittedFiles);
+        Write(NullableLocations.Used, "__Nullable.g.cs", NullableLocations.EmitRuntime, outputDir, emittedFiles);
         Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, emittedFiles);
         Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, emittedFiles);
         Write(StaticHolders.Used(), "__Statics.g.cs", StaticHolders.Emit, outputDir, emittedFiles);

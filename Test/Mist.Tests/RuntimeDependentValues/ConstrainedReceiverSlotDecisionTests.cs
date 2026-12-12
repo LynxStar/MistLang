@@ -245,8 +245,8 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         }, receiver, held);
         var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(own) };
 
-        Assert.Null(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { ReceiverPath = [numeric] }));
-        Assert.NotNull(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { ReceiverPath = [text] }));
+        Assert.Null(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { Path = [numeric] }));
+        Assert.NotNull(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { Path = [text] }));
     }
 
     [Fact]

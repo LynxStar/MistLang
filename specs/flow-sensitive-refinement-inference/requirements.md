@@ -319,7 +319,7 @@ is in the bag, and the second follows from `i <= n - 1` and `n <= items.Length`.
    applies. This spec SHALL NOT read a callee's body for any fact. A relation
    between the result and the arguments reaches the caller only through a
    refinement the signature states, and no such refinement exists today; that is
-   the second stretch goal in Status and scope.
+   the stretch goal that remains in Status and scope.
 2. A callee's `where` clauses SHALL be proven at the call under Requirement 1,
    with each parameter name bound to the value passed for it. An argument that is
    an expression is a value with the facts Requirement 2 gives that expression,

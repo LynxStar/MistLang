@@ -19,9 +19,9 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
-        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
+        private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
-            Judge(graph, state, step);
+            Judge(graph, state, step, replacements);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
             {
@@ -35,9 +35,9 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void NeedClosing(FactState state, Expression value, IMistType target)
+        private void NeedClosing(FactState state, Expression value, IMistType target, SlotMeeting? meeting)
         {
-            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(null)) is { } unproven)
+            if(value.Type is not ErrorType && SlotIdentity.Judge(state, value, target, factReading, budget, Met(meeting)) is { } unproven)
             {
                 ReportClosing(unproven, value.Node, [value]);
             }
@@ -56,7 +56,7 @@ internal sealed partial class RefinementAnalyzer
             var taking = new SlotMeeting(reference.Captures, Receiver: reference.Receiver)
             {
                 Inner = SlotMeeting.Inside(reference.Captures, reference.TypeArguments),
-                ReceiverPath = reference.ReceiverPath,
+                Path = reference.ReceiverPath,
             };
             var pairs = target.ParameterTypes.Zip(reference.ClosedParameterTypes)
                 .Select((pair, i) => (Source: pair.First, Target: pair.Second, Meeting: taking with { Declared = SlotIdentity.Declared(reference.Method, i) }));

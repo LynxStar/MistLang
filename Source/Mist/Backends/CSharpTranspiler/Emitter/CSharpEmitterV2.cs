@@ -124,6 +124,7 @@ internal sealed partial class CSharpEmitterV2
         ContextLowering.Reset();
         LifetimeLowering.Reset();
         IndexerLocations.Reset();
+        NullableLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
         StaticHolders.Reset();
@@ -147,6 +148,7 @@ internal sealed partial class CSharpEmitterV2
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var anchors = SlotAnchors.Enter([]);
+        using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
@@ -330,17 +332,13 @@ internal sealed partial class CSharpEmitterV2
     /// </summary>
     private void EmitUnionCarriers(string outputDir, List<string> emittedFiles)
     {
-        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
         var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
 
         // A union over a type parameter is never a runtime type: only its closed substitutions are,
         // and each of those is interned and carried on its own.
-        foreach(var union in interner.UnionTypes)
+        foreach(var union in ClosedUnions())
         {
-            if(!OptionalUnion.IsOptional(union) && !IsOpen(union))
-            {
-                carriers[UnionCarrierNames.CarrierName(union)] = union;
-            }
+            carriers[UnionCarrierNames.CarrierName(union)] = union;
         }
 
         if(carriers.Count == 0)
@@ -367,6 +365,12 @@ internal sealed partial class CSharpEmitterV2
         emittedFiles.Add(path);
     }
 
+    private IEnumerable<UnionType> ClosedUnions()
+    {
+        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union));
+    }
+
     /// <summary>
     /// Every interned value of a declared kind gets a carrier, more than are reachable: a spare one
     /// is an unreferenced struct while a missing one fails the build of generated code, and the uses
@@ -381,7 +385,8 @@ internal sealed partial class CSharpEmitterV2
         {
             if(parameter is { IsDependent: true, IsPack: false, Domain: { } declared }
                 && DependentDomains.Primitive(declared) is { } primitive
-                && DependentDomains.KindOf(primitive) is { } kind)
+                && DependentDomains.KindOf(primitive) is { } kind
+                && DependentCarrierNames.Witness(kind) is not null)
             {
                 _ = kinds.Add(kind);
             }

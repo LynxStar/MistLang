@@ -38,6 +38,8 @@ internal static class Stampability
             ITupleType tuple => tuple.ElementTypes.Select(element => WhyNot(element, visiting)).FirstOrDefault(reason => reason is not null),
             ConstructedType constructed when RefinementClosings.Slot(constructed) is var (parameter, argument)
                 => $"its slot '{parameter.Name}' is the refinement '{argument.Name}', which names no single value",
+            ConstructedType { Definition: StructType } constructed when RefinementClosings.UnspecifiedSlot(constructed) is { } slot
+                => $"its slot '{slot.Name}' is unknown, which names no single value",
             ConstructedType { Definition: StructType definition } constructed => StructWhyNot(definition, constructed, visiting),
             ConstructedType { Definition: TypeAlias alias } constructed => AliasWhyNot(alias, constructed, visiting),
             ConstructedType constructed => WhyNot(constructed.Definition, visiting),

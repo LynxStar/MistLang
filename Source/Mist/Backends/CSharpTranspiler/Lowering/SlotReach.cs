@@ -1,10 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -53,6 +57,11 @@ internal sealed class SlotReach : IDisposable
 
     public static string Read(TypeParameter slot)
     {
+        return Read(slot, SlotRoutes.Hidden(slot));
+    }
+
+    public static string Read(TypeParameter slot, string fallback)
+    {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
@@ -70,7 +79,54 @@ internal sealed class SlotReach : IDisposable
             return "default";
         }
 
-        return SlotRoutes.Hidden(slot);
+        return fallback;
+    }
+
+    public static IReadOnlyList<TypeParameter> StructClosureSlots(MemberType? owner, object body)
+    {
+        if(owner is not StructType || SlotRoutes.ValueRouted(owner) is not { Count: > 0 } routed)
+        {
+            return [];
+        }
+
+        var referenced = BodyWalker.DescendantsAndSelf(body, false,
+                (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
+            .Where(entry => entry.State)
+            .Select(entry => entry.Node switch
+            {
+                TypeReferenceExpression reference => reference.ReferencedType,
+                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (_, slot) => slot,
+                TypeTestPattern test => test.NarrowedType,
+                PropertyPattern pattern => pattern.NarrowedType,
+                Expression expression => expression.Type,
+                _ => null,
+            })
+            .OfType<IMistType>()
+            .SelectMany(TypeParameterReach.Collect)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return [.. routed.Where(referenced.Contains)];
+    }
+
+    public static IDisposable? OfStructClosures(IReadOnlyList<TypeParameter> slots, CSharpWriter writer)
+    {
+        if(slots.Count == 0)
+        {
+            return null;
+        }
+
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        // A slot's value is fixed for the life of the struct, so C# closures can capture it independently of the receiver.
+        foreach(var slot in slots)
+        {
+            var hidden = SlotRoutes.Hidden(slot);
+            var local = $"{hidden}ǀcaptured";
+            var value = Read(slot, $"{ReceiverSpelling.This}.{hidden}");
+            writer.WriteLine($"var {local} = {value};");
+            sources.Add(slot, local);
+        }
+
+        return new SlotReach(sources, every: false, "a struct member's closure");
     }
 
     public static IDisposable? OfOperator(Method op)

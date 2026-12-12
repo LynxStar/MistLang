@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,8 +28,12 @@ internal static partial class BodyEmitter
         AsExpression asExpression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var owned = asExpression.Captures.Where(Evaluates).ToList();
+        var reencodes = asExpression.Constituent is not null
+            && Unaliased(TypeNameEmitter.Closed(asExpression.TargetType)) is ITupleType or FunctionType
+            && TypeNameEmitter.ErasesDifferently(asExpression.TargetType);
+        var checkedAtRuntime = reencodes || CheckedAtRuntime(asExpression);
 
-        if(owned.Count > 0 && sequenced?.Contains(asExpression) != true && !CheckedAtRuntime(asExpression))
+        if(owned.Count > 0 && sequenced?.Contains(asExpression) != true && !checkedAtRuntime)
         {
             writer.Append(Evaluating(owned, asExpression, asExpression.Operand, () => Render(asExpression, diagnostics), diagnostics));
             return;
@@ -44,6 +49,12 @@ internal static partial class BodyEmitter
             && UnknownUnions.Widens(asExpression.Operand.Type, asExpression.TargetType))
         {
             writer.Append(UnknownUnions.Widening(asExpression.Operand.Type, asExpression.TargetType, Render(asExpression.Operand, diagnostics))!);
+            return;
+        }
+
+        if(asExpression.Kind is AsConversionKind.Widening && HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType))
+        {
+            writer.Append(RenderExplicitUnionEntry(asExpression.Operand, asExpression.TargetType, diagnostics));
             return;
         }
 
@@ -72,7 +83,6 @@ internal static partial class BodyEmitter
         }
 
         var accessor = Accessor(asExpression);
-        var checkedAtRuntime = CheckedAtRuntime(asExpression);
 
         if(checkedAtRuntime)
         {
@@ -95,7 +105,13 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
+        using var subjectType = Subject(asExpression.Operand.Type);
+        string tested;
+        using(reencodes ? TypeNameEmitter.Erasing() : null)
+        {
+            tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
+        }
+
         var bound = $"__as{asExpression.Node.Span.Start}";
         var subject = owned.Count > 0 ? TemporaryName() : null;
 
@@ -106,11 +122,12 @@ internal static partial class BodyEmitter
 
         using var prelude = subject is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
         var compared = SlotSensitivity.AdmitsOnly(asExpression.Operand.Type, asExpression.TargetType)
+            && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
             ? new List<string>()
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
         var narrowed = subject is null ? "" : $" && {subject}{accessor}";
 
-        if(!TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
+        if(!reencodes && !TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
             && ErasedShape.Members(asExpression.TargetType).Count == 0
             && compared.Count == 0)
         {
@@ -121,15 +138,35 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(reencodes)
+        {
+            answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
+        }
+
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
     private static string? Accessor(AsExpression asExpression)
     {
         return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
+            ? $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
             : null
             ;
+    }
+
+    private static bool HasErasedUnionEntry(Expression value, IMistType target)
+    {
+        return Unaliased(TypeNameEmitter.Closed(target)) is UnionType union && !OptionalUnion.IsOptional(union)
+            && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
+    }
+
+    private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        writer.Append($"(({TypeNameEmitter.Emit(target)})(");
+        EmitEntering(value, target, writer, diagnostics);
+        writer.Append("))");
+        return writer.ToString();
     }
 
     private static bool CheckedAtRuntime(AsExpression asExpression)
@@ -140,6 +177,8 @@ internal static partial class BodyEmitter
         }
 
         return Accessor(asExpression) is null
+            || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+                && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
             || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)
                 != TypeNameEmitter.Closed(asExpression.TargetType).FullyQualifiedName
             ;

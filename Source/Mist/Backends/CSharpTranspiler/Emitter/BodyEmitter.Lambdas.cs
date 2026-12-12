@@ -20,6 +20,7 @@ internal static partial class BodyEmitter
     private static void EmitLambda(
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
         blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;
 

@@ -85,6 +85,12 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public Pattern? Refinement { get; internal set; }
 
+    public IMistType? ValueContract => this switch
+    {
+        { Domain: { } domain, RefinementNode: { } node, Refinement: { } predicate } => new RefinedType(domain, node) { Predicate = predicate },
+        _ => Domain,
+    };
+
     public Property? ValueProperty { get; internal set; }
 
     IMistType? ITypeParameter.Domain => Domain;

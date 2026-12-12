@@ -125,7 +125,20 @@ internal static class IndexBinder
             }
             else
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(receiver.Type));
+                if(FailureDependency.NeedsAnalysis(receiver))
+                {
+                    var pending = context.Diagnostics.Withhold(reportNotCountable);
+                    var diagnostic = pending.Occurrences.Single();
+                    pending.Discard();
+                    return new ErrorExpression(node, [receiver, index], diagnostic, fallbackInputs: [receiver]);
+                }
+
+                reportNotCountable();
+
+                void reportNotCountable()
+                {
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(receiver.Type));
+                }
             }
         }
 

@@ -23,33 +23,36 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class OwnSlots
 {
-    public static IMistType Mark(Expression? receiver, IMistType? declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned,
-        IReadOnlyList<ConstructedType>? path = null)
+    public static IMistType Mark(
+        Expression? receiver, IMistType? declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned, IReadOnlyList<ConstructedType>? path = null)
     {
         return declared is not null && receiver is not (null or TypeReferenceExpression or ThisExpression)
             ? Marked(receiver, declared, closed, owned, path)
             : closed;
     }
 
-    public static (Expression Receiver, IMistType Declared)? Reached(Expression value)
+    public static (Expression Receiver, IMistType Declared, IReadOnlyList<ConstructedType>? Path)? Reached(Expression value)
     {
         return SlotReads.Written(value) switch
         {
-            MemberAccessExpression { Member: FieldResult field, Receiver: { } receiver } => (receiver, field.Field.Type),
-            MemberAccessExpression { Member: PropertyResult property, Receiver: { } receiver } => (receiver, property.Property.Type),
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: { } receiver }, Signature: { } method } => (receiver, method.ReturnType),
-            IndexExpression { Indexer: { } indexer, Receiver: var receiver } => (receiver, indexer.Type),
+            MemberAccessExpression { Member: FieldResult field, Receiver: { } receiver } => (receiver, field.Field.Type, field.BaseConstructions),
+            MemberAccessExpression { Member: PropertyResult property, Receiver: { } receiver } => (receiver, property.Property.Type, property.BaseConstructions),
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: { } receiver }, Signature: { } method } call => (receiver, method.ReturnType, Path(call)),
+            IndexExpression { Indexer: { } indexer, Receiver: var receiver } => (receiver, indexer.Type, Path(value)),
             _ => null,
         };
     }
 
-    public static IReadOnlyList<ConstructedType>? Path(Expression value)
+    // The binder closed the member through this path, so where two bases reach its declaring type only this one names the slot the call uses.
+    public static IReadOnlyList<ConstructedType>? Path(Expression? reached)
     {
-        return SlotReads.Written(value) switch
+        return reached switch
         {
             MemberAccessExpression { Member: FieldResult field } => field.BaseConstructions,
             MemberAccessExpression { Member: PropertyResult property } => property.BaseConstructions,
-            InvocationExpression call => call.ReceiverPath,
+            MemberAccessExpression { Member: MethodGroupResult { Methods: [var method], Paths: { } paths } } => paths.GetValueOrDefault(method),
+            InvocationExpression { ReceiverPath.Count: > 0 } call => call.ReceiverPath,
+            InvocationExpression call => Path(call.Receiver),
             IndexExpression index => index.ReceiverPath,
             _ => null,
         };
@@ -57,16 +60,16 @@ internal static class OwnSlots
 
     public static MemberAccessExpression? Read(Expression value, int ordinal)
     {
-        return Reached(value) is var (receiver, declared) && receiver is not (TypeReferenceExpression or ThisExpression)
+        return Reached(value) is var (receiver, declared, path) && receiver is not (TypeReferenceExpression or ThisExpression)
             && SlotReads.Receiving(declared) is ConstructedType open && ordinal < open.TypeArguments.Count
             && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named
-            && Own(named, receiver.Type, Path(value)) is var (closing, own)
+            && Own(named, receiver.Type, path) is var (closing, own)
                 ? SlotReads.Read(receiver, own, closing)
                 : null;
     }
 
-    private static IMistType Marked(Expression receiver, IMistType declared, IMistType closed,
-        IDictionary<SlotCapture, TypeParameter> owned, IReadOnlyList<ConstructedType>? path)
+    private static IMistType Marked(
+        Expression receiver, IMistType declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned, IReadOnlyList<ConstructedType>? path)
     {
         if(declared is TypeParameter { IsDependent: true, IsPack: false } named && Unknown(closed)
             && Own(named, receiver.Type, path) is (var closing, { Domain: { } domain } parameter)
@@ -109,32 +112,48 @@ internal static class OwnSlots
             : closed;
     }
 
-    public static ConstructedType? Constraint(IMistType receiving, IReadOnlyList<ConstructedType>? path)
-    {
-        return SlotReads.Receiving(receiving) is TypeParameter && path is { Count: > 0 } ? path[0] : null;
-    }
-
     private static (ConstructedType Closing, TypeParameter Own)? Own(TypeParameter parameter, IMistType receiving, IReadOnlyList<ConstructedType>? path)
     {
         parameter = Received(parameter) ?? parameter;
 
-        var selected = Constraint(receiving, path);
+        var head = Constraint(receiving, path);
+
         if(parameter.DeclaringType is not { } reached
-            || (selected ?? SlotReads.Holding(receiving, reached))
-                is not { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters declaring } closing)
+            || (head ?? SlotReads.Holding(receiving, reached)) is not { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters declaring } closing)
         {
             return null;
         }
 
-        var open = new ConstructedType(closing.Definition, declaring.TypeParametersList);
-        var mapped = ReferenceEquals(reached, closing.Definition) ? parameter
-            : (selected is not null && path is { Count: > 1 }
-                ? InstanceSlotRead.Closing(new TypeResult(parameter, [.. path.Skip(1)]), open, interner: null)
-                : SlotReads.Closing(open, reached)) is { } inherited && parameter.Ordinal < inherited.TypeArguments.Count
-                    ? inherited.TypeArguments[parameter.Ordinal] as TypeParameter
+        path = head is null ? path : [.. (path ?? []).Skip(1)];
+
+        var mapped = ReferenceEquals(parameter.DeclaringType, closing.Definition) ? parameter
+            : path is { Count: > 0 } && TypeSubstitution.ForPath(null, path, null).Apply(parameter, null) is var selected && !ReferenceEquals(selected, parameter)
+                ? selected as TypeParameter
+                : parameter.DeclaringType is { } definition
+                    && Closings(new ConstructedType(closing.Definition, declaring.TypeParametersList), definition, [])
+                        .Select(reaching => parameter.Ordinal < reaching.TypeArguments.Count ? reaching.TypeArguments[parameter.Ordinal] : null)
+                        .Distinct(ReferenceEqualityComparer.Instance).ToList() is [TypeParameter agreed]
+                    ? agreed
                     : null;
 
         return mapped is { IsDependent: true, IsPack: false } && declaring.TypeParametersList.Exists(own => ReferenceEquals(own, mapped)) ? (closing, mapped) : null;
+    }
+
+    internal static ConstructedType? Constraint(IMistType receiving, IReadOnlyList<ConstructedType>? path)
+    {
+        return path is { Count: > 0 } && SlotReads.Receiving(receiving) is TypeParameter
+            && SlotReads.Holdings(receiving).Any(holding => ReferenceEquals(holding.Definition, path[0].Definition))
+                ? path[0]
+                : null;
+    }
+
+    private static IEnumerable<ConstructedType> Closings(IMistType source, IMistType definition, HashSet<string> visited)
+    {
+        var from = SlotReads.Plain(source);
+
+        return from is ConstructedType constructed && (ReferenceEquals(constructed.Definition, definition) || ConversionRelation.IsIdentity(constructed.Definition, definition))
+            ? [constructed]
+            : ConversionRelation.Bases(from).Where(wider => visited.Add(wider.FullyQualifiedName)).ToList().SelectMany(wider => Closings(wider, definition, visited));
     }
 
     private static TypeParameter? Received(TypeParameter parameter)

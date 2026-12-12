@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,22 +34,27 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal sealed record PatternStorage(string Location, string? Selection = null);
+    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null);
 
-    private static PatternStorage? LocatePatternSource(Expression source, DiagnosticBag diagnostics, bool needsCell)
+    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, LocalVariable[] bindings)
     {
-        source = LocationOperand(source);
+        var source = LocationOperand(scrutinee);
+        if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
+        {
+            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
+        }
+
         if(RepeatableLocation(source))
         {
             return new PatternStorage(RenderDirectLocation(source, diagnostics));
         }
 
-        if(source is not SwitchExpression choice)
+        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
         {
             return null;
         }
 
-        return SelectedPatternStorage(choice, diagnostics, needsCell);
+        return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
     }
 
     private static void BindPatternLocations(Pattern pattern, Expression source, object test, PatternStorage? storage, bool held = false)
@@ -57,7 +63,13 @@ internal static partial class BodyEmitter
         {
             foreach(var binding in LocationBindings(pattern, source, test, held))
             {
-                LocalNames.BindPatternLocation(binding, storage.Location);
+                var stored = StoredLocations.Of(storage.Location, storage.Carrier ?? source.Type, binding.Type, storage.Carrier is not null)!;
+                if(stored != storage.Location)
+                {
+                    LifetimeLowering.RequireRuntime();
+                }
+
+                LocalNames.BindPatternLocation(binding, stored);
             }
         }
     }
@@ -65,8 +77,11 @@ internal static partial class BodyEmitter
     private static IEnumerable<LocalVariable> LocationBindings(Pattern pattern, Expression source, object test, bool held)
     {
         var plan = LifetimeLowering.Active;
+        var carrier = StoredLocations.Carrier(LocationOperand(source));
         return WholeBindings(pattern).Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding)
-            && StructLeases.PatternUsesLocation(binding, plan.Tiers, held) && SameLocationType(source.Type, binding.Type));
+            && StructLeases.PatternUsesLocation(binding, plan.Tiers, held)
+            && (SameLocationType(carrier, binding.Type)
+                || (StoredLocations.Of("", carrier, binding.Type) is not null && !LocalNames.HeldOverAwait(binding))));
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
@@ -79,7 +94,7 @@ internal static partial class BodyEmitter
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
-            ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+            ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics, bindings);
     }
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)

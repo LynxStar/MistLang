@@ -28,6 +28,12 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine("_value = value;");
             }
 
+            if(union.Constituents.Any(StoredLocations.InCarrier))
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal static {name} {UnionCarrierNames.SharedEntry}(byte tag, object value) => new {name}(tag, value);");
+            }
+
             ResultDropEmitter.Emit(union, writer);
             UnionDropEmitter.Emit(union, writer);
 
@@ -60,7 +66,8 @@ internal static class UnionCarrierEmitter
                 var arms = narrow.Constituents.Select((constituent, i) =>
                 {
                     var constituentName = UnionCarrierNames.ConstituentName(constituent, narrow);
-                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.As{constituentName})";
+                    var held = StoredLocations.InCarrier(constituent) ? "Payload" : $"As{constituentName}";
+                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.{held})";
                     return i == narrow.Constituents.Count - 1 ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
                 });
 
@@ -88,8 +95,8 @@ internal static class UnionCarrierEmitter
             foreach(var part in narrow.Constituents)
             {
                 var held = $"As{UnionCarrierNames.ConstituentName(part, wide)}";
-                var entry = UnionEntry.NeedsFactory(narrow, part)
-                    ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
+                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({TagOf(narrow, part)}, _value)"
+                    : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
                     : $"({name}){held}";
                 writer.WriteLine($"case {TagOf(wide, part)}: return {entry};");
             }
@@ -115,6 +122,26 @@ internal static class UnionCarrierEmitter
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
             + $"=> _tag == {tag} ? ({typeName})_value : null;");
+
+        if(StoredLocations.InCarrier(constituent))
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public ref {typeName} {UnionCarrierNames.StoredAccessor(constituent, union)}");
+            using(writer.Block())
+            {
+                writer.WriteLine("get");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"if (_tag != {tag})");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+                    }
+
+                    writer.WriteLine($"return ref global::System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
+                }
+            }
+        }
     }
 
     /// <summary>

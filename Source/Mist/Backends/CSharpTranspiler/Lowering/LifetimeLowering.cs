@@ -286,6 +286,20 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static ref T NarrowedPayload<T>(in T? slot) where T : struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (!slot.HasValue)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("throw new global::System.InvalidOperationException(\"Optional holds no value\");");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("return ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in global::System.Nullable.GetValueRefOrDefaultRef(in slot));");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static global::System.Span<T> PresentLocation<T>(ref T slot)");
             using(writer.Block())
             {

@@ -2934,6 +2934,10 @@ spans take their length from storage: 16, 16
 runtime length tests: False, -1, -1, False, False
 spans take their length from storage: 5, 5
 method slots bounded by the owner: 9, 9, 2
+guard and enclosing relations at written closings: 43, -1
+enclosing argument and method bounds: 15, 15
+enclosing where at member writes: 10, 12, 15
+forwarded named refinement: 4, -1, 4
 nested whole-domain length: 6
 boolean slot tests: True, False
 boolean slot tests: False, True

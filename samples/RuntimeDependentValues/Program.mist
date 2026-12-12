@@ -265,6 +265,7 @@ public class Program
         ClosingContracts.LengthTests(15, 16);
         ClosingContracts.LengthTests(15, 5);
         ClosingContracts.OwnerContracts(15, 6);
+        ClosingWrittenContracts.Show(15, new SlotPoint(4), new SlotPoint(-1));
         ClosingContracts.WholeDomainInContainers(6);
         ClosingContracts.BooleanTests(true);
         ClosingContracts.BooleanTests(false);

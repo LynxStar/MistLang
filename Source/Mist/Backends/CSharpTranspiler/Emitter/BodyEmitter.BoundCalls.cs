@@ -1,8 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -81,13 +87,22 @@ internal static partial class BodyEmitter
 
         if(held is not (null or TypeReferenceExpression))
         {
-            var reading = Held(held);
-            var ahead = carriers.Contains(held) && RunsInPlace(held)
-                ? [held]
-                : BoundAhead(held, reading, includeReads: last >= 0 && reading == Reading.Value);
-            foreach(var part in ahead)
+            var carriesSlot = carriers.Contains(held);
+            var location = RoutedReceiverLocation(invocation, held);
+            if(location != ByRefDirection.None)
             {
-                add(part);
+                add(held, location);
+            }
+            else
+            {
+                var reading = CallReceiverReading(invocation, held);
+                var ahead = carriesSlot && RunsInPlace(held)
+                    ? [held]
+                    : BoundAhead(held, reading, includeReads: last >= 0 && reading == Reading.Value);
+                foreach(var part in ahead)
+                {
+                    add(part);
+                }
             }
         }
 
@@ -130,6 +145,55 @@ internal static partial class BodyEmitter
                 bindings.Add(new CallBinding(part, direction, isArgumentValue));
             }
         }
+    }
+
+    internal static ByRefDirection RoutedReceiverLocation(InvocationExpression call, Expression receiver)
+    {
+        if(receiver is TypeReferenceExpression || CallReceiverReading(call, receiver) != Reading.Receiver
+            || HasStableReceiverLocation(receiver) || !IsDirectLocation(receiver))
+        {
+            return ByRefDirection.None;
+        }
+
+        return ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
+            || IsReadonlyReceiverElement(receiver)
+                ? ByRefDirection.In
+                : ByRefDirection.Ref;
+    }
+
+    internal static bool CopiesExtensionReceiver(InvocationExpression call)
+    {
+        return call.Method is { } method && ExtensionCalls.Carrier(method) is not null && !StructReceivers.ByLocation(method);
+    }
+
+    private static Reading CallReceiverReading(InvocationExpression call, Expression receiver)
+    {
+        return CopiesExtensionReceiver(call) || TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(receiver.Type))
+            ? Reading.Value
+            : Held(receiver);
+    }
+
+    private static bool HasStableReceiverLocation(Expression receiver)
+    {
+        return receiver switch
+        {
+            LocalReferenceExpression { Local.IsRef: false } or ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => true,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
+                when Held(owner) == Reading.Receiver => HasStableReceiverLocation(owner),
+            _ => false,
+        };
+    }
+
+    private static bool IsReadonlyReceiverElement(Expression receiver)
+    {
+        return receiver switch
+        {
+            IndexExpression { Indexer: null } index => Requirement.Unrefined(TypeNameEmitter.Closed(index.Receiver.Type)) is ConstructedType holder
+                && holder.Definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
+                when Held(owner) == Reading.Receiver => IsReadonlyReceiverElement(owner),
+            _ => false,
+        };
     }
 
     private static IEnumerable<Expression> BindableArgumentParts(Expression part)
@@ -228,7 +292,7 @@ internal static partial class BodyEmitter
                 var reference = binding.ReadOnly ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {rendered})" : rendered;
                 var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type));
                 rendered = $"new {carrier}(ref {reference})";
-                replacements.Add(part, $"{carrier}.Reference({name})");
+                replacements.Add(part, $"{carrier}.{(binding.ReadOnly ? "ReadonlyReference" : "Reference")}({name})");
             }
             else
             {

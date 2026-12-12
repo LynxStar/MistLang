@@ -35,6 +35,8 @@ internal static class IndexerLocations
             writer.WriteLine("internal ref T Value => ref Reference(this);");
             writer.WriteBlankLine();
             writer.WriteLine("internal static ref T Reference(MistIndexLocation<T> location) => ref System.Runtime.CompilerServices.Unsafe.As<byte, T>(ref location.slot);");
+            writer.WriteBlankLine();
+            writer.WriteLine("internal static ref readonly T ReadonlyReference(MistIndexLocation<T> location) => ref Reference(location);");
         }
     }
 }

@@ -17,10 +17,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// statement ahead of the one holding it and the unit instance stands in its place. Every operand C# would have
 /// evaluated before the call is stored in a temporary ahead of it, so evaluation order survives. A literal,
 /// <c>this</c> and a lambda need no temporary, since their values cannot change. A value-type
-/// receiver or a by-reference argument is read by C# as a location when the call is made, so what is stored
-/// ahead of it is what the location is made of -- the object holding the field, the index -- and never the value
-/// in it. A value-type receiver that is no location is a copy already, and is stored whole unless a call returned
-/// it by reference.
+/// receiver or a by-reference argument keeps its storage location across the hoist by holding a reference to
+/// it or the operands needed to reach it. A computed receiver that yields a value can be stored whole.
 /// <para>
 /// A call under an operand that may not run -- the right side of a logical operator, a coalesce, a
 /// conditional access's arguments, a <c>??=</c> value, a switch arm -- cannot move ahead of its statement, so
@@ -166,6 +164,12 @@ internal static class UnitHoisting
             MemberAccessExpression { IsConditional: false } access
                 when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
+            MemberAccessExpression { IsConditional: false } access
+                when BodyEmitter.RoutedReceiverLocation(call, access.Receiver) is var location && location != ByRefDirection.None
+                    && BodyEmitter.ReadsSlotsFromOperands(call)
+                => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location)],
+            MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.ReadsSlotsFromOperands(call)
+                => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             _ => [new Operand(call.Receiver)],
         };
@@ -415,7 +419,9 @@ internal static class UnitHoisting
         private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false)
         {
             var expression = operand.Expression;
-            var stable = IsStable(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression);
+            var captureLocalRead = captureLocal && expression is LocalReferenceExpression local
+                && (operand.Reading == Reading.Value || (local.Local.IsRef && IsLocationReading(operand.Reading)));
+            var stable = IsStable(expression) && !captureLocalRead;
 
             if(operand.Conditional || stable || Substitution(expression) is not null || spilled.Contains(expression))
             {

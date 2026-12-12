@@ -362,6 +362,98 @@ public sealed class LaterSlotCallEmissionTests
             + " ? ref Use(__e2.Length, __e1, __e2) : ref MistOwnership.NoMatchingLocation<int>());", Statement(statement));
     }
 
+    [Theory]
+    [InlineData("ref call", "GetReceiver()", false)]
+    [InlineData("ref call", "GetReceiver()", true)]
+    [InlineData("array", "states[GetIndex()]", false)]
+    [InlineData("ref indexer", "indexed[0]", false)]
+    [InlineData("ref local", "alias", false)]
+    [InlineData("ref local", "alias", true)]
+    [InlineData("nested field", "GetReceiver().State", false)]
+    [InlineData("nested field", "GetReceiver().State", true)]
+    [InlineData("class", "GetReceiver()", false)]
+    [InlineData("readonly ref", "GetReceiver()", false)]
+    public void ReceiverIsBoundBeforeTheArguments(string shape, string receiverText, bool hoisted)
+    {
+        var receiver = CallReceiver(shape);
+        var nothing = slots.Refinements.Built.Type("Void");
+        var (call, slot) = LaterCall(StaticCall("Mark", slots.Int), slots.Int, slots.Int,
+            wrapCarrier: carrier => hoisted
+                ? StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", nothing))
+                : StaticCall("Carry", carrier.Type, carrier), instance: receiver);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var statement = Statement(CallStatement(call, valued: false));
+        var expression = Statement(CallStatement(call, valued: true));
+        foreach(var text in new[] { statement, expression })
+        {
+            Assert.Equal(2, text.Split(receiverText, StringSplitOptions.None).Length);
+            Assert.True(text.IndexOf(receiverText, StringComparison.Ordinal) < text.IndexOf("Mark()", StringComparison.Ordinal), text);
+            Assert.True(text.IndexOf("Mark()", StringComparison.Ordinal) < text.IndexOf("Carry(", StringComparison.Ordinal), text);
+            Assert.Matches(@"__e1\)?\.Use\(", text);
+        }
+
+        if(hoisted)
+        {
+            var declaration = $"scoped ref State __e1 = ref {receiverText};";
+            Assert.StartsWith(declaration, statement, StringComparison.Ordinal);
+            Assert.StartsWith(declaration, expression, StringComparison.Ordinal);
+            Assert.True(expression.IndexOf("Mark()", StringComparison.Ordinal) < expression.IndexOf("Change();", StringComparison.Ordinal), expression);
+            Assert.True(expression.IndexOf("Change();", StringComparison.Ordinal) < expression.IndexOf("Carry(", StringComparison.Ordinal), expression);
+        }
+        else if(shape == "class")
+        {
+            Assert.StartsWith($"var __e1 = {receiverText};", statement, StringComparison.Ordinal);
+            Assert.Contains($"{receiverText} switch", expression, StringComparison.Ordinal);
+        }
+        else if(shape == "readonly ref")
+        {
+            Assert.StartsWith($"ref readonly var __e1 = ref {receiverText};", statement, StringComparison.Ordinal);
+            Assert.Contains($"Unsafe.AsRef(in {receiverText})", expression, StringComparison.Ordinal);
+            Assert.Contains(".ReadonlyReference(__e1).Use(", expression, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.StartsWith($"ref var __e1 = ref {receiverText};", statement, StringComparison.Ordinal);
+            Assert.Contains($"new global::MistIndexLocation<State>(ref {receiverText})", expression, StringComparison.Ordinal);
+            Assert.Contains(".Reference(__e1).Use(", expression, StringComparison.Ordinal);
+        }
+    }
+
+    private Expression CallReceiver(string shape)
+    {
+        var state = HandBuiltModel.Struct("State");
+        switch(shape)
+        {
+            case "array":
+                return new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(slots.Array, state, UnknownType.Instance), "states"),
+                    StaticCall("GetIndex", slots.Int), state);
+            case "ref indexer":
+                var indexed = HandBuiltModel.Class("Indexed");
+                return new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(indexed, "indexed"), HandBuiltModel.Literal(slots.Int, 0L), state)
+                {
+                    Indexer = new Indexer(state, [new Parameter("index", slots.Int)], new MemberModifiers { IsRef = true }) { DeclaringType = indexed },
+                };
+            case "ref local":
+                return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("alias", state) { IsRef = true });
+            case "nested field":
+                var wrapper = HandBuiltModel.Struct("Wrapper");
+                var field = new Field("State", state, default, default) { DeclaringType = wrapper };
+                return new MemberAccessExpression(HandBuiltModel.Node(), RefReceiver(wrapper), field.Name, state, member: new FieldResult(field, wrapper, []));
+            case "class":
+                return StaticCall("GetReceiver", HandBuiltModel.Class("State"));
+            default:
+                return RefReceiver(state, readOnly: shape == "readonly ref");
+        }
+    }
+
+    private static InvocationExpression RefReceiver(ConcreteType type, bool readOnly = false)
+    {
+        var node = HandBuiltModel.Node();
+        var method = new Method("GetReceiver", type, [], new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = readOnly });
+        return new InvocationExpression(node, new MethodReferenceExpression(node, method, []), [], type, method, []);
+    }
+
     private TupleLiteralExpression ContextualTuple(Expression first, Expression second)
     {
         var model = slots.Refinements.Built;
@@ -394,7 +486,7 @@ public sealed class LaterSlotCallEmissionTests
     private (InvocationExpression Call, TypeParameter Slot) LaterCall(
         Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default,
         Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null, IMistType? firstDeclaration = null,
-        bool returnsByRef = false)
+        bool returnsByRef = false, Expression? instance = null)
     {
         var n = slots.Dependent("N");
         var parameters = new List<Parameter> { new("first", firstDeclaration ?? target, firstModifier), new("array", slots.ArrayOf(n)) };
@@ -403,13 +495,19 @@ public sealed class LaterSlotCallEmissionTests
             parameters.Add(new Parameter("trailing", trailing.Type));
         }
 
-        var method = new Method("Use", result, parameters, new MemberModifiers { IsStatic = true, IsRef = returnsByRef }) { Scope = new Scope(null) };
+        var method = new Method("Use", result, parameters, new MemberModifiers { IsStatic = instance is null, IsRef = returnsByRef })
+        {
+            Scope = new Scope(null),
+            DeclaringType = instance?.Type as MemberType,
+        };
         method.TypeParametersList.Add(n);
         n.DeclaringMethod = method;
         var capture = slots.Capture(new LocalVariable("m", slots.Int));
         var array = slots.Create(capture);
         var carrier = wrapCarrier?.Invoke(array) ?? array;
-        var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), method, [capture.Value]);
+        Expression receiver = instance is null
+            ? new MethodReferenceExpression(HandBuiltModel.Node(), method, [capture.Value])
+            : new MemberAccessExpression(HandBuiltModel.Node(), instance, method.Name, result, [capture.Value], member: new MethodGroupResult([method]));
         var arguments = trailing is null ? new[] { first, carrier } : [first, carrier, trailing];
         var parameterTypes = trailing is null ? new[] { target, carrier.Type } : [target, carrier.Type, trailing.Type];
 

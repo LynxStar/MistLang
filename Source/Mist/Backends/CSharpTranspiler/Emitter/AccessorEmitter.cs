@@ -24,12 +24,19 @@ internal static class AccessorEmitter
         string? narrowed = null)
     {
         var header = Header(accessor, isSetter, isReadonly, narrowed);
+        var declaring = owner switch
+        {
+            Property { Modifiers.IsStatic: false } property => property.DeclaringType,
+            Indexer { Modifiers.IsStatic: false } indexer => indexer.DeclaringType,
+            _ => null,
+        };
 
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
+                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body), writer);
                 BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -39,12 +46,14 @@ internal static class AccessorEmitter
         if(accessor.ExpressionBody is { } expression)
         {
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
-            if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+            var captured = SlotReach.StructClosureSlots(declaring, expression);
+            if(captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
                 using(writer.Block())
                 {
+                    using var slots = SlotReach.OfStructClosures(captured, writer);
                     BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
                 }
 

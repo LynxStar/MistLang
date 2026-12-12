@@ -249,12 +249,19 @@ internal static partial class SlotIdentity
     {
         var meeting = fitting.Meeting;
         var sourceSite = LocalSite(fitting.Written) ?? fitting.Written?.Node;
-        var resultSite = ReturnSite((fitting.Written as InvocationExpression)?.Method);
+        var method = (fitting.Written as InvocationExpression)?.Method;
+        var declaration = method?.SourceDeclaration ?? method;
+        var resultSite = ReturnSite(declaration);
 
-        foreach(var pair in Pairs(reaching, closing, meeting, open))
+        // Distinct written slots can have identical types after substitution.
+        var declaredResult = declaration is not null && resultSite is not null && meeting.WrittenRefusals?.ContainsKey(resultSite) == true
+            ? SlotReads.Closing(Held(declaration.ReturnType, constituent), reaching.Definition)
+            : null;
+
+        foreach(var pair in Pairs(reaching, closing, meeting, open, declaredSource: declaredResult))
         {
             if(RefusedAt(meeting, sourceSite, pair.Source, pair.Read ?? pair.Parameter)
-                || RefusedAt(meeting, resultSite, pair.Source, pair.Read ?? pair.Parameter)
+                || (pair.DeclaredSource is { } declared && RefusedAt(meeting, resultSite, declared, pair.Read ?? pair.Parameter))
                 || RefusedAt(meeting, meeting.TargetSite, pair.Target, pair.Parameter))
             {
                 continue;
@@ -568,9 +575,13 @@ internal static partial class SlotIdentity
             : RefinementAnalyzer.DependentFinding(parameter, closing) is not null;
     }
 
-    private sealed record Pair(IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, ConstructedType Source, ConstructedType Target, bool Nested = false);
+    private sealed record Pair(
+        IMistType Argument, IMistType Slot, TypeParameter Parameter, TypeParameter? Read, ConstructedType Source, ConstructedType Target,
+        bool Nested, ConstructedType? DeclaredSource);
 
-    private static IEnumerable<Pair> Pairs(ConstructedType source, ConstructedType target, SlotMeeting? meeting = null, ConstructedType? open = null, bool nested = false)
+    private static IEnumerable<Pair> Pairs(
+        ConstructedType source, ConstructedType target, SlotMeeting? meeting = null, ConstructedType? open = null,
+        bool nested = false, ConstructedType? declaredSource = null)
     {
         for(var i = 0; i < source.TypeArguments.Count && i < target.TypeArguments.Count; i++)
         {
@@ -597,15 +608,18 @@ internal static partial class SlotIdentity
                         argument, slot,
                         ((IHasTypeParameters)target.Definition).TypeParametersList.First(parameter => parameter.Ordinal == ordinal),
                         OwnSlot(open, ordinal) ?? (source.Definition as IHasTypeParameters)?.TypeParametersList.Find(parameter => parameter.Ordinal == ordinal),
-                        source, target);
+                        source, target, nested, declaredSource);
                 }
             }
             else if(SlotReads.Plain(argument) is ConstructedType inner && SlotReads.Plain(slot) is ConstructedType outer
                 && SlotReads.Closing(inner, outer.Definition) is { } reaching && reaching.TypeArguments.Count == outer.TypeArguments.Count)
             {
-                foreach(var deeper in Pairs(reaching, outer, meeting, nested: true))
+                var declaredInner = declaredSource is not null && i < declaredSource.TypeArguments.Count
+                    ? SlotReads.Closing(declaredSource.TypeArguments[i], reaching.Definition)
+                    : null;
+                foreach(var deeper in Pairs(reaching, outer, meeting, nested: true, declaredSource: declaredInner))
                 {
-                    yield return deeper with { Nested = true };
+                    yield return deeper;
                 }
             }
         }

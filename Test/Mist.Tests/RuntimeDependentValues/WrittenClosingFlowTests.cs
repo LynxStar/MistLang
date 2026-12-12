@@ -198,6 +198,60 @@ public sealed class WrittenClosingFlowTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ASubstitutedCallResultRetainsOnlyItsRefusedReturnSlot(bool nested, bool otherSlotDiffers)
+    {
+        var destination = Slot(HandBuiltModel.Class("Caller<>"), "M");
+        var owner = HandBuiltModel.Class("Owner");
+        var scope = new MethodScope(new TypeScope(null, owner));
+        var length = new TypeParameter("N", 0, scope, owner) { IsDependent = true, Domain = (MistType)slots.Int };
+        scope.DeclareType(length.Name, length);
+        var one = slots.Literal(1);
+        var target = HandBuiltModel.Class("Nonnegative<>");
+        Where(Slot(target, "Length"), Compare(ComparisonKind.GreaterThanOrEqual, 0));
+        var open = slots.Closed(target, length);
+        var closed = slots.Closed(target, one);
+        var wanted = slots.Closed(target, destination);
+        var pair = HandBuiltModel.Class("Pair<,>");
+        pair.TypeParametersList.Add(new TypeParameter("First", 0, pair.Scope, pair));
+        pair.TypeParametersList.Add(new TypeParameter("Second", 1, pair.Scope, pair));
+        var node = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
+        var written = HandBuiltModel.Node();
+        written.Parent = node.ReturnType;
+        var method = new Method("Make", nested ? slots.Closed(pair, open, closed) : open, [], new MemberModifiers())
+        {
+            DeclarationNode = node,
+            Scope = scope,
+            DeclaringType = owner,
+        };
+        length.DeclaringMethod = method;
+        method.TypeParametersList.Add(length);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: scope);
+        var reference = new MethodReferenceExpression(HandBuiltModel.Node(), method, [one]);
+        var call = new InvocationExpression(HandBuiltModel.Node(4), reference, [], nested ? slots.Closed(pair, closed, closed) : closed, method, []);
+        var local = new LocalVariable("value", nested ? slots.Closed(pair, wanted, otherSlotDiffers ? wanted : closed) : wanted);
+
+        var findings = Analyze(HandBuiltModel.Block(new LocalDeclarationStatement(local, call)));
+
+        if(otherSlotDiffers)
+        {
+            Assert.Collection(findings,
+                refusal => Assert.Equal("MIST0279", refusal.Number.Value),
+                fit =>
+                {
+                    Assert.Equal("MIST0626", fit.Number.Value);
+                    Assert.Contains("'1' and 'M'", fit.Message, StringComparison.Ordinal);
+                });
+        }
+        else
+        {
+            Expect(findings, "MIST0279");
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ARefusedWrittenClosingDoesNotAlsoOweAFit(bool refusedSource)
@@ -340,6 +394,85 @@ public sealed class WrittenClosingFlowTests
         slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [outer], written.Node, boundIn: scope);
 
         Expect(Analyze(HandBuiltModel.Block(HandBuiltRefinements.Evaluate(written))), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(0, false, null)]
+    [InlineData(-1, false, "MIST0279")]
+    [InlineData(0, true, null)]
+    [InlineData(-1, true, "MIST0279")]
+    public void AnOrdinaryParameterWhereProvesForwardingInTheSignatureOrNestedBody(int floor, bool nested, string? diagnostic)
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var length = Slot(owner, "N");
+        var predicate = new ConjunctionPattern(HandBuiltModel.Node(), slots.Int,
+            [Compare(ComparisonKind.GreaterThanOrEqual, floor), Compare(ComparisonKind.LessThanOrEqual, Read(length))]);
+        var minimum = new Parameter("minimum", HandBuiltRefinements.RefinePattern(slots.Int, predicate, name: null));
+        var scope = new MethodScope(new TypeScope(null, owner)) { Parameters = [minimum] };
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var closed = slots.Closed(target, length);
+        var node = new MethodDeclarationNode { ReturnType = new TypeReferenceNode() };
+        var written = HandBuiltModel.Node();
+        Scope closingScope = scope;
+        var body = HandBuiltModel.Block();
+
+        if(nested)
+        {
+            closingScope = new MemberScope(new BodyScope(scope));
+            var creation = new NewExpression(written, closed, [], null, [], null);
+            var local = new Method("Use", slots.Int, [], new MemberModifiers())
+            {
+                Scope = closingScope,
+                Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
+            };
+            body = HandBuiltModel.Block(new LocalFunctionStatement(local, []));
+        }
+        else
+        {
+            written.Parent = node.ReturnType;
+        }
+
+        var method = new Method("Read", nested ? slots.Int : closed, [minimum], new MemberModifiers())
+        {
+            Scope = scope,
+            DeclaringType = owner,
+            DeclarationNode = node,
+            Body = body,
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], written, boundIn: closingScope);
+
+        Expect(slots.Refinements.Built.Analyze(new RefinementAnalyzer(), body, owner: owner, member: method), diagnostic);
+    }
+
+    [Fact]
+    public void AWhereCannotChainDifferentValuesOfAMutableParameterAcrossDeclarations()
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var length = Slot(owner, "N");
+        var bound = new Parameter("b", slots.Int);
+        var predicateLocal = new LocalVariable(bound.Name, bound.Type) { Parameter = bound };
+        var entryContract = new ConjunctionPattern(HandBuiltModel.Node(), slots.Int,
+            [Compare(ComparisonKind.GreaterThanOrEqual, 0), Compare(ComparisonKind.LessThanOrEqual, HandBuiltRefinements.Read(predicateLocal))]);
+        var minimum = new Parameter("a", HandBuiltRefinements.RefinePattern(slots.Int, entryContract, name: null));
+        var outer = new MethodScope(new TypeScope(null, owner)) { Parameters = [minimum, bound] };
+        var captured = new LocalVariable(bound.Name, bound.Type) { Parameter = bound };
+        var nestedContract = new ConjunctionPattern(HandBuiltModel.Node(), slots.Int,
+            [Compare(ComparisonKind.GreaterThanOrEqual, HandBuiltRefinements.Read(captured)), Compare(ComparisonKind.LessThanOrEqual, Read(length))]);
+        var input = new Parameter("c", HandBuiltRefinements.RefinePattern(slots.Int, nestedContract, name: null));
+        var inner = new MemberScope(new BodyScope(outer)) { Parameters = [input] };
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(target, length), [], null, [], null);
+        var local = new Method("Use", slots.Int, [input], new MemberModifiers())
+        {
+            Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
+            Scope = inner,
+        };
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], creation.Node, boundIn: inner);
+        var changed = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(captured), slots.Refinements.Literal(-5));
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(changed),
+            new LocalFunctionStatement(local, [new LocalVariable(input.Name, input.Type) { Parameter = input }]));
+
+        Expect(Analyze(body), "MIST0279");
     }
 
     private ExpressionStatement ConstantClosing(TypeParameter capacity, Scope scope)

@@ -8,6 +8,8 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -28,6 +30,8 @@ internal sealed partial class RefinementAnalyzer
             {
                 _ = SlotReads.Value(ref state, reading, enclosing, null, enclosing);
             }
+
+            state = WithDeclarationFacts(state, closing.BoundIn, reading);
         }
 
         if(finding is null || (finding == ProgramAnalysisDiagnostics.DependentForwardUnproven && ProvesForwarded(state, reading, parameter, argument, budget)))
@@ -37,6 +41,48 @@ internal sealed partial class RefinementAnalyzer
 
         ReportClosingFinding(context, parameter, argument, closing.Node, finding);
         return true;
+    }
+
+    private static FactState WithDeclarationFacts(FactState state, Scope? boundIn, FactReading reading)
+    {
+        for(var scope = boundIn; scope is not null; scope = scope.Parent)
+        {
+            if(scope is MemberScope { Parameters.Count: > 0 } member)
+            {
+                state = WithParameterFacts(state, member.Parameters, reading);
+            }
+        }
+
+        return state;
+    }
+
+    private static FactState WithParameterFacts(FactState state, IReadOnlyList<Parameter> parameters, FactReading reading)
+    {
+        var contracts = parameters.Where(HasRelationalContract).ToList();
+        if(contracts.Count == 0)
+        {
+            return state;
+        }
+
+        // Only dependent slots share identities across declaration entries and the live flow.
+        var declared = FactFlow.Nothing with { Bag = state.Bag, Bindings = state.Bindings.Remove(state.Bindings.Order.Where(holder => holder is not TypeParameter)) };
+        foreach(var parameter in contracts)
+        {
+            _ = reading.Symbol(ref declared, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
+        }
+
+        var bindings = state.Bindings;
+        foreach(var slot in declared.Bindings.Order.OfType<TypeParameter>())
+        {
+            bindings = bindings.Set(slot, declared.Bindings.Values[slot]);
+        }
+
+        return state with { Bag = declared.Bag, Bindings = bindings };
+    }
+
+    private static bool HasRelationalContract(Parameter parameter)
+    {
+        return (Requirement.OfType(parameter.Type) ?? Requirement.OfReal(parameter.Type)) is { Bounds.Length: > 0 };
     }
 
     private static void ReportClosingFinding(AnalysisContext context, TypeParameter parameter, IMistType argument, SyntaxNode at, MistDiagnostic finding)

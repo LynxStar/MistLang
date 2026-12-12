@@ -80,7 +80,7 @@ internal sealed partial class RefinementAnalyzer
                 _ = factReading.Read(ref state, read);
             }
 
-            foreach(var parameter in parameters.Where(parameter => (Requirement.OfType(parameter.Type) ?? Requirement.OfReal(parameter.Type)) is { Bounds.Length: > 0 }))
+            foreach(var parameter in parameters.Where(HasRelationalContract))
             {
                 _ = factReading.Symbol(ref state, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
             }

@@ -28,7 +28,8 @@ public sealed class ConstructorClosingValueTests
         if(parameterized)
         {
             product.ConstructorsList.Add(new Constructor("Ring", product, [new Parameter("tag", slots.Int)],
-                new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = product });
+                new MemberModifiers { Accessibility = Accessibility.Public })
+            { DeclaringType = product });
         }
 
         var refinement = slots.Refinements.Built.Interner.GetOrCreateRefinement(

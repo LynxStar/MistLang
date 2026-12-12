@@ -170,6 +170,7 @@ internal sealed class CandidateSet
                 key += $"@{ClosedSignature(candidate, receiver)}";
                 method = method.AtDefaultClosing(closing);
             }
+
             if(!standing.TryGetValue(key, out var kept))
             {
                 order.Add(key);

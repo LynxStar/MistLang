@@ -10,7 +10,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static (string Binding, Expression? Location, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
+    private static (string Binding, string? LocalArgument, IndexExpression? Element, Reach Reach)? CapturedMethodGroup(FunctionReferenceExpression reference)
     {
         if(reference.Receiver is not { } receiver || BaseMembers.Of(reference) is not { } reach
             || !BaseMembers.UsesConstraint(receiver.Type, reach))
@@ -18,20 +18,28 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        if(Unlocated(receiver) is LocalReferenceExpression local && CapturedReceivers.TargetBox(local.Local) is var (box, borrowed))
+        if(Unlocated(receiver) is LocalReferenceExpression local)
         {
-            return borrowed ? ($"{box}.BindBorrowed", local, reach) : ($"{box}.Bind", null, reach);
+            if(CapturedReceivers.TargetBox(local.Local) is var (box, borrowed))
+            {
+                return borrowed ? ($"{box}.BindBorrowed", LocalRead(local), null, reach) : ($"{box}.Bind", null, null, reach);
+            }
+
+            if(CapturedReceivers.HasTrackedArrayLocation(local.Local))
+            {
+                return ($"{CapturedReceivers.BoxType(local.Local)}.BindLocation", $"ref {LocalRead(local)}", null, reach);
+            }
         }
 
         return CapturedReceivers.ArrayLocation(receiver) is { } element
-            ? ($"{CapturedReceivers.BoxType(receiver.Type)}.BindElement", element, reach)
+            ? ($"{CapturedReceivers.BoxType(receiver.Type)}.BindElement", null, element, reach)
             : null;
     }
 
     private static bool EmitCapturedMethodGroup(
         FunctionReferenceExpression reference, CSharpWriter writer, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(CapturedMethodGroup(reference) is not var (binding, location, reach))
+        if(CapturedMethodGroup(reference) is not var (binding, localArgument, element, reach))
         {
             return false;
         }
@@ -46,14 +54,14 @@ internal static partial class BodyEmitter
 
         // Keep a method group so a projected CLR parameter can supply a nominal delegate type.
         writer.Append($"{binding}<{function}>(");
-        if(location is IndexExpression element)
+        if(element is not null)
         {
             EmitArrayLocation(element, writer, diagnostics);
             writer.Append(", ");
         }
-        else if(location is LocalReferenceExpression local)
+        else if(localArgument is not null)
         {
-            writer.Append($"{LocalRead(local)}, ");
+            writer.Append($"{localArgument}, ");
         }
 
         writer.Append($"{constrained} => {structure}, {value} => {target})");
@@ -132,10 +140,15 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        EmitTrackedArrayLocation(element, writer, diagnostics);
+        return true;
+    }
+
+    private static void EmitTrackedArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         writer.Append($"{CapturedReceivers.BoxType(element.Type)}.TrackElement(");
         EmitArrayLocation(element, writer, diagnostics);
         writer.Append(")");
-        return true;
     }
 
     private static void EmitArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics)

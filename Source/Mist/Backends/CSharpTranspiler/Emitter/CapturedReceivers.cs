@@ -20,6 +20,7 @@ internal sealed class CapturedReceivers : IDisposable
     public static bool Used { get; private set; }
 
     private readonly Dictionary<LocalVariable, string> boxes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> arrayAliases = new(ReferenceEqualityComparer.Instance);
 
     public static IDisposable? Enter(Block body)
     {
@@ -37,20 +38,32 @@ internal sealed class CapturedReceivers : IDisposable
 
             if(node is FunctionReferenceExpression { Receiver: { } receiver } reference
                 && BaseMembers.Of(reference) is { } reach
-                && BodyEmitter.Unlocated(receiver) is LocalReferenceExpression local
-                && StorageOwner(local.Local) is { } owner && Captures(owner, reach))
+                && BodyEmitter.Unlocated(receiver) is LocalReferenceExpression local)
             {
-                captures.Add(owner);
+                if(StorageOwner(local.Local) is { } owner && Captures(owner, reach))
+                {
+                    captures.Add(owner);
+                }
+                else if(BaseMembers.UsesConstraint(receiver.Type, reach) && ArrayAliasRoot(local.Local) is { } alias)
+                {
+                    _ = scope.arrayAliases.Add(alias);
+                }
             }
 
             if(node is InvocationExpression { Parameters: { } parameters } call)
             {
                 foreach(var (argument, parameter) in call.Arguments.Zip(parameters))
                 {
-                    if(NeedsSharedStorage(parameter) && BodyEmitter.Unlocated(argument) is LocalReferenceExpression location
-                        && StorageOwner(location.Local) is { } storage && CanPromote(storage))
+                    if(NeedsSharedStorage(parameter) && BodyEmitter.Unlocated(argument) is LocalReferenceExpression location)
                     {
-                        captures.Add(storage);
+                        if(StorageOwner(location.Local) is { } storage && CanPromote(storage))
+                        {
+                            captures.Add(storage);
+                        }
+                        else if(ArrayAliasRoot(location.Local) is { } alias)
+                        {
+                            _ = scope.arrayAliases.Add(alias);
+                        }
                     }
                 }
             }
@@ -64,6 +77,7 @@ internal sealed class CapturedReceivers : IDisposable
             }
         }
 
+        scope.arrayAliases.IntersectWith(declarations);
         current = scope;
         return scope;
     }
@@ -126,13 +140,27 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static LocalVariable? StorageOwner(LocalVariable local)
     {
-        while(local.IsRef && local.Parameter is null)
-        {
-            if(local.Referent is not { } referent || BodyEmitter.Unlocated(referent) is not LocalReferenceExpression origin)
-            {
-                return null;
-            }
+        var root = AliasRoot(local);
+        return root.IsRef && root.Parameter is null ? null : root;
+    }
 
+    internal static LocalVariable? ArrayAliasRoot(LocalVariable local)
+    {
+        if(!CanRebindByRef(local))
+        {
+            return null;
+        }
+
+        var root = AliasRoot(local);
+        return root is { IsRef: true, IsReadonly: false, Parameter: null, Referent: { } referent }
+            && ArrayLocation(referent) is not null ? root : null;
+    }
+
+    private static LocalVariable AliasRoot(LocalVariable local)
+    {
+        while(local is { IsRef: true, Parameter: null, Referent: { } referent }
+            && BodyEmitter.Unlocated(referent) is LocalReferenceExpression origin)
+        {
             local = origin.Local;
         }
 
@@ -150,6 +178,16 @@ internal sealed class CapturedReceivers : IDisposable
     public static string? Box(LocalVariable local)
     {
         return current?.boxes.GetValueOrDefault(local);
+    }
+
+    public static bool TracksArrayAlias(LocalVariable local)
+    {
+        return current?.arrayAliases.Contains(local) == true;
+    }
+
+    public static bool HasTrackedArrayLocation(LocalVariable local)
+    {
+        return ArrayAliasRoot(local) is { } root && TracksArrayAlias(root);
     }
 
     public static (string Name, bool Borrowed)? TargetBox(LocalVariable local)
@@ -271,6 +309,12 @@ internal sealed class CapturedReceivers : IDisposable
             }
 
             writer.WriteLine("public static ref T TrackElement(T[] items, System.Index index) { return ref TrackElement(items, index.GetOffset(items.Length)); }");
+            writer.WriteLine("public static TDelegate BindLocation<TDelegate>(ref T location, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return typeof(T).IsValueType && Find(ref location) is { } receiver ? receiver.Bind(structure, reference) : reference(location);");
+            }
+
             writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, int index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
             using(writer.Block())
             {

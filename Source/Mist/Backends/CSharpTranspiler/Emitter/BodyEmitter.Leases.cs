@@ -18,7 +18,8 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || CapturedReceivers.Box(declaration.Local) is not null)
+            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksArrayAlias(declaration.Local))
             {
                 using(writer.Block())
                 {
@@ -130,7 +131,11 @@ internal static partial class BodyEmitter
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-            if(location)
+            if(keyword == "ref " && CapturedReceivers.TracksArrayAlias(local) && CapturedReceivers.ArrayLocation(value) is { } element)
+            {
+                EmitTrackedArrayLocation(element, writer, diagnostics);
+            }
+            else if(location)
             {
                 EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
             }

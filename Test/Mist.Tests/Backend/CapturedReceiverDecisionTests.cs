@@ -74,6 +74,25 @@ public sealed class CapturedReceiverDecisionTests
         Assert.Same(array ? element : null, CapturedReceivers.ArrayLocation(element));
     }
 
+    [Theory]
+    [InlineData(true, "Int32", false, true)]
+    [InlineData(true, "Index", false, true)]
+    [InlineData(false, "Int32", false, false)]
+    [InlineData(true, "Int32", true, false)]
+    public void ChainedMutableAliasesTrackAnArrayElementAtTheOriginalDeclaration(
+        bool array, string indexType, bool readOnly, bool tracked)
+    {
+        var built = new HandBuiltModel();
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type(array ? "Array<,>" : "Span<,>"), [type]);
+        var items = Read(new LocalVariable("items", collection));
+        var index = Read(new LocalVariable("index", built.Type(indexType)));
+        var element = new IndexExpression(HandBuiltModel.Node(), items, index, type);
+        var first = new LocalVariable("first", type) { IsRef = true, Referent = element };
+        var second = new LocalVariable("second", type) { IsRef = true, IsReadonly = readOnly, Referent = Read(first) };
+
+        Assert.Same(tracked ? first : null, CapturedReceivers.ArrayAliasRoot(second));
+    }
+
     private static LocalReferenceExpression Read(LocalVariable local)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), local);

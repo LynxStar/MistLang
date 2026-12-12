@@ -1,0 +1,232 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+<N:ZeroOrPositiveInt> extension(Ring<N> self)
+{
+    public Ring<N> SameRing { get { return self; } }
+    public int SlotSize { get { return N; } }
+}
+
+public class BetweenSlots<A:int, B:int, C:ZeroOrPositiveInt> where A >= 0 and <= C
+{
+    public int[A] Lower = new int[A];
+    public int[C] Upper = new int[C];
+
+    public int Count()
+    {
+        return Lower.Length + B + Upper.Length;
+    }
+}
+
+public struct BaseTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public int Size() { return N; }
+    public string ReadSlotText() { return N.ToString(); }
+}
+
+public struct ExtraTag<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : BaseTag<N>
+{
+    public int Other = M;
+}
+
+public struct ConstantTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public string ReadSlotText() { return N.ToString(); }
+}
+
+public struct FixedTag : ConstantTag<15>
+{
+    public string SlotText() { return N.ToString(); }
+}
+
+public type ClonedTag = new ConstantTag<15>;
+
+public class TagDefault<N:Range>
+{
+    public BaseTag<Range> Tag;
+    public BaseTag<Range> Property { get; }
+    public static BaseTag<Range> Stored;
+
+    static TagDefault()
+    {
+        Stored = new BaseTag<N>();
+    }
+
+    public TagDefault(Range n)
+    {
+        this.Tag = new BaseTag<n>();
+        this.Property = new BaseTag<n>();
+    }
+}
+
+public class RoutedBundle<T>
+{
+    public T Item;
+
+    public RoutedBundle(T item)
+    {
+        this.Item = item;
+    }
+}
+
+public class ShiftedBase<N:ZeroOrPositiveInt>
+{
+    public static int Total;
+    public static int Count()
+    {
+        Total++;
+        return N + Total;
+    }
+}
+
+public class ShiftedDerived<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : ShiftedBase<N>
+{
+    public static int CountOther() { return M; }
+}
+
+public class ClosingComposition
+{
+    public static void Shapes(Range n)
+    {
+        var literal = new Ring<15>();
+        var captured = new Ring<n>();
+        Console.WriteLine($"dependent extension properties: {literal.SameRing.SlotSize}, {captured.SameRing.SlotSize}");
+        var clone = new ClonedTag();
+        var fixedTag = new FixedTag();
+        Console.WriteLine($"literal inherited and cloned slots: {fixedTag.Value}, {fixedTag.SlotText()}, {clone.ReadSlotText()}");
+
+        var a = 2;
+        var b = 3;
+        var c = n;
+        if (a <= c)
+        {
+            Console.WriteLine($"later slot in a contract: {new BetweenSlots<a, b, c>().Count()}");
+        }
+
+        Console.WriteLine($"inherited static storage: {ShiftedDerived<n, 5>.Count()}, {ShiftedBase<n>.Count()}, {ShiftedDerived<n, 5>.CountOther()}");
+        var constructed = new TagDefault<n>(n);
+        Console.WriteLine($"initialized refinement fields: {constructed.Tag.Size()}, {constructed.Property.Size()}, {TagDefault<n>.Stored.Size()}");
+    }
+
+    public static void Ancestors(Range n)
+    {
+        var tag = new ExtraTag<n, 3>();
+        BaseTag<Range> refined = tag;
+        BaseTag<ZeroOrPositiveInt> broader = tag;
+        ExtraTag<unknown, 3> widened = tag;
+        BaseTag<unknown> ancestor = widened;
+        BaseTag<unknown>? optional = void;
+        optional ??= widened;
+        BaseTag<unknown> | string union = widened;
+        if (optional is BaseTag<unknown> present && union is BaseTag<unknown> inUnion)
+        {
+            Console.WriteLine($"ancestor conversions: {refined.Size()}, {ancestor.Size()}, {present.Size()}, {inUnion.Size()}");
+        }
+
+        var bundle = new RoutedBundle<BaseTag<unknown>>(widened);
+        var pairs = [(ancestor, 1)];
+        foreach ((BaseTag<unknown>, int) row in pairs)
+        {
+            var copy = row.Item1;
+            copy.Value = 9;
+            Console.WriteLine($"boxed tuple copy: {copy.Value}, {row.Item1.Value}, {row.Item2}");
+        }
+
+        var allocated = new Array<ExtraTag<unknown, 3>, 1>(i => widened);
+        foreach (BaseTag<unknown> item in allocated)
+        {
+            Console.WriteLine($"allocated derived value: {item.Size()}");
+        }
+
+        Console.WriteLine($"unknown generic field and inherited slots: {bundle.Item.Size()}, {broader.Size()}, {tag.Other}");
+        var pattern = tag switch { BaseTag<unknown> matched => matched.Size() };
+        Console.WriteLine($"ancestor switch: {pattern}, {tag is BaseTag<unknown>}");
+        var asAncestor = widened as BaseTag<unknown>;
+        if (asAncestor is BaseTag<unknown> selected)
+        {
+            Console.WriteLine($"ancestor as: {selected.Size()}");
+        }
+
+        BaseTag<unknown>? changed = void;
+        changed ??= ancestor;
+        changed.Value = 8;
+        Console.WriteLine($"write through narrowed optional: {changed.Value}, {ancestor.Value}");
+    }
+
+    public static void Tuples(Range n)
+    {
+        (Ring<Range>, int) tuple = (new Ring<15>(), 2);
+        (GridCell<Range>, int) | string union = (new GridCell<n>(), 3);
+        if (union is (GridCell<15>, int) match)
+        {
+            Console.WriteLine($"tuple pattern: {match.Item1.Size()}, {match.Item2}");
+        }
+
+        ((GridCell<Range>, int), int) | string nested = ((new GridCell<n>(), 4), 5);
+        if (nested is ((GridCell<Range>, int), int) nestedMatch)
+        {
+            Console.WriteLine($"nested tuple literal: {nestedMatch.Item1.Item1.Size()}, {nestedMatch.Item1.Item2}, {nestedMatch.Item2}");
+        }
+
+        (GridCell<15>, int) | (GridCell<16>, int) | string selected = (new GridCell<16>(), 6);
+        var selectedSize = selected switch { (GridCell<15>, int) low => low.Item1.Size(), (GridCell<16>, int) high => high.Item1.Size(), _ => -1 };
+        Console.WriteLine($"active tuple alternative: {selectedSize}");
+
+        (GridCell<Range>, int) same = (new GridCell<n>(), 4);
+        (GridCell<Range>, int) | string entered = same;
+        if (entered is (GridCell<Range>, int) exact)
+        {
+            Console.WriteLine($"tuple value enters its own union member: {exact.Item1.Size()}, {exact.Item2}");
+        }
+
+        (GridCell<unknown>, int) unknownTuple = (new GridCell<n>(), 5);
+        Console.WriteLine($"tuple literal initialized with a closing: {tuple.Item1.Size()}, {tuple.Item2}, {unknownTuple.Item1.Size()}, {unknownTuple.Item2}");
+        Console.WriteLine($"tuple argument: {ReadTuple<n>((new GridCell<n>(), 6))}");
+        Console.WriteLine($"tuple switch argument: {ReadTuple<n>((n > 12) switch { true => (new GridCell<n>(), 7), false => (new GridCell<n>(), 8) })}");
+        var replaced = unknownTuple =: (n > 12) switch { true => (new GridCell<n>(), 9), false => (new GridCell<n>(), 10) };
+        Console.WriteLine($"tuple switch replacement: {replaced.Item1.Size()}, {replaced.Item2}, {unknownTuple.Item1.Size()}, {unknownTuple.Item2}");
+    }
+
+    public static int ReadTuple<N:ZeroOrPositiveInt>((GridCell<N>, int) value)
+    {
+        return value.Item1.Size() + value.Item2;
+    }
+
+    public static void SizedStorage(Range n, uint length, long wide, ulong unsignedWide)
+    {
+        if (length > 0 && length <= 8 && wide > 0 && wide <= 8 && unsignedWide > 0 && unsignedWide <= 8)
+        {
+            var array = new int[length];
+            Span<int> scratch = stackalloc int[wide];
+            Span<int> unsignedScratch = stackalloc int[unsignedWide];
+            Span<int> shortScratch = stackalloc int[length];
+            int[Range] refined = new int[n];
+            array[0] = 8;
+            scratch[0] = array[0] + 1;
+            Console.WriteLine($"native sizes and refinement rank: {array.Length}, {scratch.Length}, {unsignedScratch.Length}, {shortScratch.Length}, {refined.Length}, {scratch[0]}");
+        }
+    }
+
+    public static void StampableRefinements(SlotPoint point)
+    {
+        unknown value = new PointMark<point>();
+        if (value is PointMark<PointAboveZero> matched)
+        {
+            PointAboveZero read = matched.P;
+            var copy = read;
+            if (copy.X > 0 && matched.P.X > 0)
+            {
+                Console.WriteLine($"stampable refinement through pattern and copy: {copy.X}");
+            }
+        }
+    }
+}
+
+public class PointMark<P:SlotPoint>
+{
+    public int Read() { return P.X; }
+}

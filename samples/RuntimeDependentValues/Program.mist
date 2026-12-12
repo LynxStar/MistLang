@@ -236,5 +236,59 @@ public class Program
 
         Console.WriteLine("--- 10. Domains: a readonly stampable struct as a slot's domain ---");
         S.Domains(new Point(1, 2), new Point(1, 2), new Point(3, 4));
+
+        Console.WriteLine("--- 11. Closings: values and containers ---");
+        GridValues.Literals();
+        GridValues.Captures(15);
+        GridValues.Refinements(15);
+        new GridBox<15>().Values("forwarded literal");
+        GridValuesFromCapture(15);
+
+        Console.WriteLine("--- 12. Closings: arrays and initialized fields ---");
+        GridArrays.Literals();
+        GridArrays.Captures(15);
+        GridArrays.Refinements(15);
+        new GridArrayBox<15>().Arrays("forwarded literal");
+        GridArraysFromCapture(15);
+
+        Console.WriteLine("--- 13. Closings: holders, patterns and abstract results ---");
+        GridPatterns.Holders(15);
+        GridPatterns.Tests(15);
+        GridPatterns.Getters(15);
+
+        Console.WriteLine("--- 14. Captured values, domains and signatures ---");
+        ClosingContracts.Captures(15);
+        ClosingContracts.Facts(15, 4);
+        ClosingContracts.Members(15);
+        ClosingContracts.Signatures(15, 20);
+        ClosingContracts.Tests(15);
+
+        Console.WriteLine("--- 15. Closings through inheritance, tuples and storage ---");
+        ClosingComposition.Shapes(15);
+        ClosingComposition.Ancestors(15);
+        ClosingComposition.Tuples(15);
+        ClosingComposition.SizedStorage(15, 3u, 4L, 5UL);
+        ClosingComposition.StampableRefinements(new SlotPoint(4));
+
+        Console.WriteLine("--- 16. Closing-sensitive operations ---");
+        ClosingOperations.Exchanges(15);
+        ClosingOperations.BodySites(15);
+        ClosingOperations.Receivers(15, true);
+        ClosingOperations.DefaultsAndWitnesses(15);
+
+        Console.WriteLine("--- 17. Closings in unions ---");
+        ClosingUnions.Delegates();
+        ClosingUnions.SharedEntries(15);
+        ClosingUnions.Specialization(15);
+    }
+
+    private static void GridValuesFromCapture(Range x)
+    {
+        new GridBox<x>().Values("forwarded capture");
+    }
+
+    private static void GridArraysFromCapture(Range x)
+    {
+        new GridArrayBox<x>().Arrays("forwarded capture");
     }
 }

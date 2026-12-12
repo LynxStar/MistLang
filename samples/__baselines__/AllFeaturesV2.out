@@ -2810,3 +2810,168 @@ Combine(m, n) = 6
 other.Sum() = 7
 PointCounter<q>.hits = 5
 PointCounter<r>.hits = 0
+--- 11. Closings: values and containers ---
+literal values: 15, 15, 15
+literal identity: 15, 15, 15
+literal factory: 15, 15, 15
+literal lists: 15, 15, 15
+literal tuples: 15, 15, 15
+literal unions: 15, 15, 15
+literal function results: 15, 15, 15
+literal unknown tests: 15, 15, 15
+literal optionals: 15, 15, 15
+literal inference: 15, 15, 15
+literal lambda: 45
+captured values: 15, 15, 15
+captured identity: 15, 15, 15
+captured factory: 15, 15, 15
+captured lists: 15, 15, 15
+captured tuples: 15, 15, 15
+captured unions: 15, 15, 15
+captured function results: 15, 15, 15
+captured unknown tests: 15, 15, 15
+captured optionals: 15, 15, 15
+captured inference: 15, 15, 15
+captured lambda: 45
+refined values: 15, 15, 15
+refined identity: 15, 15, 15
+refined factory: 15, 15, 15
+refined lists: 15, 15, 15
+refined tuples: 15, 15, 15
+refined unions: 15, 15, 15
+refined function results: 15, 15, 15
+refined unknown tests: 15, 15, 15
+refined optionals: 15, 15, 15
+refined inference: 15, 15, 15
+refined lambda: 45
+forwarded literal values: 15, 15, 15
+forwarded literal identity: 15, 15, 15
+forwarded literal factory: 15, 15, 15
+forwarded literal lists: 15, 15, 15
+forwarded literal tuples: 15, 15, 15
+forwarded literal unions: 15, 15, 15
+forwarded literal function results: 15, 15, 15
+forwarded literal unknown tests: 15, 15, 15
+forwarded literal optionals: 15, 15, 15
+forwarded literal inference: 15, 15, 15
+forwarded literal lambda: 45
+forwarded capture values: 15, 15, 15
+forwarded capture identity: 15, 15, 15
+forwarded capture factory: 15, 15, 15
+forwarded capture lists: 15, 15, 15
+forwarded capture tuples: 15, 15, 15
+forwarded capture unions: 15, 15, 15
+forwarded capture function results: 15, 15, 15
+forwarded capture unknown tests: 15, 15, 15
+forwarded capture optionals: 15, 15, 15
+forwarded capture inference: 15, 15, 15
+forwarded capture lambda: 45
+--- 12. Closings: arrays and initialized fields ---
+literal array elements: 15, 15, 15
+literal array factory: 15, 15, 15
+literal explicit array arguments: 15, 15, 15
+literal inferred array arguments: 15, 15, 15
+literal array writes: 7, 7
+literal initialized array fields: 15, 15, 15
+captured array elements: 15, 15, 15
+arrays at equal refinements: 15, 15, 15
+captured initialized array fields: 15, 15, 15
+refined array elements: 15, 15, 15
+refined initialized array fields: 15, 15, 15
+forwarded literal array elements: 15, 15, 15
+forwarded literal array factory: 15, 15, 15
+forwarded literal explicit array arguments: 15, 15, 15
+forwarded literal inferred array arguments: 15, 15, 15
+forwarded literal array writes: 7, 7
+forwarded literal initialized array fields: 15, 15, 15
+forwarded capture array elements: 15, 15, 15
+forwarded capture array factory: 15, 15, 15
+forwarded capture explicit array arguments: 15, 15, 15
+forwarded capture inferred array arguments: 15, 15, 15
+forwarded capture array writes: 7, 7
+forwarded capture initialized array fields: 15, 15, 15
+--- 13. Closings: holders, patterns and abstract results ---
+literal struct fields: 15, 15, 15, 15, 15, 15
+literal class fields: 15, 15, 15, 15, 15, 15
+captured struct fields: 15, 15, 15, 15, 15, 15
+captured class fields: 15, 15, 15, 15, 15, 15
+literal origin literal tests: 15, 15, 15
+literal origin literal switch arms: 15, 15, 15
+captured origin literal tests: 15, 15, 15
+captured origin literal switch arms: 15, 15, 15
+refined origin literal tests: 15, 15, 15
+refined origin literal switch arms: 15, 15, 15
+different value literal tests: no match
+different value literal switch arms: -1, -1, -1
+literal abstract results: 15, 15, 15, 15
+captured abstract results: 15, 15, 15, 15
+refined abstract results: 15, 15, 15, 15
+forwarded abstract results: 15, 15, 15, 15
+--- 14. Captured values, domains and signatures ---
+captured once: 15, 16, 21, 15
+captured results: 15, 15
+value and qualified refinement: 15, 15
+bool and char slot domains: True, z
+exclusion in the tested slot: False
+equality resolves a slot: True
+guarded lengths: 4, 4
+narrowed abstract closings: 15, 15
+own slot and static call: 15, 15, True
+instance storage: 1, 1, 0
+inherited signature: 15, 2, 15
+abstract signature: 15
+guarded inherited result: 15
+constrained signature: 15
+return length expression: 16, 1
+argument: 16
+dependent argument evaluated first: 31, 16
+later closing: 20
+cast and as: 15, True
+distinct abstract closings: 1, 2, True, True
+abstract closing through a union: 15
+--- 15. Closings through inheritance, tuples and storage ---
+dependent extension properties: 15, 15
+literal inherited and cloned slots: 15, 15, 15
+later slot in a contract: 20
+inherited static storage: 16, 17, 5
+initialized refinement fields: 15, 15, 15
+ancestor conversions: 15, 15, 15, 15
+boxed tuple copy: 9, 15, 1
+allocated derived value: 15
+unknown generic field and inherited slots: 15, 15, 3
+ancestor switch: 15, True
+ancestor as: 15
+write through narrowed optional: 8, 15
+tuple pattern: 15, 3
+nested tuple literal: 15, 4, 5
+active tuple alternative: 16
+tuple value enters its own union member: 15, 4
+tuple literal initialized with a closing: 15, 2, 15, 5
+tuple argument: 21
+tuple switch argument: 22
+tuple switch replacement: 15, 5, 15, 9
+native sizes and refinement rank: 3, 4, 5, 3, 15, 9
+stampable refinement through pattern and copy: 4
+--- 16. Closing-sensitive operations ---
+same closing swap: 2, 1
+widening replace: 15, 15, 4
+widening take: 15, 1, 15, 15
+slot borrow took: 16
+equal closing slot borrow: 17
+equal closing ref: 16
+typed foreach: 15
+typed deconstruction: 15, 7
+default and method group: 15, 15
+lambda capture per call: 15, 16
+receiver slot through optional, switch and coalesce: 15, 15, 15
+constructor and field relation: 15, 15
+abstract defaults by closing: 15, 15, 20
+closing witness: True, False, 15
+generic static storage: 5, 6
+--- 17. Closings in unions ---
+delegate union keeps its result refinement: 5, 15, False, False
+widened shared union member: 15, True
+shared union switch and as: 15, 15
+abstract union sibling: 2, 1
+specialized method with a dependent parameter: 15
+specialized closing: 15, 15, 15, 15

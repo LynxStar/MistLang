@@ -1,0 +1,150 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class Window<N:ZeroOrPositiveInt>
+{
+    public int[N] data;
+
+    public Window(int[N] data) { this.data = data; }
+
+    public int Accept(int[N] value) { return value.Length; }
+
+    public int[N] Read() { return data; }
+
+    public int[N] FromOwnSlot()
+    {
+        Window<N> same = this;
+        int length = N;
+        if (length == 5)
+        {
+            int[N] five = new int[5];
+            return five;
+        }
+
+        return same.data;
+    }
+}
+
+public owned class LoanTag<N:ZeroOrPositiveInt>
+{
+    public int Value;
+    public LoanTag(int value) { this.Value = value; }
+    public int Read() { return N + Value; }
+}
+
+public abstract ILeftDefault<N:ZeroOrPositiveInt>
+{
+    int ReadLeft() { return N; }
+    int Size<T>(T value) where T : class { return N; }
+}
+
+public abstract IRightDefault<N:ZeroOrPositiveInt>
+{
+    int ReadRight() { return N; }
+}
+
+public class DefaultReader<N:ZeroOrPositiveInt> : ILeftDefault<N>, IRightDefault<20> { }
+
+public class TypeWitness<T>
+{
+    public bool Is(unknown value) { return value is T; }
+    public static U Build<U>() where U : new() { return new U(); }
+}
+
+public class PerClosing<T>
+{
+    public static int Hits { get; set; }
+}
+
+public class ClosingOperations
+{
+    public static void Exchanges(Range n)
+    {
+        BaseTag<15> a = new BaseTag<15>();
+        BaseTag<15> b = new BaseTag<15>();
+        a.Value = 1;
+        b.Value = 2;
+        a :=: b;
+        Console.WriteLine($"same closing swap: {a.Value}, {b.Value}");
+
+        BaseTag<Range> held = new BaseTag<n>();
+        BaseTag<15> literal = new BaseTag<15>();
+        literal.Value = 4;
+        var old = held =: literal;
+        Console.WriteLine($"widening replace: {old.Size()}, {held.Size()}, {held.Value}");
+        held := b;
+        Console.WriteLine($"widening take: {held.Size()}, {held.Value}, {b.Size()}, {b.Value}");
+
+        owned var borrowedSlot = new LoanTag<15>(1);
+        Rotate(ref borrowedSlot);
+        Console.WriteLine($"equal closing slot borrow: {borrowedSlot.Read()}");
+
+        Bump(ref b);
+        Console.WriteLine($"equal closing ref: {b.Value}");
+    }
+
+    public static void Rotate(borrowed ref LoanTag<15> slot)
+    {
+        owned LoanTag<15> old = slot =: new LoanTag<15>(2);
+        Console.WriteLine($"slot borrow took: {old.Read()}");
+    }
+
+    public static void Bump(ref BaseTag<15> tag) { tag.Value++; }
+
+    public static void BodySites(Range n)
+    {
+        var ring = new Ring<n>();
+        var list = new Array<Ring<n>, 1>(i => ring);
+        foreach (Ring<n> item in list)
+        {
+            Console.WriteLine($"typed foreach: {item.Size()}");
+        }
+
+        var pair = (ring, 7);
+        (Ring<n> first, int second) = pair;
+        Console.WriteLine($"typed deconstruction: {first.Size()}, {second}");
+
+        var stamp = default(GridCell<n>);
+        func<GridCell<15>, GridCell<15>> identity = GridIdentity.Id<GridCell<15>>;
+        Console.WriteLine($"default and method group: {stamp.Size()}, {identity(new GridCell<15>()).Size()}");
+
+        func<Range, int> fresh = size => new GridCell<size>().Size();
+        Console.WriteLine($"lambda capture per call: {fresh(15)}, {fresh(16)}");
+    }
+
+    public static void Receivers(Range n, bool first)
+    {
+        var data = new int[n];
+        var window = new Window<n>(data) { data = data };
+        Window<Range>? optional = window;
+        var maybeLength = optional?.Accept(window.Read());
+        var optionalLength = maybeLength ?? 0;
+        var called = window.Accept(first switch { true => window.Read(), false => window.FromOwnSlot() });
+        var matching = new int[n];
+        int[n]? maybe = matching;
+        S.Blit(matching, maybe ?? matching);
+        var coalesced = matching.Length;
+        Console.WriteLine($"receiver slot through optional, switch and coalesce: {optionalLength}, {called}, {coalesced}");
+
+        int[Range] same = first switch { true => window.Read(), false => window.FromOwnSlot() };
+        Console.WriteLine($"constructor and field relation: {same.Length}, {window.data.Length}");
+    }
+
+    public static void DefaultsAndWitnesses(Range n)
+    {
+        ILeftDefault<Range> left = new DefaultReader<n>();
+        IRightDefault<20> right = new DefaultReader<n>();
+        Console.WriteLine($"abstract defaults by closing: {left.ReadLeft()}, {left.Size<Ring<15>>(new Ring<15>())}, {right.ReadRight()}");
+
+        var typed = new TypeWitness<Ring<n>>();
+        unknown ring = new Ring<n>();
+        var inferred = TypeWitness<Ring<n>>.Build<ConstantTag<15>>();
+        Console.WriteLine($"closing witness: {typed.Is(ring)}, {typed.Is("text")}, {inferred.Value}");
+
+        PerClosing<Ring<15>>.Hits = 5;
+        PerClosing<Ring<16>>.Hits = 6;
+        Console.WriteLine($"generic static storage: {PerClosing<Ring<15>>.Hits}, {PerClosing<Ring<16>>.Hits}");
+    }
+}

@@ -1,0 +1,210 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+type SlotName = int > 10 and < 30;
+type SlotDomainAlias = ZeroOrPositiveInt;
+
+public class NamedSlot<N:SlotDomainAlias>
+{
+    public int Read() { return N; }
+}
+
+public class DomainSlots<B:bool, C:char>
+{
+    public string Read() { return $"{B}, {C}"; }
+}
+
+public class OwnSlot<N:ZeroOrPositiveInt>
+{
+    private int[N] values;
+    public static int calls;
+
+    public OwnSlot(int[N] values)
+    {
+        this.values = values;
+    }
+
+    public int OwnLength() { return values.Length; }
+    public int Count()
+    {
+        calls++;
+        return calls;
+    }
+
+    public bool Same(unknown value) { return value is OwnSlot<N>; }
+
+    public static int LengthOf(int[N] values) { return values.Length; }
+}
+
+public class SlotBase<N:ZeroOrPositiveInt>
+{
+    public int[N] Items() { return new int[N]; }
+    public int Take(int[N] items) { return items.Length; }
+    public static int ReadSlot() { return N; }
+}
+
+public class SlotDerived<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : SlotBase<N>
+{
+    public int Other() { return M; }
+}
+
+public abstract SlotReader<N:ZeroOrPositiveInt>
+{
+    int[N] Items();
+    int Take(int[N] items);
+}
+
+public abstract SlotMiddle<N:ZeroOrPositiveInt> : SlotReader<N> { }
+
+public class SlotSource<N:ZeroOrPositiveInt> : SlotMiddle<N>
+{
+    public int[N] Items() { return new int[N]; }
+    public int Take(int[N] items) { return items.Length; }
+}
+
+public readonly stampable struct SlotPoint
+{
+    public int X;
+    public SlotPoint(int x) { this.X = x; }
+}
+
+type PointAboveZero = SlotPoint { X: > 0 };
+
+public class ClosingContracts
+{
+    public static void Captures(Range original)
+    {
+        int size = original;
+        var array = new int[size++];
+        var cell = new Cell<size>();
+        size = 21;
+        int[] any = array;
+        Span<int, Range> span = stackalloc int[original];
+        Console.WriteLine($"captured once: {any.Length}, {cell.Size()}, {size}, {span.Length}");
+
+        var make = (int offset) => new int[original];
+        int[Range] LocalArray() { return new int[original]; }
+        int[Range] fromLambda = make(0);
+        Console.WriteLine($"captured results: {fromLambda.Length}, {LocalArray().Length}");
+
+        int SlotName = 15;
+        NamedSlot<SlotName> value = new NamedSlot<SlotName>();
+        NamedSlot<RuntimeDependentValues.SlotName> refinement = value;
+        Console.WriteLine($"value and qualified refinement: {value.Read()}, {refinement.Read()}");
+        Console.WriteLine($"bool and char slot domains: {new DomainSlots<true, 'z'>().Read()}");
+
+        if (original != 20)
+        {
+            unknown boxed = new Ring<20>();
+            Console.WriteLine($"exclusion in the tested slot: {boxed is Ring<original>}");
+        }
+    }
+
+    public static void Facts(Range n, int length)
+    {
+        var step = 14;
+        var next = ++step;
+        if (n == next)
+        {
+            unknown value = new Ring<15>();
+            Console.WriteLine($"equality resolves a slot: {value is Ring<n>}");
+        }
+
+        if (length >= 0)
+        {
+            var data = new int[length];
+            Span<int> scratch = stackalloc int[length + 0];
+            Console.WriteLine($"guarded lengths: {data.Length}, {scratch.Length}");
+        }
+
+        GridFixed<Range> derived = new GridFixed<n>();
+        GridSized<Range> view = new GridFixed<n>();
+        if (derived.N == 15 && view.N == 15)
+        {
+            GridSized<15> fromClass = derived;
+            GridSized<15> fromAbstract = view;
+            Console.WriteLine($"narrowed abstract closings: {fromClass.Size()}, {fromAbstract.Size()}");
+        }
+    }
+
+    public static void Members(Range n)
+    {
+        var values = new int[n];
+        var ownedSlot = new OwnSlot<n>(values);
+        OwnSlot<Range> held = ownedSlot;
+        Console.WriteLine($"own slot and static call: {held.OwnLength()}, {OwnSlot<n>.LengthOf(values)}, {ownedSlot.Same(new OwnSlot<n>(values))}");
+        Console.WriteLine($"instance storage: {held.Count()}, {OwnSlot<n>.calls}, {OwnSlot<16>.calls}");
+
+        SlotDerived<Range, 2> derived = new SlotDerived<n, 2>();
+        var received = derived.Items();
+        Console.WriteLine($"inherited signature: {derived.Take(received)}, {derived.Other()}, {SlotDerived<n, 2>.ReadSlot()}");
+
+        SlotMiddle<Range> reader = new SlotSource<n>();
+        var items = reader.Items();
+        Console.WriteLine($"abstract signature: {reader.Take(items)}");
+        if (reader.N == 15)
+        {
+            int[15] exact = items;
+            Console.WriteLine($"guarded inherited result: {exact.Length}");
+        }
+        Console.WriteLine($"constrained signature: {ThroughConstraint(reader)}");
+    }
+
+    public static int ThroughConstraint<T>(T reader) where T : SlotReader<Range>
+    {
+        return reader.Take(reader.Items());
+    }
+
+    public static void Signatures(Range n, Range m)
+    {
+        var first = S.Ones(n + 1);
+        var next = new int[n + 1];
+        S.Blit(first, next);
+        Console.WriteLine($"return length expression: {next.Length}, {next[0]}");
+        int moving = n;
+        var ordered = Ordered<moving>(Mark(++moving));
+        Console.WriteLine($"dependent argument evaluated first: {ordered}, {moving}");
+
+        var source = new Ring<n>();
+        var other = new Ring<m>();
+        Ring<Range> sameRefinement = source;
+        sameRefinement = other;
+        Console.WriteLine($"later closing: {sameRefinement.Size()}");
+    }
+
+    public static int Mark(int size)
+    {
+        Console.WriteLine($"argument: {size}");
+        return size;
+    }
+
+    public static int Ordered<N:ZeroOrPositiveInt>(int argument) { return N + argument; }
+
+    public static void Tests(Range n)
+    {
+        Ring<Range> ring = new Ring<n>();
+        var cast = (Ring<ZeroOrPositiveInt>)ring;
+        unknown boxed = cast;
+        var matched = boxed as Ring<15>;
+        var missed = boxed as Ring<16>;
+        if (matched is Ring<15> exact)
+        {
+            Console.WriteLine($"cast and as: {exact.Size()}, {missed is void}");
+        }
+
+        ISized<Above1> b = new Both();
+        unknown boxedAbstract = b;
+        if (b is ISized<1> one)
+        {
+            Console.WriteLine($"distinct abstract closings: {one.N}, {b.N}, {(boxedAbstract as ISized<1>) is ISized<1>}, {(boxedAbstract as ISized<ZeroOrPositiveInt>) is void}");
+        }
+
+        GridSized<15> | string union = new GridFixed<15>();
+        if (union is GridSized<Range> unique)
+        {
+            Console.WriteLine($"abstract closing through a union: {unique.Size()}");
+        }
+    }
+}

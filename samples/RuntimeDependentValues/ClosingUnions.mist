@@ -1,0 +1,103 @@
+using System;
+
+namespace RuntimeDependentValues;
+
+type SmallSlot = int >= 0 and < 10;
+type LargeSlot = int >= 10 and < 20;
+type SmallFactory = func<Ring<SmallSlot>>;
+type LargeFactory = func<Ring<LargeSlot>>;
+type PureSmallFactory = pure func<Ring<SmallSlot>>;
+type LeftSized = ISized<1>;
+type RightSized = ISized<2>;
+
+public struct CopiedSlot<T, N:int> where N >= 0
+{
+    public int Size()
+    {
+        int Read() { return N; }
+        return Read();
+    }
+
+    public int SlotSize
+    {
+        get
+        {
+            int Read() { return this.N; }
+            return Read();
+        }
+    }
+
+    public CopiedSlot<T, N> | string InUnion()
+    {
+        return this;
+    }
+}
+
+public class ClosingUnions
+{
+    public static void Delegates()
+    {
+        SmallFactory small = () => new Ring<5>();
+        LargeFactory large = () => new Ring<15>();
+        SmallFactory | string first = small;
+        LargeFactory | string second = large;
+        SmallFactory | LargeFactory | PureSmallFactory | string a = first;
+        SmallFactory | LargeFactory | PureSmallFactory | string b = second;
+        if (a is SmallFactory takeSmall && b is LargeFactory takeLarge)
+        {
+            Console.WriteLine($"delegate union keeps its result refinement: {takeSmall().Size()}, {takeLarge().Size()}, {a is PureSmallFactory}, {b is SmallFactory}");
+        }
+    }
+
+    public static ConstantTag<M> | K Choose<K, M:int>(bool useTag, K other) where K : class where M >= 0
+    {
+        if (useTag)
+        {
+            return new ConstantTag<M>();
+        }
+
+        return other;
+    }
+
+    public static void Specialization(Range n)
+    {
+        var chosen = Choose<string, 15>(true, "other");
+        if (chosen is ConstantTag<15> tag)
+        {
+            Console.WriteLine($"specialized method with a dependent parameter: {tag.Value}");
+        }
+
+        var literal = new CopiedSlot<int, 15>();
+        var captured = new CopiedSlot<int, n>();
+        var union = captured.InUnion();
+        if (union is CopiedSlot<int, n> read)
+        {
+            Console.WriteLine($"specialized closing: {literal.Size()}, {literal.SlotSize}, {read.Size()}, {read.SlotSize}");
+        }
+    }
+
+    public static void SharedEntries(Range n)
+    {
+        Ring<15> | Ring<16> | string twoClosings = (Ring<15> | Ring<16> | string)new Ring<15>();
+        Ring<15> | Ring<16> | string | bool covered = twoClosings;
+        if (covered is Ring<15> found)
+        {
+            Console.WriteLine($"widened shared union member: {found.Size()}, {covered is not Ring<16>}");
+        }
+
+        Ring<Range> | string captured = new Ring<n>();
+        var hit = captured switch { Ring<15> ring => ring.Size(), _ => 0 };
+        var selected = captured as Ring<15>;
+        if (selected is Ring<15> exact)
+        {
+            Console.WriteLine($"shared union switch and as: {hit}, {exact.Size()}");
+        }
+
+        LeftSized left = new Both();
+        LeftSized | RightSized | string union = left;
+        if (union is RightSized right && union is LeftSized original)
+        {
+            Console.WriteLine($"abstract union sibling: {right.N}, {original.N}");
+        }
+    }
+}

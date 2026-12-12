@@ -1,0 +1,331 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public struct GridCell<N:int> where N >= 0
+{
+    public int count;
+    public int Size() { return N; }
+}
+
+public struct GridListCell<N:int> where N >= 0
+{
+    public int Size() { return N; }
+}
+
+public class GridRing<N:int> where N >= 0
+{
+    public int count;
+    public int Size() { return N; }
+}
+
+public abstract GridSized<N:int> where N >= 0
+{
+    int Size();
+}
+
+public class GridFixed<N:int> : GridSized<N> where N >= 0
+{
+    public int Size() { return N; }
+}
+
+public class GridIdentity
+{
+    public static T Id<T>(T value) { return value; }
+}
+
+public class GridCells
+{
+    public static GridCell<N> One<N:int>() where N >= 0 { return new GridCell<N>(); }
+    public static GridCell<N>[] Many<N:int>() where N >= 0 { return new GridCell<N>[1]; }
+    public static GridCell<N> FirstOf<N:int>(GridCell<N>[] values) where N >= 0
+    {
+        if (values.Length > 0) { return values[0]; }
+        return new GridCell<N>();
+    }
+    public static void Poke<N:int>(GridCell<N>[] values) where N >= 0
+    {
+        if (values.Length > 0) { values[0].count = 7; }
+    }
+    public static int Take<N:int>(GridCell<N> value) where N >= 0 { return N; }
+}
+
+public class GridRings
+{
+    public static GridRing<N> One<N:int>() where N >= 0 { return new GridRing<N>(); }
+    public static GridRing<N>[] Many<N:int>() where N >= 0
+    {
+        return new Array<GridRing<N>, 1>(i => new GridRing<N>());
+    }
+    public static GridRing<N> FirstOf<N:int>(GridRing<N>[] values) where N >= 0
+    {
+        if (values.Length > 0 && values[0] is GridRing<N> found) { return found; }
+        return new GridRing<N>();
+    }
+    public static void Poke<N:int>(GridRing<N>[] values) where N >= 0
+    {
+        if (values.Length > 0 && values[0] is GridRing<N> found) { found.count = 7; }
+    }
+    public static int Take<N:int>(GridRing<N> value) where N >= 0 { return N; }
+}
+
+public class GridSizedValues
+{
+    public static GridSized<N> One<N:int>() where N >= 0 { return new GridFixed<N>(); }
+    public static GridSized<N>[] Many<N:int>() where N >= 0
+    {
+        return new Array<GridSized<N>, 1>(i => new GridFixed<N>());
+    }
+    public static GridSized<N> FirstOf<N:int>(GridSized<N>[] values) where N >= 0
+    {
+        if (values.Length > 0 && values[0] is GridSized<N> found) { return found; }
+        return new GridFixed<N>();
+    }
+    public static int Take<N:int>(GridSized<N> value) where N >= 0 { return N; }
+}
+
+public class GridValues
+{
+    public static void Literals()
+    {
+        GridCell<15> cell = new GridCell<15>();
+        GridRing<15> ring = new GridRing<15>();
+        GridSized<15> sized = new GridFixed<15>();
+        Console.WriteLine($"literal values: {cell.Size()}, {ring.Size()}, {sized.Size()}");
+        Console.WriteLine($"literal identity: {GridIdentity.Id<GridCell<15>>(cell).Size()}, {GridIdentity.Id<GridRing<15>>(ring).Size()}, {GridIdentity.Id<GridSized<15>>(sized).Size()}");
+        Console.WriteLine($"literal factory: {GridCells.One<15>().Size()}, {GridRings.One<15>().Size()}, {GridSizedValues.One<15>().Size()}");
+
+        var cells = new List<GridListCell<15>>();
+        var rings = new List<GridRing<15>>();
+        var sizes = new List<GridSized<15>>();
+        cells.Add(new GridListCell<15>());
+        rings.Add(ring);
+        sizes.Add(sized);
+        if (rings[0] is GridRing<15> listedRing && sizes[0] is GridSized<15> listedSize)
+        {
+            Console.WriteLine($"literal lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
+        }
+
+        (GridCell<15>, int) pairCell = (cell, 1);
+        (GridRing<15>, int) pairRing = (ring, 1);
+        (GridSized<15>, int) pairSize = (sized, 1);
+        Console.WriteLine($"literal tuples: {pairCell.Item1.Size()}, {pairRing.Item1.Size()}, {pairSize.Item1.Size()}");
+
+        GridCell<15> | string unionCell = cell;
+        GridRing<15> | string unionRing = ring;
+        GridSized<15> | string unionSize = sized;
+        if (unionCell is GridCell<15> uc && unionRing is GridRing<15> ur && unionSize is GridSized<15> us)
+        {
+            Console.WriteLine($"literal unions: {uc.Size()}, {ur.Size()}, {us.Size()}");
+        }
+
+        func<GridCell<15>> getCell = () => cell;
+        func<GridRing<15>> getRing = () => ring;
+        func<GridSized<15>> getSize = () => sized;
+        Console.WriteLine($"literal function results: {getCell().Size()}, {getRing().Size()}, {getSize().Size()}");
+
+        unknown boxedCell = cell;
+        unknown boxedRing = ring;
+        unknown boxedSize = sized;
+        if (boxedCell is GridCell<15> bc && boxedRing is GridRing<15> br && boxedSize is GridSized<15> bs)
+        {
+            Console.WriteLine($"literal unknown tests: {bc.Size()}, {br.Size()}, {bs.Size()}");
+        }
+
+        GridCell<15>? optCell = cell;
+        GridRing<15>? optRing = ring;
+        GridSized<15>? optSize = sized;
+        if (optCell is GridCell<15> oc && optRing is GridRing<15> oring && optSize is GridSized<15> os)
+        {
+            Console.WriteLine($"literal optionals: {oc.Size()}, {oring.Size()}, {os.Size()}");
+        }
+
+        Console.WriteLine($"literal inference: {GridCells.Take(cell)}, {GridRings.Take(ring)}, {GridSizedValues.Take(sized)}");
+        func<int> captured = () => cell.Size() + ring.Size() + sized.Size();
+        Console.WriteLine($"literal lambda: {captured()}");
+    }
+
+    public static void Captures(Range x)
+    {
+        GridCell<x> cell = new GridCell<x>();
+        GridRing<x> ring = new GridRing<x>();
+        GridSized<x> sized = new GridFixed<x>();
+        Console.WriteLine($"captured values: {cell.Size()}, {ring.Size()}, {sized.Size()}");
+        Console.WriteLine($"captured identity: {GridIdentity.Id<GridCell<x>>(cell).Size()}, {GridIdentity.Id<GridRing<x>>(ring).Size()}, {GridIdentity.Id<GridSized<x>>(sized).Size()}");
+        Console.WriteLine($"captured factory: {GridCells.One<x>().Size()}, {GridRings.One<x>().Size()}, {GridSizedValues.One<x>().Size()}");
+
+        var cells = new List<GridListCell<x>>();
+        var rings = new List<GridRing<x>>();
+        var sizes = new List<GridSized<x>>();
+        cells.Add(new GridListCell<x>());
+        rings.Add(ring);
+        sizes.Add(sized);
+        if (rings[0] is GridRing<x> listedRing && sizes[0] is GridSized<x> listedSize)
+        {
+            Console.WriteLine($"captured lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
+        }
+
+        (GridCell<x>, int) pairCell = (cell, 1);
+        (GridRing<x>, int) pairRing = (ring, 1);
+        (GridSized<x>, int) pairSize = (sized, 1);
+        Console.WriteLine($"captured tuples: {pairCell.Item1.Size()}, {pairRing.Item1.Size()}, {pairSize.Item1.Size()}");
+
+        GridCell<x> | string unionCell = cell;
+        GridRing<x> | string unionRing = ring;
+        GridSized<x> | string unionSize = sized;
+        if (unionCell is GridCell<x> uc && unionRing is GridRing<x> ur && unionSize is GridSized<x> us)
+        {
+            Console.WriteLine($"captured unions: {uc.Size()}, {ur.Size()}, {us.Size()}");
+        }
+
+        func<GridCell<x>> getCell = () => cell;
+        func<GridRing<x>> getRing = () => ring;
+        func<GridSized<x>> getSize = () => sized;
+        Console.WriteLine($"captured function results: {getCell().Size()}, {getRing().Size()}, {getSize().Size()}");
+
+        unknown boxedCell = cell;
+        unknown boxedRing = ring;
+        unknown boxedSize = sized;
+        if (boxedCell is GridCell<x> bc && boxedRing is GridRing<x> br && boxedSize is GridSized<x> bs)
+        {
+            Console.WriteLine($"captured unknown tests: {bc.Size()}, {br.Size()}, {bs.Size()}");
+        }
+
+        GridCell<x>? optCell = cell;
+        GridRing<x>? optRing = ring;
+        GridSized<x>? optSize = sized;
+        if (optCell is GridCell<x> oc && optRing is GridRing<x> oring && optSize is GridSized<x> os)
+        {
+            Console.WriteLine($"captured optionals: {oc.Size()}, {oring.Size()}, {os.Size()}");
+        }
+
+        Console.WriteLine($"captured inference: {GridCells.Take(cell)}, {GridRings.Take(ring)}, {GridSizedValues.Take(sized)}");
+        func<int> captured = () => cell.Size() + ring.Size() + sized.Size();
+        Console.WriteLine($"captured lambda: {captured()}");
+    }
+
+    public static void Refinements(Range x)
+    {
+        GridCell<Range> cell = new GridCell<x>();
+        GridRing<Range> ring = new GridRing<x>();
+        GridSized<Range> sized = new GridFixed<x>();
+        Console.WriteLine($"refined values: {cell.Size()}, {ring.Size()}, {sized.Size()}");
+        Console.WriteLine($"refined identity: {GridIdentity.Id<GridCell<Range>>(cell).Size()}, {GridIdentity.Id<GridRing<Range>>(ring).Size()}, {GridIdentity.Id<GridSized<Range>>(sized).Size()}");
+        GridCell<Range> madeCell = GridCells.One<x>();
+        GridRing<Range> madeRing = GridRings.One<x>();
+        GridSized<Range> madeSize = GridSizedValues.One<x>();
+        Console.WriteLine($"refined factory: {madeCell.Size()}, {madeRing.Size()}, {madeSize.Size()}");
+
+        var cells = new List<GridListCell<Range>>();
+        var rings = new List<GridRing<Range>>();
+        var sizes = new List<GridSized<Range>>();
+        cells.Add(new GridListCell<x>());
+        rings.Add(ring);
+        sizes.Add(sized);
+        if (rings[0] is GridRing<Range> listedRing && sizes[0] is GridSized<Range> listedSize)
+        {
+            Console.WriteLine($"refined lists: {cells[0].Size()}, {listedRing.Size()}, {listedSize.Size()}");
+        }
+
+        (GridCell<Range>, int) pairCell = (cell, 1);
+        (GridRing<Range>, int) pairRing = (ring, 1);
+        (GridSized<Range>, int) pairSize = (sized, 1);
+        Console.WriteLine($"refined tuples: {pairCell.Item1.Size()}, {pairRing.Item1.Size()}, {pairSize.Item1.Size()}");
+
+        GridCell<Range> | string unionCell = cell;
+        GridRing<Range> | string unionRing = ring;
+        GridSized<Range> | string unionSize = sized;
+        if (unionCell is GridCell<Range> uc && unionRing is GridRing<Range> ur && unionSize is GridSized<Range> us)
+        {
+            Console.WriteLine($"refined unions: {uc.Size()}, {ur.Size()}, {us.Size()}");
+        }
+
+        func<GridCell<Range>> getCell = () => cell;
+        func<GridRing<Range>> getRing = () => ring;
+        func<GridSized<Range>> getSize = () => sized;
+        Console.WriteLine($"refined function results: {getCell().Size()}, {getRing().Size()}, {getSize().Size()}");
+
+        unknown boxedCell = cell;
+        unknown boxedRing = ring;
+        unknown boxedSize = sized;
+        if (boxedCell is GridCell<Range> bc && boxedRing is GridRing<Range> br && boxedSize is GridSized<Range> bs)
+        {
+            Console.WriteLine($"refined unknown tests: {bc.Size()}, {br.Size()}, {bs.Size()}");
+        }
+
+        GridCell<Range>? optCell = cell;
+        GridRing<Range>? optRing = ring;
+        GridSized<Range>? optSize = sized;
+        if (optCell is GridCell<Range> oc && optRing is GridRing<Range> oring && optSize is GridSized<Range> os)
+        {
+            Console.WriteLine($"refined optionals: {oc.Size()}, {oring.Size()}, {os.Size()}");
+        }
+
+        Console.WriteLine($"refined inference: {GridCells.Take(cell)}, {GridRings.Take(ring)}, {GridSizedValues.Take(sized)}");
+        func<int> captured = () => cell.Size() + ring.Size() + sized.Size();
+        Console.WriteLine($"refined lambda: {captured()}");
+    }
+}
+
+public class GridBox<N:int> where N >= 0
+{
+    public void Values(string source)
+    {
+        GridCell<N> cell = new GridCell<N>();
+        GridRing<N> ring = new GridRing<N>();
+        GridSized<N> sized = new GridFixed<N>();
+        Console.WriteLine($"{source} values: {cell.Size()}, {ring.Size()}, {sized.Size()}");
+        Console.WriteLine($"{source} identity: {GridIdentity.Id<GridCell<N>>(cell).Size()}, {GridIdentity.Id<GridRing<N>>(ring).Size()}, {GridIdentity.Id<GridSized<N>>(sized).Size()}");
+        Console.WriteLine($"{source} factory: {GridCells.One<N>().Size()}, {GridRings.One<N>().Size()}, {GridSizedValues.One<N>().Size()}");
+
+        var cells = new List<GridListCell<N>>();
+        var rings = new List<GridRing<N>>();
+        var sizes = new List<GridSized<N>>();
+        cells.Add(new GridListCell<N>());
+        rings.Add(ring);
+        sizes.Add(sized);
+        if (cells[0] is GridListCell<N> listedCell && rings[0] is GridRing<N> listedRing && sizes[0] is GridSized<N> listedSize)
+        {
+            Console.WriteLine($"{source} lists: {listedCell.Size()}, {listedRing.Size()}, {listedSize.Size()}");
+        }
+
+        (GridCell<N>, int) pairCell = (cell, 1);
+        (GridRing<N>, int) pairRing = (ring, 1);
+        (GridSized<N>, int) pairSize = (sized, 1);
+        Console.WriteLine($"{source} tuples: {pairCell.Item1.Size()}, {pairRing.Item1.Size()}, {pairSize.Item1.Size()}");
+
+        GridCell<N> | string unionCell = cell;
+        GridRing<N> | string unionRing = ring;
+        GridSized<N> | string unionSize = sized;
+        if (unionCell is GridCell<N> uc && unionRing is GridRing<N> ur && unionSize is GridSized<N> us)
+        {
+            Console.WriteLine($"{source} unions: {uc.Size()}, {ur.Size()}, {us.Size()}");
+        }
+
+        func<GridCell<N>> getCell = () => cell;
+        func<GridRing<N>> getRing = () => ring;
+        func<GridSized<N>> getSize = () => sized;
+        Console.WriteLine($"{source} function results: {getCell().Size()}, {getRing().Size()}, {getSize().Size()}");
+
+        unknown boxedCell = cell;
+        unknown boxedRing = ring;
+        unknown boxedSize = sized;
+        if (boxedCell is GridCell<N> bc && boxedRing is GridRing<N> br && boxedSize is GridSized<N> bs)
+        {
+            Console.WriteLine($"{source} unknown tests: {bc.Size()}, {br.Size()}, {bs.Size()}");
+        }
+
+        GridCell<N>? optCell = cell;
+        GridRing<N>? optRing = ring;
+        GridSized<N>? optSize = sized;
+        if (optCell is GridCell<N> oc && optRing is GridRing<N> oring && optSize is GridSized<N> os)
+        {
+            Console.WriteLine($"{source} optionals: {oc.Size()}, {oring.Size()}, {os.Size()}");
+        }
+
+        Console.WriteLine($"{source} inference: {GridCells.Take(cell)}, {GridRings.Take(ring)}, {GridSizedValues.Take(sized)}");
+        func<int> captured = () => cell.Size() + ring.Size() + sized.Size();
+        Console.WriteLine($"{source} lambda: {captured()}");
+    }
+}

@@ -73,6 +73,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
 
+    public Func<Expression, FactState?>? Continuing { get; init; }
+
     public bool OneValue(IMistType argument)
     {
         return SlotReads.StandsForOneValue(argument) || (argument is CapturedValue captured && (Values.Contains(captured.Capture) || Reached.ContainsKey(captured.Capture)));
@@ -138,7 +140,8 @@ internal static partial class SlotIdentity
 
         foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
-            if(Judge(meeting?.Evaluated.GetValueOrDefault(operand) ?? state, source, target, operand, reading, budget, meeting) is { } unproven)
+            var facts = meeting?.Continuing is { } continueFrom ? continueFrom(operand) : meeting?.Evaluated.GetValueOrDefault(operand) ?? state;
+            if(facts is not null && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
             {
                 return unproven;
             }
@@ -467,7 +470,7 @@ internal static partial class SlotIdentity
             ? reading.Own(ref state, from, reaching)
             : through is not null && OwnSlots.Slot(through, read.Ordinal) is { } member
                 ? reading.Own(ref state, member.Receiver, member.Own)
-            : through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, read);
+                : through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, read, evaluated: meeting.Continuing is not null);
 
         if(SlotReads.StandsForOneValue(pair.Slot) || meeting.IsExact(pair.Slot) || SlotReads.Refinement(state, pair.Slot) is not { } admitted)
         {

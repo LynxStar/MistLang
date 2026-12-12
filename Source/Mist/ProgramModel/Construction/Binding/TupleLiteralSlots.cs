@@ -36,14 +36,26 @@ internal static class TupleLiteralSlots
     /// A tuple literal written as an element meets the expected element as a literal written there would, so a
     /// literal nested under a union's tuple, which binds with no target, is typed by that tuple's element too.
     /// </summary>
-    public static Expression Entering(Expression element, IMistType? expected, TypeInterner interner)
+    public static Expression Entering(Expression element, IMistType? expected, TypeInterner interner,
+        TypeSubstitution? substitution = null)
     {
+        if(element is SwitchExpression switched && expected is not null)
+        {
+            var results = switched.Arms.Select(arm => Entering(arm.Result, expected, interner, substitution)).ToList();
+            var closesTarget = substitution is not null && !ReferenceEquals(switched.Type, expected)
+                && ReferenceEquals(substitution.Apply(switched.Type, interner), expected);
+            return !closesTarget && results.SequenceEqual(switched.Arms.Select(arm => arm.Result))
+                ? switched
+                : new SwitchExpression(switched.Node, switched.Scrutinee,
+                    [.. switched.Arms.Zip(results, (arm, result) => new SwitchArm(arm.Node, arm.Pattern, arm.Guard, result))], expected);
+        }
+
         if(element is not TupleLiteralExpression literal || Expected(expected, literal.Elements.Count, interner) is not { } inner)
         {
             return element;
         }
 
-        var elements = literal.Elements.Select((each, i) => Entering(each, inner[i], interner)).ToList();
+        var elements = literal.Elements.Select((each, i) => Entering(each, inner[i], interner, substitution)).ToList();
         var type = interner.GetOrCreateTupleType([.. elements.Select((each, i) => ElementType(each, inner[i], interner))]);
 
         return ReferenceEquals(type, literal.Type) && elements.SequenceEqual(literal.Elements)

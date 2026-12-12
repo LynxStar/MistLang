@@ -334,6 +334,32 @@ public sealed class ReadonlyStampableClosingFlowTests
         Assert.Empty(Analyze(HandBuiltRefinements.If(testCell, Narrow(cell, right))));
     }
 
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(false, false, "MIST0279")]
+    [InlineData(false, true, null)]
+    public void ForwardingToARefinedSlotUsesTheGuardOrDeclaredRefinement(bool guarded, bool declared, string? diagnostic)
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var caller = HandBuiltSlots.Generic(HandBuiltModel.Class("Caller<>"), "Q", declared ? right : point);
+        var forwarded = caller.TypeParametersList[0];
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Requires<>"), "P", right);
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(target, forwarded), [], null, [], null);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [forwarded], creation.Node, boundIn: new TypeScope(null, caller));
+        var use = HandBuiltRefinements.Evaluate(creation);
+        var subject = new TypeReferenceExpression(HandBuiltModel.Node(), forwarded);
+        var diagnostics = guarded ? Analyze(HandBuiltRefinements.If(TestsRight(subject, right), use)) : Analyze(use);
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal(diagnostic, Assert.Single(diagnostics).Number.Value);
+        }
+    }
+
     private IsPatternExpression TestsRight(Expression subject, RefinedType right)
     {
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), right, null);

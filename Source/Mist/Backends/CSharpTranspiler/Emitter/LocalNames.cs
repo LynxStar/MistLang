@@ -83,6 +83,11 @@ internal static class LocalNames
         return locations?.SuspendedPatterns.Contains(binding) == true;
     }
 
+    public static bool HeldOverAwait(LocalVariable binding)
+    {
+        return locations?.HeldOverAwait(binding) == true;
+    }
+
     public static bool HasCell(LocalVariable local)
     {
         return locations?.Contains(local) == true;

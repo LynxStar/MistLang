@@ -419,6 +419,36 @@ public sealed class NominalBasePropertyPatternTests
             PropertyPatternEmissionTests.Emit(expression));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait("Tier", "2")]
+    public void GroupedBoxedConjunctsShareOneReceiverBeforeBinding(bool optional, bool groupOnRight)
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var built = slots.Refinements.Built;
+        IMistType subject = optional ? new UnionType([closing, built.Type("Void")]) : built.Type("Object");
+        var next = new Property("Next", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        root.PropertiesList.Add(next);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), closing, new LocalVariable("bound", closing));
+        var first = new PropertyPattern(HandBuiltModel.Node(), closing, [Read(next.Name, new PropertyResult(next, root, []))]);
+        var second = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var group = new ConjunctionPattern(HandBuiltModel.Node(), closing, groupOnRight ? [first, second] : [test, first]);
+        var pattern = new ConjunctionPattern(HandBuiltModel.Node(), closing, groupOnRight ? [test, group] : [group, second]);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject), pattern, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, pattern).Model);
+
+        Assert.Equal("(value is Probe.Rootǀ1ǀAny { ǀCopy: object and Probe.Rootǀ1ǀAny and var __e1 and { ǀProp_Next: 0 } and { ǀRef_Id: 0 } } && __e1.ǀCopy is var bound)",
+            PropertyPatternEmissionTests.Emit(expression));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AConstantComparisonGuardLetsASwitchReadTheStoredReceiver()

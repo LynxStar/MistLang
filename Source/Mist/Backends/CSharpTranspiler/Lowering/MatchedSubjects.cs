@@ -28,7 +28,6 @@ internal sealed class MatchedSubjects(Dictionary<Pattern, IMistType> matched, Ha
         {
             inGuard = true;
 
-            // The guard captures a value already narrowed by preceding structural patterns.
             if(subject is not null)
             {
                 matched[pattern] = subject;

@@ -93,17 +93,18 @@ internal static partial class BodyEmitter
 
     internal static bool UnboxesForMemberReads(ConjunctionPattern pattern, IMistType? subject)
     {
-        return BoxedMemberTest(pattern.Operands, subject) is not null;
+        return BoxedMemberTest(pattern, subject) is not null;
     }
 
-    private static (int Index, ConstructedType Closing)? BoxedMemberTest(IReadOnlyList<Pattern> operands, IMistType? subject)
+    private static (Pattern[] Operands, int Index, ConstructedType Closing)? BoxedMemberTest(Pattern pattern, IMistType? subject)
     {
         if(subject is not null && TypeNameEmitter.IsValueKind(subject))
         {
             return null;
         }
 
-        for(var index = 0; index < operands.Count; index++)
+        var operands = Conjuncts(pattern).ToArray();
+        for(var index = 0; index < operands.Length; index++)
         {
             if(PatternTypeTest(operands[index]) is not { TestsAbsence: false, NarrowedType: var tested } || !TypeNameEmitter.IsValueKind(tested))
             {
@@ -111,17 +112,21 @@ internal static partial class BodyEmitter
             }
 
             return SlotBases.Answered(tested) is { } based && SlotBases.IsCopied(based) && operands.Skip(index).Any(ReadsPatternMembers)
-                ? (index, based)
+                ? (operands, index, based)
                 : null;
         }
 
         return null;
     }
 
+    private static IEnumerable<Pattern> Conjuncts(Pattern pattern)
+    {
+        return pattern is ConjunctionPattern conjunction ? conjunction.Operands.SelectMany(Conjuncts) : [pattern];
+    }
+
     private static bool EmitBoxedMemberPattern(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var operands = pattern is ConjunctionPattern conjunction ? conjunction.Operands : [pattern];
-        if(BoxedMemberTest(operands, matchedSubject) is not { } test)
+        if(BoxedMemberTest(pattern, matchedSubject) is not { } test)
         {
             return false;
         }
@@ -131,16 +136,17 @@ internal static partial class BodyEmitter
             writer.Append("(");
             for(var index = 0; index < test.Index; index++)
             {
-                EmitPattern(operands[index], ConjunctionPrecedence, hoisted, writer, diagnostics);
+                EmitPattern(test.Operands[index], ConjunctionPrecedence, hoisted, writer, diagnostics);
                 writer.Append(" and ");
             }
         }
 
-        // Match a copy of the boxed value so the incoming box cannot observe the getter's writes.
         writer.Append($"{SlotBases.Spelled(test.Closing)} {{ {SlotBases.Copy}: ");
         using var subject = Subject(patternSubject, test.Closing);
         using var bindings = hoisted is not null && !ReferenceEquals(bindingCopies?.Tests, hoisted) ? new BindingCopies(hoisted) : null;
-        var inner = test.Index == 0 ? pattern : new ConjunctionPattern(pattern.Node, pattern.NarrowedType, [.. operands.Skip(test.Index)]);
+        var inner = pattern is ConjunctionPattern
+            ? new ConjunctionPattern(pattern.Node, pattern.NarrowedType, test.Operands[test.Index..])
+            : pattern;
         EmitPattern(inner, 0, hoisted, writer, diagnostics);
         writer.Append(test.Index == 0 ? " }" : " })");
         return true;

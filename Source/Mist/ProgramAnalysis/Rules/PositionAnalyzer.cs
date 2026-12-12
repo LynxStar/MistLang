@@ -53,6 +53,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
+                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
@@ -66,10 +70,6 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     ReportReadonly(context, reassigned, assignment.Node, target, "reassigned");
                     break;
 
-                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
-                    break;
-
                 case AssignmentExpression { Target: not LocalReferenceExpression and var target } assignment
                     when PositionDecision.ReadonlyReference(target) is { } through:
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
@@ -79,6 +79,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     held.Report(context, "assigned to");
                     break;
 
+                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, compound.Target.Node, [compound.Target], new NameValue(value));
                     break;
@@ -86,10 +90,6 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case CompoundAssignmentExpression { Target: LocalReferenceExpression target } compound
                     when PositionDecision.Reassignment(target.Local, context.MemberOf(target), context.Model.Clones) is { } reassigned:
                     ReportReadonly(context, reassigned, compound.Node, target, "reassigned");
-                    break;
-
-                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
-                    localWrite.Report(context, "assigned to");
                     break;
 
                 case CompoundAssignmentExpression { Target: not LocalReferenceExpression and var target } compound

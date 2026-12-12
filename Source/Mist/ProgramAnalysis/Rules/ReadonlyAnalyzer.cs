@@ -125,11 +125,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeEntry(entry, frame, context, inference);
                 break;
 
-            case Expression expression when expression is InvocationExpression { Method: not null } or IndexExpression { Slice.Method: not null }
+            case Expression expression when expression is InvocationExpression or IndexExpression { Slice.Method: not null }
                 && ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly) is { } localCall:
                 context.Report(
                     localCall.Diagnostic, expression.Node, [expression],
-                    new NameValue(localCall.Method.Name), new NameValue(localCall.Receiver));
+                    new NameValue(localCall.Member), new NameValue(localCall.Receiver));
+                break;
+
+            case Expression expression when expression is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
+                && ReadonlyLocalReceivers.MutableGetter(expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } localGetter:
+                context.Report(
+                    localGetter.Diagnostic, expression.Node, [expression],
+                    new NameValue(localGetter.Member), new NameValue(localGetter.Receiver));
                 break;
 
             case InvocationExpression { Method: null } call when frame.IsReadonly:

@@ -78,14 +78,39 @@ public sealed class ReadonlyLocalReceiverTests
         Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
     }
 
-    [Fact]
-    public void ReachingAClassFieldStopsTheReadonlyStructStoragePath()
+    [Theory]
+    [InlineData("field")]
+    [InlineData("property")]
+    [InlineData("indexer")]
+    [InlineData("method")]
+    [InlineData("extension property")]
+    [InlineData("conversion")]
+    public void WritesThroughClassValuedMembersNameTheReadonlyStructLocal(string form)
     {
-        var root = Ref(new LocalVariable("value", plain) { IsReadonly = true });
-        var receiver = Access(root, Hold(plain, "Counter", f.Counter));
+        var receiver = ClassMember(form);
+        var target = Property(receiver);
 
-        Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+        AssertReadonlyWrite(ReadonlyLocalReceivers.WriteOf(Assign(target)), target);
+    }
+
+    [Theory]
+    [InlineData("field", "value.Counter")]
+    [InlineData("property", "value.Counter")]
+    [InlineData("indexer", "value[]")]
+    [InlineData("method", "value.Counter()")]
+    [InlineData("extension property", "value.Counter")]
+    [InlineData("conversion", "value.Counter")]
+    public void CallsThroughClassValuedMembersRequireReadonlyMethods(string form, string path)
+    {
+        var receiver = ClassMember(form);
+        var call = Call(Access(receiver, Hold(f.Counter, "Inner", plain)));
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal($"'{path}.Inner', reached through readonly local variable 'value'", refusal.Value.Receiver);
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
     }
 
     [Theory]
@@ -109,9 +134,33 @@ public sealed class ReadonlyLocalReceiverTests
 
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
-        Assert.Same(call.Method, refusal.Value.Method);
+        Assert.Equal(call.Method!.Name, refusal.Value.Member);
         Assert.Equal(expected, refusal.Value.Receiver);
         Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InvokingAFunctionValuedFieldRequiresAPureFunction(bool isPure)
+    {
+        var type = new FunctionType([], f.Void, isPure);
+        var root = Ref(new LocalVariable("value", plain) { IsReadonly = true });
+        var field = Access(root, Hold(plain, "Action", type));
+        var call = new InvocationExpression(field.Node, field, [], f.Void, null, []);
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        if(isPure)
+        {
+            Assert.Null(refusal);
+            return;
+        }
+
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal("Invoke", refusal.Value.Member);
+        Assert.Equal("'value.Action', reached through readonly local variable 'value'", refusal.Value.Receiver);
     }
 
     [Fact]
@@ -122,6 +171,58 @@ public sealed class ReadonlyLocalReceiverTests
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(field));
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Property(receiver)));
+    }
+
+    [Theory]
+    [InlineData("property", "P", true)]
+    [InlineData("class property", "P", true)]
+    [InlineData("extension property", "P", true)]
+    [InlineData("indexer", "this[]", true)]
+    [InlineData("from-end count", "Count", true)]
+    [InlineData("slice count", "Count", true)]
+    [InlineData("property", "P", false)]
+    public void GettersOnReadonlyPathsMustBeReadonly(string form, string member, bool isReadonly)
+    {
+        var root = Ref(new LocalVariable("value", plain) { IsReadonly = isReadonly });
+        var crate = Access(root, Hold(plain, "Counter", f.Counter));
+        var node = HandBuiltModel.Node();
+        var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor() };
+        var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
+        var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
+        Expression access = form switch
+        {
+            "class property" => Property(crate),
+            "extension property" => new ExtensionPropertyAccessExpression(node, root, property, "Extensions", f.Int32),
+            "indexer" => new IndexExpression(node, crate, Int(0), f.Int32) { Indexer = indexer },
+            "from-end count" => new IndexExpression(node, root, Int(0), f.Int32)
+            {
+                FromEnd = new CountedIndexer(indexer, f.Int32, count),
+                Indexer = indexer,
+            },
+            "slice count" => new IndexExpression(node, root, Int(0), plain)
+            {
+                Slice = new CountedSlice(count, null, new Method("Slice", plain, [], default)),
+            },
+            _ => Property(root),
+        };
+
+        var refusal = ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Read, _ => false, _ => false);
+
+        if(isReadonly)
+        {
+            _ = Assert.NotNull(refusal);
+            Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+            Assert.Equal(member, refusal.Value.Member);
+            var path = form is "class property" or "indexer" ? "'value.Counter', reached through " : "";
+            Assert.Equal(path + "readonly local variable 'value'", refusal.Value.Receiver);
+        }
+        else
+        {
+            Assert.Null(refusal);
+        }
+
+        Assert.Null(ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Read, _ => true, _ => true));
+        Assert.Null(ReadonlyLocalReceivers.MutableGetter(access, AccessDirection.Write, _ => false, _ => false));
     }
 
     [Theory]
@@ -251,9 +352,7 @@ public sealed class ReadonlyLocalReceiverTests
     [Theory]
     [InlineData("writable span")]
     [InlineData("array")]
-    [InlineData("class element")]
-    [InlineData("indexer by value")]
-    public void IndexingBeyondReadonlyStructStorageDoesNotRefuseMutation(string form)
+    public void IndexingWritableStructsOrReadonlyClassRootsDoesNotRefuseMutation(string form)
     {
         var element = Indexed(form);
 
@@ -268,6 +367,8 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData("nested span slice", true)]
     [InlineData("ref return", false)]
     [InlineData("ref return", true)]
+    [InlineData("value return", true)]
+    [InlineData("range indexer", true)]
     public void WritesToDerivedReadonlyStorageNameTheLocal(string form, bool nested)
     {
         var receiver = DerivedReceiver(form, isReadonly: true);
@@ -298,11 +399,13 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData("ref return", true, true, null)]
     [InlineData("span slice", false, false, null)]
     [InlineData("ref return", false, false, null)]
-    [InlineData("value return", true, false, null)]
-    [InlineData("range indexer", true, false, null)]
+    [InlineData("value return", true, false, "value.At()")]
+    [InlineData("range indexer", true, false, "value[][]")]
+    [InlineData("class element", true, false, "value[]")]
+    [InlineData("indexer by value", true, false, "value[]")]
     public void CallsOnDerivedStorageCheckTheLocalAndMethod(string form, bool isReadonly, bool methodIsReadonly, string? path)
     {
-        var receiver = DerivedReceiver(form, isReadonly);
+        var receiver = form is "class element" or "indexer by value" ? Indexed(form) : DerivedReceiver(form, isReadonly);
 
         var refusal = ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => methodIsReadonly);
 
@@ -318,13 +421,11 @@ public sealed class ReadonlyLocalReceiverTests
     }
 
     [Theory]
-    [InlineData("span slice", false)]
-    [InlineData("ref return", false)]
-    [InlineData("value return", true)]
-    [InlineData("range indexer", true)]
-    public void WritesToDerivedWritableStorageAndByValueResultsAreAllowed(string form, bool isReadonly)
+    [InlineData("span slice")]
+    [InlineData("ref return")]
+    public void WritesToDerivedWritableStorageAreAllowed(string form)
     {
-        var receiver = DerivedReceiver(form, isReadonly);
+        var receiver = DerivedReceiver(form, isReadonly: false);
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
     }
@@ -335,6 +436,25 @@ public sealed class ReadonlyLocalReceiverTests
         Assert.Equal("MIST0207", hit.Descriptor.Number.Value);
         Assert.Equal("value", hit.Name);
         Assert.Same(target, hit.At);
+    }
+
+    private Expression ClassMember(string form)
+    {
+        var root = Ref(new LocalVariable("value", plain) { IsReadonly = true });
+        var node = HandBuiltModel.Node();
+        var property = new Property("Counter", f.Counter, default) { Getter = new PropertyAccessor() };
+        var indexer = new Indexer(f.Counter, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
+        var method = new Method("Counter", f.Counter, [], new MemberModifiers { IsReadonly = true });
+        var field = Access(root, Hold(plain, "Counter", f.Counter));
+        return form switch
+        {
+            "property" => new MemberAccessExpression(node, root, property.Name, f.Counter, member: new PropertyResult(property, plain, [])),
+            "indexer" => new IndexExpression(node, root, Int(0), f.Counter) { Indexer = indexer },
+            "method" => new InvocationExpression(node, new MemberAccessExpression(node, root, method.Name, f.Counter), [], f.Counter, method, []),
+            "extension property" => new ExtensionPropertyAccessExpression(node, root, property, "Extensions", f.Counter),
+            "conversion" => new CastExpression(node, field, f.Counter, [], f.Counter),
+            _ => field,
+        };
     }
 
     private Expression DerivedReceiver(string form, bool isReadonly)
@@ -398,7 +518,7 @@ public sealed class ReadonlyLocalReceiverTests
 
     private MemberAccessExpression Property(Expression receiver)
     {
-        var property = new Property("P", f.Int32, default) { Setter = new PropertyAccessor() };
+        var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, f.Int32, member: new PropertyResult(property, receiver.Type, []));
     }
 

@@ -75,7 +75,8 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression group when group.Type is IFunctionType function:
                 if((boundParts?.GetValueOrDefault(group) ?? UnitHoisting.Substitution(group)) is { } bound)
                 {
-                    var arguments = string.Join(", ", function.ParameterTypes.Select((_, i) => $"__arg{i}"));
+                    var parameters = TypeNameEmitter.Expand(function.ParameterTypes);
+                    var arguments = string.Join(", ", parameters.Select((_, i) => $"__arg{i}"));
                     writer.Append($"({arguments}) => {{ {bound}({arguments}); {UnitReturn} }}");
                     return true;
                 }

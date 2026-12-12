@@ -1762,7 +1762,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(name)}: ");
             }
 
-            EmitEntering(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
+            EmitCoerced(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
         }
 
         writer.Append(")");

@@ -151,7 +151,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is not TupleLiteralExpression tuple || UnionEntry.Elements(slot, tuple) is not { } elements)
+        if(value is not TupleLiteralExpression tuple
+            || TypeNameEmitter.TupleSlots(slot) is not { } elements || elements.Count != tuple.Elements.Count)
         {
             EmitExpression(value, writer, diagnostics);
             return;

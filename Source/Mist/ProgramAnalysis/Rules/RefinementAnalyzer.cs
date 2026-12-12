@@ -97,12 +97,13 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
             var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(holders, lifted, effects, graph, alternativeCap), entry);
-            solution.Replay((state, step) => Judge(graph, state, step, tupleSites));
+            solution.Replay((state, step) => Judge(graph, state, step, tupleSites),
+                (state, step) => JudgeTupleElement(state, step, tupleSites));
         }
 
-        private void Judge(FlowGraph graph, FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        private void JudgeTupleElement(FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
         {
-            // A later tuple element may change a value or fact that an earlier element reads.
+            // The element's result is available before subsequent elements can change its facts.
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression tupleElement })
             {
                 foreach(var slot in tupleSites[tupleElement])
@@ -110,7 +111,10 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     Need(state, tupleElement, slot, tupleElement);
                 }
             }
+        }
 
+        private void Judge(FlowGraph graph, FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        {
             switch(step)
             {
                 case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }:

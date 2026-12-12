@@ -1,46 +1,23 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
 
 namespace Mist.Tests.Backend;
 
-// Tier 3: what a conformer of a pack-typed slot emits beside its own member. Asserted on the emitted
-// text, since a conformer left without the interface's tuple-taking signature, or given it twice, fails
-// only in Roslyn.
-[Trait("Tier", "3")]
+[Trait("Tier", "2")]
 public sealed class PackSlotBridgeEmissionTests
 {
-    private const string Types = """
-        public abstract IApplier<params TArgs, TResult> { TResult Apply(params TArgs args); }
-        public abstract IHandler<params TArgs> { void Handle(string tag, params TArgs args); }
-        public abstract ICounter<params TArgs> { int Count(params TArgs args) { return 7; } }
-
-        public class Adder : IApplier<int, int, int> { public int Apply(int a, int b) { return a + b; } }
-        public class Lengther : IApplier<string, int> { public int Apply(string s) { return 0; } }
-        public class Constant : IApplier<int> { public int Apply() { return 42; } }
-        public class Printer : IHandler<int, bool> { public void Handle(string tag, int a, bool b) { } }
-        public class Pre<params TRest> : IApplier<int, TRest..., int> { public int Apply(int first, params TRest rest) { return first; } }
-        public class Boxed<params TArgs> : IApplier<TArgs..., int> { public int Apply(params TArgs args) { return 0; } }
-        public class Plain : ICounter<int, int> { }
-        public class Own : ICounter<int, int> { public int Count(int a, int b) { return a + b; } }
-        public class Kept<Type[1]:TRest> : IApplier<int, TRest..., int> { public TRest[0]? Last; public int Apply(int first, params TRest rest) { return first; } }
-        """;
-
-    private const string Closings = """
-        var pre = new Pre<string, bool>();
-        var boxed = new Boxed<int, string>();
-        var kept = new Kept<string>();
-        """;
-
-    private static readonly Lazy<ProgramModel.Model.ProgramModel> Model = new(() =>
-    {
-        var model = StandardModelProbe.Build(Closings, out var diagnostics, Types);
-        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        return model;
-    });
+    private readonly HandBuiltModel built = new();
+    private readonly StructType integer = new("Int32", "Standard", new Scope(null), null, null);
 
     [Theory]
     [InlineData("Adder", "int global::Probe.IApplier_2<int, int, int>.Apply((int, int) args) => this.Apply(args.Item1, args.Item2);")]
@@ -73,41 +50,120 @@ public sealed class PackSlotBridgeEmissionTests
     [Fact]
     public void AConformerEmittedPerInstantiation_BridgesThroughThePackItsInstanceCloses()
     {
-        var model = Model.Value;
-        var diagnostics = new DiagnosticBag();
-        var writer = new CSharpWriter();
-        using var specialization = UnionSpecialization.Enter(model, diagnostics);
-        var declared = model.TypesByFQN.Values.OfType<MemberType>()
-            .Single(type => type.NamespaceName == "Probe" && MistType.StripArity(type.Name) == "Kept");
+        var kept = Conformer("Kept");
+        var instance = new ConstructedType(kept, [Pack(built.Type("String"))]);
+        using var specialization = TypeEmitter.Specializing(instance);
 
-        using(TypeEmitter.Specializing(Assert.Single(UnionSpecialization.InstancesOf(declared))))
-        {
-            TypeEmitter.EmitTypeBody(
-                declared, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
-        }
-
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
         _ = Assert.Single(
-            Lines(writer.ToString()),
+            Lines(Emit(kept)),
             line => line == "int global::Probe.IApplier_2<int, string, int>.Apply((int, string) args) => this.Apply(args.Item1, global::System.ValueTuple.Create(args.Item2));");
     }
 
-    private static string Emit(string typeName)
+    private string Emit(string typeName)
     {
-        var model = Model.Value;
-        var diagnostics = new DiagnosticBag();
-        var writer = new CSharpWriter();
-        var declared = model.TypesByFQN.Values.OfType<MemberType>()
-            .Single(type => type.NamespaceName == "Probe" && MistType.StripArity(type.Name) == typeName);
+        var declared = Conformer(typeName);
+        using var monomorph = Monomorph.For(declared.TypeParametersList, [2])?.Enter();
+        return Emit(declared);
+    }
 
-        using(Monomorph.For(declared.TypeParametersList, [2])?.Enter())
+    private ClassType Conformer(string name)
+    {
+        var conformer = HandBuiltModel.Class(name is "Pre" or "Boxed" or "Kept" ? $"{name}<>" : name);
+        conformer.Modifiers = Public;
+        var typePack = name switch
         {
-            TypeEmitter.EmitTypeBody(
-                declared, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+            "Pre" or "Kept" => AddPack(conformer, "TRest"),
+            "Boxed" => AddPack(conformer, "TArgs"),
+            _ => null,
+        };
+        if(name == "Kept")
+        {
+            typePack!.PackKind = TypePackKind.Bracketed;
+            typePack.PackLength = 1;
+            conformer.FieldsList.Add(new Field("Last", new UnionType([typePack.ElementAt(0), built.Type("Void")]), OwnershipKind.Unrestricted, Public)
+            {
+                DeclaringType = conformer,
+            });
         }
 
-        Assert.Empty(diagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
+        var text = built.Type("String");
+        var boolean = built.Type("Boolean");
+        var voidType = built.Type("Void");
+        switch(name)
+        {
+            case "Printer":
+                AddSlot(conformer, "IHandler<>", "Handle", voidType, [integer, boolean], [new Parameter("tag", text)],
+                    [new Parameter("a", integer), new Parameter("b", boolean)]);
+                break;
+            case "Plain":
+            case "Own":
+                AddSlot(conformer, "ICounter<>", "Count", integer, [integer, integer], [],
+                    name == "Own" ? [new Parameter("a", integer), new Parameter("b", integer)] : null,
+                    Returning(HandBuiltModel.Literal(integer, 7L)));
+                break;
+            default:
+                var (elements, parameters) = name switch
+                {
+                    "Adder" => ((IMistType[])[integer, integer], (Parameter[])[new("a", integer), new("b", integer)]),
+                    "Lengther" => ([text], [new("s", text)]),
+                    "Pre" or "Kept" => ([integer, new SpreadType(typePack!)], [new("first", integer), Packed("rest", typePack!)]),
+                    "Boxed" => ([new SpreadType(typePack!)], [Packed("args", typePack!)]),
+                    "Constant" => ([], []),
+                    _ => throw new ArgumentOutOfRangeException(nameof(name)),
+                };
+                AddSlot(conformer, "IApplier<,>", "Apply", integer, elements, [], parameters);
+                break;
+        }
 
+        return conformer;
+    }
+
+    private void AddSlot(ClassType conformer, string interfaceName, string methodName, IMistType returns,
+        IMistType[] elements, Parameter[] prefix, Parameter[]? implementation, Block? defaultBody = null)
+    {
+        var slotOwner = new AbstractType(interfaceName, "Probe", new Scope(null), null, null) { Modifiers = Public };
+        var pack = AddPack(slotOwner, "TArgs");
+        var results = interfaceName == "IApplier<,>" ? Parameter(slotOwner, slotOwner.Scope, "TResult") : null;
+        slotOwner.MethodsList.Add(new Method(methodName, results ?? returns, [.. prefix, Packed("args", pack)], Public)
+        {
+            DeclaringType = slotOwner,
+            Body = defaultBody,
+        });
+        var bound = Pack(elements);
+        conformer.BaseAbstractTypes.Add(new ConstructedType(slotOwner, results is null ? [bound] : [bound, returns]));
+        if(implementation is not null)
+        {
+            conformer.MethodsList.Add(new Method(methodName, returns, [.. prefix, .. implementation], Public)
+            {
+                DeclaringType = conformer,
+                Body = HandBuiltModel.Block(),
+            });
+        }
+    }
+
+    private static TypeParameter AddPack(MemberType owner, string name)
+    {
+        var pack = Parameter(owner, owner.Scope, name);
+        pack.PackKind = TypePackKind.Unbracketed;
+        return pack;
+    }
+
+    private LiftedType Pack(params IMistType[] elements)
+    {
+        return new LiftedType(built.Type("Type"), new TypePackValue(elements));
+    }
+
+    private static Parameter Packed(string name, TypeParameter pack)
+    {
+        return new Parameter(name, new TupleType([new SpreadType(pack)])) { IsFlattened = true };
+    }
+
+    private static string Emit(ClassType type)
+    {
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
     }
 

@@ -97,7 +97,7 @@ internal static class RunTimeClosings
         return type is TypeAlias { AliasedType: { } aliased } ? IsStructClosing(aliased) : type is ConstructedType { Definition: StructType };
     }
 
-    private static bool IsSpan(IMistType definition)
+    public static bool IsSpan(IMistType definition)
     {
         return definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
             || definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;

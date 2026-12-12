@@ -24,9 +24,8 @@ internal static partial class BodyEmitter
 {
     private static ConstructedType? Viewing(IMistType tested, IMistType? subject)
     {
-        return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType { Definition: MemberType definition } closing
-            && SlotAnchors.Viewed(definition)
-            && UnionSpecialization.NameOf(closing) is null
+        return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType closing
+            && TypeNameEmitter.IsWholeCase(closing)
             && (subject is null || TypeNameEmitter.Emit(subject) != TypeNameEmitter.Emit(closing))
                 ? closing
                 : null;

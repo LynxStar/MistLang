@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
@@ -125,7 +126,7 @@ internal static class SlotReads
             .FirstOrDefault(found => found is not null);
     }
 
-    public static Term? Value(ref FactState state, FactReading reading, IMistType argument, Expression? through, TypeParameter parameter)
+    public static Term? Value(ref FactState state, FactReading reading, IMistType argument, Expression? through, TypeParameter parameter, bool evaluated = false)
     {
         return argument switch
         {
@@ -133,7 +134,7 @@ internal static class SlotReads
             CapturedValue captured when through is not null && Creates(through, captured.Capture)
                 => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             CapturedValue or UnknownType or UnknownValueType when through is not null && parameter.DeclaringType is ClassType or StructType or AbstractType
-                => reading.Read(ref state, Read(through, parameter)),
+                => evaluated ? reading.Own(ref state, through, parameter) : reading.Read(ref state, Read(through, parameter)),
             CapturedValue captured => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             TypeParameter { IsDependent: true } dependent => reading.Symbol(ref state, new SymbolicBound(dependent.Name, ComparisonKind.Equal) { Named = dependent }),
             ParameterValue held => reading.Symbol(ref state, new SymbolicBound(held.Parameter.Name, ComparisonKind.Equal) { Named = held.Parameter }),
@@ -196,10 +197,14 @@ internal static class SlotReads
     /// whose domain the flow spec records no facts for (runtime-dependent-values Requirement 6). Each side lies in the
     /// types it was written with, so the judgement is containment between those types.
     /// </summary>
-    public static bool StampedWithin(IMistType argument, IMistType slot, TypeParameter parameter)
+    public static bool StampedWithin(IMistType argument, IMistType slot, TypeParameter parameter, bool admitForwarded = false)
     {
-        return StampedTypes(argument, parameter) is { } holds && StampedTypes(slot, parameter) is { } admits
-            && admits.All(admitted => holds.Exists(held => ConversionRelation.IsWithinAsItself(held, admitted)));
+        var holds = admitForwarded && argument is TypeParameter { IsDependent: true, Domain: { } domain }
+            ? [domain]
+            : StampedTypes(argument, parameter);
+
+        return holds is not null && StampedTypes(slot, parameter) is { } admits
+            && admits.All(admitted => holds.Exists(held => RefinementClosings.StampedTypeFits(held, admitted)));
     }
 
     public static IEnumerable<IMistType> StampedRefinements(IMistType argument, TypeParameter parameter)
@@ -207,6 +212,59 @@ internal static class SlotReads
         return parameter.Domain is { } domain && StampedTypes(argument, parameter) is { } types
             ? types.Where(type => !ConversionRelation.IsWithinAsItself(domain, type))
             : [];
+    }
+
+    public static FactState LearnStamped(FactState state, Term term, IMistType argument, TypeParameter parameter)
+    {
+        return LearnStamped(state, term, StampedTypes(argument, parameter) ?? []);
+    }
+
+    private static FactState LearnStamped(FactState state, Term term, IEnumerable<IMistType> types)
+    {
+        if(term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
+        {
+            return state;
+        }
+
+        var known = state.Details.GetValueOrDefault(value) ?? Knowledge.Unknown;
+        return WithStamped(state, value, types.Aggregate(known.StampedRefinements, AddRefinements), known);
+    }
+
+    private static FactState WithStamped(FactState state, Value value, ImmutableHashSet<RefinedType> refinements, Knowledge known)
+    {
+        return ReferenceEquals(refinements, known.StampedRefinements)
+            ? state : state with { Details = state.Details.SetItem(value, known with { StampedRefinements = refinements }) };
+    }
+
+    private static ImmutableHashSet<RefinedType> AddRefinements(ImmutableHashSet<RefinedType> known, IMistType type)
+    {
+        while(Requirement.Refined(type) is RefinedType refinement)
+        {
+            if(!refinement.IsAnonymous)
+            {
+                known = known.Add(refinement);
+            }
+
+            type = refinement.BaseType;
+        }
+
+        return known;
+    }
+
+    public static bool ProvesStamped(FactState state, Term? term, IMistType target)
+    {
+        if(Requirement.Refined(target) is not RefinedType refinement
+            || term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
+        {
+            return false;
+        }
+
+        bool proven(Value candidate)
+        {
+            return state.Details.GetValueOrDefault(candidate)?.StampedRefinements.Any(known => ContractImplication.IncludesRefinement(known, refinement)) == true;
+        }
+
+        return proven(value) || state.Bag.Alternatives.All(path => state.Bag.EqualValues(value, path).Any(proven));
     }
 
     private static List<IMistType>? StampedTypes(IMistType argument, TypeParameter parameter)
@@ -383,10 +441,49 @@ internal static class SlotReads
         return values.Intervals is [var only] && only.Low is { } low && low == only.High ? low : null;
     }
 
+    public static FactState LearnPattern(FactState state, FactReading reading, IsPatternExpression test, bool holds)
+    {
+        var scrutinee = test.Scrutinee;
+        if(Plain(scrutinee.Type) is StructType structure && MatchedRefinements(test.Pattern, structure, holds) is { IsEmpty: false } refinements
+            && DependentDomains.KindOf(structure) == DependentKind.ReadonlyStampable
+            && reading.Evaluated(ref state, scrutinee) is { Constant.IsZero: true, Variables: [var value] } matched && matched.Multipliers[0].IsOne)
+        {
+            var bag = state.Bag;
+            // Keeping proof on values equal on every path lets later joins retain it when different copies were tested.
+            var copies = bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right));
+            foreach(var copy in copies.Where(copy => ReferenceEquals(Plain(copy.Type), structure)))
+            {
+                var known = state.Details.GetValueOrDefault(copy) ?? Knowledge.Unknown;
+                state = WithStamped(state, copy, known.StampedRefinements.Union(refinements), known);
+            }
+        }
+
+        return holds && test.Pattern is TypeTestPattern typed ? Tested(state, reading, scrutinee, typed.NarrowedType) : state;
+    }
+
+    private static ImmutableHashSet<RefinedType> MatchedRefinements(Pattern pattern, StructType domain, bool holds)
+    {
+        return pattern switch
+        {
+            TypeTestPattern test when holds && ReferenceEquals(Plain(test.NarrowedType), domain) => AddRefinements([], test.NarrowedType),
+            PropertyPattern { TypeTest: { } test } when holds => MatchedRefinements(test, domain, holds),
+            NegatedPattern negated => MatchedRefinements(negated.Operand, domain, !holds),
+            ConjunctionPattern conjunction => MatchedRefinements(conjunction.Operands, domain, holds, all: holds),
+            DisjunctionPattern disjunction => MatchedRefinements(disjunction.Operands, domain, holds, all: !holds),
+            _ => [],
+        };
+    }
+
+    private static ImmutableHashSet<RefinedType> MatchedRefinements(IReadOnlyList<Pattern> operands, StructType domain, bool holds, bool all)
+    {
+        var proofs = operands.Select(operand => MatchedRefinements(operand, domain, holds));
+        return all ? proofs.Aggregate(ImmutableHashSet<RefinedType>.Empty, (known, next) => known.Union(next))
+            : proofs.DefaultIfEmpty(ImmutableHashSet<RefinedType>.Empty).Aggregate((known, next) => known.Intersect(next));
+    }
+
     public static FactState Tested(FactState state, FactReading reading, Expression scrutinee, IMistType tested)
     {
         var value = Written(scrutinee);
-
         if(Plain(tested) is not ConstructedType { Definition: IHasTypeParameters declared } closing || Closing(value.Type, closing.Definition) is not { } source)
         {
             return state;
@@ -421,6 +518,10 @@ internal static class SlotReads
             else if(Refinement(state, slot) is { IsEverything: false } admitted)
             {
                 state = state with { Bag = state.Bag.AddAlternatives(ContractReader.Intervals(admitted, read)) };
+            }
+            else if(slot is CapturedValue or RefinementArgument && IsStamped(parameter))
+            {
+                state = LearnStamped(state, read, slot, parameter);
             }
         }
 

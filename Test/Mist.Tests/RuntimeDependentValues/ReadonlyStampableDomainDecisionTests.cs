@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -92,6 +93,71 @@ public sealed class ReadonlyStampableDomainDecisionTests
 
         Assert.False(DependentDomains.Holds(point, 5L));
         Assert.Equal("MIST0280", RefinementAnalyzer.DomainFinding(slot, new LiftedType(int32, 5L))?.Number.Value);
+    }
+
+    [Fact]
+    public void ARefinementNameFillsASlotOfAnAliasedStampableDomain()
+    {
+        var domain = Alias("Spot", point);
+        var slot = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = domain };
+        var name = Alias("RightSpot", HandBuiltModel.Refined(point, "Right"));
+        var interner = new HandBuiltModel().Interner;
+
+        var argument = RefinementClosings.Argument(name, slot, interner);
+
+        Assert.NotNull(argument);
+        Assert.Same(name, argument.Refinement);
+        Assert.Null(RefinementClosings.Argument(domain, slot, interner));
+    }
+
+    [Fact]
+    public void ARefinementOfThePendingStructBindsBeforeItsStorageIsResolved()
+    {
+        var pending = HandBuiltModel.Struct("Pending");
+        var slot = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = Alias("Domain", pending) };
+        var right = Alias("Right", HandBuiltModel.Refined(pending, "Positive"));
+        var other = HandBuiltModel.Refined(HandBuiltModel.Struct("Other"), "OtherPositive");
+        var interner = new HandBuiltModel().Interner;
+
+        Assert.Null(RefinementClosings.Argument(right, slot, interner));
+        var argument = RefinementClosings.Argument(right, slot, interner, domainsPending: true);
+
+        Assert.NotNull(argument);
+        Assert.Same(right, argument.Refinement);
+        Assert.Null(RefinementClosings.Argument(pending, slot, interner, domainsPending: true));
+        Assert.Null(RefinementClosings.Argument(other, slot, interner, domainsPending: true));
+
+        pending.Modifiers = new MemberModifiers { IsReadonly = true };
+        pending.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = pending });
+
+        Assert.Same(argument, RefinementClosings.Argument(right, slot, interner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStampableRefinementMustLieInsideTheDeclaredDomain(bool narrowedDomain)
+    {
+        var right = HandBuiltModel.Refined(point, "Right");
+        IMistType domain = narrowedDomain ? right : point;
+        var slot = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = Alias("Domain", domain) };
+        var left = HandBuiltModel.Refined(point, "Left");
+
+        Assert.Null(RefinementAnalyzer.DomainFinding(slot, new RefinementArgument(point, right, domain)));
+        Assert.Equal(narrowedDomain ? "MIST0280" : null,
+            RefinementAnalyzer.DomainFinding(slot, new RefinementArgument(point, left, domain))?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ForwardingMustProveTheRefinedStampableDomain(bool proven)
+    {
+        var right = HandBuiltModel.Refined(point, "Right");
+        var target = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = right };
+        var source = new TypeParameter("Q", 0, new Scope(null), null) { IsDependent = true, Domain = proven ? right : point };
+
+        Assert.Equal(proven ? null : "MIST0279", RefinementAnalyzer.DependentFinding(target, source)?.Number.Value);
     }
 
     private IMistType Refused(string shape)

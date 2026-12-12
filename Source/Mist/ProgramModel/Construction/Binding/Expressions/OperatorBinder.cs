@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
@@ -107,12 +108,21 @@ internal static partial class OperatorBinder
 
             case RelationalComparisonRelationalNode comparison:
                 {
-                    var left = BindAdditive(comparison.Left, ctx, context);
+                    var left = BindComparisonOperand(comparison.Left, ctx, context, out var rejectedTypeArguments);
+                    if(rejectedTypeArguments)
+                    {
+                        return left;
+                    }
 
                     foreach(var group in comparison.Group0)
                     {
                         var op = MapOperator(group.Operator.Lexeme);
-                        var right = BindAdditive(group.Right, ctx, context);
+                        var right = BindComparisonOperand(group.Right, ctx, context, out rejectedTypeArguments);
+                        if(rejectedTypeArguments)
+                        {
+                            return right;
+                        }
+
                         left = MakeBinary(node, left, op, right, ctx, context);
                     }
 
@@ -122,6 +132,36 @@ internal static partial class OperatorBinder
             default:
                 return new UnresolvedExpression(node);
         }
+    }
+
+    private static Expression BindComparisonOperand(
+        AdditiveNode operand, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+    {
+        rejectedTypeArguments = false;
+        if(operand.Origin is not ParsedOrigin { AmbiguousTypeArgumentSpans.IsEmpty: false } parsed)
+        {
+            return BindAdditive(operand, ctx, context);
+        }
+
+        Expression bound = null!;
+        var reports = context.Diagnostics.Withhold(() => bound = BindAdditive(operand, ctx, context));
+        if(reports.Occurrences is not [{ Descriptor: var descriptor, Location: SourceRange location }]
+            || location.Offset + location.Length != operand.Span.End
+            || (descriptor != ProgramModelDiagnostics.MethodGroupNotConverted && descriptor != ProgramModelDiagnostics.UnresolvedIdentifier))
+        {
+            reports.Commit();
+            return bound;
+        }
+
+        reports.Discard();
+        foreach(var span in parsed.AmbiguousTypeArgumentSpans)
+        {
+            context.Diagnostics.ReportTyped(ParserDiagnostics.ParseError, new SourceRange(new SourceIdentity(parsed.Source), span.Start, span.Length),
+                new TextValue(ParserDiagnostics.NameDependentArgument));
+        }
+
+        rejectedTypeArguments = true;
+        return new ErrorExpression(operand);
     }
 
     private static Expression BindIs(

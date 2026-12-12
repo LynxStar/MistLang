@@ -1,8 +1,13 @@
+using System.Collections.Immutable;
+
 namespace Mist.Common.Source;
 
 public abstract record NodeOrigin;
 
-public sealed record ParsedOrigin(SourceText Source) : NodeOrigin;
+public sealed record ParsedOrigin(SourceText Source) : NodeOrigin
+{
+    internal ImmutableArray<Storm.Runtime.SourceSpan> AmbiguousTypeArgumentSpans { get; init; } = [];
+}
 
 public sealed record SyntheticOrigin : NodeOrigin
 {

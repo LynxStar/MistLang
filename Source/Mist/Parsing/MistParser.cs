@@ -46,7 +46,6 @@ public sealed class MistParser : IParser
 
         if(root is not null)
         {
-            AssignOrigin(root, new ParsedOrigin(tokens.Source));
             var recovery = new TypeArgumentRecovery(stormTokenStream, tokens.Source, diagnostics);
             // The CompilationUnit rule leaves the EOF sentinel unconsumed, so it is not counted.
             var lastPos = Generated.MistParser.LastPosition;
@@ -67,7 +66,7 @@ public sealed class MistParser : IParser
                 }
             }
 
-            ValidateSyntax(root, diagnostics, recovery);
+            ValidateSyntax(root, new ParsedOrigin(tokens.Source), diagnostics, recovery);
         }
 
         return new ParseResult(
@@ -79,9 +78,11 @@ public sealed class MistParser : IParser
 
     private static void ValidateSyntax(
         Storm.Runtime.SyntaxNode root,
+        ParsedOrigin origin,
         DiagnosticBag diagnostics,
         TypeArgumentRecovery recovery)
     {
+        root.Origin ??= origin;
         if(root is Generated.IHasModifiersNode hasModifiers)
         {
             CheckModifiers(hasModifiers, diagnostics);
@@ -89,14 +90,17 @@ public sealed class MistParser : IParser
 
         if(root is Generated.RelationalComparisonRelationalNode comparison)
         {
-            recovery.CheckComparison(comparison);
+            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(comparison))
+            {
+                operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments };
+            }
         }
 
         foreach(var child in root.Children())
         {
             if(child is not null)
             {
-                ValidateSyntax(child, diagnostics, recovery);
+                ValidateSyntax(child, origin, diagnostics, recovery);
             }
         }
     }
@@ -494,18 +498,6 @@ public sealed class MistParser : IParser
         or ((int)Generated.TokenKind.CHAR)
         or ((int)Generated.TokenKind.STRING)
         or ((int)Generated.TokenKind.REGEX);
-    }
-
-    private static void AssignOrigin(Storm.Runtime.SyntaxNode node, ParsedOrigin origin)
-    {
-        node.Origin = origin;
-        foreach(var child in node.Children())
-        {
-            if(child is not null)
-            {
-                AssignOrigin(child, origin);
-            }
-        }
     }
 
     /// <summary>

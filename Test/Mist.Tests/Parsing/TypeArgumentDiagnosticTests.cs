@@ -5,6 +5,7 @@ using Storm.Runtime;
 
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 using MistParser = Mist.Parsing.MistParser;
+using ParsedOrigin = Mist.Common.Source.ParsedOrigin;
 using SourceText = Mist.Common.Source.SourceText;
 using TokenStream = Mist.Lexing.Contracts.TokenStream;
 
@@ -15,20 +16,27 @@ public sealed class TypeArgumentDiagnosticTests
 {
     [Theory]
     [InlineData("new", "binary")]
+    [InlineData("new", "greater-than")]
+    [InlineData("new", "type test")]
     [InlineData("new", "call")]
     [InlineData("new", "member call")]
     [InlineData("declaration", "binary")]
+    [InlineData("declaration", "greater-than")]
+    [InlineData("declaration", "type test")]
     [InlineData("declaration", "call")]
     [InlineData("declaration", "member call")]
     [InlineData("invocation", "binary")]
+    [InlineData("invocation", "greater-than")]
+    [InlineData("invocation", "type test")]
     [InlineData("invocation", "call")]
     [InlineData("invocation", "member call")]
-    [InlineData("invocation with value arguments", "binary")]
     public void ExpressionsInTypeArgumentsReportWhereToNameAVariable(string site, string form)
     {
         (TokenKind Kind, string Text)[] expression = form switch
         {
             "binary" => [(TokenKind.IDENTIFIER, "n"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1")],
+            "greater-than" => [(TokenKind.IDENTIFIER, "n"), (TokenKind.GREATER_THAN, ">"), (TokenKind.INTEGER_LITERAL, "15")],
+            "type test" => [(TokenKind.IDENTIFIER, "n"), (TokenKind.IS, "is"), (TokenKind.INT, "int")],
             "call" => [(TokenKind.IDENTIFIER, "Size"), (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")")],
             "member call" => [(TokenKind.IDENTIFIER, "source"), (TokenKind.DOT, "."), (TokenKind.IDENTIFIER, "Size"),
                 (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_PARENTHESIS, ")")],
@@ -39,10 +47,9 @@ public sealed class TypeArgumentDiagnosticTests
         {
             "new" => [(TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "value"), (TokenKind.EQUAL, "="), (TokenKind.NEW, "new"),
                 (TokenKind.IDENTIFIER, "Ring"), .. argument, (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")")],
-            "declaration" => [(TokenKind.IDENTIFIER, "Ring"), .. argument, (TokenKind.IDENTIFIER, "value")],
+            "declaration" => [(TokenKind.READONLY, "readonly"), (TokenKind.IDENTIFIER, "Ring"), .. argument,
+                (TokenKind.IDENTIFIER, "value"), (TokenKind.EQUAL, "="), (TokenKind.DEFAULT, "default")],
             "invocation" => [(TokenKind.IDENTIFIER, "Use"), .. argument, (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")")],
-            "invocation with value arguments" => [(TokenKind.VAR, "var"), (TokenKind.IDENTIFIER, "value"), (TokenKind.EQUAL, "="),
-                (TokenKind.IDENTIFIER, "Use"), .. argument, (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INTEGER_LITERAL, "2"), (TokenKind.RIGHT_PARENTHESIS, ")")],
             _ => throw new ArgumentOutOfRangeException(nameof(site)),
         };
         var stream = MethodBody([.. statement, (TokenKind.SEMICOLON, ";")]);
@@ -60,6 +67,35 @@ public sealed class TypeArgumentDiagnosticTests
         Assert.Equal(string.Join(" ", expression.Select(token => token.Text)), stream.Source.Contents.Substring(location.Offset, location.Length));
     }
 
+    [Theory]
+    [InlineData("Use", "2", TokenKind.INTEGER_LITERAL, true)]
+    [InlineData("a", "bound", TokenKind.IDENTIFIER, false)]
+    public void ComparisonKeepsItsOperatorsAndRecordsThePossibleSlot(
+        string name, string operand, TokenKind operandKind, bool trailingComparison)
+    {
+        (TokenKind Kind, string Text)[] tail = trailingComparison
+            ? [(TokenKind.GREATER_THAN, ">"), (TokenKind.INTEGER_LITERAL, "0")]
+            : [];
+        var stream = MethodBody([
+            (TokenKind.IDENTIFIER, "Print"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.IDENTIFIER, name), (TokenKind.LESS_THAN, "<"), (TokenKind.IDENTIFIER, "n"),
+            (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (operandKind, operand), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            .. tail, (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.SEMICOLON, ";"),
+        ]);
+        var diagnostics = new DiagnosticBag();
+
+        var result = new MistParser().Parse(stream, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        var comparison = Assert.Single(Comparisons(result.Root!), node => node.Group0.Length > 0);
+        Assert.Equal(trailingComparison ? 3 : 2, comparison.Group0.Length);
+        var origin = Assert.IsType<ParsedOrigin>(comparison.Left.Origin);
+        var slot = Assert.Single(origin.AmbiguousTypeArgumentSpans);
+        Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, slot.Start);
+        Assert.Equal("n + 1", stream.Source.Contents.Substring(slot.Start, slot.Length));
+    }
+
     [Fact]
     public void ComparisonsInSeparateCallArgumentsDoNotTriggerSlotRecovery()
     {
@@ -73,9 +109,28 @@ public sealed class TypeArgumentDiagnosticTests
         ]);
         var diagnostics = new DiagnosticBag();
 
-        _ = new MistParser().Parse(stream, diagnostics);
+        var result = new MistParser().Parse(stream, diagnostics);
 
         Assert.Empty(diagnostics.Admitted);
+        Assert.All(Comparisons(result.Root!).SelectMany(comparison =>
+                comparison.Group0.Select(group => group.Right).Prepend(comparison.Left)),
+            operand => Assert.Empty(Assert.IsType<ParsedOrigin>(operand.Origin).AmbiguousTypeArgumentSpans));
+    }
+
+    private static IEnumerable<RelationalComparisonRelationalNode> Comparisons(SyntaxNode node)
+    {
+        if(node is RelationalComparisonRelationalNode comparison)
+        {
+            yield return comparison;
+        }
+
+        foreach(var child in node.Children().OfType<SyntaxNode>())
+        {
+            foreach(var descendant in Comparisons(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     private static TokenStream MethodBody((TokenKind Kind, string Text)[] statement)

@@ -4,6 +4,9 @@ namespace Mist.Common.Diagnostics;
 
 public static class ParserDiagnostics
 {
+    internal const string NameDependentArgument =
+        "Expressions are not supported in dependent type argument positions. Use a literal value, a const reference or a name: give the value to a variable and name the variable.";
+
     public static readonly MistDiagnostic ParseStub = new(
         DiagnosticNumber.Mint("MIST0121"),
         Title: "Parser not implemented",

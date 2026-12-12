@@ -81,6 +81,14 @@ internal static partial class BodyEmitter
             }
         }
 
+        if(lease == StructLease.Location && following is not null
+            && StructLeases.ResumableLender(declaration.Initializer, tiers) is { } captured
+            && following.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => node is LambdaExpression or LocalFunctionStatement && Reads(node, local)))
+        {
+            LocalNames.BindLocationAlias(local, captured);
+            return;
+        }
+
         if(lease == StructLease.AsyncLocation)
         {
             var lender = StructLeases.ResumableLender(declaration.Initializer, tiers);

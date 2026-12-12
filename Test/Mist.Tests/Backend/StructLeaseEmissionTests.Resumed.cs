@@ -115,6 +115,23 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
+    public void ANestedFunctionCapturesTheLenderInsteadOfARefLocal()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var lease = Binding(structure);
+        var field = IntegerField(structure);
+        var lender = new LocalVariable("lender", structure);
+        var nested = new Method("Read", field.Type, [], default) { Body = HandBuiltModel.Block(Return(Access(Ref(lease), field))) };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, Ref(lender)), new LocalFunctionStatement(nested, []));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("return lender.N;", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("ref Plain lease", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void APlainFieldBorrowKeepsAValueWhenTheLeaseCrossesAnAwait()
     {
         var structure = HandBuiltModel.OwnedStruct("Plain");

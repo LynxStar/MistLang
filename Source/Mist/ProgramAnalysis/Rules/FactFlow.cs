@@ -322,6 +322,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             : LiteralValue.Of(expression, local => state.TryGetValue(local, out var known) ? known.Literal : null)?.ConvertedTo(target);
         return copied with
         {
+            IsAbsent = term is not null && OptionalUnion.IsOptional(SlotReads.Plain(target)) && SlotReads.IsAbsent(expression, state),
             Literal = literal,
             Real = real,
             Length = Length(state, expression, lifted),

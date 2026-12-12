@@ -37,7 +37,10 @@ internal sealed partial class FactFlow
         {
             if(!pairs.TryGetValue((before, after), out var value))
             {
-                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
+                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node)
+                {
+                    HasUnreadSlotAlternative = before.HasUnreadSlotAlternative || after.HasUnreadSlotAlternative,
+                };
                 pairs.Add((before, after), value);
                 if(!ReferenceEquals(before, after))
                 {
@@ -80,10 +83,10 @@ internal sealed partial class FactFlow
 
                     _ = slotPairs.TryAdd((first, second), joined.Bindings.Values[holder]);
                 }
-                else if(!ReferenceEquals(before, after) && (first ?? second) is { } observed)
+                else if((first ?? second) is { } observed)
                 {
                     // An unread slot has no predecessor value to link on that path.
-                    var slot = new Value(observed.Type, observed.DisplayName, observed.Node);
+                    var slot = new Value(observed.Type, observed.DisplayName, observed.Node) { HasUnreadSlotAlternative = true };
                     joined = joined with { Bindings = joined.Bindings.Set(holder, slot) };
                     (first is not null ? mine : theirs).Add(new Fact(new Term(slot).Subtract(new Term(observed)), Relation.Equal));
                 }

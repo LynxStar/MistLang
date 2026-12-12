@@ -103,6 +103,48 @@ public sealed class UnknownMemberResultFlowTests
     }
 
     [Theory]
+    [InlineData("abstract closing", true)]
+    [InlineData("abstract closing", false)]
+    [InlineData("closing", true)]
+    [InlineData("closing", false)]
+    public void ASelectedBranchKeepsTheSlotItAloneObserves(string shape, bool selectObserved)
+    {
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
+        var other = new LocalVariable("other", receiver.Type);
+        var choose = new LocalVariable("choose", slots.Refinements.Bool);
+        var capture = CaptureSlot(other);
+        var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
+        var declaration = new LocalDeclarationStatement(local, null) { Captures = [capture] };
+        var unequal = slots.Refinements.Binary(SlotOf(receiver), BinaryOperatorKind.NotEqual, SlotOf(other));
+        var leave = HandBuiltRefinements.If(unequal, new ReturnStatement(null, null));
+        var branch = new IfStatement(HandBuiltRefinements.Read(choose),
+            HandBuiltModel.Block(leave, Store(local, Result(receiver, declaring, shape))),
+            HandBuiltModel.Block(Store(local, Result(other, declaring, shape))));
+
+        var selected = HandBuiltRefinements.Read(choose);
+        var condition = selectObserved ? selected : (Expression)slots.Refinements.Not(selected);
+        var check = HandBuiltRefinements.If(condition, Guard(receiver, Pair(local, shape)));
+
+        AssertReceiverEquality(Analyze(declaration, branch, check), !selectObserved);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotReadAfterAJoinKnowsItsDeclaredBounds(bool refined)
+    {
+        var positive = slots.Refinements.Refine(slots.Int, ComparisonKind.GreaterThan, 0L, "PositiveInt");
+        var closing = refined ? (IMistType)new RefinementArgument(slots.Int, positive, slots.ZeroOrPositive) : UnknownType.Instance;
+        var (receiver, _) = Receiver(viaAbstract: true, inherited: false, closing);
+        var choose = new LocalVariable("choose", slots.Refinements.Bool);
+        var target = refined ? positive : slots.ZeroOrPositive;
+        var observe = HandBuiltRefinements.If(HandBuiltRefinements.Read(choose), HandBuiltRefinements.Evaluate(SlotOf(receiver)));
+        var take = HandBuiltRefinements.Evaluate(slots.Refinements.Call(SlotOf(receiver), target));
+
+        Assert.Empty(Analyze(observe, take));
+    }
+
+    [Theory]
     [InlineData("abstract closing", "assign")]
     [InlineData("closing", "assign")]
     [InlineData("abstract closing", "guarded assignment")]

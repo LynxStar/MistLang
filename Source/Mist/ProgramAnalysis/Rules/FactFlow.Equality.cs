@@ -35,7 +35,7 @@ internal sealed partial class FactFlow
 
             forward[mine] = theirs;
             backward[theirs] = mine;
-            return ReferenceEquals(mine.Type, theirs.Type);
+            return ReferenceEquals(mine.Type, theirs.Type) && mine.HasUnreadSlotAlternative == theirs.HasUnreadSlotAlternative;
         }
 
         bool sameBinding(object holder, object other)

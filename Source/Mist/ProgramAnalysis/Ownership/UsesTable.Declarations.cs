@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -86,9 +87,9 @@ internal static partial class UsesTable
         return value.Places.Any(place => place.IsField) || HandsOwned(value, named, view);
     }
 
-    private static bool IsHeldByAName(Place place)
+    internal static bool IsHeldByAName(Place place)
     {
-        return place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot);
+        return place.Root is LocalVariable or Installed or Field { } or Property || ReferenceEquals(place.Root, BodyView.ThisRoot);
     }
 
     private static Call RefusedAt(RowReason reason, object at, object? subject, params Place[] starts)

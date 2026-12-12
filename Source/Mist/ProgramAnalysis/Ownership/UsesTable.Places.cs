@@ -32,14 +32,24 @@ internal static partial class UsesTable
             return Stands.Of(Named(node, new Place(local), view));
         }
 
-        return LendingConvention.Located(local.Type) || (local.Type is UnionType union && union.Constituents.Any(LendingConvention.Located))
-            ? Stands.Copy with { Places = [Named(node, new Place(local), view)] }
+        return TrackedCopy(node, local.Type, local, view);
+    }
+
+    private static Stands TrackedCopy(object node, IMistType type, object root, BodyView view)
+    {
+        return LendingConvention.Located(type) || (type is UnionType union && union.Constituents.Any(LendingConvention.Located))
+            ? Stands.Copy with { Places = [Named(node, new Place(root), view)] }
             : Stands.Copy;
     }
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)
     {
-        return isStatic || holder is null || !view.IsOwnedValue(holder)
+        if(isStatic)
+        {
+            return TrackedCopy(node, node.Type, slot, view);
+        }
+
+        return holder is null || !view.IsOwnedValue(holder)
             ? Stands.Copy
             : Field(node, Stands.Of(Named(node, BodyView.ThisPlace, view)), slot is Field field ? LocalStoragePath.Keys(holder, field) : [slot], node.Type, view);
     }
@@ -58,6 +68,7 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
+            FieldResult { Field.Modifiers.IsStatic: true } shared => TrackedCopy(node, node.Type, shared.Field, view),
             FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
                 => holder.As == StandsAs.Copy && !HeldInPlace(node.Receiver.Type)
                     ? Stands.Copy

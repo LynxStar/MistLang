@@ -169,6 +169,23 @@ public sealed class UnionMemberLeaseEmissionTests
     }
 
     [Fact]
+    public void AMutablePayloadInAnOrdinaryUnionIsStoredInEachCarrierCopy()
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var union = new UnionType([plain, f.Int32]);
+        var writer = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit("Either", union, new Dictionary<string, UnionType>(), writer);
+
+        var carrier = writer.ToString();
+        Assert.Contains("private Plain _slot1;", carrier);
+        Assert.Contains("_slot1 = tag == 1 ? (Plain)value : default;", carrier);
+        Assert.Contains("1 => _slot1", carrier);
+        Assert.Contains("return ref _slot1;", carrier);
+        Assert.DoesNotContain("Unsafe.Unbox", carrier);
+    }
+
+    [Fact]
     public void TheCarrierStoresOnlyLocatedStructsByReferenceAndACopyReboxesThem()
     {
         var plain = HandBuiltModel.Struct("Tally");

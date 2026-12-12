@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.CloneFragments;
 
@@ -129,6 +131,58 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Empty(diagnostics);
         Assert.Contains("return lender.N;", code, StringComparison.Ordinal);
         Assert.DoesNotContain("ref Plain lease", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClosureCapturesTheBorrowedFieldThroughItsReceiver()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var lease = Binding(structure);
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("Kept", structure, default, Public) { DeclaringType = box };
+        var source = Access(Ref(new LocalVariable("box", box)), field);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), CaptureWrite(lease, IntegerField(structure)));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("box.Kept.N = 2;", code);
+        Assert.DoesNotContain("ref Plain lease", code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosureAndItsMethodUseOneLocalAndRestoreTheBorrowedParameterOnExit(bool reborrowed)
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = new Parameter("p", structure, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        var local = new LocalVariable("p", structure) { Parameter = parameter };
+        var field = IntegerField(structure);
+        var lease = new LocalVariable("lease", structure) { Ownership = OwnershipKind.Borrowed };
+        var body = HandBuiltModel.Block(reborrowed
+            ? HandBuiltModel.Block(new LocalDeclarationStatement(lease, Ref(local)), CaptureWrite(lease, field))
+            : CaptureWrite(local, field), Return(Access(Ref(local), field)));
+        var method = new Method("Read", field.Type, [parameter], Public with { IsStatic = true }) { Body = body };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString().ReplaceLineEndings("\n");
+        Assert.Contains("var __e1 = p;\ntry", code);
+        Assert.Contains("__e1.N = 2;", code);
+        Assert.Contains("return __e1.N;", code);
+        Assert.Contains("finally\n{\n    p = __e1;", code);
+    }
+
+    private LocalDeclarationStatement CaptureWrite(LocalVariable local, Field field)
+    {
+        var type = new FunctionType([], model.Type("Void"));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Write(Ref(local), field)), false, type);
+        return new LocalDeclarationStatement(new LocalVariable("write", type), lambda);
     }
 
     [Fact]

@@ -180,6 +180,7 @@ internal static partial class BodyEmitter
         Method method, Block body, Func<Parameter, string>? spell, ConcreteType? owner, CSharpWriter writer)
     {
         var held = new List<(string?, string)>();
+        CaptureLentParameters(method, body, spell, writer, held);
 
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {

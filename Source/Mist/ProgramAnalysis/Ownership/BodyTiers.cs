@@ -285,7 +285,7 @@ internal sealed class BodyTiers(CheckedBody body)
         public bool Takes => Sources.TrueForAll(source => source.Action == UseAction.Move);
 
         public Kind Kind => Sources.Exists(source => source.Role == UseRole.Installed) ? Kind.Scope
-            : !Sources.Exists(source => source.Place.IsField || source.Place.Root is LocalVariable or Installed || ReferenceEquals(source.Place.Root, BodyView.ThisRoot)) ? Kind.Owns
+            : !Sources.Exists(source => source.Place.IsField || UsesTable.IsHeldByAName(source.Place)) ? Kind.Owns
             : binds ? Kind.Pattern
             : Kind.Local;
     }

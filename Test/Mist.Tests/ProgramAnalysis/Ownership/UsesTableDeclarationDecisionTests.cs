@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -56,6 +57,55 @@ public sealed class UsesTableDeclarationDecisionTests
         var refusal = Assert.Single(walked.Uses);
         Assert.Same(inside, refusal.Use.At);
         Assert.Same(lease, refusal.Lent?.Until);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStaticFieldLoanCoversBothSpellingsAndEndsWithItsBlock(bool qualified)
+    {
+        var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
+        var value = OwnedSlotFragments.Hold(plain, "Value", u.F.Int32);
+        var field = new Field("Current", plain, default, new MemberModifiers { IsStatic = true }) { DeclaringType = u.F.Counter };
+        var lease = u.Local("e", plain, Holder.Borrowed);
+
+        Expression read(bool throughType)
+        {
+            return throughType
+                ? OwnedSlotFragments.Access(new TypeReferenceExpression(HandBuiltModel.Node(), u.F.Counter), field)
+                : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        }
+
+        var inside = OwnedSlotFragments.Access(read(!qualified), value);
+        var block = HandBuiltModel.Block(StatementUsesFragments.Declare(lease, read(qualified)), StatementUsesFragments.Run(inside));
+        var outside = OwnedSlotFragments.Access(read(!qualified), value);
+
+        var walked = s.Walk(HandBuiltModel.Block(block, StatementUsesFragments.Run(outside)));
+
+        var refusal = Assert.Single(walked.Uses);
+        Assert.Same(inside, refusal.Use.At);
+        Assert.Same(lease, refusal.Lent?.Until);
+        Assert.Empty(walked.Exit.Grants);
+    }
+
+    [Fact]
+    public void ABorrowedStructAllowsFieldWritesButCannotBeRebound()
+    {
+        var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
+        var field = OwnedSlotFragments.Hold(plain, "Value", u.F.Int32);
+        var lease = u.Local("e", plain, Holder.Borrowed);
+        var target = UsesFragments.Ref(lease);
+        var write = OwnedSlotFragments.Assign(OwnedSlotFragments.Access(UsesFragments.Ref(lease), field), HandBuiltModel.Literal(field.Type, 500L));
+        var replace = OwnedSlotFragments.Assign(target, UsesFragments.New(plain, null, []));
+        var body = HandBuiltModel.Block(StatementUsesFragments.Declare(lease, UsesFragments.Ref(u.Local("m", plain))),
+            StatementUsesFragments.Run(write), StatementUsesFragments.Run(replace));
+
+        var walked = s.Walk(body);
+
+        Assert.Empty(walked.Uses);
+        var refusal = Assert.Single(walked.Rows);
+        Assert.Equal(RowReason.LeaseNameAssigned, refusal.Reason);
+        Assert.Same(target, refusal.At);
     }
 
     [Fact]

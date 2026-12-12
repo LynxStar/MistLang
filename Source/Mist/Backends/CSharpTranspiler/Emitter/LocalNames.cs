@@ -130,7 +130,12 @@ internal static class LocalNames
 
     public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
     {
-        active![lease] = Of(lender);
+        BindLocationAlias(lease, Of(lender));
+    }
+
+    public static void BindLocationAlias(LocalVariable lease, string location)
+    {
+        active![lease] = location;
     }
 
     public static IDisposable RenamePattern(Pattern pattern)

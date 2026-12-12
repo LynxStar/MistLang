@@ -202,7 +202,8 @@ internal static partial class UsesTable
             _ => null,
         };
 
-        if(slot.As == StandsAs.Places && written is { } name && IsLeaseName(name, view))
+        if(written is { } name && IsLeaseName(name, view)
+            && (slot.As == StandsAs.Places || (name.Root is LocalVariable binding && LocalTiers.Applies(binding, view.HolderOf(name), view.Clones))))
         {
             return [RefusedAt(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: view.HolderOf(name)))];
         }

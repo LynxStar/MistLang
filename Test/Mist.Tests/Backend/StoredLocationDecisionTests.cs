@@ -83,6 +83,28 @@ public sealed class StoredLocationDecisionTests
         Assert.Equal(expected, StoredLocations.SharedByCopy(held));
     }
 
+    [Fact]
+    public void AnOrdinaryUnionNeedsNoCloneToSeparateItsMutableMember()
+    {
+        var union = new UnionType([LendingConventionTests.Type("owned struct"), LendingConventionTests.Type("readonly owned struct")]);
+
+        Assert.False(StoredLocations.SharedByCopy(union));
+    }
+
+    [Fact]
+    public void AnOwnedParameterNarrowedToAConcreteStructUsesItsStorageOnlyForTheMatchingClosing()
+    {
+        var open = LendingConventionTests.Type("owned type parameter");
+        var plain = LendingConventionTests.Type("owned struct");
+
+        var location = StoredLocations.Of("p", open, plain);
+
+        Assert.Contains("typeof(T) == typeof(Gauge)", location);
+        Assert.Contains("Unsafe.As<T, Gauge>(ref p)", location);
+        Assert.Contains("Unsafe.Unbox<Gauge>", location);
+        Assert.Null(StoredLocations.Of("p", open, LendingConventionTests.Type("readonly owned struct")));
+    }
+
     [Theory]
     [InlineData("linear struct", 1, false, true)]
     [InlineData("linear struct", 2, false, true)]

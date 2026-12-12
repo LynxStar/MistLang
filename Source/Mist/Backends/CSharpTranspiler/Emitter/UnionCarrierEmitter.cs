@@ -10,23 +10,14 @@ internal static class UnionCarrierEmitter
     public static void Emit(
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
     {
+        var inline = StoredLocations.StoresInline(union);
+        var modifier = inline ? "" : "readonly ";
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} readonly struct {name}");
+        writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} {modifier}struct {name}");
 
         using(writer.Block())
         {
-            writer.WriteLine("private readonly byte _tag;");
-            writer.WriteLine("private readonly object _value;");
-            writer.WriteBlankLine();
-            writer.WriteLine("public object Payload => _value;");
-            writer.WriteBlankLine();
-            writer.WriteLine($"private {name}(byte tag, object value)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("_tag = tag;");
-                writer.WriteLine("_value = value;");
-            }
+            EmitStorage(name, union, inline, writer);
 
             if(union.Constituents.Any(StoredLocations.InCarrier))
             {
@@ -46,7 +37,7 @@ internal static class UnionCarrierEmitter
 
             for(var i = 0; i < union.Constituents.Count; i++)
             {
-                EmitAccessors(union, union.Constituents[i], i + 1, writer);
+                EmitAccessors(union, union.Constituents[i], i + 1, inline, writer);
             }
 
             for(var i = 0; i < union.Constituents.Count; i++)
@@ -84,6 +75,51 @@ internal static class UnionCarrierEmitter
         }
     }
 
+    private static void EmitStorage(string name, UnionType union, bool inline, CSharpWriter writer)
+    {
+        writer.WriteLine("private readonly byte _tag;");
+        var slots = union.Constituents.Select((type, index) => (Type: type, Tag: index + 1))
+            .Where(slot => inline && StoredLocations.InCarrier(slot.Type)).ToList();
+        if(inline)
+        {
+            writer.WriteLine("private readonly object _other;");
+            foreach(var (type, tag) in slots)
+            {
+                writer.WriteLine($"private {TypeNameEmitter.Emit(type)} _slot{tag};");
+            }
+
+            var cases = string.Join(", ", slots.Select(slot => $"{slot.Tag} => _slot{slot.Tag}"));
+            writer.WriteLine($"private object _value => _tag switch {{ {cases}, _ => _other }};");
+        }
+        else
+        {
+            writer.WriteLine("private readonly object _value;");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine("public object Payload => _value;");
+        writer.WriteBlankLine();
+        writer.WriteLine($"private {name}(byte tag, object value)");
+
+        using(writer.Block())
+        {
+            writer.WriteLine("_tag = tag;");
+            if(inline)
+            {
+                var tags = string.Join(" or ", slots.Select(slot => slot.Tag));
+                writer.WriteLine($"_other = tag is {tags} ? null! : value;");
+                foreach(var (type, tag) in slots)
+                {
+                    writer.WriteLine($"_slot{tag} = tag == {tag} ? ({TypeNameEmitter.Emit(type)})value : default;");
+                }
+            }
+            else
+            {
+                writer.WriteLine("_value = value;");
+            }
+        }
+    }
+
     private static void EmitWithoutVoid(UnionType wide, UnionType narrow, string name, CSharpWriter writer)
     {
         writer.WriteBlankLine();
@@ -105,27 +141,34 @@ internal static class UnionCarrierEmitter
         }
     }
 
-    private static void EmitAccessors(UnionType union, IMistType constituent, int tag, CSharpWriter writer)
+    private static void EmitAccessors(UnionType union, IMistType constituent, int tag, bool inline, CSharpWriter writer)
     {
         var constituentName = UnionCarrierNames.ConstituentName(constituent, union);
         var typeName = TypeNameEmitter.Emit(constituent);
+        var located = StoredLocations.InCarrier(constituent);
+        var read = inline && located ? $"_slot{tag}" : $"({typeName})_value";
 
         writer.WriteBlankLine();
         writer.WriteLine($"public bool Is{constituentName} => _tag == {tag};");
         writer.WriteBlankLine();
         writer.WriteLine($"public {typeName} As{constituentName} => _tag == {tag}");
-        writer.WriteLine($"    ? ({typeName})_value");
+        writer.WriteLine($"    ? {read}");
         writer.WriteLine(
             $"    : throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
         writer.WriteBlankLine();
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
-            + $"=> _tag == {tag} ? ({typeName})_value : null;");
+            + $"=> _tag == {tag} ? {read} : null;");
 
-        if(StoredLocations.InCarrier(constituent))
+        if(located)
         {
             writer.WriteBlankLine();
+            if(inline)
+            {
+                writer.WriteLine("[System.Diagnostics.CodeAnalysis.UnscopedRef]");
+            }
+
             writer.WriteLine($"public ref {typeName} {UnionCarrierNames.StoredAccessor(constituent, union)}");
             using(writer.Block())
             {
@@ -138,7 +181,7 @@ internal static class UnionCarrierEmitter
                         writer.WriteLine($"throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
                     }
 
-                    writer.WriteLine($"return ref System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
+                    writer.WriteLine(inline ? $"return ref _slot{tag};" : $"return ref System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
                 }
             }
         }

@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -245,30 +244,6 @@ internal static class ValueRouteEmitter
             EmitAssignments(type, writer);
             DefaultWitnesses.EmitInitializers(type, writer, diagnostics);
         }
-    }
-
-    public static IReadOnlyList<ConstructorWitness> ClosableConstraints(
-        MemberType type, IReadOnlyList<ConstructorWitness> closedConstraints, DiagnosticBag diagnostics)
-    {
-        if(ClosingWitnesses.Stored(type).Count > 0)
-        {
-            return [];
-        }
-
-        if(closedConstraints.Count == 0 || SlotRoutes.ValueRouted(type) is not [var first, ..] || type.DeclarationNode is not { } node)
-        {
-            return closedConstraints;
-        }
-
-        foreach(var witness in closedConstraints)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.ValueRoutedConstructorConstraintClosure, node, null,
-                DiagnosticSnapshot.Type(type, TypeEmitter.DeclaredName(type)), new NameValue(first.Name),
-                new SequenceValue(SlotKind.Type, [.. witness.Signature.Select(DiagnosticSnapshot.Type)]));
-        }
-
-        return [];
     }
 
     internal static string Spelled(Method method)

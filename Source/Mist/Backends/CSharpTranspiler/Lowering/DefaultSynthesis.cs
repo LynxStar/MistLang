@@ -49,9 +49,7 @@ internal static class DefaultSynthesis
             return $"{DefaultConstraintWitness.Name(parameter)}()";
         }
 
-        if(Defaultability.DeclarationOf(type) is { } declaration
-            && RefinementClosings.UnspecifiedSlot(type) is null
-            && IsDefaultable(declaration))
+        if(DeclarationWithDefault(type) is { } declaration)
         {
             return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses) : null;
         }
@@ -62,6 +60,12 @@ internal static class DefaultSynthesis
             ? Factory(type, [])
             : null
             ;
+    }
+
+    public static ConcreteType? DeclarationWithDefault(IMistType type)
+    {
+        return Defaultability.DeclarationOf(type) is { } declaration
+            && RefinementClosings.UnspecifiedSlot(type) is null && IsDefaultable(declaration) ? declaration : null;
     }
 
     private static string Factory(IMistType type, List<string> witnesses)

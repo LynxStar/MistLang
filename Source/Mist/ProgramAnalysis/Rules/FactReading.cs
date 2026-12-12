@@ -125,6 +125,14 @@ internal sealed class FactReading(LiftedReturns lifted)
         return Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot));
     }
 
+    public Term FieldOf(ref FactState state, MemberAccessExpression access, Term receiver)
+    {
+        return receiver is { Constant.IsZero: true, Variables: [var owner] } && receiver.Multipliers[0].IsOne
+            && access.Member is FieldResult field
+            ? Held(ref state, access, new MemberHolder(owner, TupleStorage.PositionalField(access.Receiver.Type, field.Field)))
+            : Evaluated(ref state, access);
+    }
+
     private Term Held(ref FactState state, Expression expression, object holder)
     {
         var stable = !state.Unseen.Contains(holder) && expression switch

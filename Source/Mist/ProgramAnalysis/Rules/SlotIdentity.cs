@@ -87,7 +87,7 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
         // An operand can retain facts from its arm while the receiver's slot belongs to the later call.
         var bindings = earlier.Bindings;
         var kept = earlier.Kept;
-        foreach(var capture in Exact.Where(capture => SlotReads.IsReceiverRead(capture, receiver)))
+        foreach(var capture in Exact.Where(capture => SlotReads.ReceiverRead(capture, receiver) is not null))
         {
             if(state.Bindings.Get(capture) is { } value)
             {

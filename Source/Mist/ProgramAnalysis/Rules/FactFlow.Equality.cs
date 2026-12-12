@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -38,19 +39,50 @@ internal sealed partial class FactFlow
             return ReferenceEquals(mine.Type, theirs.Type);
         }
 
-        foreach(var holder in left.Bindings.Order)
+        bool binding(object holder, object otherHolder)
         {
             var mine = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } theirs
-                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(holder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
+            if(right.Bindings.Get(otherHolder) is not { } theirs
+                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(otherHolder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
             {
                 return false;
             }
 
             var a = left.Details.GetValueOrDefault(mine) ?? Knowledge.Unknown;
             var b = right.Details.GetValueOrDefault(theirs) ?? Knowledge.Unknown;
-            if(!a.Values.Equals(b.Values) || !a.Bounds.SetEquals(b.Bounds) || !Equals(a.Length, b.Length) || !Equals(a.Slice, b.Slice)
-                || a.RefusedSlice != b.RefusedSlice || !Equals(a.Literal, b.Literal) || !Equals(a.IndexValue, b.IndexValue) || !Equals(a.Real, b.Real) || !a.Matches.SetEquals(b.Matches))
+            return a.Values.Equals(b.Values) && a.Bounds.SetEquals(b.Bounds) && Equals(a.Length, b.Length) && Equals(a.Slice, b.Slice)
+                && a.RefusedSlice == b.RefusedSlice && Equals(a.Literal, b.Literal) && Equals(a.IndexValue, b.IndexValue) && Equals(a.Real, b.Real) && a.Matches.SetEquals(b.Matches);
+        }
+
+        List<MemberHolder>? slots = null;
+        foreach(var holder in left.Bindings.Order)
+        {
+            if(holder is MemberHolder { Member: TypeParameter or AbstractSlot } member)
+            {
+                (slots ??= []).Add(member);
+            }
+            else if(!binding(holder, holder))
+            {
+                return false;
+            }
+        }
+
+        if(slots is not null)
+        {
+            foreach(var (expression, result) in left.Results)
+            {
+                if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
+                    && !pair(mine, theirs))
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach(var slot in slots ?? [])
+        {
+            var receiver = forward.GetValueOrDefault(slot.Receiver) ?? slot.Receiver;
+            if(!pair(slot.Receiver, receiver) || !binding(slot, slot with { Receiver = receiver }))
             {
                 return false;
             }

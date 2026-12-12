@@ -52,6 +52,40 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData("class", false, false)]
+    [InlineData("struct", false, false)]
+    [InlineData("struct", true, false)]
+    [InlineData("generic-abstract", false, false)]
+    [InlineData("class", false, true)]
+    [InlineData("struct", false, true)]
+    [InlineData("struct", true, true)]
+    [InlineData("generic-abstract", false, true)]
+    public void AJoinedCopyRequiresTheSourceSlotOnEveryPath(string kind, bool readFirst, bool differentSource)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        var other = new LocalVariable("other", type);
+        var flag = new LocalVariable("flag", slots.Refinements.Built.Type("Boolean"));
+        var observed = new LocalVariable("length", slots.ZeroOrPositive);
+        Statement[] prefix = readFirst ? [Copy(observed, Slot(Read(source), slot))] : [];
+        var length = readFirst ? (Expression)Read(observed) : Slot(Read(source), slot);
+        var branch = new IfStatement(Read(flag), HandBuiltModel.Block(Write(Read(copy), Read(source))),
+            HandBuiltModel.Block(Write(Read(copy), Read(differentSource ? other : source))));
+
+        var findings = Analyze([.. prefix, Copy(copy, Read(other)), branch, Take(Read(copy), slot, method, length)]);
+
+        if(differentSource)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
     [InlineData("struct", false)]
     [InlineData("struct", true)]
     [InlineData("class", false)]
@@ -98,6 +132,76 @@ public sealed class SlotCopyFlowTests
         {
             Assert.Empty(findings);
         }
+    }
+
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    public void ArgumentEvaluationRetainsTheObjectThatContainsTheReceiver(string kind, bool readAfterReplacement)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var boxType = HandBuiltModel.Class("Box");
+        var field = new Field("Value", type, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = boxType };
+        var box = new LocalVariable("box", boxType);
+        var receiver = fieldRead();
+        var size = new SlotCapture("field slot", slots.ZeroOrPositive, slots.Int, Slot(fieldRead(), slot), ++position);
+
+        if(readAfterReplacement)
+        {
+            method.ParametersList.Insert(0, new Parameter("dummy", slots.Int));
+            var findings = Analyze(CallTake(receiver, slot, method, Change(Read(box), slots.Int), slots.Create(size)));
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(Analyze(CallTake(receiver, slot, method, Change(Read(box), slots.ArrayOf(size.Value), size))));
+        }
+
+        MemberAccessExpression fieldRead()
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), Read(box), field.Name, field.Type, member: new FieldResult(field, boxType, []));
+        }
+    }
+
+    [Theory]
+    [InlineData("struct", false)]
+    [InlineData("generic-struct", false)]
+    [InlineData("generic-stampable", false)]
+    [InlineData("class", true)]
+    [InlineData("generic-class", true)]
+    [InlineData("generic-abstract", true)]
+    public void TheNewSlotFitsOnlyIfTheCallMustUseTheReplacement(string kind, bool refuses)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        method.ParametersList.Insert(0, new Parameter("dummy", slots.Int));
+        var size = new SlotCapture("replacement slot", slots.ZeroOrPositive, slots.Int, Slot(Read(copy), slot), ++position);
+        var findings = Analyze(Copy(copy, Read(source)), CallTake(Read(copy), slot, method, Change(Read(copy), slots.Int), slots.Create(size)));
+
+        if(refuses)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Fact]
+    public void EitherGenericReceiverCanProveTheSameSlot()
+    {
+        var (type, slot, method) = Receiver("generic-abstract");
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        method.ParametersList.Insert(0, new Parameter("dummy", slots.Int));
+        var same = HandBuiltRefinements.Assign(Read(copy), Read(source));
+        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, Slot(Read(source), slot), ++position);
+
+        Assert.Empty(Analyze(Copy(copy, Read(source)), CallTake(Read(copy), slot, method, Slot(same, slot), slots.Create(size))));
     }
 
     [Theory]
@@ -276,6 +380,15 @@ public sealed class SlotCopyFlowTests
 
         var generic = new TypeParameter("T", 0, new Scope(null), null);
         generic.ConstraintsList.Add(new TypeConstraint(closed));
+        if(kind == "generic-struct")
+        {
+            generic.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        }
+        else if(kind == "generic-stampable")
+        {
+            generic.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        }
+
         if(kind == "generic-class-chain")
         {
             generic.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("Parent")));
@@ -340,8 +453,9 @@ public sealed class SlotCopyFlowTests
     {
         var own = new SlotCapture("copied slot", slots.ZeroOrPositive, slots.Int, Slot(receiver, slot), ++position);
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
+        var parameters = method.ParametersList.Select(parameter => parameter.Type == slots.Int ? slots.Int : slots.ArrayOf(own.Value)).ToList();
         return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [argument, .. remaining], method.ReturnType,
-            method, [slots.ArrayOf(own.Value), .. remaining.Select(operand => operand.Type)])
+            method, parameters)
         { Captures = [own] });
     }
 

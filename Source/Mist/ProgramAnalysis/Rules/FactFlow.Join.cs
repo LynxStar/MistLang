@@ -2,13 +2,20 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
     public FactState Join(FactState left, FactState right)
+    {
+        return Join(left, right, null);
+    }
+
+    private FactState Join(FactState left, FactState right, (Expression Receiver, Value Before, Value After)? call)
     {
         if(left.Bag.Unreachable || right.Bag.Unreachable)
         {
@@ -31,15 +38,54 @@ internal sealed partial class FactFlow
         };
         var mine = new List<Fact>();
         var theirs = new List<Fact>();
-        var pairs = new Dictionary<(Value, Value), Value>();
+        var pairs = new Dictionary<(Value Before, Value After), Value>();
         foreach(var holder in left.Bindings.Order)
         {
-            var before = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } after)
+            if(right.Bindings.Get(holder) is { } after)
             {
-                continue;
+                merge(holder, left.Bindings.Values[holder], after);
             }
+        }
 
+        if(call is { } receiver)
+        {
+            var value = mergeValue(receiver.Before, receiver.After);
+            joined = joined with { Results = joined.Results.SetItem(receiver.Receiver, new Term(value)) };
+        }
+
+        // The same slot has different holder keys when its receiver comes from different values on each path.
+        var changed = pairs.Where(pair => !ReferenceEquals(pair.Key.Before, pair.Key.After)).ToList();
+        if(changed.Count > 0)
+        {
+            var slots = left.Bindings.Order.OfType<MemberHolder>().Where(holder => holder.Member is TypeParameter or AbstractSlot)
+                .ToLookup(holder => holder.Receiver);
+            foreach(var ((before, after), owner) in changed)
+            {
+                foreach(var holder in slots[before])
+                {
+                    if(right.Bindings.Get(holder with { Receiver = after }) is { } slot)
+                    {
+                        merge(holder with { Receiver = owner }, left.Bindings.Values[holder], slot);
+                    }
+                }
+            }
+        }
+
+        joined = joined with { Details = Carried(left, right, Carried(right, left, joined.Details)) };
+        var live = joined.Bindings.Order.Select(holder => joined.Bindings.Values[holder])
+            .Concat(joined.Results.Values.SelectMany(term => term.Variables))
+            .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
+        return joined with { Bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live) };
+
+        void merge(object holder, Value before, Value after)
+        {
+            joined = joined with { Bindings = joined.Bindings.Set(holder, mergeValue(before, after)) };
+            joined = joined.SetItem(holder, JoinKnowledge(left.Details.GetValueOrDefault(before) ?? Knowledge.Unknown,
+                right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
+        }
+
+        Value mergeValue(Value before, Value after)
+        {
             if(!pairs.TryGetValue((before, after), out var value))
             {
                 value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
@@ -51,16 +97,8 @@ internal sealed partial class FactFlow
                 }
             }
 
-            joined = joined with { Bindings = joined.Bindings.Set(holder, value) };
-            joined = joined.SetItem(holder, JoinKnowledge(left.Details.GetValueOrDefault(before) ?? Knowledge.Unknown,
-                right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
+            return value;
         }
-
-        joined = joined with { Details = Carried(left, right, Carried(right, left, joined.Details)) };
-        var live = joined.Bindings.Order.Select(holder => joined.Bindings.Values[holder])
-            .Concat(joined.Results.Values.SelectMany(term => term.Variables))
-            .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
-        return joined with { Bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live) };
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

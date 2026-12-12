@@ -1,7 +1,9 @@
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -15,49 +17,70 @@ internal sealed partial class FactFlow
                 Method: { Modifiers.IsStatic: false, DeclaringBlock: null },
                 Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } callee
             }
-            || !state.Results.TryGetValue(receiver, out var evaluated) || !MayBeStruct(receiver.Type)
+            || state.Results.GetValueOrDefault(receiver) is not { Constant.IsZero: true, Variables: [var before] } evaluated
+            || !evaluated.Multipliers[0].IsOne || !MayBeStruct(receiver.Type)
             || !SlotReads.HasSlots(receiver.Type) || StorageLocations.NotALocation(receiver) is not null)
         {
             return state;
         }
 
-        // A struct receiver can name storage whose value changes during argument evaluation.
-        var current = reading.Read(ref state, receiver);
-        if(current.Equals(evaluated))
+        var current = ReceiverStorage(ref state, receiver);
+        if(current.Equals(evaluated) || current is not { Constant.IsZero: true, Variables: [var owner] } || !current.Multipliers[0].IsOne)
         {
             return state;
         }
 
+        var earlier = state;
         state = state with { Results = state.Results.SetItem(receiver, current) };
         foreach(var capture in call.Captures.Concat(callee.Captures))
         {
-            if(SlotReads.IsReceiverRead(capture, receiver))
+            if(SlotReads.ReceiverRead(capture, receiver) is { } read && SlotReads.Parameter(read) is { } slot
+                && !(SlotReads.Argument(read, slot) is { } closing && SlotReads.StandsForOneValue(closing)))
             {
-                state = SlotReads.Keep(Give(state, capture, capture.Initializer), capture);
+                var held = reading.HoldSlot(ref state, owner, read, slot).Variables[0];
+                state = SlotReads.Keep(state with { Bindings = state.Bindings.Set(capture, held) }, capture);
             }
         }
 
-        return state;
+        return SlotReads.Plain(receiver.Type) is TypeParameter parameter && !HasBound(parameter, TypeParameterConstraintKind.Struct, [])
+            ? Join(earlier, state, (receiver, before, owner))
+            : state;
+    }
+
+    private Term ReceiverStorage(ref FactState state, Expression receiver)
+    {
+        if(receiver is MemberAccessExpression { Receiver: not ThisExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } } field)
+        {
+            // Value fields follow their containing storage. A reference on the path was already evaluated to an object.
+            var parent = MayBeStruct(field.Receiver.Type) && StorageLocations.NotALocation(field.Receiver) is null
+                ? ReceiverStorage(ref state, field.Receiver)
+                : state.Results.GetValueOrDefault(field.Receiver);
+            return parent is not null ? reading.FieldOf(ref state, field, parent) : reading.Evaluated(ref state, receiver);
+        }
+
+        return reading.Read(ref state, receiver);
     }
 
     private static bool MayBeStruct(IMistType type)
     {
         return SlotReads.Plain(type) switch
         {
-            TypeParameter parameter => !HasClassBound(parameter, []),
-            var plain => OwnedTypes.IsValue(plain),
+            TypeParameter parameter => !HasBound(parameter, TypeParameterConstraintKind.Class, []),
+            var plain => OwnedTypes.IsValueHolder(plain),
         };
     }
 
-    private static bool HasClassBound(IMistType type, HashSet<TypeParameter> seen)
+    private static bool HasBound(IMistType type, TypeParameterConstraintKind kind, HashSet<TypeParameter> seen)
     {
         return SlotReads.Plain(type) switch
         {
-            ClassType or ConstructedType { Definition: ClassType } => true,
+            ClassType or ConstructedType { Definition: ClassType } => kind == TypeParameterConstraintKind.Class,
+            StructType or ConstructedType { Definition: StructType } => kind == TypeParameterConstraintKind.Struct,
             TypeParameter parameter when seen.Add(parameter) => parameter.ConstraintsList.Any(constraint => constraint switch
             {
-                KeywordConstraint { Kind: TypeParameterConstraintKind.Class } => true,
-                TypeConstraint bound => HasClassBound(bound.ConstraintType, seen),
+                KeywordConstraint keyword => keyword.Kind == kind
+                    || (kind == TypeParameterConstraintKind.Struct && keyword.Kind == TypeParameterConstraintKind.Stampable),
+                TypeConstraint bound => HasBound(bound.ConstraintType, kind, seen),
                 _ => false,
             }),
             _ => false,

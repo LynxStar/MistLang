@@ -404,8 +404,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             var reported = 0;
             for(var i = 0; i < considered.Count; i++)
             {
-                var contract = RealRequirement.KindOf(value.Type) is null ? Requirement.OfType(considered[i]) : Requirement.OfReal(considered[i]);
-                var outcome = contract is not null ? Proves(state, value, contract, reading, measured, considered[i]) : ProvesMatch(state, value, considered[i]);
+                var outcome = ProveRefinement(state, value, considered[i], reading, measured);
                 if(outcome is Proven)
                 {
                     return;

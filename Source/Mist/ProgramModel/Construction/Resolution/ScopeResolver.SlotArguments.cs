@@ -200,6 +200,11 @@ internal sealed partial class ScopeResolver
     {
         var written = ResolveNamed(name, null, scope, name);
 
-        return RefinementClosings.Argument(written, slot, Interner, DomainCompleter) ?? written;
+        return RefinementArgumentFor(written, slot) ?? written;
+    }
+
+    private RefinementArgument? RefinementArgumentFor(IMistType written, TypeParameter slot)
+    {
+        return RefinementClosings.Argument(written, slot, Interner, DomainCompleter, domainsPending: !context.Domains.IsSettled);
     }
 }

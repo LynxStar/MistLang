@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -54,12 +53,12 @@ internal sealed partial class FactFlow
                 && a.RefusedSlice == b.RefusedSlice && Equals(a.Literal, b.Literal) && Equals(a.IndexValue, b.IndexValue) && Equals(a.Real, b.Real) && a.Matches.SetEquals(b.Matches);
         }
 
-        List<MemberHolder>? slots = null;
+        List<MemberHolder>? members = null;
         foreach(var holder in left.Bindings.Order)
         {
-            if(holder is MemberHolder { Member: TypeParameter or AbstractSlot } member)
+            if(holder is MemberHolder member && FollowsReceiver(member))
             {
-                (slots ??= []).Add(member);
+                (members ??= []).Add(member);
             }
             else if(!binding(holder, holder))
             {
@@ -67,7 +66,7 @@ internal sealed partial class FactFlow
             }
         }
 
-        if(slots is not null)
+        if(members is not null)
         {
             foreach(var (expression, result) in left.Results)
             {
@@ -79,10 +78,10 @@ internal sealed partial class FactFlow
             }
         }
 
-        foreach(var slot in slots ?? [])
+        foreach(var member in members ?? [])
         {
-            var receiver = forward.GetValueOrDefault(slot.Receiver) ?? slot.Receiver;
-            if(!pair(slot.Receiver, receiver) || !binding(slot, slot with { Receiver = receiver }))
+            var receiver = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
+            if(!pair(member.Receiver, receiver) || !binding(member, member with { Receiver = receiver }))
             {
                 return false;
             }

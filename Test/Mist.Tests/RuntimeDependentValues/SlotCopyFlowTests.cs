@@ -86,6 +86,49 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData("class", 2, false)]
+    [InlineData("struct", 2, false)]
+    [InlineData("generic-abstract", 2, false)]
+    [InlineData("generic-inherited", 3, false)]
+    [InlineData("struct", 3, false)]
+    [InlineData("class", 2, true)]
+    [InlineData("struct", 2, true)]
+    [InlineData("generic-abstract", 2, true)]
+    public void JoiningNestedTupleCopiesPreservesTheSlotWhenEveryPathCopiesTheSameElement(string kind, int depth, bool differentSource)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var tuple = PairType(PairType(type));
+        if(depth == 3)
+        {
+            tuple = PairType(tuple);
+        }
+
+        var source = new LocalVariable("source", tuple) { Parameter = new Parameter("source", tuple) };
+        var separate = new LocalVariable("separate", tuple) { Parameter = new Parameter("separate", tuple) };
+        var copy = new LocalVariable("copy", type);
+        var other = new LocalVariable("other", type);
+        var flag = new LocalVariable("flag", slots.Refinements.Built.Type("Boolean"));
+        var branch = new IfStatement(Read(flag), HandBuiltModel.Block(Write(Read(copy), leaf(source))),
+            HandBuiltModel.Block(Write(Read(copy), leaf(differentSource ? separate : source))));
+        var findings = Analyze(Copy(copy, Read(other)), branch, Take(Read(copy), slot, method, Slot(leaf(source), slot)));
+
+        if(differentSource)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+
+        Expression leaf(LocalVariable root)
+        {
+            var nested = Element(Element(root));
+            return depth == 3 ? Element(nested) : nested;
+        }
+    }
+
+    [Theory]
     [InlineData("struct", false)]
     [InlineData("struct", true)]
     [InlineData("class", false)]

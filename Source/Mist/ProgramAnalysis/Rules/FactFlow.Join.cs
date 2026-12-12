@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -39,6 +40,7 @@ internal sealed partial class FactFlow
         var mine = new List<Fact>();
         var theirs = new List<Fact>();
         var pairs = new Dictionary<(Value Before, Value After), Value>();
+        var changed = new Queue<(Value Before, Value After, Value Joined)>();
         foreach(var holder in left.Bindings.Order)
         {
             if(right.Bindings.Get(holder) is { } after)
@@ -53,19 +55,17 @@ internal sealed partial class FactFlow
             joined = joined with { Results = joined.Results.SetItem(receiver.Receiver, new Term(value)) };
         }
 
-        // The same slot has different holder keys when its receiver comes from different values on each path.
-        var changed = pairs.Where(pair => !ReferenceEquals(pair.Key.Before, pair.Key.After)).ToList();
         if(changed.Count > 0)
         {
-            var slots = left.Bindings.Order.OfType<MemberHolder>().Where(holder => holder.Member is TypeParameter or AbstractSlot)
+            var members = left.Bindings.Order.OfType<MemberHolder>().Where(FollowsReceiver)
                 .ToLookup(holder => holder.Receiver);
-            foreach(var ((before, after), owner) in changed)
+            while(changed.TryDequeue(out var pair))
             {
-                foreach(var holder in slots[before])
+                foreach(var holder in members[pair.Before])
                 {
-                    if(right.Bindings.Get(holder with { Receiver = after }) is { } slot)
+                    if(right.Bindings.Get(holder with { Receiver = pair.After }) is { } value)
                     {
-                        merge(holder with { Receiver = owner }, left.Bindings.Values[holder], slot);
+                        merge(holder with { Receiver = pair.Joined }, left.Bindings.Values[holder], value);
                     }
                 }
             }
@@ -92,6 +92,7 @@ internal sealed partial class FactFlow
                 pairs.Add((before, after), value);
                 if(!ReferenceEquals(before, after))
                 {
+                    changed.Enqueue((before, after, value));
                     mine.Add(new Fact(new Term(value).Subtract(new Term(before)), Relation.Equal));
                     theirs.Add(new Fact(new Term(value).Subtract(new Term(after)), Relation.Equal));
                 }
@@ -99,6 +100,12 @@ internal sealed partial class FactFlow
 
             return value;
         }
+    }
+
+    private static bool FollowsReceiver(MemberHolder holder)
+    {
+        return holder.Member is TypeParameter or AbstractSlot
+            || (holder.Member is Field field && TupleStorage.PositionalFields(holder.Receiver.Type).Contains(field));
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

@@ -33,7 +33,12 @@ internal sealed class LocalTiers(Func<LocalVariable, Holder?> inferred, Func<obj
 
     internal static bool Applies(LocalVariable local, Holder tier, CloneDerivation clones)
     {
-        return OwnedTypes.IsOwnedValue(local.Type, clones) || (tier == Holder.Borrowed && LendingConvention.Located(local.Type));
+        return OwnedTypes.IsOwnedValue(local.Type, clones) || TracksLease(local, tier);
+    }
+
+    internal static bool TracksLease(LocalVariable local, Holder? tier)
+    {
+        return tier is { } held && OwnershipTable.Lends(held) is not null && LendingConvention.Located(local.Type);
     }
 
     public bool IsLoan(LocalVariable local)

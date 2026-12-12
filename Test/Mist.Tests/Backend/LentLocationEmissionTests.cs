@@ -68,6 +68,29 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
+    public void EachGenericBorrowUsesItsOwnClosing()
+    {
+        var open = LendingConventionTests.Type("owned type parameter");
+        var first = LendingConventionTests.Declared(open, "borrowed");
+        var second = new Parameter("q", LendingConventionTests.Type("owned type parameter"), first.Modifier);
+        var method = new Method("Peek", new HandBuiltModel().Type("Int32"), [first, second], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Box"),
+        };
+        var point = LendingConventionTests.Type("readonly owned struct");
+        var gauge = LendingConventionTests.Type("owned struct");
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var p = Ref(new LocalVariable("point", point));
+        var q = Ref(new LocalVariable("gauge", gauge));
+
+        BodyEmitter.EmitArguments([p, q], [first, second], [point, gauge], writer, diagnostics, method);
+
+        Assert.Equal("point, ref gauge", writer.ToString());
+        Assert.Equal("T p, scoped ref T q", ParameterEmitter.Emit([first, second], diagnostics, method: method, values: new HashSet<Parameter> { first }));
+    }
+
+    [Fact]
     public void AFunctionValuePassesItsOwnValueParameterToTheBorrowerByReference()
     {
         var type = LendingConventionTests.Type("owned struct");

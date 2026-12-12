@@ -109,7 +109,7 @@ internal static partial class UsesTable
 
         if(node.Initializer is not { } initializer)
         {
-            return view.IsOwnedValue(local.Type) && Lends(view.HolderOf(place)) is not null
+            return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones)
                 ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
                 : [new Call { Starts = [place] }];
         }
@@ -135,7 +135,7 @@ internal static partial class UsesTable
             return RefusedAt(RowReason.OwnedLocationAliasedByRef, initializer, local, place);
         }
 
-        return view.IsOwnedValue(local.Type)
+        return LocalTiers.Applies(local, view.HolderOf(place), view.Clones)
             ? null
             : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, initializer, view, local) : [], Starts = [place] };
     }
@@ -149,7 +149,7 @@ internal static partial class UsesTable
             if(LendingConvention.Located(local.Type) && !value.Places.IsEmpty)
             {
                 var tier = view.HolderOf(place);
-                if(tier == Holder.Borrowed || (BodyTiers.Written(local) is null && value.Places.Any(source => IsLeaseName(source, view))))
+                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && value.Places.Any(source => IsLeaseName(source, view))))
                 {
                     return Takes.After([value], new Call { Uses = For(Takes.Location(value, LentAs(tier), from, view, local), local), Starts = [place] });
                 }

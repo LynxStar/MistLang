@@ -26,6 +26,24 @@ public sealed class BodyCheckRowsTests
         sink = n.Static("Sink", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("owned", u.F.Engine));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WritingACopyableOwnedStructFieldRequiresABorrowOfThis(bool qualified)
+    {
+        var plain = OwnedStruct("Plain");
+        var field = OwnedSlotFragments.Hold(plain, "V", u.F.Int32);
+        Expression slot = qualified ? OwnedSlotFragments.Access(new ThisExpression(Node(), plain), field)
+            : new FieldReferenceExpression(Node(), field);
+        var body = Block(NestedFragments.Run(OwnedSlotFragments.Assign(slot, Literal(field.Type, 310L))));
+        var bump = new Method("Bump", field.Type, [], default) { DeclaringType = plain };
+
+        var findings = Check(new CheckedBody(bump, [body], Holder.Borrowed) { Body = body });
+
+        Assert.Empty(findings.Uses);
+        Assert.Equal(ThisTier.Borrowed, findings.Proved.Level);
+    }
+
     [Fact]
     public void ALocalDeclaredFromAParameterIsInferredFromTheUsesTheRowsMake()
     {

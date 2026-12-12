@@ -1,13 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -45,14 +44,9 @@ internal static partial class BodyEmitter
             return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
         }
 
-        if(RepeatableLocation(source))
+        if(LenderStorage.Of(source, WritableField) is { } storage)
         {
-            return new PatternStorage(RenderDirectLocation(source, diagnostics));
-        }
-
-        if(ArrayStorage(source, diagnostics) is { } element)
-        {
-            return element;
+            return PatternLocation(source, storage, diagnostics);
         }
 
         if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
@@ -63,17 +57,28 @@ internal static partial class BodyEmitter
         return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
     }
 
-    private static PatternStorage? ArrayStorage(Expression source, DiagnosticBag diagnostics)
+    private static PatternStorage PatternLocation(Expression source, LenderStorage storage, DiagnosticBag diagnostics)
     {
-        if(LocationOperand(source) is not IndexExpression { Indexer: null, Slice: null } item
-            || Indexability.ArrayElement(item.Receiver.Type) is null || Indexability.IsRange(item.Index.Type))
+        if(!storage.RequiresSelection)
         {
-            return null;
+            return new PatternStorage(RenderDirectLocation(source, diagnostics));
         }
 
-        var pair = TemporaryName();
-        var selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {pair}";
-        return new PatternStorage($"{pair}.Item1[{pair}.Item2]", selection);
+        var selected = TemporaryName();
+        using var substitutions = new UnitHoisting.Hoisting([], []);
+        string selection;
+        if(storage.Element is { } item)
+        {
+            selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {selected}";
+            substitutions.Bind(item, $"{selected}.Item1[{selected}.Item2]");
+        }
+        else
+        {
+            selection = $"{RenderAt(storage.Receiver!, RelationalPrecedence, diagnostics)} is var {selected}";
+            substitutions.Bind(storage.Receiver!, selected);
+        }
+
+        return new PatternStorage(RenderDirectLocation(source, diagnostics), selection);
     }
 
     private static void BindPatternLocations(Pattern pattern, Expression source, object test, PatternStorage? storage, bool held = false)
@@ -186,17 +191,9 @@ internal static partial class BodyEmitter
         EmitArmHead(arm, NarrowedUnion(choice), writer, diagnostics, guardLead, includeGuard);
     }
 
-    private static bool RepeatableLocation(Expression source, bool writable = true)
+    private static bool RepeatableLocation(Expression source)
     {
-        source = LocationOperand(source);
-        return source switch
-        {
-            LocalReferenceExpression { IsNarrowed: false } or ThisExpression or BackingFieldReferenceExpression or TypeReferenceExpression => true,
-            FieldReferenceExpression field => !writable || WritableField(field.Field, source, null),
-            MemberAccessExpression { IsConditional: false, Member: FieldResult field, Receiver: var receiver } =>
-                (!writable || WritableField(field.Field, source, receiver)) && RepeatableLocation(receiver, writable && !TypeNameEmitter.IsReferenceKind(receiver.Type)),
-            _ => false,
-        };
+        return LenderStorage.Of(LocationOperand(source), WritableField) is { RequiresSelection: false };
     }
 
     private static bool WritableField(Field field, Expression access, Expression? receiver)

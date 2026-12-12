@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -162,6 +163,7 @@ internal static partial class BodyEmitter
                 or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
             ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
                 => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
+            _ when LenderStorage.Of(source) is not null => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),

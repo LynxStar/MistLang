@@ -18,8 +18,6 @@ internal sealed class AsyncLentLocations
     private readonly HashSet<LocalVariable> lenders = [];
     private readonly HashSet<Parameter> incoming = [];
 
-    public HashSet<Parameter> Accessors { get; } = [];
-
     public HashSet<LocalVariable> SuspendedPatterns { get; } = [];
 
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
@@ -82,10 +80,15 @@ internal sealed class AsyncLentLocations
         return $"global::System.Runtime.CompilerServices.StrongBox<{type}>";
     }
 
-    public static AsyncLentLocations In(Block body, Method? method)
+    public static AsyncLentLocations In(Block body, Method? method, IReadOnlySet<Parameter>? values = null)
     {
         var locations = new AsyncLentLocations { scope = body };
         locations.RegisterParameters(method);
+        if(values is not null)
+        {
+            locations.incoming.ExceptWith(values);
+        }
+
         var selected = new Dictionary<LocalVariable, SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
@@ -154,15 +157,11 @@ internal sealed class AsyncLentLocations
         {
             incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
         }
-        else if(method is not null)
-        {
-            Accessors.UnionWith(method.ParametersList.Where(slot => ParameterEmitter.TakesAccessor(method, slot)));
-        }
     }
 
     private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments, Expression? receiver = null)
     {
-        if(target is null || (!AsyncPromotion.EmitsAsync(target) && target.ReturnType is not IFunctionType))
+        if(target is null || !AsyncPromotion.EmitsAsync(target))
         {
             return;
         }
@@ -178,8 +177,7 @@ internal sealed class AsyncLentLocations
         {
             var index = ValuePack.SlotOf(parameters, arguments.Count, i);
             if(index < parameters.Count && Lender(arguments[i]) is { Parameter: null } local
-                && (TakesCell(method, parameters[index]) || (ParameterEmitter.TakesAccessor(method, parameters[index])
-                    && LendingConvention.ByLocation(parameters[index], local.Type))))
+                && TakesCell(method, parameters[index]) && (!LendingConvention.HasValueClosing(parameters[index]) || LendingConvention.ByLocation(parameters[index], local.Type)))
             {
                 _ = lenders.Add(local);
             }
@@ -222,18 +220,8 @@ internal sealed class AsyncLentLocations
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
         if(LendingConvention.AllowsPrivateCopy(declared) && LendingConvention.AllowsCopy(argument.Type))
         {
-            var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
             writer.Append($"new {CellType(TypeNameEmitter.EmitInferable(target ?? argument.Type))}(");
-            if(LendingConvention.ClonesStructCopy(declared, argument.Type, clones, privateCell: true) && !LentCopies.Fresh(argument, clones))
-            {
-                writer.Append(BodyEmitter.RenderAt(argument, BodyEmitter.PostfixPrecedence, diagnostics));
-                writer.Append(".Clone()");
-            }
-            else
-            {
-                BodyEmitter.EmitExpression(argument, writer, diagnostics);
-            }
-
+            EmitValue(argument, declared, writer, diagnostics);
             writer.Append(")");
             return;
         }
@@ -244,6 +232,20 @@ internal sealed class AsyncLentLocations
         }
 
         writer.Append("default!");
+    }
+
+    internal static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true) && !LentCopies.Fresh(argument, clones))
+        {
+            writer.Append(BodyEmitter.RenderAt(argument, BodyEmitter.PostfixPrecedence, diagnostics));
+            writer.Append(".Clone()");
+        }
+        else
+        {
+            BodyEmitter.EmitExpression(argument, writer, diagnostics);
+        }
     }
 
     public static string? EmitCell(Expression argument, IMistType? target, CSharpWriter writer)
@@ -298,7 +300,7 @@ internal sealed class AsyncLentLocations
         };
     }
 
-    private static LocalVariable? Lender(Expression argument)
+    internal static LocalVariable? Lender(Expression argument)
     {
         return NamedLocal(argument) is { IsNarrowed: false } reference ? reference.Local : null;
     }

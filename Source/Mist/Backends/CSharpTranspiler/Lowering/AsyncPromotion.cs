@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -32,6 +33,15 @@ internal sealed class AsyncPromotion
 
     private readonly AsyncCallGraph calls;
     private readonly ProgramModelClass programModel;
+
+    private LendingOverloads? overloads;
+
+    internal static LendingOverloads? Overloads => inScope?.GetOverloads();
+
+    private LendingOverloads GetOverloads()
+    {
+        return overloads ??= new LendingOverloads(programModel);
+    }
 
     internal static TypeInterner? Interner => inScope?.programModel.TypeInterner;
 

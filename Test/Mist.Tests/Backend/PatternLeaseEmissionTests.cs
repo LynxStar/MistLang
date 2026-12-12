@@ -91,6 +91,26 @@ public sealed class PatternLeaseEmissionTests
         Assert.Matches(@"ref Lease e = ref (__e\d+)\.Item1\[\1\.Item2\];", emitted);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APatternSelectsTheFieldReceiverOnce(bool indexed)
+    {
+        var array = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Box, 2)));
+        Expression receiver = indexed ? new IndexExpression(HandBuiltModel.Node(), array, f.Call(f.Risky), f.Box)
+            : f.Call(new Method("Risky", f.Box, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var field = OwnedSlotFragments.Hold(f.Box, "Slot", f.Lease);
+        var source = OwnedSlotFragments.Access(receiver, field);
+        var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
+        var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        Assert.Matches(@"ref Lease e = ref __e\d+\.Slot;", emitted);
+    }
+
     [Fact]
     public void IdentityConversionKeepsTheLocalStorage()
     {

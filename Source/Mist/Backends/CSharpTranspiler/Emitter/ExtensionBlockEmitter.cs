@@ -87,32 +87,29 @@ internal static class ExtensionBlockEmitter
         var parameters = DefaultConstraintWitness.Parameters(declared);
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
-        if(MethodEmitter.OffersValueClosing(method))
+        var located = StructReceivers.ByLocation(method);
+        var target = name + TypeParameters(typeParameters);
+        foreach(var values in LendingOverloads.Forms(method))
         {
-            var located = StructReceivers.ByLocation(method);
-            var byValue = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, valueClosing: true);
-            var signature = Parameters([.. parameters, byValue], method.Modifiers.IsStatic, block, receiver, located);
-            var target = name + TypeParameters(typeParameters);
-            writer.WriteLine($"public static {returnType} {target}({signature})");
+            var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, values: values);
+            var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
+            writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
             ConstraintEmitter.Emit(typeParameters, writer);
-            var self = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
-            writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({self}{MethodEmitter.ForwardingArguments(method, valueClosing: true)});");
-            writer.WriteBlankLine();
-        }
-
-        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
-
-        writer.WriteLine(
-            $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(method))})");
-        ConstraintEmitter.Emit(typeParameters, writer);
-
-        using(writer.Block())
-        {
-            if(method.Body is not null)
+            if(values is not null && !AsyncPromotion.EmitsAsync(method))
             {
-                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
-                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName]);
+                var self = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
+                writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({self}{MethodEmitter.ForwardingArguments(method)});");
+                writer.WriteBlankLine();
+                continue;
+            }
+
+            using(writer.Block())
+            {
+                if(method.Body is not null)
+                {
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
+                        additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName], values: values);
+                }
             }
         }
     }

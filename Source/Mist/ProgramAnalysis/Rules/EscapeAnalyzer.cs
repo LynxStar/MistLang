@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -62,7 +63,8 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
     {
         var refStruct = RefStructs.Is(local.Type);
 
-        if((refStruct || local.IsRef) && !isOwnedValue(local.Type))
+        if((refStruct || local.IsRef) && !isOwnedValue(local.Type)
+            && !LocalTiers.TracksLease(local, BodyTiers.Written(local)))
         {
             return refStruct
                 ? ("ref struct", "a ref struct cannot live on the heap")

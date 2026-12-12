@@ -50,42 +50,22 @@ internal static partial class UsesTable
         return Stands.Copy with { Places = [Named(node, place, view)] };
     }
 
-    private static Place? StorageOf(Expression expression)
+    private static Stands StoredCopy(Expression node, BodyView view, Stands fallback)
     {
-        return expression switch
-        {
-            ThisExpression => BodyView.ThisPlace,
-            LocalReferenceExpression local => new Place(local.Local),
-            FieldReferenceExpression field => field.Field.Modifiers.IsStatic ? new Place(field.Field) : BodyView.ThisPlace.Field(field.Field),
-            MemberAccessExpression { Member: FieldResult { Field: var field }, IsConditional: false } access =>
-                field.Modifiers.IsStatic ? new Place(field) : StorageOf(access.Receiver)?.Field(field),
-            IndexExpression item when Indexability.ArrayElement(item.Receiver.Type) is not null && !Indexability.IsRange(item.Index.Type)
-                => (StorageOf(item.Receiver) ?? new Place(item.Receiver)).Field(ArrayPosition(item)),
-            _ => null,
-        };
+        return TracksStorage(node.Type) && LenderStorage.Of(node) is { Place: var place } ? CopyAt(node, place, view) : fallback;
     }
 
-    private static object ArrayPosition(IndexExpression item)
+    private static Stands ReceiverStorage(object node, IMistType type, BodyView view)
     {
-        return Operands.Unwrapped(item.Index) is LiteralExpression literal && IntegralConstant.Of(literal.Value) is { } index
-            ? index : item;
-    }
-
-    private static Stands Indexed(IndexExpression node, BodyView view)
-    {
-        return TracksStorage(node.Type) && StorageOf(node) is { } place ? CopyAt(node, place, view) : Yielded(node, view);
+        return view.IsOwnedValue(type) ? Stands.Of(Named(node, BodyView.ThisPlace, view))
+            : TrackedCopy(node, type, BodyView.ThisRoot, view);
     }
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)
     {
-        if(isStatic)
+        if(isStatic || holder is null || (!view.IsOwnedValue(holder) && !LendingConvention.Located(holder)))
         {
-            return TrackedCopy(node, node.Type, slot, view);
-        }
-
-        if(holder is null || !view.IsOwnedValue(holder))
-        {
-            return TracksStorage(node.Type) ? CopyAt(node, BodyView.ThisPlace.Field(slot), view) : Stands.Copy;
+            return StoredCopy(node, view, Stands.Copy);
         }
 
         return Field(node, Stands.Of(Named(node, BodyView.ThisPlace, view)), slot is Field field ? LocalStoragePath.Keys(holder, field) : [slot], node.Type, view);
@@ -105,11 +85,11 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
-            FieldResult { Field.Modifiers.IsStatic: true } shared => TrackedCopy(node, node.Type, shared.Field, view),
+            FieldResult { Field.Modifiers.IsStatic: true } => StoredCopy(node, view, Stands.Copy),
             FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
                 && (holder.As != StandsAs.Copy || (!holder.Places.IsEmpty && HeldInPlace(node.Receiver.Type)))
                 => Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
-            FieldResult => TracksStorage(node.Type) && StorageOf(node) is { } place ? CopyAt(node, place, view) : Stands.Copy,
+            FieldResult => StoredCopy(node, view, Stands.Copy),
             PropertyResult => Yielded(node, view),
             _ => Stands.Nothing,
         };
@@ -181,6 +161,12 @@ internal static partial class UsesTable
 
     private static CallReceiver? ThisOf(bool isStatic, IMistType? declaring, object at, BodyView view)
     {
-        return isStatic || declaring is null || !view.IsOwnedValue(declaring) ? null : new CallReceiver(Stands.Of(Named(at, BodyView.ThisPlace, view)), at, declaring);
+        if(isStatic || declaring is null)
+        {
+            return null;
+        }
+
+        var storage = ReceiverStorage(at, declaring, view);
+        return storage.Places.IsEmpty ? null : new CallReceiver(storage, at, declaring);
     }
 }

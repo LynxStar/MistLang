@@ -22,6 +22,23 @@ public sealed class UsesTableNestedDecisionTests
         t = u.Local("t", u.Pending);
     }
 
+    [Theory]
+    [InlineData("Borrowed")]
+    [InlineData("Frozen")]
+    [InlineData("ReadonlyRef")]
+    public void AFunctionCannotCaptureALeaseOfACopyableOwnedStruct(string tier)
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var lease = u.Local("lease", plain, Enum.Parse<Holder>(tier));
+        var need = NestedFragments.Needing(new Need(lease, Holder.ReadonlyRef, AsLeaseArgument: false));
+        var lambda = n.Lambda(need);
+        var function = LendFragments.Local("Read", u.F.Int32, HandBuiltModel.Block());
+        _ = n.Signed(function.Function, need);
+
+        Assert.Equal(new RowRefusal(RowReason.Captured, lambda, lease), Assert.Single(Assert.Single(n.At(lambda)).Refused));
+        Assert.Equal(new RowRefusal(RowReason.Captured, function, lease), Assert.Single(Assert.Single(n.At(function)).Refused));
+    }
+
     [Fact]
     public void TheLeaseTheOperandOfAFunctorThatDoesNotLiftTakesIsTheCallersAndAMoveByItIsStillRefused()
     {

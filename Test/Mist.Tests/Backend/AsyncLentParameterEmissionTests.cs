@@ -91,19 +91,55 @@ public sealed class AsyncLentParameterEmissionTests
     }
 
     [Fact]
-    public void APlainBorrowWithoutAnAsyncLenderUsesAPrivateCell()
+    public void AnAsyncValueParameterCanForwardItsValueToAnotherAsyncBorrower()
+    {
+        var f = new LifetimeFragments();
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = Owned("p", plain, OwnershipKind.Borrowed);
+        var other = Owned("q", plain, OwnershipKind.Borrowed);
+        var modifiers = new MemberModifiers { IsStatic = true, IsAsync = true };
+        var later = new Method("Later", f.Int32, [other], modifiers) { Body = HandBuiltModel.Block(), DeclaringType = f.Sink };
+        var forward = new Method("Forward", f.Int32, [parameter], modifiers)
+        {
+            Body = HandBuiltModel.Block(Run(f.Call(later, Ref(parameter)))),
+            DeclaringType = f.Sink,
+        };
+        var caller = new Method("Call", f.Int32, [], modifiers)
+        {
+            Body = HandBuiltModel.Block(Run(f.Call(forward, Fresh(plain)))),
+            DeclaringType = f.Sink,
+        };
+        var assembly = f.Model.Model.AddSelfAssembly("Probe");
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        assembly.CompilationUnits.Add(unit);
+        unit.Types.Add(f.Sink);
+        f.Sink.Assembly = assembly;
+        f.Sink.MethodsList.AddRange([later, forward, caller]);
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.Contains(parameter, Assert.Single(LendingOverloads.Forms(forward))!);
+        Assert.Contains(other, Assert.Single(LendingOverloads.Forms(later))!);
+    }
+
+    [Fact]
+    public void APlainBorrowWithoutAnAsyncLenderUsesAValueParameter()
     {
         var f = new LifetimeFragments();
         var type = HandBuiltModel.OwnedStruct("Plain");
         var parameter = Owned("g", type, OwnershipKind.Borrowed);
-        var method = new Method("Peek", f.Int32, [parameter], new MemberModifiers { IsAsync = true }) { Body = HandBuiltModel.Block() };
+        var method = new Method("Peek", f.Int32, [parameter], new MemberModifiers { IsAsync = true, IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(),
+            DeclaringType = f.Sink,
+        };
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
 
         BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("StrongBox<Plain>(new Plain())", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal("new Plain()", writer.ToString());
     }
 
     [Fact]

@@ -92,6 +92,7 @@ public sealed class UsesTableDeclarationDecisionTests
     [InlineData("this")]
     [InlineData("local")]
     [InlineData("array")]
+    [InlineData("indexed")]
     public void ALoanOfAnElementOrInstanceFieldHoldsOnlyThatPathUntilBlockExit(string receiver)
     {
         var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
@@ -100,7 +101,9 @@ public sealed class UsesTableDeclarationDecisionTests
         var field = OwnedSlotFragments.Hold(box, "Current", plain);
         var other = OwnedSlotFragments.Hold(box, "Other", plain);
         var array = new ConstructedType(u.F.Model.Type("Array<,>"), [plain]);
-        var owner = u.Local("b", receiver == "array" ? array : box);
+        var owner = u.Local("b", receiver is "array" or "indexed" ? array : box);
+        var index = u.Local("i", u.F.Int32);
+        var second = u.Local("j", u.F.Int32);
         var lease = u.Local("e", plain, Holder.Borrowed);
 
         Expression source(bool sibling = false)
@@ -109,6 +112,7 @@ public sealed class UsesTableDeclarationDecisionTests
             return receiver switch
             {
                 "this" => new FieldReferenceExpression(HandBuiltModel.Node(), slot),
+                "indexed" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner), UsesFragments.Ref(sibling ? second : index), plain),
                 "array" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner),
                     HandBuiltModel.Literal(u.F.Int32, sibling ? 1L : 0L), plain),
                 _ => OwnedSlotFragments.Access(UsesFragments.Ref(owner), slot),
@@ -126,6 +130,29 @@ public sealed class UsesTableDeclarationDecisionTests
         var refusal = Assert.Single(walked.Uses);
         Assert.Same(inside, refusal.Use.At);
         Assert.Same(lease, refusal.Lent?.Until);
+        Assert.Empty(walked.Exit.Grants);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadingLeasePreventsABorrowOfTheLenderAndCannotBeReassigned(bool alias)
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var owner = u.Local("owner", plain);
+        var lease = alias ? s.Alias("read", plain, true, Holder.ReadonlyRef) : u.Local("read", plain, Holder.Frozen);
+        var mutate = u.Method(plain, "Bump", u.F.Int32, ThisTier.Borrowed);
+        var target = UsesFragments.Ref(lease);
+        var block = HandBuiltModel.Block(StatementUsesFragments.Declare(lease, UsesFragments.Ref(owner)),
+            StatementUsesFragments.Run(UsesFragments.Call(mutate, UsesFragments.Ref(owner))),
+            StatementUsesFragments.Run(OwnedSlotFragments.Assign(target, UsesFragments.New(plain, null, []))));
+
+        var walked = s.Walk(block, owner);
+
+        var refusal = Assert.Single(walked.Uses);
+        Assert.Same(lease, refusal.Lent?.Until);
+        Assert.Equal(UseAction.Borrow, refusal.Use.Action);
+        Assert.Equal(RowReason.LeaseNameAssigned, Assert.Single(walked.Rows).Reason);
         Assert.Empty(walked.Exit.Grants);
     }
 

@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,51 +10,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static string CaptureArgument(Expression argument, DiagnosticBag diagnostics)
-    {
-        var source = LocationOperand(argument);
-        if(source is LocalReferenceExpression { Local.Parameter: { } parameter } && LocalNames.HasAccessor(parameter))
-        {
-            return ParameterEmitter.Accessor(parameter);
-        }
-
-        if(!RepeatableLocation(source) || (source is LocalReferenceExpression named && !LocalNames.HasCell(named.Local)))
-        {
-            return "null!";
-        }
-
-        foreach(var node in BodyWalker.DescendantsAndSelf(source))
-        {
-            if(node is LocalReferenceExpression { Local: var local }
-                && (local.IsRef || LifetimeLowering.Active.Tiers.IsLoan(local) || RefStructs.Is(local.Type)
-                    || (local.Parameter is { } slot && LendingConvention.PassesLocation(slot))))
-            {
-                return "null!";
-            }
-
-            if(node is ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } or BackingFieldReferenceExpression
-                && EnclosingType is not null && OwnedTypes.IsValue(EnclosingType))
-            {
-                return "null!";
-            }
-        }
-
-        return $"() => ref {RenderDirectLocation(source, diagnostics)}";
-    }
-
-    private static bool AllValueClosings(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters)
-    {
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(LendingConvention.HasValueClosing(parameters[i]) && (i >= arguments.Count || LendingConvention.ByLocation(parameters[i], arguments[i].Type)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     internal static void EmitArguments(
         IReadOnlyList<Expression> arguments,
         IReadOnlyList<Parameter>? parameters,
@@ -75,9 +29,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        List<string>? accessors = null;
-        var valueClosing = parameters is not null && MethodEmitter.OffersValueClosing(callee)
-            && AllValueClosings(arguments, parameters);
         for(var i = 0; i < arguments.Count; i++)
         {
             if(i > 0)
@@ -87,24 +38,9 @@ internal static partial class BodyEmitter
 
             if(parameters is not null && i < parameters.Count)
             {
-                if(ParameterEmitter.TakesAccessor(callee, parameters[i]))
+                if(LendingOverloads.ByValue(callee, i, arguments[i]))
                 {
-                    accessors ??= [];
-                    if(LendingConvention.ByLocation(parameters[i], arguments[i].Type) && ArrayStorage(arguments[i], diagnostics) is { } element)
-                    {
-                        LifetimeLowering.RequireRuntime();
-                        var type = TypeNameEmitter.Emit(arguments[i].Type);
-                        writer.Append($"ref ({element.Selection} ? ref {element.Location} : ref MistOwnership.NoMatchingLocation<{type}>())");
-                        accessors.Add($"() => ref {element.Location}");
-                        continue;
-                    }
-
-                    accessors.Add(LendingConvention.ByLocation(parameters[i], arguments[i].Type) ? CaptureArgument(arguments[i], diagnostics) : "null!");
-                }
-
-                if(valueClosing && LendingConvention.HasValueClosing(parameters[i]))
-                {
-                    EmitExpression(arguments[i], writer, diagnostics);
+                    AsyncLentLocations.EmitValue(arguments[i], parameters[i], writer, diagnostics);
                     continue;
                 }
 
@@ -121,11 +57,6 @@ internal static partial class BodyEmitter
                 parameters is not null && i < parameters.Count ? parameters[i] : null,
                 parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
                 writer, diagnostics, callee);
-        }
-
-        if(accessors is not null)
-        {
-            writer.Append(", " + string.Join(", ", accessors));
         }
     }
 

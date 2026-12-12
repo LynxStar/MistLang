@@ -88,24 +88,19 @@ internal static class LocalNames
         return locations?.HeldOverAwait(binding) == true;
     }
 
-    public static bool HasAccessor(Parameter parameter)
-    {
-        return locations?.Accessors.Contains(parameter) == true;
-    }
-
     public static bool HasCell(LocalVariable local)
     {
         return locations?.Contains(local) == true;
     }
 
-    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null)
+    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null, IReadOnlySet<Parameter>? values = null)
     {
         if(active is not null)
         {
             return null;
         }
 
-        locations = AsyncLentLocations.In(body, method);
+        locations = AsyncLentLocations.In(body, method, values);
         (active, activeFunctions) = Build(body, parameterNames);
         return new Body();
     }
@@ -135,12 +130,7 @@ internal static class LocalNames
 
     public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
     {
-        BindLocationAlias(lease, Of(lender));
-    }
-
-    public static void BindLocationAlias(LocalVariable lease, string location)
-    {
-        active![lease] = location;
+        active![lease] = Of(lender);
     }
 
     public static IDisposable RenamePattern(Pattern pattern)

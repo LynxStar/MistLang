@@ -26,7 +26,7 @@ internal static partial class UsesTable
         return
         [
             Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (node, _, view) => Reading(node, view)),
-            Row.For<ThisExpression>((node, view) => view.IsOwnedValue(node.Type) ? Stands.Of(Named(node, BodyView.ThisPlace, view)) : Stands.Copy, (_, _, _) => []),
+            Row.For<ThisExpression>((node, view) => ReceiverStorage(node, node.Type, view), (_, _, _) => []),
             Row.For<FieldReferenceExpression>(
                 (node, view) => OfThis(node, node.Field, node.Field.Modifiers.IsStatic, (node.Field.StorageSource ?? node.Field).DeclaringType, view),
                 (node, _, view) => Reading(node, view)),
@@ -41,7 +41,7 @@ internal static partial class UsesTable
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
-            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
+            Row.For<IndexExpression>((node, view) => StoredCopy(node, view, Yielded(node, view)), (node, _, view) => Indexing(node, view)),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
             Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(

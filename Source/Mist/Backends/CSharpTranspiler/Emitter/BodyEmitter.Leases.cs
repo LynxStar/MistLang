@@ -7,87 +7,12 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static HashSet<LocalVariable> Captures(IEnumerable<object> roots)
-    {
-        var captured = new HashSet<LocalVariable>();
-        var aliases = new List<(LocalVariable Name, Expression Source)>();
-        foreach(var root in roots)
-        {
-            foreach(var (node, nested) in BodyWalker.DescendantsAndSelf(root, false,
-                (item, inside) => inside || item is LambdaExpression or LocalFunctionStatement))
-            {
-                switch(node)
-                {
-                    case LocalReferenceExpression reference when nested:
-                        _ = captured.Add(reference.Local);
-                        break;
-                    case LocalDeclarationStatement { Local: var local, Initializer: { } source }
-                        when StructLeases.Of(local, LifetimeLowering.Active.Tiers, true, false) == StructLease.Location:
-                        aliases.Add((local, source));
-                        break;
-                    case IsPatternExpression test:
-                        aliases.AddRange(WholeBindings(test.Pattern).Select(name => (name, test.Scrutinee)));
-                        break;
-                    case SwitchExpression choice:
-                        aliases.AddRange(choice.Arms.SelectMany(arm => WholeBindings(arm.Pattern)).Select(name => (name, choice.Scrutinee)));
-                        break;
-                }
-            }
-        }
-
-        foreach(var (name, source) in Enumerable.Reverse(aliases))
-        {
-            if(captured.Contains(name) && RepeatableLocation(source))
-            {
-                captured.UnionWith(BodyWalker.DescendantsAndSelf(source).OfType<LocalReferenceExpression>().Select(reference => reference.Local));
-            }
-        }
-
-        return captured;
-    }
-
-    // C# closures cannot hold a scoped ref. During an exclusive loan the captured local can stand
-    // for it, provided every exit restores the caller's storage, including a return or throw.
-    private static void CaptureLentParameters(Method method, Block body, Func<Parameter, string>? spell, CSharpWriter writer, List<(string?, string)> held)
-    {
-        if(!method.ParametersList.Any(LendingConvention.ByLocation) || AsyncPromotion.EmitsAsync(method))
-        {
-            return;
-        }
-
-        foreach(var local in Captures([body]))
-        {
-            if(local.Parameter is not { } parameter || !method.ParametersList.Contains(parameter) || !LendingConvention.ByLocation(parameter))
-            {
-                continue;
-            }
-
-            var original = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-            var captured = TemporaryName();
-            if(ParameterEmitter.TakesAccessor(method, parameter))
-            {
-                var incoming = ParameterEmitter.Accessor(parameter);
-                var cell = AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type));
-                writer.WriteLine($"var {captured} = {incoming} ?? MistOwnership.Capture(new {cell}({original}));");
-                LocalNames.BindLocationAlias(local, $"{captured}()");
-                held.Add((null, $"if ({incoming} is null) {{ {original} = {captured}(); }}"));
-            }
-            else
-            {
-                writer.WriteLine($"var {captured} = {original};");
-                LocalNames.BindLocationAlias(local, captured);
-                held.Add((null, $"{original} = {captured};"));
-            }
-        }
-    }
-
     private static void EmitFor(ForStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
@@ -152,24 +77,6 @@ internal static partial class BodyEmitter
             if(!locationPlan.MayHoldSource || awaitFollows)
             {
                 lease = StructLeases.Of(local, tiers, locationPlan.MayHoldSource, awaitFollows);
-            }
-        }
-
-        if(lease == StructLease.Location && following is not null && declaration.Initializer is { } lenderExpression
-            && Captures(following).Contains(local))
-        {
-            if(RepeatableLocation(lenderExpression))
-            {
-                LocalNames.BindLocationAlias(local, RenderDirectLocation(lenderExpression, diagnostics));
-                return;
-            }
-
-            if(ArrayStorage(lenderExpression, diagnostics) is { } element)
-            {
-                writer.WriteLine($"_ = {element.Selection};");
-                writer.WriteLine($"_ = {element.Location};");
-                LocalNames.BindLocationAlias(local, element.Location);
-                return;
             }
         }
 

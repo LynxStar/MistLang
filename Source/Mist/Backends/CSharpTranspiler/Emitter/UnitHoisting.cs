@@ -515,9 +515,14 @@ internal static class UnitHoisting
 
         public void Bind(Step step, string text)
         {
+            Bind(step.Expression, text);
+        }
+
+        public void Bind(Expression expression, string text)
+        {
             substitutions ??= [];
-            substitutions[step.Expression] = text;
-            bound.Add(step.Expression);
+            substitutions[expression] = text;
+            bound.Add(expression);
         }
 
         public void Dispose()

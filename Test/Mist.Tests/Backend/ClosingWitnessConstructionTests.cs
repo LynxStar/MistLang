@@ -330,6 +330,75 @@ public sealed class ClosingWitnessConstructionTests
         Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
     }
 
+    [Fact]
+    public void AStructsStaticLambdaCapturesTheFactoryThroughRepeatedGenericClosings()
+    {
+        var owner = MakerStruct();
+        var parameter = owner.TypeParametersList[0];
+        var type = slots.Closed(creator, slots.Closed(creator, slots.Closed(creator, parameter)));
+        var node = HandBuiltModel.Node();
+        var lambda = new LambdaExpression(node, [], new DefaultExpression(node, type), null, isStatic: true, new FunctionType([], type));
+        AddFactoryGetter(owner, lambda);
+        using var witnesses = ClosingWitnesses.Enter([], [parameter, c]);
+
+        var lines = TypeBody(owner);
+        var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
+        var use = lines.FindIndex(line => line.Contains("(ǀ__construct_T_0)) switch", StringComparison.Ordinal));
+        Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArrayStampTakesTheSameFactoryAsAnExplicitDefault(bool factored)
+    {
+        var box = MakerStruct();
+        var element = slots.Closed(box, c);
+        var allocation = ArrayOf(element);
+        using var witnesses = ClosingWitnesses.Enter([], factored ? [c, box.TypeParametersList[0]] : []);
+
+        var stamp = Emit(new DefaultExpression(allocation.Node, element));
+
+        Assert.Equal(factored ? $"MistArray.Stamp(new Probe.Maker<T>[2], {stamp})" : "new Probe.Maker<T>[2]", Emit(allocation));
+        Assert.Equal("Probe.Maker<T>.__CreateDefault(__construct_T_0)", stamp);
+    }
+
+    [Fact]
+    public void AStructsStaticLambdaCapturesTheFactoryForAnArrayStamp()
+    {
+        var owner = MakerStruct();
+        var parameter = owner.TypeParametersList[0];
+        var box = MakerStruct("Box<>");
+        var allocation = ArrayOf(slots.Closed(box, parameter));
+        var lambda = new LambdaExpression(allocation.Node, [], allocation, null, isStatic: true, new FunctionType([], allocation.Type));
+        AddFactoryGetter(owner, lambda);
+        using var witnesses = ClosingWitnesses.Enter([], [parameter, box.TypeParametersList[0]]);
+
+        var lines = TypeBody(owner);
+        var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
+        var use = lines.IndexOf("return () => MistArray.Stamp(new Probe.Box<T>[2], Probe.Box<T>.__CreateDefault(ǀ__construct_T_0));");
+        Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
+    }
+
+    [Fact]
+    public void ADefaultFieldInitializerRunsAfterItsFactoryIsAssigned()
+    {
+        var box = MakerStruct("Box<>");
+        var type = slots.Closed(box, c);
+        creator.FieldsList.Add(new Field("Product", type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = creator,
+            Initializer = new DefaultExpression(HandBuiltModel.Node(), type),
+        });
+        using var witnesses = ClosingWitnesses.Enter([], [c, box.TypeParametersList[0]]);
+
+        var lines = TypeBody(creator);
+        Assert.Contains("public Probe.Box<T> Product;", lines);
+        var assigned = lines.IndexOf("this.__construct_T_0 = __construct_T_0;");
+        var initialized = lines.IndexOf("this.Product = Probe.Box<T>.__CreateDefault(__construct_T_0);");
+        Assert.True(assigned >= 0 && assigned < initialized, string.Join("\n", lines));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -457,13 +526,19 @@ public sealed class ClosingWitnessConstructionTests
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };
     }
 
-    private static StructType MakerStruct()
+    private static StructType MakerStruct(string name = "Maker<>")
     {
-        var structure = HandBuiltModel.Struct("Maker<>");
+        var structure = HandBuiltModel.Struct(name);
         var product = new TypeParameter("T", 0, structure.Scope, structure);
         product.ConstraintsList.Add(new ConstructorConstraint([]));
         structure.TypeParametersList.Add(product);
         return structure;
+    }
+
+    private ArrayCreationExpression ArrayOf(IMistType element)
+    {
+        return new ArrayCreationExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(slots.Int, 2L),
+            slots.Closed(slots.Array, element, slots.Literal(2)));
     }
 
     private static void AddFactoryGetter(ConcreteType owner, LambdaExpression lambda)

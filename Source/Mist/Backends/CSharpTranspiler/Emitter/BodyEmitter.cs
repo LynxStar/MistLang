@@ -2678,7 +2678,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var constructionFactory = ConstructionFactory(newExpression);
+        var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
             : newExpression.Type is TypeParameter && newExpression.Arguments.Count > 0

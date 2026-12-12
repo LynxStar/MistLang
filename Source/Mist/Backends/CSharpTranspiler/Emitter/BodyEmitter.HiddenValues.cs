@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -24,7 +23,6 @@ internal static partial class BodyEmitter
     {
         return BodyWalker.DescendantsAndSelf(body).Any(node => node switch
         {
-            NewExpression creation when ConstructionFactory(creation) is not null => true,
             TypeReferenceExpression reference => Mentions(reference.ReferencedType),
             InvocationExpression invocation when ReadsThroughLocal(invocation.Method, followed) || MentionsCallArguments(invocation) => true,
             FunctionReferenceExpression reference when ReadsThroughLocal(reference.Method, followed) || reference.TypeArguments.Any(Mentions) => true,
@@ -33,7 +31,7 @@ internal static partial class BodyEmitter
             TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
             PropertyPattern property => Mentions(property.NarrowedType),
             _ => false,
-        } || ImplicitFactoryReads(node).Any());
+        } || FactoryReads(node).Any());
     }
 
     private static bool ReadsThroughLocal(Method? method, HashSet<Method> followed)
@@ -54,13 +52,6 @@ internal static partial class BodyEmitter
             SlotRoutes.IsValueRouted(parameter) || ClosingWitnesses.IsWitnessed(parameter) || ClosingWitnesses.IsFactored(parameter));
     }
 
-    private static ConstructorFactoryWitness? ConstructionFactory(NewExpression creation)
-    {
-        return TypeNameEmitter.Closed(creation.Type) is TypeParameter parameter
-            ? ConstructorWitnesses.For(parameter, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
-            : null;
-    }
-
     internal static IReadOnlyList<ConstructorFactoryWitness> StructFactoryCaptures(object body, StructType? owner)
     {
         if(owner is null || ConstructorWitnesses.Stored(owner) is not { Count: > 0 } stored)
@@ -68,46 +59,53 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var parameters = BodyWalker.DescendantsAndSelf(body, false,
+        var nested = BodyWalker.DescendantsAndSelf(body, false,
                 static (node, nested) => nested || node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)
             .Where(entry => entry.State)
-            .SelectMany(entry => FactoryParameters(entry.Node).Concat(ImplicitFactoryReads(entry.Node)))
-            .ToHashSet();
-        return [.. stored.Where(factory => parameters.Contains(factory.Parameter))];
+            .Select(entry => entry.Node);
+        return StoredFactoryReads(nested, stored);
     }
 
-    private static IEnumerable<TypeParameter> FactoryParameters(object node)
+    internal static bool ReadsStoredFactories(Expression expression, ConcreteType owner)
+    {
+        var stored = ConstructorWitnesses.Stored(owner);
+        return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression), stored).Count > 0;
+    }
+
+    private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
+        IEnumerable<object> nodes, IReadOnlyList<ConstructorFactoryWitness> stored)
+    {
+        var reads = nodes.SelectMany(FactoryReads).Select(read => (read.Parameter, read.Index)).ToHashSet();
+        return [.. stored.Where(factory => reads.Contains((factory.Parameter, factory.Index)))];
+    }
+
+    private static IEnumerable<ConstructorFactoryWitness> FactoryReads(object node)
     {
         return node switch
         {
-            NewExpression creation when ConstructionFactory(creation) is { } factory => [factory.Parameter],
-            NewExpression creation when TypeNameEmitter.Closed(creation.Type) is ConstructedType closing => TypeParameterReach.Collect(closing),
-            TypeReferenceExpression reference => TypeParameterReach.Collect(reference.ReferencedType),
-            InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, _, _) => arguments.SelectMany(TypeParameterReach.Collect),
-            FunctionReferenceExpression reference => reference.TypeArguments.SelectMany(TypeParameterReach.Collect),
+            NewExpression creation when ConstructorWitnesses.ForCreation(creation) is { } factory => [factory],
+            NewExpression creation => ConstructorWitnesses.ReadsForCreation(creation.Type),
+            DefaultExpression value => ConstructorWitnesses.ReadsForDefault(value.Type),
+            ArrayCreationExpression storage => StructStamp.FactoryReads(storage.ElementType),
+            StackallocExpression storage => StructStamp.FactoryReads(storage.ElementType),
+            TypeReferenceExpression reference => ConstructorWitnesses.ReadsForCreation(reference.ReferencedType),
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, parameters, method)
+                => CallFactoryReads(method, WitnessReceiver(call), parameters, arguments),
+            FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, method)
+                => CallFactoryReads(method, reference.Receiver?.Type, parameters, arguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => FactoryReads(getter),
             _ => [],
         };
     }
 
-    private static IEnumerable<TypeParameter> ImplicitFactoryReads(object node)
-    {
-        return node switch
-        {
-            InvocationExpression { Method: { } method } call => StaticFactoryReads(method, WitnessReceiver(call)),
-            FunctionReferenceExpression reference => StaticFactoryReads(reference.Method, reference.Receiver?.Type),
-            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is { } type
-                && Defaultability.DeclarationOf(type) is { } declaration
-                => ConstructorWitnesses.ArgumentParameters(ConstructorWitnesses.Stored(declaration), type),
-            _ => [],
-        };
-    }
-
-    private static IEnumerable<TypeParameter> StaticFactoryReads(Method method, IMistType? receiver)
+    private static IEnumerable<ConstructorFactoryWitness> CallFactoryReads(
+        Method method, IMistType? receiver, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
     {
         var factories = ConstructorWitnesses.StaticParameters(method);
-        return factories.Count > 0 && method.DeclaringType is { } owner
-            ? ConstructorWitnesses.ArgumentParameters(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
+        var stored = factories.Count > 0 && method.DeclaringType is { } owner
+            ? ConstructorWitnesses.ArgumentReads(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
             : [];
+        return stored.Concat(ConstructorWitnesses.ArgumentReads(parameters, arguments));
     }
 
     private static IMistType? WitnessReceiver(InvocationExpression invocation)

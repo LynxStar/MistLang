@@ -124,6 +124,7 @@ internal sealed partial class CSharpEmitterV2
         ContextLowering.Reset();
         LifetimeLowering.Reset();
         IndexerLocations.Reset();
+        NullableLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
         StaticHolders.Reset();

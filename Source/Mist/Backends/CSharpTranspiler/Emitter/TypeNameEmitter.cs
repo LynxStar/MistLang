@@ -358,6 +358,11 @@ internal static class TypeNameEmitter
         };
     }
 
+    internal static IReadOnlyList<IMistType>? TupleSlots(IMistType? type)
+    {
+        return type is not null && Unaliased(Closed(type)) is ITupleType tuple ? Expand(tuple.ElementTypes) : null;
+    }
+
     internal static IReadOnlyList<IMistType> Expand(IReadOnlyList<IMistType> elementTypes)
     {
         if(Monomorph.InScope() is not { } monomorph || !elementTypes.Any(e => e is SpreadType))

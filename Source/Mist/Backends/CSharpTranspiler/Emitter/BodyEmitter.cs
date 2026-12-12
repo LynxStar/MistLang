@@ -650,21 +650,9 @@ internal static partial class BodyEmitter
         }
 
         if(parameter is not null
-            && OverloadPinning.CastFor(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
+            && OverloadPinning.CastForArgument(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
         {
-            writer.Append($"(({pinned})");
-            if(argument is LambdaExpression)
-            {
-                writer.Append("(");
-            }
-
-            EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-            if(argument is LambdaExpression)
-            {
-                writer.Append(")");
-            }
-
-            writer.Append(")");
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, pinned, writer, diagnostics);
             return;
         }
 
@@ -1382,7 +1370,8 @@ internal static partial class BodyEmitter
 
                 break;
 
-            case CastExpression { ParameterType: null } cast when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry:
+            case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
+                when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
                 break;
 
@@ -1458,15 +1447,14 @@ internal static partial class BodyEmitter
                 writer.Append("[");
 
                 if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                    && OverloadPinning.CastForArgument(elementAccess.Index, slot.Type,
+                        elementAccess.ParameterType ?? slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
                 {
-                    writer.Append($"(({pinnedIndex})");
-                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
-                    writer.Append(")");
+                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? slot.Type, pinnedIndex, writer, diagnostics);
                 }
                 else
                 {
-                    EmitExpression(elementAccess.Index, writer, diagnostics);
+                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }
 
                 writer.Append("]");
@@ -1515,7 +1503,9 @@ internal static partial class BodyEmitter
 
             case TupleLiteralExpression tupleLiteral:
                 EmitTupleLiteral(tupleLiteral, writer, diagnostics,
-                    enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral) ? entering.Slots : null);
+                    tupleLiteral.ContextualSlots ?? (enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral)
+                        ? entering.Slots
+                        : null));
                 break;
 
             case AnonymousObjectExpression anonymous:
@@ -1747,32 +1737,6 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(" }");
-    }
-
-    private static void EmitTupleLiteral(
-        TupleLiteralExpression tupleLiteral,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        IReadOnlyList<IMistType>? slots = null)
-    {
-        writer.Append("(");
-
-        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
-        {
-            if(i > 0)
-            {
-                writer.Append(", ");
-            }
-
-            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
-            {
-                writer.Append($"{IdentifierSpelling.Of(name)}: ");
-            }
-
-            EmitEntering(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
-        }
-
-        writer.Append(")");
     }
 
     private static void EmitIsPattern(

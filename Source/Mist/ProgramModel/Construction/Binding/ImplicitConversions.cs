@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -18,6 +19,12 @@ internal static class ImplicitConversions
     public static Expression At(
         Expression value, IMistType? target, TypeInterner interner, (Scope Scope, BuilderContext Context)? site = null)
     {
+        return At(value, target, interner, site, losslessOnly: false);
+    }
+
+    private static Expression At(
+        Expression value, IMistType? target, TypeInterner interner, (Scope Scope, BuilderContext Context)? site, bool losslessOnly)
+    {
         if(target is null || value is SpreadExpression)
         {
             return value;
@@ -28,14 +35,67 @@ internal static class ImplicitConversions
             return result;
         }
 
-        var called = CastOperatorSelection.Implicit(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
-
-        if(called is [var actual] && site is { } bound)
+        var called = CastOperatorSelection.Implicit(value, target, interner, intrinsicOnly: losslessOnly);
+        if(called.Count != 0)
         {
-            bound.Context.ProgramModel.ConstructorConstraintClosures.RecordCallable(actual.Operator, actual.Closing, value.Node, bound.Scope);
+            return Apply(value, target, interner, site, called);
         }
 
-        return called.Count == 0 ? value : new ImplicitConversionExpression(value.Node, value, target, called);
+        return value is TupleLiteralExpression tuple ? AtTupleElements(tuple, target, interner, site, losslessOnly: losslessOnly) : value;
+    }
+
+    internal static Expression Apply(
+        Expression value, IMistType target, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site, IReadOnlyList<ConversionFunction> called)
+    {
+        if(called is [var actual])
+        {
+            if(site is { } bound)
+            {
+                bound.Context.ProgramModel.ConstructorConstraintClosures.RecordCallable(actual.Operator, actual.Closing, value.Node, bound.Scope);
+            }
+
+            if(value is TupleLiteralExpression literal)
+            {
+                value = AtTupleElements(literal, actual.Parameter, interner, site, losslessOnly: true);
+            }
+        }
+
+        return new ImplicitConversionExpression(value.Node, value, target, called);
+    }
+
+    internal static TupleLiteralExpression AtTupleElements(
+        TupleLiteralExpression tuple, IMistType target, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site, IMistType? constituent = null, bool losslessOnly = false)
+    {
+        if(tuple.UnionEntry is { } entry && ConversionRelation.IsIdentity(entry.Target, target))
+        {
+            return tuple;
+        }
+
+        var direct = TupleLiteralConversion.Slots(tuple, target, interner);
+        constituent ??= direct is null && ConversionClassifier.Normalized(target, interner) is UnionType
+            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner)
+            ? (losslessOnly ? CastOperatorSelection.LosslessTupleTarget(tuple, target, interner) : TupleLiteralConversion.Target(tuple, target, interner))
+            : null;
+        var slots = direct ?? (constituent is null ? null : TupleLiteralConversion.Slots(tuple, constituent, interner));
+
+        if(slots is null)
+        {
+            return tuple;
+        }
+
+        var elements = tuple.IsTargetTyped && direct is not null
+            ? tuple.Elements
+            : tuple.Elements.Select((element, i) => At(element, slots[i], interner, site, losslessOnly)).ToArray();
+        var type = interner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]);
+
+        return new TupleLiteralExpression(tuple.Node, elements, tuple.ElementNames, type)
+        {
+            IsTargetTyped = tuple.IsTargetTyped,
+            ContextualSlots = slots,
+            UnionEntry = constituent is null ? null : (target, constituent),
+        };
     }
 
     public static Expression DeclaredAt(

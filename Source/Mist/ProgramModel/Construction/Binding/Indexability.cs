@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -150,14 +151,17 @@ internal static class Indexability
     /// positional element does.
     /// </summary>
     public static OverloadChoice<Indexer> Select(
-        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context)
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding = null)
     {
         var isRange = IsRange(index.Type);
         var constructed = (isRange ? Unwrapped(receiverType) : receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
         var paths = Paths(receiverType, isRange);
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
-        var choice = OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths);
+        var choice = index is TupleLiteralExpression && binding is not null && TupleArgumentConversion.IsDeferred(index)
+            ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
+                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask)
+            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths);
 
         if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
         {

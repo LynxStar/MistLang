@@ -20,7 +20,7 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        var index = ExpressionBinder.BindExpression(node.Index, ctx, context);
+        var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
 
         if(PriorFailure.Of(receiver) || PriorFailure.Of(index))
         {
@@ -35,7 +35,7 @@ internal static class IndexBinder
         }
 
         var indexers = Indexability.Indexers(receiver.Type, includeProjectedRange: isRange);
-        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context);
+        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
 
@@ -115,8 +115,12 @@ internal static class IndexBinder
             }
         }
 
-        return new IndexExpression(
-            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner, (ctx.Scope, context))[0], type)
+        var settled = index is TupleLiteralExpression
+            ? ArgumentBinder.Settle([index], selected.ParametersList, choice.Substitution, ctx, context)[0]
+            : index;
+        var converted = ImplicitConversions.At(settled, parameterTypes.FirstOrDefault(), interner, (ctx.Scope, context));
+
+        return new IndexExpression(node, receiver, converted, type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,

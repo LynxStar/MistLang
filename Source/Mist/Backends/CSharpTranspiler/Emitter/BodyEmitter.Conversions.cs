@@ -154,12 +154,43 @@ internal static partial class BodyEmitter
         EmitEntering(expression, entered ?? target, writer, diagnostics);
     }
 
+    private static void EmitPinnedArgument(
+        Expression argument, IMistType target, string pinned, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append($"(({pinned})");
+
+        switch(argument)
+        {
+            case TupleLiteralExpression:
+                EmitCoerced(argument, target, writer, diagnostics);
+                break;
+
+            case LambdaExpression:
+                writer.Append("(");
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                writer.Append(")");
+                break;
+
+            default:
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                break;
+        }
+
+        writer.Append(")");
+    }
+
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
 
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(value is TupleLiteralExpression { UnionEntry: not null })
+        {
+            EmitExpression(value, writer, diagnostics);
+            return;
+        }
+
         if(UnknownUnions.Entering(value, slot, "") is not null)
         {
             writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
@@ -192,7 +223,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is not TupleLiteralExpression tuple || UnionEntry.Elements(slot, tuple) is not { } elements)
+        if(value is not TupleLiteralExpression tuple
+            || TypeNameEmitter.TupleSlots(slot) is not { } elements || elements.Count != tuple.Elements.Count)
         {
             EmitExpression(value, writer, diagnostics);
             return;
@@ -208,6 +240,43 @@ internal static partial class BodyEmitter
         finally
         {
             enteringTuple = enclosing;
+        }
+    }
+
+    private static void EmitTupleLiteral(
+        TupleLiteralExpression tupleLiteral,
+        CSharpWriter writer,
+        DiagnosticBag diagnostics,
+        IReadOnlyList<IMistType>? slots)
+    {
+        if(tupleLiteral.UnionEntry is { } entry)
+        {
+            var factory = UnionEntry.Factory(entry.Constituent, entry.Target);
+            writer.Append(factory is not null ? $"{factory}(" : $"(({TypeNameEmitter.Emit(entry.Constituent)})");
+        }
+
+        writer.Append("(");
+
+        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
+        {
+            if(i > 0)
+            {
+                writer.Append(", ");
+            }
+
+            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
+            {
+                writer.Append($"{IdentifierSpelling.Of(name)}: ");
+            }
+
+            EmitCoerced(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
+        }
+
+        writer.Append(")");
+
+        if(tupleLiteral.UnionEntry is not null)
+        {
+            writer.Append(")");
         }
     }
 }

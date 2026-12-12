@@ -20,9 +20,19 @@ public class Program
         Console.WriteLine($"d: length {d.Length}");
     }
 
+    public static void Plain(int k)
+    {
+        if (k >= 0)
+        {
+            var e = new int[k];
+            Console.WriteLine($"e: length {e.Length}");
+        }
+    }
+
     public static void Main()
     {
         Sizes(15);
         Sizes(25);
+        Plain(4);
     }
 }

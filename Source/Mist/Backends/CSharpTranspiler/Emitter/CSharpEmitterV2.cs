@@ -381,7 +381,8 @@ internal sealed partial class CSharpEmitterV2
         {
             if(parameter is { IsDependent: true, IsPack: false, Domain: { } declared }
                 && DependentDomains.Primitive(declared) is { } primitive
-                && DependentDomains.KindOf(primitive) is { } kind)
+                && DependentDomains.KindOf(primitive) is { } kind
+                && DependentCarrierNames.Witness(kind) is not null)
             {
                 _ = kinds.Add(kind);
             }

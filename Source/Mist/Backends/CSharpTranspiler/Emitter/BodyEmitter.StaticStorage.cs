@@ -109,7 +109,7 @@ internal static partial class BodyEmitter
         return StaticHolders.Through(TypeNameEmitter.Emit(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
     }
 
-    private static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)
+    internal static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)
     {
         var written = Unaliased(TypeNameEmitter.Closed(reference.ReferencedType));
 
@@ -138,6 +138,8 @@ internal static partial class BodyEmitter
             {
                 TypeReferenceExpression reference => Mentions(reference.ReferencedType),
                 InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, _, _) && arguments.Any(Mentions) => true,
+                ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter
+                    && CallTypeArguments(getter) is var (arguments, _, _) && arguments.Any(Mentions) => true,
                 Expression expression => Mentions(expression.Type),
                 TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
                 PropertyPattern property => Mentions(property.NarrowedType),

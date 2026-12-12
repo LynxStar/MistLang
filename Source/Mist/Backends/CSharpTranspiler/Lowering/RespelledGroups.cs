@@ -66,6 +66,13 @@ internal static class RespelledGroups
                 : null
             : ReceiverSpelling.This);
         var carrier = ExtensionCalls.Carrier(method);
+        if(carrier is null && !method.Modifiers.IsStatic && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
+            && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing)
+                ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
+        {
+            target = $"(({TypeNameEmitter.Emit(baseType)}){target})";
+        }
+
         if(carrier is not null)
         {
             target = carrier;

@@ -99,6 +99,19 @@ internal class Method(
     // identities remain coherent and whose inferred promises hold for every admitted construction.
     public Method? SourceDeclaration { get; init; }
 
+    /// <summary>A lookup candidate carries its closing while the bound call keeps the declaration's identity.</summary>
+    public IMistType? DefaultClosing { get; private set; }
+
+    public Method? DefaultDeclaration { get; private set; }
+
+    public Method AtDefaultClosing(IMistType closing)
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.DefaultClosing = closing;
+        candidate.DefaultDeclaration = this;
+        return candidate;
+    }
+
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
     IReadOnlyList<IContextBinding> IMethod.ContextBindings => ContextBindingsList;
     IReadOnlyList<IParameter> IMethod.Parameters => ParametersList;

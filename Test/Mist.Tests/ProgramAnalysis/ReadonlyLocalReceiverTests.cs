@@ -252,7 +252,6 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData("array")]
     [InlineData("class element")]
     [InlineData("indexer by value")]
-    [InlineData("slice")]
     public void IndexingBeyondReadonlyStructStorageDoesNotRefuseMutation(string form)
     {
         var element = Indexed(form);
@@ -261,29 +260,99 @@ public sealed class ReadonlyLocalReceiverTests
         Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(element), _ => false));
     }
 
+    [Theory]
+    [InlineData("span slice", "value[..][]")]
+    [InlineData("nested span slice", "value[..][..][]")]
+    [InlineData("ref return", "value.At()")]
+    public void DerivedStorageKeepsTheReadonlyLocal(string form, string path)
+    {
+        var receiver = DerivedReceiver(form, isReadonly: true);
+        var target = Property(receiver);
+        var call = Call(receiver);
+        var replacement = new DefaultExpression(receiver.Node, receiver.Type);
+        var assignment = new AssignmentExpression(receiver.Node, receiver, replacement, receiver.Type);
+
+        var direct = ReadonlyLocalReceivers.WriteOf(assignment);
+        var nested = ReadonlyLocalReceivers.WriteOf(Assign(target));
+        var reference = ReadonlyLocalReceivers.WriteThrough(receiver);
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+
+        Assert.NotNull(direct);
+        Assert.Equal("MIST0207", direct.Descriptor.Number.Value);
+        Assert.Equal("value", direct.Name);
+        Assert.Same(receiver, direct.At);
+        Assert.Equal(direct, reference);
+        Assert.NotNull(nested);
+        Assert.Equal("MIST0207", nested.Descriptor.Number.Value);
+        Assert.Equal("value", nested.Name);
+        Assert.Same(target, nested.At);
+        _ = Assert.NotNull(refusal);
+        Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
+        Assert.Equal($"'{path}', reached through readonly local variable 'value'", refusal.Value.Receiver);
+        Assert.Null(ReadonlyLocalReceivers.WriteOf(target));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
+    }
+
+    [Theory]
+    [InlineData("span slice", false)]
+    [InlineData("ref return", false)]
+    [InlineData("value return", true)]
+    [InlineData("range indexer", true)]
+    public void DerivedWritableStorageAndByValueResultsDoNotInheritReadonly(string form, bool isReadonly)
+    {
+        var receiver = DerivedReceiver(form, isReadonly);
+
+        Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
+        Assert.Null(ReadonlyLocalReceivers.WriteThrough(receiver));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+    }
+
+    private Expression DerivedReceiver(string form, bool isReadonly)
+    {
+        var node = HandBuiltModel.Node();
+        if(form is "ref return" or "value return")
+        {
+            var root = Ref(new LocalVariable("value", plain) { IsReadonly = isReadonly });
+            var method = new Method("At", plain, [], new MemberModifiers { IsRef = form == "ref return" });
+            return new InvocationExpression(node, new MemberAccessExpression(node, root, method.Name, plain), [], plain, method, []);
+        }
+
+        var span = SpanOf(plain);
+        var range = HandBuiltModel.Literal(new HandBuiltModel().Type(WellKnownTypes.Range.Name));
+        var viewSource = Ref(new LocalVariable("value", form == "range indexer" ? plain : span) { IsReadonly = isReadonly });
+        var slice = new IndexExpression(node, viewSource, range, span)
+        {
+            Indexer = form == "range indexer" ? new Indexer(span, [new Parameter("range", range.Type)], default) : null,
+        };
+        var view = form == "nested span slice" ? new IndexExpression(node, slice, range, span) : slice;
+        return new IndexExpression(node, view, Int(0), plain);
+    }
+
     private IndexExpression Indexed(string form)
     {
         var elementType = form == "class element" ? (ConcreteType)f.Counter : plain;
-        var span = new ConstructedType(
-            new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [elementType, UnknownType.Instance]);
         var array = new ConstructedType(
             new ClassType(WellKnownTypes.Array.Name, "Standard", null, null, null), [plain, UnknownType.Instance]);
         IMistType receiverType = form switch
         {
             "ref indexer" or "indexer by value" => plain,
             "array" => array,
-            _ => span,
+            _ => SpanOf(elementType),
         };
 
         var receiver = Ref(new LocalVariable("value", receiverType) { IsReadonly = form != "writable span" });
-        var index = form == "slice" ? HandBuiltModel.Literal(new HandBuiltModel().Type(WellKnownTypes.Range.Name)) : Int(0);
-
-        return new IndexExpression(HandBuiltModel.Node(), receiver, index, form == "slice" ? span : elementType)
+        return new IndexExpression(HandBuiltModel.Node(), receiver, Int(0), elementType)
         {
             Indexer = form is "ref indexer" or "indexer by value"
                 ? new Indexer(plain, [new Parameter("index", f.Int32)], new MemberModifiers { IsRef = form == "ref indexer" })
                 : null,
         };
+    }
+
+    private static ConstructedType SpanOf(IMistType elementType)
+    {
+        return new ConstructedType(
+            new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [elementType, UnknownType.Instance]);
     }
 
     private static TypeParameter TypeParameterWith(TypeParameterConstraintKind? constraint)

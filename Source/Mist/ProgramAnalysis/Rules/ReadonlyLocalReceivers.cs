@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -25,6 +26,7 @@ internal static class ReadonlyLocalReceivers
                 => access.Receiver,
             ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false } extension => extension.Receiver,
             IndexExpression index => index.Receiver,
+            InvocationExpression call => RefReceiver(call),
             _ => null,
         };
 
@@ -68,8 +70,12 @@ internal static class ReadonlyLocalReceivers
                     current = access.Receiver;
                     break;
 
-                case IndexExpression index when StorageLocations.NotALocation(index) is null:
+                case IndexExpression index when StorageLocations.NotALocation(index) is null || IsIntrinsicSlice(index):
                     current = index.Receiver;
+                    break;
+
+                case InvocationExpression call:
+                    current = RefReceiver(call);
                     break;
 
                 default:
@@ -80,12 +86,26 @@ internal static class ReadonlyLocalReceivers
         return null;
     }
 
+    private static bool IsIntrinsicSlice(IndexExpression index)
+    {
+        return index is { Indexer: null, Slice: null }
+            && Indexability.IsRange(index.Index.Type)
+            && StorageLocations.HoldsElements(index.Receiver.Type);
+    }
+
+    private static Expression? RefReceiver(InvocationExpression call)
+    {
+        return call.Method is { Modifiers: { IsRef: true, IsStatic: false } } ? Operands.ReceiverOf(call) : null;
+    }
+
     private static string Path(Expression receiver)
     {
         return receiver switch
         {
+            IndexExpression slice when IsIntrinsicSlice(slice) => $"{Path(slice.Receiver)}[..]",
             MemberAccessExpression access => $"{Path(access.Receiver)}.{access.MemberName}",
             IndexExpression index => $"{Path(index.Receiver)}[]",
+            InvocationExpression { Method: { } method } call when RefReceiver(call) is { } instance => $"{Path(instance)}.{method.Name}()",
             _ => ((LocalReferenceExpression)receiver).Local.Name,
         };
     }

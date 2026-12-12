@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -36,7 +37,7 @@ internal static partial class BodyEmitter
                     if(declaration.Initializer is { } source
                         && (declaration.Local.IsRef || lease is StructLease.Location or StructLease.ReadonlyLocation))
                     {
-                        Expose(source, state, permanent: true, candidate);
+                        Expose(source, state, permanent: true, candidate, declaration.Local.Type);
                     }
 
                     break;
@@ -61,7 +62,7 @@ internal static partial class BodyEmitter
                     Require(indexReceiver, state, candidate);
                     break;
                 case InvocationExpression call:
-                    ExposeArguments(call.Arguments, call.Parameters, state, call.Signature is null or { Modifiers.IsRef: true } || CanHoldReference(call.Type), candidate);
+                    ExposeArguments(call.Arguments, call.Parameters, state, CanHoldReference(call.Type), candidate);
                     break;
                 case NewExpression creation:
                     ExposeArguments(creation.Arguments, creation.Constructor?.ParametersList, state, CanHoldReference(creation.Type), candidate);
@@ -73,8 +74,8 @@ internal static partial class BodyEmitter
                 case ReplaceExpression replacement:
                     Expose(replacement.Slot, state, permanent: false, candidate);
                     break;
-                case ReturnStatement { IsRef: true, Value: { } returned }:
-                    Expose(returned, state, permanent: true, candidate);
+                case ReturnStatement { IsRef: true, Value: { } returned } returnedFrom:
+                    Expose(returned, state, permanent: true, candidate, returnedFrom.TargetType);
                     break;
             }
         }
@@ -169,30 +170,41 @@ internal static partial class BodyEmitter
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, OptionalContext state, bool permanent,
         Func<LocalVariable, OptionalCandidate> candidate)
     {
-        for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
+        for(var i = 0; parameters is not null && i < arguments.Count; i++)
         {
-            if(ArgumentKeywords.For(parameters[i]).Length != 0)
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot < parameters.Count && ArgumentKeywords.For(parameters[slot]).Length != 0)
             {
-                Expose(arguments[i], state, permanent, candidate);
+                Expose(arguments[i], state, permanent, candidate, parameters[slot].Type);
             }
         }
     }
 
-    private static void Expose(Expression expression, OptionalContext state, bool permanent, Func<LocalVariable, OptionalCandidate> candidate)
+    private static void Expose(Expression expression, OptionalContext state, bool permanent,
+        Func<LocalVariable, OptionalCandidate> candidate, IMistType? target = null)
     {
         foreach(var operand in Operands.Selected(expression))
         {
-            var source = Unlocated(operand);
+            var root = Unlocated(operand);
+            var source = root;
             while(source is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } field)
             {
                 source = Unlocated(field.Receiver);
             }
 
-            if(source is LocalReferenceExpression local && OptionalUnion.IsOptional(TypeNameEmitter.Closed(local.Local.Type)))
+            if(permanent && source is InvocationExpression { Signature.Modifiers.IsRef: true } call)
+            {
+                ExposeArguments(call.Arguments, call.Parameters, state, permanent, candidate);
+                if(Operands.ReceiverOf(call) is { } receiver)
+                {
+                    Expose(receiver, state, permanent, candidate);
+                }
+            }
+            else if(source is LocalReferenceExpression local && OptionalUnion.IsOptional(TypeNameEmitter.Closed(local.Local.Type)))
             {
                 var entry = candidate(local.Local);
                 entry.HasAlias |= permanent;
-                if(!local.IsNarrowed)
+                if(!local.IsNarrowed || (ReferenceEquals(source, root) && target is not null && SameLocationType(local.Local.Type, target)))
                 {
                     entry.Loans.Add((local, state));
                 }

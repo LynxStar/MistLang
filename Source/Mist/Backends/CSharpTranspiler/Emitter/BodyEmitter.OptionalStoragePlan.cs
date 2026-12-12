@@ -40,9 +40,14 @@ internal static partial class BodyEmitter
             return shared.Contains(local);
         }
 
+        public bool IsLoan(LocalReferenceExpression reference)
+        {
+            return loans.Contains(reference);
+        }
+
         public bool IsSharedLoan(LocalReferenceExpression reference)
         {
-            return UsesSharedStorage(reference.Local) && loans.Contains(reference);
+            return UsesSharedStorage(reference.Local) && IsLoan(reference);
         }
 
         public void Register(LocalFunctionStatement function)
@@ -58,7 +63,7 @@ internal static partial class BodyEmitter
 
         public string? Loan(LocalReferenceExpression reference)
         {
-            if(!loans.Contains(reference))
+            if(!IsLoan(reference))
             {
                 return null;
             }
@@ -72,12 +77,12 @@ internal static partial class BodyEmitter
             if(entry.Loans.Count > 0)
             {
                 var loanFrames = entry.Loans.Select(loan => loan.Site.Frame).ToHashSet();
-                if(entry.HasAlias || DropInsertion.ReleasesInstalled(local.Type))
+                if(DropInsertion.ReleasesInstalled(local.Type))
                 {
                     return;
                 }
 
-                if(loanFrames.Contains(null) || entry.Loans.Any(loan => loan.Site.Callable != entry.Callable)
+                if(entry.HasAlias || loanFrames.Contains(null) || entry.Loans.Any(loan => loan.Site.Callable != entry.Callable)
                     || entry.Locations.Any(location => location.Site.Awaits == true
                         && (location.Site.Callable != entry.Callable || loanFrames.Contains(location.Site.Frame))))
                 {

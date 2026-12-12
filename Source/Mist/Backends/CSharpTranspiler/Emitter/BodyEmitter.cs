@@ -563,18 +563,16 @@ internal static partial class BodyEmitter
     {
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
-        // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
-        // means on the value side. C# has no such convention, so the arguments the pack absorbs are
-        // packed here -- the one place that knows both how many there are and where they end.
-        if(parameters is not null && FlattenedTupleSlot(parameters) is { } flattened)
+        var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
+        var collected = Collected(arguments, parameters, parameterTypes);
+        if(EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, flattened, collected, writer, diagnostics))
         {
-            EmitFlattened(arguments, parameters, parameterTypes, flattened, writer, diagnostics, callee);
             return;
         }
 
-        var collected = Collected(arguments, parameters, parameterTypes);
-        if(collected is null && EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, writer, diagnostics))
+        if(flattened is { } tupleSlot)
         {
+            EmitFlattened(arguments, parameters!, parameterTypes, tupleSlot, writer, diagnostics, callee);
             return;
         }
 

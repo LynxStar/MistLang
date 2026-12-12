@@ -8,10 +8,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     private static bool EmitDeferredOptionalLoans(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters,
-        IReadOnlyList<IMistType>? parameterTypes, Method? callee, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<IMistType>? parameterTypes, Method? callee, int? flattened, (int Slot, IMistType Element)? collected,
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(suspendedOptionals is not { HasSharedStorage: true } plan || blockingAwaits || callee is null || parameters is null
-            || arguments.Count < 2 || arguments.Count > parameters.Count || arguments.Any(argument => argument is SpreadExpression))
+        if(suspendedOptionals is not { HasSharedStorage: true } plan || blockingAwaits || parameters is null)
         {
             return false;
         }
@@ -22,39 +22,99 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var deferred = new List<int>();
-        for(var i = 0; i < lastAwait; i++)
-        {
-            if(Unlocated(arguments[i]) is LocalReferenceExpression local && plan.IsSharedLoan(local))
-            {
-                deferred.Add(i);
-            }
-        }
-
-        if(deferred.Count == 0)
+        var slots = OptionalLoanOrder(parameters.Count, flattened ?? collected?.Slot, lastAwait, arguments.Count,
+            index => arguments[index] is SpreadExpression,
+            index => Unlocated(arguments[index]) is LocalReferenceExpression local && plan.IsSharedLoan(local));
+        if(slots.Count == 0)
         {
             return false;
         }
 
         // The holder is fixed, so taking its native address after suspension moves no operand evaluation.
-        var firstDeferred = deferred[0];
-        var order = Enumerable.Range(0, arguments.Count).Except(deferred).Concat(deferred);
         var separator = "";
-        foreach(var i in order)
+        foreach(var (index, start, count, named) in slots)
         {
             writer.Append(separator);
             separator = ", ";
-            if(i >= firstDeferred)
+            var parameter = parameters[index];
+            var target = parameterTypes is not null && index < parameterTypes.Count ? parameterTypes[index] : parameter.Type;
+            if(named)
             {
-                writer.Append($"{plan.ParameterName(callee, parameters[i], i)}: ");
+                writer.Append($"{plan.ParameterName(callee, parameter, index)}: ");
             }
 
-            writer.Append(ArgumentKeywords.For(parameters[i]));
-            EmitArgument(arguments[i], parameters[i], parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
-                writer, diagnostics, callee);
+            if(index == flattened)
+            {
+                EmitPacked(arguments, start, count, target, writer, diagnostics);
+            }
+            else if(collected is var (collectionSlot, element) && index == collectionSlot)
+            {
+                writer.Append($"({TypeNameEmitter.Emit(target)})[");
+                for(var i = 0; i < count; i++)
+                {
+                    Separate(i, writer);
+                    EmitArgument(arguments[start + i], null, element, writer, diagnostics, callee);
+                }
+
+                writer.Append("]");
+            }
+            else
+            {
+                writer.Append(ArgumentKeywords.For(parameter));
+                EmitArgument(arguments[start], parameter, target, writer, diagnostics, callee);
+            }
         }
 
         return true;
+    }
+
+    internal readonly record struct OptionalCallArgument(int Parameter, int Start, int Count, bool Named);
+
+    internal static IReadOnlyList<OptionalCallArgument> OptionalLoanOrder(int parameterCount, int? packSlot, int lastAwait,
+        int argumentCount, Func<int, bool> spreads, Func<int, bool> stableLoan)
+    {
+        var ordered = new List<OptionalCallArgument>();
+        var deferred = new List<OptionalCallArgument>();
+        var start = 0;
+        var collectedCount = argumentCount - parameterCount + 1;
+        for(var index = 0; index < parameterCount; index++)
+        {
+            if(index == packSlot)
+            {
+                ordered.Add(new OptionalCallArgument(index, start, collectedCount, deferred.Count > 0));
+                start += collectedCount;
+                continue;
+            }
+
+            if(start >= argumentCount)
+            {
+                break;
+            }
+
+            if(spreads(start))
+            {
+                return [];
+            }
+
+            if(start < lastAwait && stableLoan(start))
+            {
+                deferred.Add(new OptionalCallArgument(index, start, 1, Named: true));
+            }
+            else
+            {
+                ordered.Add(new OptionalCallArgument(index, start, 1, deferred.Count > 0));
+            }
+
+            start++;
+        }
+
+        if(deferred.Count == 0 || start != argumentCount)
+        {
+            return [];
+        }
+
+        ordered.AddRange(deferred);
+        return ordered;
     }
 
     private static int LastAwaitingArgument(IReadOnlyList<Expression> arguments)

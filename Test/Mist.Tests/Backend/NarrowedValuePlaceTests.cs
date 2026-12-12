@@ -178,6 +178,56 @@ public sealed class NarrowedValuePlaceTests
             EmitWithOptional(Set(call)), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ACollectionOfAwaitedArgumentsIsEmittedInOrderBeforeTheDeferredLoan()
+    {
+        var integer = built.Type("Int32");
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var rest = new Parameter("rest", SizedSequenceTypes.ArrayOf(integer, null)) { IsFlattened = true };
+        var keep = new Method("Keep", integer, [parameter, rest], new MemberModifiers());
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep),
+            [new LocalReferenceExpression(HandBuiltModel.Node(), local), AwaitedRead(integer), HandBuiltModel.Literal(integer, 5)],
+            integer, keep, []);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        Assert.Contains("s.Checked().Slot.Item.Set(Keep(rest: (int[])[await Read(), 5], value: ref s.Native));",
+            EmitWithOptional(Set(call)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "Keep(ref s.Borrow().Native)", "s.Checked().Item.Set")]
+    [InlineData(true, "ref Keep(ref s.Native)", "s.Checked().Slot.Item.Set")]
+    public void ARefReturnCanBeCopiedOrUsedAsAnAliasBeforeAnAwait(bool isAlias, string initializer, string receiver)
+    {
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var keep = new Method("Keep", local.Type, [parameter], new MemberModifiers { IsRef = true });
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep),
+            [new LocalReferenceExpression(HandBuiltModel.Node(), local)], local.Type, keep, []);
+        var binding = new LocalDeclarationStatement(new LocalVariable("saved", local.Type) { IsRef = isAlias }, call);
+        var write = Set(AwaitedRead(built.Type("Int32")));
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(binding, write);
+        Assert.Contains($"saved = {initializer};", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{receiver}(await Read());", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARefBindingOfTheWholeOptionalUsesItsNativeSlot()
+    {
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), local, point);
+        var declaration = new LocalDeclarationStatement(new LocalVariable("alias", local.Type) { IsRef = true }, narrowed);
+        var write = Set(AwaitedRead(built.Type("Int32")));
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(declaration, write);
+        Assert.Contains("alias = ref s.Native;", emitted, StringComparison.Ordinal);
+        Assert.Contains("s.Checked().Slot.Item.Set(await Read());", emitted, StringComparison.Ordinal);
+    }
+
     private InvocationExpression Keep(IMistType result)
     {
         var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));

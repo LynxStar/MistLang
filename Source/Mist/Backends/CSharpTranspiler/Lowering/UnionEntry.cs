@@ -113,12 +113,14 @@ internal static class UnionEntry
         return plain is AbstractType or ConstructedType { Definition: AbstractType } || SharesSpelling(union, constituent);
     }
 
-    public static bool SharesSpelling(UnionType union, IMistType constituent)
+    public static bool SharesSpelling(UnionType union, IMistType constituent, bool ignoreRefinements = false)
     {
         using var unannotated = TypeNameEmitter.Oblivious();
         var spelled = TypeNameEmitter.Emit(constituent);
 
-        return union.Constituents.Count(other => TypeNameEmitter.Emit(other) == spelled) > 1;
+        return union.Constituents.Count(other =>
+            (!ignoreRefinements || TypeNameEmitter.Closed(other) is not RefinedType)
+            && TypeNameEmitter.Emit(other) == spelled) > 1;
     }
 
     public static IMistType? Entered(IMistType from, UnionType union)

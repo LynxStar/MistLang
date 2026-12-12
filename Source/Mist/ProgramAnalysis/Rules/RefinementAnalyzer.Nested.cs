@@ -29,12 +29,11 @@ internal sealed partial class RefinementAnalyzer
         private readonly HashSet<object> needsFacts = graph.Nested.Where(pair => written?.HasSitesInOrBelow(pair.Value) == true)
             .Select(pair => pair.Key).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        private readonly Dictionary<Method, LocalFunctionStatement> functions = graph.Nested.Keys.OfType<LocalFunctionStatement>()
-            .ToDictionary(function => function.Function);
-
         private readonly Dictionary<object, FactState> entries = new(ReferenceEqualityComparer.Instance);
 
         private readonly Dictionary<object, List<object>> launches = new(ReferenceEqualityComparer.Instance);
+
+        private Dictionary<Method, (LocalFunctionStatement Function, FlowGraph Body)>? functions;
 
         public FactState? At(object node)
         {
@@ -43,19 +42,15 @@ internal sealed partial class RefinementAnalyzer
 
         public void Record(FactState state, FlowStep step)
         {
-            if(step.Kind != FlowStepKind.Evaluate)
+            if(step.Kind != FlowStepKind.Evaluate || LaunchOf(graph, step.Node) is not { } launch)
             {
                 return;
             }
 
-            if(step.Node is LambdaExpression or AsyncBlockExpression && graph.Nested.ContainsKey(step.Node))
+            RecordLaunch(launch, state);
+            if(step.Node is LambdaExpression or AsyncBlockExpression)
             {
-                RecordLaunch(step.Node, state);
                 _ = entries.TryAdd(step.Node, FactFlow.Nothing);
-            }
-            else if(LocalFunctionReads.Entered(step.Node) is { } method && functions.TryGetValue(method, out var function))
-            {
-                RecordLaunch(function, state);
             }
         }
 
@@ -72,16 +67,16 @@ internal sealed partial class RefinementAnalyzer
             });
         }
 
-        private void RecordLaunch(object node, FactState state)
+        private void RecordLaunch((object Node, FlowGraph Body) launch, FactState state)
         {
             if(needsFacts.Count == 0)
             {
                 return;
             }
 
-            if(!launches.TryGetValue(node, out var targets))
+            if(!launches.TryGetValue(launch.Node, out var targets))
             {
-                launches[node] = targets = LaunchedBy(node);
+                launches[launch.Node] = targets = LaunchedBy(launch);
             }
 
             if(targets.Count == 0)
@@ -96,22 +91,24 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private List<object> LaunchedBy(object node)
+        private List<object> LaunchedBy((object Node, FlowGraph Body) launch)
         {
             // A hoisted function can run through a sibling call or delegate before its declaration is reached.
             var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            var pending = new Stack<object>();
-            pending.Push(node);
+            var pending = new Stack<(object Node, FlowGraph Body)>();
+            pending.Push(launch);
             while(pending.TryPop(out var next))
             {
-                if(seen.Add(next))
+                if(!seen.Add(next.Node))
                 {
-                    foreach(var method in ReferencedFunctions(graph.Nested[next]))
+                    continue;
+                }
+
+                foreach(var step in next.Body.ReachableBlocks().SelectMany(block => block.Steps))
+                {
+                    if(step.Kind == FlowStepKind.Evaluate && LaunchOf(next.Body, step.Node) is { } entered)
                     {
-                        if(functions.TryGetValue(method, out var function))
-                        {
-                            pending.Push(function);
-                        }
+                        pending.Push(entered);
                     }
                 }
             }
@@ -119,11 +116,23 @@ internal sealed partial class RefinementAnalyzer
             return seen.Where(needsFacts.Contains).ToList();
         }
 
-        private static IEnumerable<Method> ReferencedFunctions(FlowGraph graph)
+        private (object Node, FlowGraph Body)? LaunchOf(FlowGraph body, object node)
         {
-            return graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind == FlowStepKind.Evaluate)
-                .Select(step => LocalFunctionReads.Entered(step.Node)).OfType<Method>()
-                .Concat(graph.Nested.Values.SelectMany(ReferencedFunctions));
+            if(node is LambdaExpression or AsyncBlockExpression && body.Nested.TryGetValue(node, out var nested))
+            {
+                return (node, nested);
+            }
+
+            if(needsFacts.Count != 0 && LocalFunctionReads.Entered(node) is { } method)
+            {
+                functions ??= LocalFunctionReads.Functions(graph).ToDictionary(pair => pair.Function.Function);
+                if(functions.TryGetValue(method, out var function))
+                {
+                    return (function.Function, function.Body);
+                }
+            }
+
+            return null;
         }
     }
 }

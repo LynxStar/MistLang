@@ -33,6 +33,26 @@ internal sealed class FlowGraph(
 
     public IReadOnlyDictionary<LocalFunctionStatement, FlowSite> LocalFunctionSites { get; } = localFunctionSites
         ?? new Dictionary<LocalFunctionStatement, FlowSite>();
+
+    public IEnumerable<FlowBlock> ReachableBlocks()
+    {
+        var seen = new bool[Blocks.Count];
+        var pending = new Stack<FlowBlock>();
+        pending.Push(Entry);
+        seen[Entry.Ordinal] = true;
+        while(pending.TryPop(out var block))
+        {
+            yield return block;
+            foreach(var successor in block.Successors)
+            {
+                if(!seen[successor.Ordinal])
+                {
+                    pending.Push(successor);
+                    seen[successor.Ordinal] = true;
+                }
+            }
+        }
+    }
 }
 
 internal sealed class FlowSite(FlowBlock block, int beforeStep, FlowSite? preceding = null)

@@ -506,6 +506,61 @@ public sealed class WrittenClosingFlowTests
     }
 
     [Theory]
+    [InlineData(false, RelayEntry.AfterReturn, null)]
+    [InlineData(false, RelayEntry.DeadDelegate, null)]
+    [InlineData(false, RelayEntry.UncalledChild, null)]
+    [InlineData(false, RelayEntry.DirectCall, "MIST0279")]
+    [InlineData(false, RelayEntry.LiveDelegate, "MIST0279")]
+    [InlineData(false, RelayEntry.CalledChild, "MIST0279")]
+    [InlineData(true, RelayEntry.AfterReturn, null)]
+    [InlineData(true, RelayEntry.DeadDelegate, null)]
+    [InlineData(true, RelayEntry.UncalledChild, null)]
+    [InlineData(true, RelayEntry.DirectCall, "MIST0278")]
+    [InlineData(true, RelayEntry.LiveDelegate, "MIST0278")]
+    [InlineData(true, RelayEntry.CalledChild, "MIST0278")]
+    public void AHoistedBodyOnlyUsesReachableTransitiveEntries(bool constant, RelayEntry entry, string? diagnostic)
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var minimum = Slot(owner, "A");
+        var capacity = Slot(owner, "B");
+        Where(minimum, Compare(ComparisonKind.LessThanOrEqual, Read(capacity)));
+        var scope = new TypeScope(null, owner);
+        var closing = constant ? ConstantClosing(capacity, scope) : HandBuiltRefinements.Evaluate(ForwardedClosing(capacity, scope));
+        var read = new Method("Read", slots.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(closing) };
+        var finish = new ReturnStatement(slots.Refinements.Literal(0), slots.Int);
+        var reference = HandBuiltRefinements.Evaluate(new FunctionReferenceExpression(HandBuiltModel.Node(), null, read, new FunctionType([], slots.Int)));
+        var call = new ReturnStatement(Call(read), slots.Int);
+        var child = new Method("Child", slots.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(call) };
+        var declareChild = new LocalFunctionStatement(child, []);
+        var relayBody = entry switch
+        {
+            RelayEntry.AfterReturn => HandBuiltModel.Block(finish, call),
+            RelayEntry.DeadDelegate => HandBuiltModel.Block(finish, reference),
+            RelayEntry.UncalledChild => HandBuiltModel.Block(declareChild, finish),
+            RelayEntry.DirectCall => HandBuiltModel.Block(call),
+            RelayEntry.LiveDelegate => HandBuiltModel.Block(reference, finish),
+            RelayEntry.CalledChild => HandBuiltModel.Block(declareChild, new ReturnStatement(Call(child), slots.Int)),
+            _ => throw new ArgumentOutOfRangeException(nameof(entry)),
+        };
+        var relay = new Method("Relay", slots.Int, [], new MemberModifiers()) { Body = relayBody };
+        var guard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(2));
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(relay, []), HandBuiltRefinements.Evaluate(Call(relay)),
+            new IfStatement(guard, HandBuiltModel.Block(new ReturnStatement(Call(read), slots.Int), new LocalFunctionStatement(read, [])), null));
+
+        Expect(Analyze(body), diagnostic);
+    }
+
+    public enum RelayEntry
+    {
+        AfterReturn,
+        DeadDelegate,
+        UncalledChild,
+        DirectCall,
+        LiveDelegate,
+        CalledChild,
+    }
+
+    [Theory]
     [InlineData(0, true, false, null)]
     [InlineData(-1, true, false, "MIST0279")]
     [InlineData(0, false, false, "MIST0279")]

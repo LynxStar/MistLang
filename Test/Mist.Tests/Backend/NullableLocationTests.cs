@@ -24,4 +24,23 @@ public sealed class NullableLocationTests
             }
             """, writer.ToString().Trim());
     }
+
+    [Fact]
+    public void ALocationThatCanSuspendUsesTheCheckedField()
+    {
+        Assert.Equal("s.Checked().Item", NullableLocations.Value("s", suspended: true));
+    }
+
+    [Fact]
+    public void SuspendedStorageExposesAFieldAndCopiesPlainReads()
+    {
+        var writer = new CSharpWriter();
+
+        NullableLocations.EmitStorage(writer);
+
+        var emitted = writer.ToString();
+        Assert.Contains("public T Item = optional.GetValueOrDefault();", emitted, StringComparison.Ordinal);
+        Assert.Contains("public T Value => Optional.Value;", emitted, StringComparison.Ordinal);
+        Assert.Contains("    _ = Value;\n        return this;", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
 }

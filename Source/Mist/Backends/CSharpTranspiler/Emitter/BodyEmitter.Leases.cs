@@ -18,7 +18,7 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None)
+            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || HasSuspendedStorage(declaration.Local))
             {
                 using(writer.Block())
                 {
@@ -30,7 +30,7 @@ internal static partial class BodyEmitter
                     else
                     {
                         var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                        EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))],
+                        EmitWrapped([(guard, Released(LocalSlot(declaration.Local), declaration.Local.Type))],
                             0, () => EmitLoop(loop, initialized: true, writer, diagnostics), writer);
                     }
                 }
@@ -90,11 +90,12 @@ internal static partial class BodyEmitter
         };
 
         var name = LocalNames.Of(local);
-        var type = TypeNameEmitter.EmitInferable(local.Type);
+        var storage = SuspendedStorageType(local);
+        var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
         var declared = $"{keyword}{type} {name}";
         if(declaration.Initializer is not { } initializer)
         {
-            writer.WriteLine($"{declared};");
+            writer.WriteLine(storage is null ? $"{declared};" : $"{declared} = new {storage}(null);");
         }
         else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
         {
@@ -117,6 +118,11 @@ internal static partial class BodyEmitter
             using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: location, readOnly: readOnly), writer, diagnostics);
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
+            if(storage is not null)
+            {
+                writer.Append($"new {storage}(");
+            }
+
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
             if(location)
             {
@@ -132,7 +138,7 @@ internal static partial class BodyEmitter
                 EmitCoerced(value, local.Type, writer, diagnostics);
             }
 
-            writer.Append(";");
+            writer.Append(storage is null ? ";" : ");");
             writer.AppendLine();
         }
     }

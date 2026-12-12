@@ -13,8 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A narrowed optional of a struct is the receiver of its member in place, so a write through it is kept, and in a
-/// statement that awaits it stays the read of its value, since C# keeps no reference across an await.
+/// A narrowed optional of a struct is the receiver of its member in place, including across an await.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class NarrowedValuePlaceTests
@@ -39,7 +38,7 @@ public sealed class NarrowedValuePlaceTests
     }
 
     [Fact]
-    public void AMemberOfANarrowedStructOptionalInAStatementThatAwaitsIsReachedThroughItsValue()
+    public void AMemberOfANarrowedStructOptionalInAStatementThatAwaitsUsesAField()
     {
         var read = new Method("Read", built.Type("Int32"), [], new MemberModifiers());
         built.Model.TaskDrops.RecordDrop(read);
@@ -48,7 +47,10 @@ public sealed class NarrowedValuePlaceTests
 
         using var promotion = AsyncPromotion.Enter(built.Model);
 
-        Assert.Equal("s.Value.Set(await Read());", Emit(Set(awaited)));
+        var emitted = EmitWithOptional(Set(awaited));
+        Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
+        Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
+        Assert.Contains("s.Optional ??= ", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -69,9 +71,9 @@ public sealed class NarrowedValuePlaceTests
         using var promotion = AsyncPromotion.Enter(built.Model);
 
         var expected = isAsync
-            ? "async () => s.Value.Set(await Read());"
+            ? "async () => s.Checked().Item.Set(await Read());"
             : $"() => {InPlace}.Set(Read().GetAwaiter().GetResult());";
-        Assert.EndsWith(expected, Emit(new LocalDeclarationStatement(new LocalVariable("f", function), lambda)), StringComparison.Ordinal);
+        Assert.Contains(expected, EmitWithOptional(new LocalDeclarationStatement(new LocalVariable("f", function), lambda)), StringComparison.Ordinal);
         Assert.Equal($"{InPlace}.Set(5);", Emit(Set(HandBuiltModel.Literal(integer, 5))));
     }
 
@@ -87,7 +89,8 @@ public sealed class NarrowedValuePlaceTests
 
         using var promotion = AsyncPromotion.Enter(built.Model);
 
-        Assert.Equal("System.Threading.Tasks.Task.Run(async () => s.Value.Set(await Read()));", Emit(new ExpressionStatement(lift)));
+        Assert.Contains("System.Threading.Tasks.Task.Run(async () => s.Checked().Item.Set(await Read()));",
+            EmitWithOptional(new ExpressionStatement(lift)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -123,6 +126,24 @@ public sealed class NarrowedValuePlaceTests
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), local, point);
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Set", set.ReturnType);
         return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), access, [argument], set.ReturnType, set, []));
+    }
+
+    private string EmitWithOptional(Statement statement)
+    {
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, local.Type);
+        var copy = new LocalReferenceExpression(HandBuiltModel.Node(), local, point);
+        var target = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        var value = new DefaultExpression(HandBuiltModel.Node(), point);
+        var block = HandBuiltModel.Block(
+            new LocalDeclarationStatement(local, absent),
+            new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, point, isCoalescing: true)),
+            statement,
+            new LocalDeclarationStatement(new LocalVariable("copy", point), copy));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitBlock(block, writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static string Emit(Statement statement)

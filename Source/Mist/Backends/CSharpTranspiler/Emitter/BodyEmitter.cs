@@ -55,6 +55,7 @@ internal static partial class BodyEmitter
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
         using var names = LocalNames.Enter(block, parameterNames);
         using var lifetimes = LifetimeLowering.Enter(block);
+        using var optionals = PlanSuspendedOptionals(block);
         using var reach = UnitHoisting.Enter(block);
         using var locals = EnterCaptureLocals(block);
         using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
@@ -270,7 +271,7 @@ internal static partial class BodyEmitter
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                    EmitWrapped([(guard, Released(LocalSlot(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                     return;
                 }
 
@@ -1425,7 +1426,7 @@ internal static partial class BodyEmitter
             case AssignmentExpression assignment:
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {
-                    writer.Append(LocalNames.Of(assigned.Local));
+                    writer.Append(LocalSlot(assigned.Local));
                 }
                 else
                 {

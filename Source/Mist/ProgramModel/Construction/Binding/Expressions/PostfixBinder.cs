@@ -212,17 +212,17 @@ internal static partial class PostfixBinder
 
         if(group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
         {
-            var retained = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths);
+            var (retained, _) = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths);
             return new ErrorExpression(node, [receiver, .. retained]);
         }
 
-        var bound = ArgumentBinder.Bind(
+        var (bound, writtenRef) = ArgumentBinder.Bind(
             arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments);
         var interner = context.ProgramModel.TypeInterner;
 
         var choice = OverloadResolution.Select(
             group.Candidates, bound, group.ReceiverConstructed, typeArguments, interner,
-            ArgumentBinder.RefFlags(arguments), group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
+            writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
             context.Resolver.ConstructTask);
 
         if(choice.Selected is not { } selected)
@@ -287,7 +287,7 @@ internal static partial class PostfixBinder
             CatchAdapter = catchAdapter,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
-            WrittenRef = ArgumentBinder.RefFlags(arguments),
+            WrittenRef = writtenRef,
             InAsyncContext = ctx.IsAsyncContext,
         };
 
@@ -365,7 +365,7 @@ internal static partial class PostfixBinder
                 : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null);
         }
 
-        var bound = ArgumentBinder.BindTargeted(arguments, function.ParameterTypes, ctx, context);
+        var (bound, writtenRef) = ArgumentBinder.BindTargeted(arguments, function.ParameterTypes, ctx, context);
 
         if(bound.Count != function.ParameterTypes.Count)
         {
@@ -377,8 +377,8 @@ internal static partial class PostfixBinder
         // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
         // the call produces and where it sits, and a delegate returning a task is a task-returning
         // call however it was reached.
-        var converted = ImplicitConversions.AtParameters(bound, method: null, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var invoke = DelegateShape.InvokeOf(receiver.Type);
+        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
@@ -387,6 +387,7 @@ internal static partial class PostfixBinder
             new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
             {
                 InvokeMethod = invoke,
+                WrittenRef = writtenRef,
             }, ctx, context);
     }
 

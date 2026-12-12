@@ -146,7 +146,18 @@ internal sealed partial class FactFlow
 
                 foreach(var (target, value) in UnseenWrites.Stores(step.Node))
                 {
-                    var writes = value is null || MayBeVoid(value, state) ? clearing : filling;
+                    var mayClear = value is null || MayBeVoid(value, state);
+                    if(step.Node is CompoundAssignmentExpression compound && UsesLiftedUpdate(compound))
+                    {
+                        if(!MayBeVoid(compound.Value, state))
+                        {
+                            continue;
+                        }
+
+                        mayClear = true;
+                    }
+
+                    var writes = mayClear ? clearing : filling;
                     if(!writes.TryGetValue(step.Node, out var targets))
                     {
                         writes.Add(step.Node, targets = new HashSet<Expression>(ReferenceEqualityComparer.Instance));

@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -46,12 +48,17 @@ internal sealed partial class FactFlow
 
     private FactState StorePresence(FactState state, object? target, Expression? value, bool throughAlias = true, FactState? before = null)
     {
+        var presence = value is null ? null : PresenceOf(before ?? state, value, holders.UnseenOptionalFills);
+        return StoreKnownPresence(state, target, presence, throughAlias, before ?? state);
+    }
+
+    private FactState StoreKnownPresence(FactState state, object? target, Term? presence, bool throughAlias, FactState before)
+    {
         if(target is not LocalVariable local || !OptionalUnion.ContainsVoid(local.Type))
         {
             return state;
         }
 
-        var presence = value is null ? null : PresenceOf(before ?? state, value, holders.UnseenOptionalFills);
         foreach(var storage in throughAlias ? holders.SameStorage(local).OfType<LocalVariable>() : [local])
         {
             if(holders.UnseenOptional.Contains(storage))
@@ -60,11 +67,45 @@ internal sealed partial class FactFlow
             }
 
             // An unseen fill can invalidate absence, but a later clearing store must still be visible to the capture analysis.
-            var stable = !holders.UnseenOptionalFills.Contains(storage) || ProvesPresent(before ?? state, presence);
+            var stable = !holders.UnseenOptionalFills.Contains(storage) || ProvesPresent(before, presence);
             state = SetPresence(state, storage, stable ? presence : null);
         }
 
         return state;
+    }
+
+    // A lifted update uses the presence of the storage read before the right operand can change it.
+    private static bool UsesLiftedUpdate(CompoundAssignmentExpression compound)
+    {
+        return compound.TargetRead is LocalReferenceExpression { IsNarrowed: true } read
+            && OptionalUnion.ContainsVoid(compound.Target.Type)
+            && Requirement.Unrefined(read.Type) is StructType or ConstructedType { Definition: StructType }
+            && Requirement.Unrefined(compound.ResultType) is StructType or ConstructedType { Definition: StructType };
+    }
+
+    private FactState RememberCompoundPresence(FactState state, CompoundAssignmentExpression compound)
+    {
+        return UsesLiftedUpdate(compound)
+            && PresenceOf(state, compound.Target, holders.UnseenOptionalFills) is { Variables: [var presence] }
+            ? state with { Bindings = state.Bindings.Set(compound, presence) }
+            : state;
+    }
+
+    private Term? CompoundPresence(FactState state, CompoundAssignmentExpression compound)
+    {
+        if(!UsesLiftedUpdate(compound))
+        {
+            return PresenceOf(state, CompoundAssignments.LongForm(compound).Value, holders.UnseenOptionalFills);
+        }
+
+        var left = state.Bindings.Get(compound) is { } input ? new Term(input) : null;
+        var right = PresenceOf(state, compound.Value, holders.UnseenOptionalFills);
+        if(ProvesPresent(state, right) || ProvesPresence(state, left, Absent))
+        {
+            return left;
+        }
+
+        return ProvesPresent(state, left) || ProvesPresence(state, right, Absent) ? right : null;
     }
 
     private static FactState SetPresence(FactState state, LocalVariable local, Term? presence)
@@ -113,6 +154,13 @@ internal sealed partial class FactFlow
 
     private static bool ProvesPresent(FactState state, Term? presence)
     {
-        return presence is not null && (presence.Variables is [var value] ? state.Intervals(value).Equals(Present) : presence.Constant == 1);
+        return ProvesPresence(state, presence, Present);
+    }
+
+    private static bool ProvesPresence(FactState state, Term? presence, IntegralSet expected)
+    {
+        return presence is not null && (presence.Variables is [var value]
+            ? state.Intervals(value).Equals(expected)
+            : expected.Contains(presence.Constant));
     }
 }

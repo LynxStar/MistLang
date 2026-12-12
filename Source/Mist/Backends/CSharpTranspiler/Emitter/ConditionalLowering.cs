@@ -120,6 +120,13 @@ internal static class ConditionalLowering
     {
         if(assignment.Target is MemberAccessExpression { IsConditional: true } access)
         {
+            var payload = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Receiver.Type));
+            if(payload is not null && TypeNameEmitter.IsValueKind(payload))
+            {
+                // Preserve the original assignment target so the backend can reject a non-writable receiver.
+                return EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics);
+            }
+
             EmitConditionalCoalescingAssignment(assignment, access, writer, diagnostics);
             return null;
         }

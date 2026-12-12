@@ -53,6 +53,54 @@ public sealed class OptionalNarrowingTests
     }
 
     [Theory]
+    [InlineData("+=", false)]
+    [InlineData("++", false)]
+    [InlineData("--", false)]
+    [InlineData("??=", true)]
+    public void ACompoundUpdateCannotMaskAClearingWriteOnTheBackEdge(string update, bool refills)
+    {
+        var f = new Fixture();
+        var condition = HandBuiltRefinements.Local(f.Types.Bool, "again");
+        var body = HandBuiltModel.Block(refills ? f.Fill : f.Update(update), f.Read, f.Clear);
+
+        f.CheckReads(refills ? [] : [22, 32], f.Declare, f.Fill, new WhileStatement(condition, body));
+    }
+
+    [Fact]
+    public void ANarrowedCompoundOperandCanBeTheOnlyReadToJudge()
+    {
+        var f = new Fixture();
+        var condition = HandBuiltRefinements.Local(f.Types.Bool, "again");
+        var body = HandBuiltModel.Block(f.Update("++"), f.Clear);
+
+        f.CheckReads([22], f.Declare, f.Fill, new WhileStatement(condition, body));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALiftedUpdateUsesThePresenceBeforeItsRightOperandRuns(bool filled)
+    {
+        var f = new Fixture();
+        var method = new Method("Pick", f.Payload, [new Parameter("ignored", f.Optional)], default);
+        var change = f.Store(filled ? f.Absence : f.Types.Literal(7L));
+        var value = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method),
+            [change], f.Payload, method, [f.Optional]);
+
+        f.CheckReads(filled ? [] : [22, 32], f.Declare, filled ? f.Fill : f.Clear, f.Update("+=", value), f.Read);
+    }
+
+    [Fact]
+    public void ACapturedLiftedUpdateThatPreservesPresenceKeepsTheProof()
+    {
+        var f = new Fixture();
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(f.Update("++")), false,
+            new FunctionType([], f.Types.Built.Type("Void")));
+
+        f.Check(false, f.Declare, f.Fill, HandBuiltRefinements.Evaluate(lambda), f.Read);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ADeadBranchDoesNotContributeItsClearingWrite(bool constant)
@@ -363,12 +411,14 @@ public sealed class OptionalNarrowingTests
 
         public Fixture()
         {
-            Optional = Types.Built.Interner.GetOrCreateUnionType([Types.Int, Types.Built.Type("Void")]);
+            Optional = Types.Built.Interner.GetOrCreateUnionType([Payload, Types.Built.Type("Void")]);
             slot = HandBuiltRefinements.Local(Optional, "n");
             Absence = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, Optional);
         }
 
         public HandBuiltRefinements Types { get; } = new();
+
+        public IMistType Payload { get; } = new StructType("Int32", "Standard", null, null, null);
 
         public IMistType Optional { get; }
 
@@ -376,9 +426,9 @@ public sealed class OptionalNarrowingTests
 
         public Statement Declare => HandBuiltRefinements.Give(slot, Absence);
 
-        public Statement Fill => HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), slot, Types.Literal(4L), Types.Int, isCoalescing: true));
+        public Statement Fill => HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), slot, Types.Literal(4L, Payload), Payload, isCoalescing: true));
 
-        public Statement Read => HandBuiltRefinements.Evaluate(new LocalReferenceExpression(HandBuiltModel.Node(31), slot.Local, Types.Int));
+        public Statement Read => HandBuiltRefinements.Evaluate(new LocalReferenceExpression(HandBuiltModel.Node(31), slot.Local, Payload));
 
         public Statement Clear => Write(Absence);
 
@@ -397,19 +447,36 @@ public sealed class OptionalNarrowingTests
 
         public void Check(bool refused, params Statement[] statements)
         {
+            CheckReads(refused ? [32] : [], statements);
+        }
+
+        public void CheckReads(int[] columns, params Statement[] statements)
+        {
             var findings = Types.Built.Analyze(new OptionalNarrowingAnalyzer(), HandBuiltModel.Block(statements));
-            if(refused)
+            Assert.Equal(columns, findings.Select(finding => finding.Position().Start.Column).Order());
+            foreach(var finding in findings)
             {
-                var finding = Assert.Single(findings);
                 Assert.Equal("MIST0639", finding.Number.Value);
                 Assert.Equal("optional-narrowing", finding.AnalyzerName);
                 Assert.Equal("A write can make 'n' void before this read.", finding.Message);
-                Assert.Equal(32, finding.Position().Start.Column);
             }
-            else
+        }
+
+        public Statement Update(string update, Expression? rhs = null)
+        {
+            var form = update switch
             {
-                Assert.Empty(findings);
-            }
+                "++" => IncrementForm.Postfix,
+                "--" => IncrementForm.Prefix,
+                _ => IncrementForm.None,
+            };
+            var read = new LocalReferenceExpression(HandBuiltModel.Node(21), slot.Local, Payload);
+            var op = update == "--" ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add;
+            return HandBuiltRefinements.Evaluate(new CompoundAssignmentExpression(read.Node, slot, op, rhs ?? Types.Literal(1L, Payload), Optional, null, form)
+            {
+                TargetRead = read,
+                ResultType = Payload,
+            });
         }
 
         public AssignmentExpression Store(Expression value)

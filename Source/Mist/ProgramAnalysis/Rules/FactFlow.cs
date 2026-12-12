@@ -80,7 +80,17 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.Leave, Node: Block block }:
                 return RemoveLocals(state, block.Statements.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local));
 
+            case { Kind: FlowStepKind.Run, Node: CompoundAssignmentExpression readingTarget }:
+                return RememberCompoundPresence(state, readingTarget);
+
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
+                var presence = CompoundPresence(state, compound);
+                var beforeCompound = state;
+                if(state.Bindings.Get(compound) is not null)
+                {
+                    state = state with { Bindings = state.Bindings.Remove([compound]) };
+                }
+
                 var longForm = CompoundAssignments.LongForm(compound);
                 var old = state.CompoundInputs.GetValueOrDefault(compound) ?? reading.Read(ref state, compound.Target);
                 var result = FactReading.Operation(ref state, (BinaryExpression)longForm.Value, old, reading.Evaluated(ref state, compound.Value));
@@ -91,7 +101,7 @@ internal sealed partial class FactFlow(
                 }
 
                 state = EndReached(EndPlaces(Assign(state, longForm), compound.Target), compound.Target);
-                return StorePresence(state, BodyHolders.Named(compound.Target), longForm.Value);
+                return StoreKnownPresence(state, BodyHolders.Named(compound.Target), presence, throughAlias: true, beforeCompound);
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 var beforeAssignment = state;

@@ -132,6 +132,14 @@ public sealed class UnitHoistingEmissionTests
     }
 
     [Fact]
+    public void AConditionalCoalescingStoreOnAnOptionalStructRetainsTheOriginalTarget()
+    {
+        var emitted = EmitRun(UnitHoistingScenario.ConditionalCoalescingAssignmentStructReceiver, out var diagnostics);
+        Assert.Contains("if (location is not null)\n{\nglobal::Probe.Log.F();\nlocation?.Count ??= global::Probe.Log.Next(global::Standard.Void.Instance, 7);\n}", emitted);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {
         Assert.Contains(

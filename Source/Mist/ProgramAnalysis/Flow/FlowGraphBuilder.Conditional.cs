@@ -95,6 +95,11 @@ internal sealed partial class FlowGraphBuilder
 
     private FlowBlock CompoundAssignment(CompoundAssignmentExpression compound, FlowBlock current)
     {
+        if(!ReferenceEquals(compound.Target, compound.TargetRead))
+        {
+            current.Steps.Add(Evaluate(compound.TargetRead));
+        }
+
         current.Steps.Add(Run(compound));
         current = Expression(compound.Value, current);
         current.Steps.Add(Evaluate(compound));

@@ -360,7 +360,6 @@ internal static class UnitHoisting
 
         public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null)
         {
-            var hoisted = false;
             var starts = new int[operands.Count + 1];
             var last = -1;
 
@@ -371,8 +370,12 @@ internal static class UnitHoisting
                 if(!operands[i].Conditional && Visit(operands[i].Expression, isValue: true, operands[i].Reading))
                 {
                     last = i;
-                    hoisted = true;
                 }
+            }
+
+            if(last < 0)
+            {
+                return false;
             }
 
             starts[operands.Count] = Steps.Count;
@@ -396,7 +399,7 @@ internal static class UnitHoisting
                 }
             }
 
-            return hoisted;
+            return true;
         }
 
         private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading, SlotCall? conditionalSlotCall)

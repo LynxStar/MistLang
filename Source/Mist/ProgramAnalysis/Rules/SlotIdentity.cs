@@ -445,11 +445,28 @@ internal static partial class SlotIdentity
         var held = pair.Nested ? meeting.HoldsNested(pair.Slot) : meeting.IsExact(pair.Slot);
         var stamped = SlotReads.IsStamped(pair.Parameter);
 
-        if(stamped && !held && meeting.ReceiverSlot(pair.Slot) is null && !SlotReads.StandsForOneValue(pair.Slot)
-            && SlotReads.StampedWithin(pair.Argument, pair.Slot, pair.Parameter)
-            && (!(pair.Nested || meeting.Alike) || SlotReads.StampedWithin(pair.Slot, pair.Argument, pair.Parameter)))
+        if(stamped && !held && meeting.ReceiverSlot(pair.Slot) is null && !SlotReads.StandsForOneValue(pair.Slot))
         {
-            return (new Proven(), null);
+            var invariant = pair.Nested || meeting.Alike;
+            if(SlotReads.StampedWithin(pair.Argument, pair.Slot, pair.Parameter, admitForwarded: !invariant)
+                && (!invariant || SlotReads.StampedWithin(pair.Slot, pair.Argument, pair.Parameter)))
+            {
+                return (new Proven(), null);
+            }
+
+            if(!invariant && pair.Slot is RefinementArgument refinement)
+            {
+                if(through is not null)
+                {
+                    var stored = SlotReads.Value(ref state, reading, pair.Argument, through, pair.Read ?? pair.Parameter);
+                    if(SlotReads.ProvesStamped(state, stored, refinement.Refinement))
+                    {
+                        return (new Proven(), null);
+                    }
+                }
+
+                return (null, TypeDisplay.Mist(refinement.Refinement));
+            }
         }
 
         if(!stamped && (pair.Nested || meeting.Alike) && Alike(ref state, pair, reading, budget, meeting) is var alike && (!held || alike is not Proven))

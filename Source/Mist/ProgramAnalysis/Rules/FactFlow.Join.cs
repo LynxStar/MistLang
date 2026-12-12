@@ -111,6 +111,7 @@ internal sealed partial class FactFlow
         {
             Matches = left.Matches.Intersect(right.Matches),
             MemberResultSlots = left.MemberResultSlots.Union(right.MemberResultSlots),
+            StampedRefinements = left.StampedRefinements.Intersect(right.StampedRefinements),
         };
     }
 

@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,6 +20,8 @@ internal sealed record Knowledge(Admitted Values, ImmutableHashSet<Bound> Bounds
     public ImmutableHashSet<string> Matches { get; init; } = [];
 
     public ImmutableHashSet<int> MemberResultSlots { get; init; } = [];
+
+    public ImmutableHashSet<RefinedType> StampedRefinements { get; init; } = [];
 }
 
 internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary<Value, StoredRange> Ranges)

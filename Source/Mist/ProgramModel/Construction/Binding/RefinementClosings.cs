@@ -16,7 +16,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 internal static class RefinementClosings
 {
     public static RefinementArgument? Argument(
-        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null)
+        IMistType written, TypeParameter slot, TypeInterner interner, Action<TypeParameter>? completeDomain = null, bool domainsPending = false)
     {
         if(slot is not { IsDependent: true, IsPack: false, DeclaringMethod: null } || Requirement.Refined(written) is null)
         {
@@ -28,7 +28,15 @@ internal static class RefinementClosings
             completeDomain?.Invoke(slot);
         }
 
-        if(slot.Domain is not { } domain || !DependentDomains.Forwards(written, domain))
+        if(slot.Domain is not { } domain)
+        {
+            return null;
+        }
+
+        // The domain resolver validates struct storage after all member signatures are available.
+        var samePendingStruct = domainsPending && Requirement.Unrefined(domain) is StructType structure
+            && ReferenceEquals(Requirement.Unrefined(written), structure);
+        if(!samePendingStruct && !DependentDomains.Forwards(written, domain))
         {
             return null;
         }
@@ -38,8 +46,19 @@ internal static class RefinementClosings
 
     public static bool LiesInDomain(RefinementArgument argument, IMistType domain)
     {
+        if(DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable)
+        {
+            return StampedTypeFits(argument.Refinement, domain);
+        }
+
         return Requirement.Refined(argument.Refinement) is null
             || (Requirement.ValuesOf(argument.Refinement) is { } values && values.IsSubsetOf(Requirement.ValuesOf(domain) ?? Admitted.Everything));
+    }
+
+    public static bool StampedTypeFits(IMistType source, IMistType target)
+    {
+        return DependentDomains.Forwards(source, target)
+            && (Requirement.Refined(target) is not RefinedType refinement || ContractImplication.IncludesRefinement(source, refinement));
     }
 
     public static (TypeParameter Parameter, RefinementArgument Argument)? Slot(IMistType? type)

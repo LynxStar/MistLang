@@ -114,6 +114,7 @@ internal sealed partial class FactFlow
             && !left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
             && forward.All(pair => left.Details.GetValueOrDefault(pair.Key) is var a && right.Details.GetValueOrDefault(pair.Value) is var b
                 && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? [])
-                && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? []));
+                && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? [])
+                && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? []));
     }
 }

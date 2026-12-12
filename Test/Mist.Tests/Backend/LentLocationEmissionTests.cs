@@ -42,9 +42,10 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData("readonly owned struct", "value")]
+    [InlineData("readonly owned struct", "ref value")]
+    [InlineData("owned class", "ref value")]
     [InlineData("owned struct", "ref value")]
-    public void AnOpenBorrowAcceptsAReadonlyClosingByValueAndAMutableClosingByReference(string shape, string expected)
+    public void AnOpenBorrowHasOneReferenceSignatureForEveryClosing(string shape, string expected)
     {
         var type = LendingConventionTests.Type(shape);
         var open = (TypeParameter)LendingConventionTests.Type("owned type parameter");
@@ -63,12 +64,12 @@ public sealed class LentLocationEmissionTests
         Assert.Equal(expected, writer.ToString());
         var declaration = new CSharpWriter();
         MethodEmitter.Emit(method, false, declaration, diagnostics);
-        Assert.Contains("Peek<T>(T p)", declaration.ToString());
-        Assert.Contains("=> Peek<T>(ref p);", declaration.ToString());
+        Assert.Contains("Peek<T>(scoped ref T p)", declaration.ToString());
+        Assert.DoesNotContain("Peek<T>(T p)", declaration.ToString());
     }
 
     [Fact]
-    public void AnAbstractBorrowAcceptsAReadonlyClosingWithoutATemporaryReference()
+    public void AnAbstractBorrowTakesAReadonlyStructLocalByReference()
     {
         var f = new LifetimeFragments();
         var contract = new AbstractType("IReader", "Probe", new Scope(null), null, null);
@@ -97,15 +98,14 @@ public sealed class LentLocationEmissionTests
         TypeEmitter.EmitInterfaceMethod(slot, declaration, diagnostics);
         BodyEmitter.EmitArguments([argument], [parameter], [point], arguments, diagnostics, slot);
 
-        Assert.Contains("Peek<T>(T p)", declaration.ToString());
-        Assert.DoesNotContain("ref ", declaration.ToString());
-        Assert.Equal("point", arguments.ToString());
+        Assert.Contains("Peek<T>(scoped ref T p)", declaration.ToString());
+        Assert.Equal("ref point", arguments.ToString());
     }
 
     [Theory]
-    [InlineData("owned struct", "Gauge p", "ref p")]
-    [InlineData("readonly owned struct", "scoped ref Point p", "p")]
-    public void AClosedAnswerBridgesOnlyTheOtherBorrowingForm(string shape, string signature, string argument)
+    [InlineData("owned struct", "")]
+    [InlineData("readonly owned struct", "int Probe.IReader<Point>.Peek(scoped ref Point p) => this.Peek(p);")]
+    public void AClosedAnswerBridgesOnlyADifferentDeclaredConvention(string shape, string expected)
     {
         var f = new LifetimeFragments();
         var contract = new AbstractType("IReader<>", "Probe", new Scope(null), null, null);
@@ -121,13 +121,6 @@ public sealed class LentLocationEmissionTests
         var answer = new Method("Peek", f.Int32, [LendingConventionTests.Declared(type, "borrowed")], modifiers) { DeclaringType = f.Sink };
         f.Sink.MethodsList.Add(answer);
         f.Sink.BaseAbstractTypes.Add(new ConstructedType(contract, [type]));
-        var point = Ref(f.Local("point", LendingConventionTests.Type("readonly owned struct")));
-        var gauge = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
-        f.Sink.MethodsList.Add(new Method("Call", f.Int32, [], default)
-        {
-            DeclaringType = f.Sink,
-            Body = HandBuiltModel.Block(Run(f.Call(slot, point)), Run(f.Call(slot, gauge))),
-        });
         f.AddSourceTypes(contract, f.Sink);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
         var writer = new CSharpWriter();
@@ -135,12 +128,12 @@ public sealed class LentLocationEmissionTests
 
         ConstraintSlotBridgeEmitter.Emit(f.Sink, writer, new DiagnosticBag(), ref emitted);
 
-        Assert.Equal($"int Probe.IReader<{type.Name}>.Peek({signature}) => this.Peek({argument});", writer.ToString().Trim());
+        Assert.Equal(expected, writer.ToString().Trim());
     }
 
     [Theory]
-    [InlineData(false, "ref gauge, default(System.ValueTuple), point")]
-    [InlineData(true, "point, (8, 9), ref gauge")]
+    [InlineData(false, "ref gauge, default(System.ValueTuple), ref point")]
+    [InlineData(true, "ref point, (8, 9), ref gauge")]
     public void FixedBorrowsOnEitherSideOfAPackUseTheirDeclaredSlots(bool populated, string expected)
     {
         var f = new LifetimeFragments();
@@ -151,24 +144,15 @@ public sealed class LentLocationEmissionTests
         var point = Ref(f.Local("point", LendingConventionTests.Type("readonly owned struct")));
         var gauge = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
         Expression[] arguments = populated ? [point, HandBuiltModel.Literal(f.Int32, 8L), HandBuiltModel.Literal(f.Int32, 9L), gauge] : [gauge, point];
-        var caller = new Method("Call", f.Int32, [], default)
-        {
-            DeclaringType = f.Sink,
-            Body = HandBuiltModel.Block(Run(f.Call(method, arguments))),
-        };
-        f.AddSourceTypes(f.Sink);
-        f.Sink.MethodsList.AddRange([method, caller]);
-        using var promotion = AsyncPromotion.Enter(f.Model.Model);
         var writer = new CSharpWriter();
 
         BodyEmitter.EmitArguments(arguments, method.ParametersList, [arguments[0].Type, pack.Type, arguments[^1].Type], writer, new DiagnosticBag(), method);
 
         Assert.Equal(expected, writer.ToString());
-        Assert.Same(populated ? first : last, Assert.Single(Assert.Single(LendingOverloads.Forms(method))!));
     }
 
     [Fact]
-    public void EachGenericBorrowUsesItsOwnClosing()
+    public void EachGenericBorrowUsesItsDeclaredType()
     {
         var open = LendingConventionTests.Type("owned type parameter");
         var first = LendingConventionTests.Declared(open, "borrowed");
@@ -186,8 +170,66 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([p, q], [first, second], [point, gauge], writer, diagnostics, method);
 
-        Assert.Equal("point, ref gauge", writer.ToString());
-        Assert.Equal("T p, scoped ref T q", ParameterEmitter.Emit([first, second], diagnostics, method: method, values: new HashSet<Parameter> { first }));
+        Assert.Equal("ref point, ref gauge", writer.ToString());
+        Assert.Equal("scoped ref T p, scoped ref T q", ParameterEmitter.Emit([first, second], diagnostics, method: method));
+    }
+
+    [Theory]
+    [InlineData(true, "ref MistOwnership.Lent(ref (new int[1])[0], Sink.Number)")]
+    [InlineData(false, "ref Sink.Number")]
+    public void AGenericBorrowRequiresWritableStorageForAField(bool readOnly, string expected)
+    {
+        var f = new LifetimeFragments();
+        var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = readOnly }) { DeclaringType = f.Sink };
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([new FieldReferenceExpression(HandBuiltModel.Node(), field)], [parameter], [f.Int32], writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    [Fact]
+    public void AGenericBorrowUsesTheNarrowedOptionalsStorage()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var optional = new UnionType([type, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", optional), type);
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([value], [parameter], [type], writer, new DiagnosticBag());
+
+        Assert.Equal("ref MistOwnership.NarrowedPayload(in value)", writer.ToString());
+    }
+
+    [Fact]
+    public void AConvertedBorrowUsesATemporaryOfTheParameterType()
+    {
+        var model = new HandBuiltModel();
+        var value = Ref(new LocalVariable("value", model.Type("Int32")));
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([value], [parameter], [model.Type("Int64")], writer, new DiagnosticBag());
+
+        Assert.Equal("ref MistOwnership.Lent(ref (new long[1])[0], value)", writer.ToString());
+    }
+
+    [Fact]
+    public void AnAsyncGenericBorrowKeepsAValueSignatureAndArgument()
+    {
+        var open = LendingConventionTests.Type("owned type parameter");
+        var parameter = LendingConventionTests.Declared(open, "borrowed");
+        var method = new Method("Later", open, [parameter], new MemberModifiers { IsAsync = true }) { Body = HandBuiltModel.Block() };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var type = LendingConventionTests.Type("owned struct");
+
+        BodyEmitter.EmitArguments([Ref(new LocalVariable("value", type))], [parameter], [type], writer, diagnostics, method);
+
+        Assert.Equal("T p", ParameterEmitter.Emit([parameter], diagnostics, method: method));
+        Assert.Equal("value", writer.ToString());
     }
 
     [Fact]

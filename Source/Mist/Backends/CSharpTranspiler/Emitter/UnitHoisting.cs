@@ -114,7 +114,7 @@ internal static class UnitHoisting
         return expression switch
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
-            InvocationExpression invocation => [.. Callee(invocation), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
+            InvocationExpression invocation => [.. Callee(invocation), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true }, invocation.Method)],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false), .. creation.Initializer.Select(entry => new Operand(entry.Value))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
@@ -203,9 +203,15 @@ internal static class UnitHoisting
         };
     }
 
-    private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional)
+    private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional, Method? method = null)
     {
-        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i, argument)));
+        if(method?.SourceDeclaration is not null)
+        {
+            parameters = AsyncPromotion.Declaration(method).ParametersList;
+        }
+
+        return arguments.Select((argument, i) => new Operand(argument, conditional,
+            ArgumentReading(parameters, parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i), method)));
     }
 
     private static Reading CastReading(CastOperator? conversion)
@@ -213,7 +219,7 @@ internal static class UnitHoisting
         return CastLowering.ByLocation(conversion) ? Reading.Location : Reading.Value;
     }
 
-    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index, Expression? argument = null)
+    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index, Method? method = null)
     {
         if(parameters is null || index >= parameters.Count)
         {
@@ -221,12 +227,12 @@ internal static class UnitHoisting
         }
 
         var parameter = parameters[index];
-        if(LendingConvention.ByLocation(parameter))
+        if(ArgumentKeywords.BorrowsByRef(parameter, method))
         {
-            return argument is null || LendingConvention.ByLocation(parameter, argument.Type) ? Reading.Location : Reading.Value;
+            return Reading.Location;
         }
 
-        return ArgumentKeywords.For(parameter).Length == 0 ? Reading.Value : Reading.Reference;
+        return ArgumentKeywords.For(parameter, method).Length == 0 ? Reading.Value : Reading.Reference;
     }
 
     private static Operand IndexArgument(IndexExpression index)

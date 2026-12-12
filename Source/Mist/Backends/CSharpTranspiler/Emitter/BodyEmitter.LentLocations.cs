@@ -13,6 +13,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -198,6 +199,21 @@ internal static partial class BodyEmitter
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
                 break;
+            case LocationKind.Direct when !readOnly && NeedsWritableTemporary(argument):
+                EmitTemporaryLocation(argument, writer, diagnostics);
+                break;
+            case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
+                if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
+                {
+                    LifetimeLowering.RequireRuntime();
+                    writer.Append(payload);
+                }
+                else
+                {
+                    EmitTemporaryLocation(argument, writer, diagnostics);
+                }
+
+                break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));
                 break;
@@ -208,6 +224,15 @@ internal static partial class BodyEmitter
                 EmitTemporaryLocation(argument, writer, diagnostics);
                 break;
         }
+    }
+
+    private static bool NeedsWritableTemporary(Expression argument)
+    {
+        return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
+            || (argument is IndexExpression { Receiver.Type: ConstructedType { Definition.FullyQualifiedName: var name } }
+                && name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+            || (argument is FieldReferenceExpression or MemberAccessExpression
+                && LenderStorage.Of(argument, WritableField) is null && LenderStorage.Of(argument) is not null);
     }
 
     private static string RenderDirectLocation(Expression source, DiagnosticBag diagnostics)
@@ -250,16 +275,25 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics,
+        string? rendered = null, IMistType? target = null)
     {
-        if(EmitHeldLocation(value, writer, diagnostics, rendered))
+        if(target is null && EmitHeldLocation(value, writer, diagnostics, rendered))
         {
             return;
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
-        EmitLentValue(value, writer, diagnostics, rendered);
+        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(target ?? value.Type)}[1])[0], ");
+        if(target is null)
+        {
+            EmitLentValue(value, writer, diagnostics, rendered);
+        }
+        else
+        {
+            EmitCoerced(value, target, writer, diagnostics);
+        }
+
         writer.Append(")");
     }
 

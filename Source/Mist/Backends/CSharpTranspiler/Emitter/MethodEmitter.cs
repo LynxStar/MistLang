@@ -40,10 +40,7 @@ internal static class MethodEmitter
         if(receiver is not null && self is StructType structure && AsyncPromotion.Interner is { } interner
             && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
         {
-            foreach(var values in LendingOverloads.Forms(method))
-            {
-                EmitSlotReceiver(method, receiver, writer, diagnostics, values);
-            }
+            EmitSlotReceiver(method, receiver, writer, diagnostics);
         }
 
         var closing = method.ImplementedClosing;
@@ -54,68 +51,51 @@ internal static class MethodEmitter
             + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
-        var first = true;
-        foreach(var values in LendingOverloads.Forms(method))
+        var signature = EmitSignature(method, diagnostics, hidden, receiver);
+        AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
+        writer.WriteLine(modifiers + signature);
+        ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
+
+        using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
+        using(writer.Block())
         {
-            if(!first)
+            if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
             {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            var signature = EmitSignature(method, diagnostics, out var target, hidden, receiver, values);
-            AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-            writer.WriteLine(modifiers + signature);
-            ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
-            if(LendingOverloads.ForwardsToLocation(method, values))
-            {
-                writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({ForwardingArguments(method)});");
-                continue;
-            }
-
-            using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
-            using(writer.Block())
-            {
-                if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
+                writer.WriteLine("try");
+                using(writer.Block())
                 {
-                    writer.WriteLine("try");
-                    using(writer.Block())
-                    {
-                        BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
-                    }
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                }
 
-                    writer.WriteLine("finally");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("base.Drop();");
-                    }
-                }
-                else if(method.Body is not null)
+                writer.WriteLine("finally");
+                using(writer.Block())
                 {
-                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner, values: values);
+                    writer.WriteLine("base.Drop();");
                 }
+            }
+            else if(method.Body is not null)
+            {
+                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
 
         if(closing is not null)
         {
-            var (slot, substitution) = LendingOverloads.Contract(method, closing);
+            var (slot, substitution) = Contract(method, closing);
             var name = ExplicitName(closing, method.Name)!;
-            foreach(var (signature, arguments) in Forwarders(slot, method, name, diagnostics, substitution))
-            {
-                writer.WriteBlankLine();
-                writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
-            }
+            var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
+            writer.WriteBlankLine();
+            writer.WriteLine($"{bridge} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
         }
     }
 
-    private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics, IReadOnlySet<Parameter>? values)
+    private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name, values: values));
+        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
-        var arguments = ForwardingArguments(method, values: values);
+        var arguments = ForwardingArguments(method);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
         writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
         writer.WriteBlankLine();
@@ -164,12 +144,12 @@ internal static class MethodEmitter
     /// what a method's signature contains.
     /// </summary>
     internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null,
-        IMistType? receiver = null, IReadOnlySet<Parameter>? values = null)
+        IMistType? receiver = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, receiver, values);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, receiver);
     }
 
-    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null, IReadOnlySet<Parameter>? values = null)
+    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -203,7 +183,7 @@ internal static class MethodEmitter
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, values: values);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
 
         if(receiver is not null)
         {
@@ -245,35 +225,35 @@ internal static class MethodEmitter
             : method.TypeParametersList;
     }
 
-    internal static IEnumerable<(string Signature, string Arguments)> Forwarders(
-        MethodMapping mapping, string name, DiagnosticBag diagnostics)
+    internal static (Method Slot, TypeSubstitution? Substitution) Contract(Method member, IMistType declarer)
     {
-        var (slot, substitution) = LendingOverloads.Contract(mapping.Target, mapping.Declarer);
-        return Forwarders(slot, mapping.Source, name, diagnostics, substitution);
+        if(declarer is ConstructedType { Definition: AbstractType contract } closing)
+        {
+            var substitution = TypeSubstitution.ForReceiver(closing);
+            var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
+                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+            if(slot is not null)
+            {
+                return (slot, substitution);
+            }
+        }
+
+        return (member, null);
     }
 
-    internal static IEnumerable<(string Signature, string Arguments)> Forwarders(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null,
-        bool onlyMismatches = false)
+    internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)
+    {
+        var (slot, substitution) = Contract(mapping.Target, mapping.Declarer);
+        return Forwarder(slot, mapping.Source, name, diagnostics, substitution);
+    }
+
+    internal static (string Signature, string Arguments) Forwarder(
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
-        foreach(var values in LendingOverloads.Forms(slot))
-        {
-            if(onlyMismatches && answer is not null && !LendingOverloads.NeedsBridge(slot, answer, values))
-            {
-                continue;
-            }
-
-            string signature;
-            string arguments;
-            using(substitution is null ? null : TypeNameEmitter.Substituting(substitution))
-            {
-                signature = EmitSignature(slot, diagnostics, name, values: values);
-                arguments = ForwardingArguments(slot, answer, closing, values);
-            }
-
-            yield return (signature, arguments);
-        }
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
@@ -293,7 +273,7 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, IReadOnlySet<Parameter>? values = null)
+    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -334,10 +314,28 @@ internal static class MethodEmitter
 
         for(var i = 0; i < slot.ParametersList.Count; i++)
         {
-            arguments.Add(LendingOverloads.Forward(slot, answer, i, values));
+            arguments.Add(ForwardArgument(slot, slot.ParametersList[i], answer, i));
         }
 
         return string.Join(", ", arguments);
+    }
+
+    internal static string ForwardArgument(Method slot, Parameter parameter, Method? answer, int index)
+    {
+        var name = IdentifierSpelling.Of(parameter.Name);
+        if(answer is null || index >= answer.ParametersList.Count)
+        {
+            return ArgumentKeywords.For(parameter, slot) + name;
+        }
+
+        var target = answer.ParametersList[index];
+        var incomingCell = AsyncLentLocations.TakesCell(slot, parameter);
+        if(AsyncLentLocations.TakesCell(answer, target))
+        {
+            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+        }
+
+        return ArgumentKeywords.For(target, answer) + name + (incomingCell ? ".Value" : "");
     }
 
     private static string Spelled(IReadOnlyList<IMistType> signature, TypeSubstitution substitution)

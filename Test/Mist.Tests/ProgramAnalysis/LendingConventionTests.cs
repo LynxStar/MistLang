@@ -62,11 +62,22 @@ public sealed class LendingConventionTests
     [InlineData("readonly owned struct", false)]
     [InlineData("owned struct", true)]
     [InlineData("owned type parameter", true)]
-    public void AClosedBorrowAsksWhetherTheClosingNeedsStorage(string closing, bool expected)
+    public void TheOwnershipCheckJudgesTheArgumentsStorage(string closing, bool expected)
     {
         var parameter = Declared(Type("owned type parameter"), "borrowed");
 
-        Assert.Equal(expected, LendingConvention.ByLocation(parameter, Type(closing)));
+        Assert.Equal(expected, LendingConvention.LendsStorage(parameter, Type(closing)));
+    }
+
+    [Theory]
+    [InlineData("borrowed", false, true)]
+    [InlineData("borrowed", true, false)]
+    [InlineData("frozen", false, false)]
+    [InlineData("readonly ref", false, false)]
+    public void ATypeParameterBorrowsByLocationOnlyInASynchronousSignature(string tier, bool asynchronous, bool expected)
+    {
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        Assert.Equal(expected, LendingConvention.ByLocation(Declared(type, tier), asynchronous));
     }
 
     [Fact]

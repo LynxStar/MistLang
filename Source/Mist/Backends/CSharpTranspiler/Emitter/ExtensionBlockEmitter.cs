@@ -89,27 +89,17 @@ internal static class ExtensionBlockEmitter
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
         var located = StructReceivers.ByLocation(method);
         var target = name + TypeParameters(typeParameters);
-        foreach(var values in LendingOverloads.Forms(method))
-        {
-            var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, values: values);
-            var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
-            writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
-            ConstraintEmitter.Emit(typeParameters, writer);
-            if(LendingOverloads.ForwardsToLocation(method, values))
-            {
-                var self = method.Modifiers.IsStatic ? "" : $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}, ";
-                writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({self}{MethodEmitter.ForwardingArguments(method)});");
-                writer.WriteBlankLine();
-                continue;
-            }
+        var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
+        writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
+        ConstraintEmitter.Emit(typeParameters, writer);
 
-            using(writer.Block())
+        using(writer.Block())
+        {
+            if(method.Body is not null)
             {
-                if(method.Body is not null)
-                {
-                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
-                        additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName], values: values);
-                }
+                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics,
+                    additionalParameterNames: method.Modifiers.IsStatic ? [] : [block.ReceiverParameterName]);
             }
         }
     }

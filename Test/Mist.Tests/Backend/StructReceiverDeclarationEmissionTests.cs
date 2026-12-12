@@ -156,9 +156,9 @@ public sealed class StructReceiverDeclarationEmissionTests
     }
 
     [Theory]
-    [InlineData("readonly owned struct", "value")]
+    [InlineData("readonly owned struct", "ref value")]
     [InlineData("owned struct", "ref value")]
-    public void AClosedCarrierCallUsesTheLendingConventionOfItsClosing(string shape, string argument)
+    public void AClosedCarrierCallUsesTheOpenDeclarationCallingConvention(string shape, string argument)
     {
         var holder = HandBuiltModel.Class("Holder");
         var ticket = LendingConventionTests.Type(shape);

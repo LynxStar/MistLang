@@ -193,18 +193,25 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Func<Method, ThisTier> level)
     {
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+        for(var i = 0; i < arguments.Count; i++)
         {
-            if(LentValues.ReadonlyTemporary(arguments[i], parameters[i], callee, context.Model.Clones))
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot >= parameters.Count)
             {
                 continue;
             }
 
-            if(PositionDecision.ByReferenceArgument(parameters[i].Modifier) is { } position)
+            var parameter = parameters[slot];
+            if(LentValues.ReadonlyTemporary(arguments[i], parameter, callee, context.Model.Clones))
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null, level);
+                continue;
             }
-            else if(LendingConvention.ByLocation(parameters[i], arguments[i].Type))
+
+            if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
+            {
+                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, level);
+            }
+            else if(LendingConvention.LendsStorage(parameter, arguments[i].Type))
             {
                 JudgeLocationLend(context, arguments[i], level);
             }

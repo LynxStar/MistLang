@@ -14,7 +14,7 @@ internal static class AsyncSlotBridgeEmitter
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
-            .SelectMany(mapping => MethodEmitter.Forwarders(mapping,
+            .Select(mapping => MethodEmitter.Forwarder(mapping,
                 $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}", diagnostics))
             .Select(form => form.Signature)
             .ToHashSet(StringComparer.Ordinal);
@@ -40,7 +40,7 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
     }

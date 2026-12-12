@@ -81,7 +81,7 @@ internal static partial class BodyEmitter
     /// </summary>
     public static void EmitMethodBody(
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false, IReadOnlySet<Parameter>? values = null)
+        MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false)
     {
         var previous = EnclosingType;
         EnclosingType = owner ?? method.DeclaringType ?? previous;
@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
-                .Concat(additionalParameterNames ?? []), method, values);
+                .Concat(additionalParameterNames ?? []), method);
             var holder = owner is ConcreteType concrete && (concrete.MethodsList.Contains(method)
                 || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);

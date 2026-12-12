@@ -46,16 +46,22 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var renaming = SlotSignatures.Closing(slot, source, substitution);
                 var same = SameConstraints(slot, source, renaming, filler.Substitution) && SameChannels(slot, source, renaming);
-                if(same && (!slot.ParametersList.Exists(LendingConvention.HasValueClosing)
+                if(same && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics,
-                    ref anyEmitted, onlyMismatches: same);
+                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
+    }
+
+    private static bool SamePassing(Method slot, Method answer)
+    {
+        return slot.ParametersList.Zip(answer.ParametersList).All(pair =>
+            ArgumentKeywords.For(pair.First, slot) == ArgumentKeywords.For(pair.Second, answer)
+            && AsyncLentLocations.TakesCell(slot, pair.First) == AsyncLentLocations.TakesCell(answer, pair.Second));
     }
 
     private static bool SameConstraints(Method slot, Method answer, TypeSubstitution renaming, TypeSubstitution inherited)

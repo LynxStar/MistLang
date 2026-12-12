@@ -20,8 +20,10 @@ internal static class RespelledGroups
 
     public static bool Applies(FunctionReferenceExpression reference)
     {
-        return AsyncLentLocations.NeedsLocationArgument(reference.Method)
-            || reference.Method.ParametersList.Any(parameter => LendingConvention.AllowsPrivateCopy(parameter) || ValuePack.PackParameterOf(parameter) is not null)
+        var declaration = AsyncPromotion.Declaration(reference.Method);
+        return AsyncLentLocations.NeedsLocationArgument(declaration)
+            || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
+                || ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
@@ -36,8 +38,9 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(AsyncStructReceiver.NeedsCell(reference.Method) || reference.Method.ParametersList.Any(parameter =>
-            AsyncLentLocations.TakesCell(reference.Method, parameter) && !LendingConvention.AllowsPrivateCopy(parameter)))
+        var declaration = AsyncPromotion.Declaration(reference.Method);
+        if(AsyncStructReceiver.NeedsCell(declaration) || declaration.ParametersList.Any(parameter =>
+            AsyncLentLocations.TakesCell(declaration, parameter) && !LendingConvention.AllowsPrivateCopy(parameter)))
         {
             AsyncLentLocations.Refuse(reference.Method, reference.Node, "the function value cannot supply the member's storage cell", diagnostics);
             return "default!";
@@ -106,15 +109,15 @@ internal static class RespelledGroups
 
     private static string Forward(FunctionReferenceExpression reference, string argument, int index)
     {
-        var method = reference.Method;
-        if(index >= method.ParametersList.Count || !LendingConvention.AllowsPrivateCopy(method.ParametersList[index]))
+        var method = AsyncPromotion.Declaration(reference.Method);
+        if(index >= method.ParametersList.Count || !LendingConvention.ByLocation(method.ParametersList[index]))
         {
             return argument;
         }
 
         return AsyncLentLocations.TakesCell(method, method.ParametersList[index])
             ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(((IFunctionType)reference.Type).ParameterTypes[index]))}({argument})"
-            : $"ref {argument}";
+            : ArgumentKeywords.For(method.ParametersList[index], method) + argument;
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)

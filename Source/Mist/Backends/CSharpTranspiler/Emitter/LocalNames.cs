@@ -93,14 +93,14 @@ internal static class LocalNames
         return locations?.Contains(local) == true;
     }
 
-    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null, IReadOnlySet<Parameter>? values = null)
+    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null)
     {
         if(active is not null)
         {
             return null;
         }
 
-        locations = AsyncLentLocations.In(body, method, values);
+        locations = AsyncLentLocations.In(body, method);
         (active, activeFunctions) = Build(body, parameterNames);
         return new Body();
     }

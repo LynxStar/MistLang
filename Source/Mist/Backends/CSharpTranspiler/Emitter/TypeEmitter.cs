@@ -497,11 +497,8 @@ internal static class TypeEmitter
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
             (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
         var name = interfaceName is null ? generatedName : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
-        foreach(var values in LendingOverloads.Forms(method))
-        {
-            using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
-            EmitSlot(method, writer, diagnostics, accessibility, values, name, owner, constraints: generatedName is not null);
-        }
+        using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
+        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: generatedName is not null);
     }
 
     /// <summary>
@@ -542,16 +539,13 @@ internal static class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        foreach(var values in LendingOverloads.Forms(method))
-        {
-            EmitSlot(method, writer, diagnostics, hides ? "new " : "", values);
-        }
+        EmitSlot(method, writer, diagnostics, hides ? "new " : "");
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        IReadOnlySet<Parameter>? values, string? name = null, MemberType? owner = null, bool constraints = true)
+        string? name = null, MemberType? owner = null, bool constraints = true)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, values: values);
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
         var lines = constraints ? MethodEmitter.ConstraintLines(method) : [];
         var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
         var end = method.Body is null && lines.Count == 0 ? ";" : "";
@@ -572,7 +566,7 @@ internal static class TypeEmitter
         {
             if(method.Modifiers.IsAsync)
             {
-                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner, values: values);
+                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
             else
             {

@@ -147,7 +147,7 @@ internal static class InheritedDefaultBridges
     private static void EmitMapping(ConcreteType type, MethodMapping mapping, string name, string target,
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay)
     {
-        var (slot, substitution) = LendingOverloads.Contract(mapping.Target, mapping.Declarer);
+        var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay);
     }
@@ -160,10 +160,8 @@ internal static class InheritedDefaultBridges
         var visibility = isRelay ? RelayVisibility(MethodEmitter.SignatureTypes(slot)) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
-        foreach(var (signature, arguments) in MethodEmitter.Forwarders(slot, source, name, diagnostics))
-        {
-            SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, aliased);
-        }
+        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);
+        SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, aliased);
     }
 
     private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)

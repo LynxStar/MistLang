@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -18,6 +17,11 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null)
     {
+        if(callee?.SourceDeclaration is not null)
+        {
+            parameters = AsyncPromotion.Declaration(callee).ParametersList;
+        }
+
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
@@ -42,12 +46,6 @@ internal static partial class BodyEmitter
             var argument = arguments[next++];
             if(parameter is not null)
             {
-                if(LendingOverloads.ByValue(callee, i, argument))
-                {
-                    AsyncLentLocations.EmitValue(argument, parameter, writer, diagnostics);
-                    continue;
-                }
-
                 writer.Append(ArgumentKeywords.For(parameter, callee));
             }
 
@@ -71,16 +69,18 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(parameter is not null && LendingConvention.HasValueClosing(parameter) && !LendingConvention.ByLocation(parameter, argument.Type))
-        {
-            EmitTemporaryLocation(argument, writer, diagnostics);
-            return;
-        }
-
-        if(parameter is not null && (LendingConvention.ByLocation(parameter)
+        if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
-            EmitLocation(argument, writer, diagnostics);
+            if(closedTarget is not null && !SameLocationType(argument.Type, closedTarget))
+            {
+                EmitTemporaryLocation(argument, writer, diagnostics, target: closedTarget);
+            }
+            else
+            {
+                EmitLocation(argument, writer, diagnostics);
+            }
+
             return;
         }
 

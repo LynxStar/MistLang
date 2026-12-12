@@ -40,13 +40,14 @@ internal sealed class AsyncLentLocations
 
     public static bool TakesCell(Method? method, Parameter parameter)
     {
-        return method is not null && AsyncPromotion.EmitsAsync(method) && LendingConvention.PassesLocation(parameter)
+        return method is not null && AsyncPromotion.EmitsAsync(method) && LendingConvention.PassesLocation(parameter, asynchronous: true)
             && (AsyncPromotion.Declaration(method).Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
     }
 
     public static bool NeedsLocationArgument(Method method)
     {
-        return AsyncStructReceiver.NeedsCell(method) || method.ParametersList.Any(parameter => TakesCell(method, parameter));
+        var declaration = AsyncPromotion.Declaration(method);
+        return AsyncStructReceiver.NeedsCell(declaration) || declaration.ParametersList.Any(parameter => TakesCell(declaration, parameter));
     }
 
     public static bool RefusesSlot(Method slot, Method answer, DiagnosticBag diagnostics)
@@ -68,7 +69,7 @@ internal sealed class AsyncLentLocations
     {
         for(var i = 0; asynchronous is not null && i < asynchronous.ParametersList.Count; i++)
         {
-            if(LendingConvention.RequiresOriginal(asynchronous.ParametersList[i]))
+            if(TakesCell(asynchronous, asynchronous.ParametersList[i]) && LendingConvention.RequiresOriginal(asynchronous.ParametersList[i]))
             {
                 yield return i;
             }
@@ -80,14 +81,10 @@ internal sealed class AsyncLentLocations
         return $"global::System.Runtime.CompilerServices.StrongBox<{type}>";
     }
 
-    public static AsyncLentLocations In(Block body, Method? method, IReadOnlySet<Parameter>? values = null)
+    public static AsyncLentLocations In(Block body, Method? method)
     {
         var locations = new AsyncLentLocations { scope = body };
         locations.RegisterParameters(method);
-        if(values is not null)
-        {
-            locations.incoming.ExceptWith(values);
-        }
 
         var selected = new Dictionary<LocalVariable, SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
@@ -155,7 +152,7 @@ internal sealed class AsyncLentLocations
     {
         if(AsyncBody(method) is { } declaration)
         {
-            incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
+            incoming.UnionWith(declaration.ParametersList.Where(parameter => TakesCell(declaration, parameter)));
         }
     }
 
@@ -177,7 +174,7 @@ internal sealed class AsyncLentLocations
         {
             var index = ValuePack.SlotOf(parameters, arguments.Count, i);
             if(index < parameters.Count && Lender(arguments[i]) is { Parameter: null } local
-                && TakesCell(method, parameters[index]) && (!LendingConvention.HasValueClosing(parameters[index]) || LendingConvention.ByLocation(parameters[index], local.Type)))
+                && TakesCell(method, parameters[index]))
             {
                 _ = lenders.Add(local);
             }
@@ -234,7 +231,7 @@ internal sealed class AsyncLentLocations
         writer.Append("default!");
     }
 
-    internal static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
         if(LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true) && !LentCopies.Fresh(argument, clones))

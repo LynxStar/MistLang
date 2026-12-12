@@ -92,7 +92,7 @@ public sealed class AsyncLentParameterEmissionTests
     }
 
     [Fact]
-    public void AnAsyncValueParameterCanForwardItsValueToAnotherAsyncBorrower()
+    public void AnAsyncBorrowForwardsItsPrivateCellToAnotherAsyncBorrower()
     {
         var f = new LifetimeFragments();
         var plain = HandBuiltModel.OwnedStruct("Plain");
@@ -115,8 +115,10 @@ public sealed class AsyncLentParameterEmissionTests
 
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
-        Assert.Contains(parameter, Assert.Single(LendingOverloads.Forms(forward))!);
-        Assert.Contains(other, Assert.Single(LendingOverloads.Forms(later))!);
+        var writer = new CSharpWriter();
+        MethodEmitter.Emit(forward, false, writer, new DiagnosticBag());
+        Assert.Contains("StrongBox<Plain> p)", writer.ToString());
+        Assert.Contains("Later(p)", writer.ToString());
     }
 
     [Theory]
@@ -160,22 +162,25 @@ public sealed class AsyncLentParameterEmissionTests
 
         foreach(var method in new[] { slot, answer })
         {
-            var forms = LendingOverloads.Forms(method).ToArray();
-            Assert.Contains(method.ParametersList[0], Assert.Single(forms.OfType<IReadOnlySet<Parameter>>()));
-            Assert.Equal(alsoLocal, forms.Contains(null));
+            Assert.Contains("StrongBox<Plain>", ParameterEmitter.Emit(method.ParametersList, new DiagnosticBag(), method: method));
         }
+
+        var calls = new CSharpWriter();
+        BodyEmitter.EmitMethodBody(caller, caller.Body!, calls, new DiagnosticBag());
+        Assert.Contains("StrongBox<Plain>(box.Field)", calls.ToString());
+        Assert.Equal(alsoLocal, calls.ToString().Contains("Later(owner)", StringComparison.Ordinal));
 
         if(mapped)
         {
             var writer = new CSharpWriter();
             var emitted = false;
             ConformanceEmitter.Emit(f.Sink, writer, new DiagnosticBag(), ref emitted);
-            Assert.Contains("Later(Plain p) => this.Work(p);", writer.ToString());
+            Assert.Contains("StrongBox<Plain> p) => this.Work(p);", writer.ToString());
         }
     }
 
     [Fact]
-    public void APlainBorrowWithoutAnAsyncLenderUsesAValueParameter()
+    public void APlainBorrowWithoutAnAsyncLenderUsesAPrivateCell()
     {
         var f = new LifetimeFragments();
         var type = HandBuiltModel.OwnedStruct("Plain");
@@ -191,7 +196,7 @@ public sealed class AsyncLentParameterEmissionTests
         BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal("new Plain()", writer.ToString());
+        Assert.Equal("new global::System.Runtime.CompilerServices.StrongBox<Plain>(new Plain())", writer.ToString());
     }
 
     [Fact]

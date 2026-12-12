@@ -18,28 +18,38 @@ internal enum LendForm
 
 /// <summary>
 /// A borrowed owned struct denotes the lender's storage (Requirement 7.1). A readonly struct can keep
-/// its value representation. An open parameter needs a uniform signature for every mutable closing.
+/// its value representation. A synchronous borrowed type parameter always takes a reference.
 /// </summary>
 internal static class LendingConvention
 {
     public static bool ByLocation(Parameter parameter)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && Located(parameter.Type);
+        return ByLocation(parameter, asynchronous: false);
     }
 
-    public static bool ByLocation(Parameter parameter, IMistType closing)
+    public static bool ByLocation(Parameter parameter, bool asynchronous)
     {
-        return ByLocation(parameter) && (!HasValueClosing(parameter) || Located(closing));
+        return BorrowsTypeParameter(parameter) ? !asynchronous : Borrows(parameter) && Located(parameter.Type);
     }
 
-    public static bool HasValueClosing(Parameter parameter)
+    private static bool Borrows(Parameter parameter)
     {
-        return Requirement.Unrefined(parameter.Type) is TypeParameter && AllowsPrivateCopy(parameter);
+        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed };
     }
 
-    public static bool PassesLocation(Parameter parameter)
+    public static bool BorrowsTypeParameter(Parameter parameter)
     {
-        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter);
+        return Borrows(parameter) && Requirement.Unrefined(parameter.Type) is TypeParameter;
+    }
+
+    public static bool LendsStorage(Parameter parameter, IMistType argument)
+    {
+        return BorrowsTypeParameter(parameter) ? Located(argument) : ByLocation(parameter);
+    }
+
+    public static bool PassesLocation(Parameter parameter, bool asynchronous = false)
+    {
+        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter, asynchronous);
     }
 
     public static bool Located(IMistType type)
@@ -75,14 +85,13 @@ internal static class LendingConvention
 
     public static bool LendsCopy(Parameter parameter, IMistType argument)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && !ByLocation(parameter)
+        return Borrows(parameter) && !ByLocation(parameter)
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
     public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones, bool privateCell = false)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
-            && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
+        return Borrows(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
             && (privateCell || !ByLocation(parameter)) && OwnedTypes.IsValue(Requirement.Unrefined(type))
             && OwnedTypes.IsOwnedType(type, clones) && OwnedStructCopies.Of(type, clones).Required
             && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));

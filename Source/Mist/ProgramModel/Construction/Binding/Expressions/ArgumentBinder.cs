@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -104,6 +105,16 @@ internal static class ArgumentBinder
                 Add(
                     written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
+
+                if(argument is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
+                {
+                    // Keep argument indices for overload resolution while the rejected type list covers these fragments.
+                    while(i + 1 < expressions.Length && expressions[i + 1].Span.Start < end)
+                    {
+                        i++;
+                        bound.Add(new ErrorExpression(expressions[i]));
+                    }
+                }
             }
         }
 

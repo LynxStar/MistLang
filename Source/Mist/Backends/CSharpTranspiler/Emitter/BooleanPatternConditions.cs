@@ -29,7 +29,9 @@ internal static class BooleanPatternConditions
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsCondition),
+            ConjunctionPattern conjunction =>
+                (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))
+                || conjunction.Operands.Any(ContainsCondition),
             DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsCondition),
             TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement),
             PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern))
@@ -38,6 +40,23 @@ internal static class BooleanPatternConditions
             ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested)),
             _ => false,
         };
+    }
+
+    public static bool ContainsUnselectedVoid(Pattern pattern)
+    {
+        return pattern switch
+        {
+            NegatedPattern negated => ContainsUnselectedVoid(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsUnselectedVoid),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsUnselectedVoid),
+            _ => IsUnselectedVoid(pattern),
+        };
+    }
+
+    public static bool IsUnselectedVoid(Pattern pattern)
+    {
+        return pattern is TypeTestPattern { Constituent: null, Binding: null, TestsAbsence: false } test
+            && OptionalUnion.IsVoid(test.NarrowedType);
     }
 
     private static bool PromotesSingle(ComparisonPattern comparison)

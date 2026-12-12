@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -87,6 +88,99 @@ public sealed class ExhaustivenessRefusalTests
     public void ACoveringOrUnreadableArmSetIsNotReported(string caseName)
     {
         Assert.Null(ExhaustivenessAnalyzer.Finding(Switch(caseName)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ABaseArmCoversDerivedEntriesWhileARefinementLeavesWiderCases(bool includesDisjoint, bool testsRefinement)
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        var child = HandBuiltModel.Class("Child", parent);
+        var proven = HandBuiltModel.Refined(parent, "ProvenParent");
+        var other = HandBuiltModel.Class("Other");
+        var union = new UnionType(includesDisjoint ? [parent, child, proven, other] : [parent, child, proven]);
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(parent);
+        var tested = testsRefinement ? (IMistType)proven : parent;
+        var arm = new SwitchArm(node, new TypeTestPattern(node, tested, null, tested, testsRefinement ? proven.Predicate : null), null, result);
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(union), [arm], result.Type);
+
+        var expected = new List<string>();
+        if(testsRefinement)
+        {
+            expected.AddRange(["Parent", "Child"]);
+        }
+
+        if(includesDisjoint)
+        {
+            expected.Add("Other");
+        }
+
+        Assert.Equal(expected, ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbstractArmCoversOnlyConstituentsThatConform(bool extendsTested)
+    {
+        var first = new AbstractType("IA", "Probe", null, null, null);
+        var second = new AbstractType("IB", "Probe", null, null, null);
+        if(extendsTested)
+        {
+            second.BaseAbstractTypes.Add(first);
+        }
+
+        var union = new UnionType([first, second]);
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(new HandBuiltModel().Type("Boolean"), true);
+        var arm = new SwitchArm(node, new TypeTestPattern(node, first, null, first), null, result);
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(union), [arm], result.Type);
+
+        Assert.Equal(extendsTested ? [] : ["IB"], ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnsizedArmCoversSizedArraysWhileASizedArmOnlyCoversItsLength(bool testsSized)
+    {
+        var model = new HandBuiltModel();
+        var array = model.Type("Array<,>");
+        var integer = model.Type("Int32");
+        var unsized = new ConstructedType(array, [integer, new UnknownValueType(integer)]);
+        var sized = new ConstructedType(array, [integer, new LiftedType(integer, 3)]);
+        var tested = testsSized ? sized : unsized;
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(integer, 0L);
+        var arm = new SwitchArm(node, new TypeTestPattern(node, tested, null, tested), null, result);
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(new UnionType([unsized, sized])), [arm], result.Type);
+
+        Assert.Equal(testsSized ? ["int[]"] : Array.Empty<string>(), ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnAbstractArmCanMatchAcrossEntriesWhoseRuntimeTypesMayConform()
+    {
+        var tested = new AbstractType("Tested", "Probe", null, null, null);
+        var otherAbstract = new AbstractType("Other", "Probe", null, null, null);
+        var open = HandBuiltModel.Class("Open");
+        var closed = HandBuiltModel.Class("Closed");
+        closed.Modifiers = new MemberModifiers { IsSealed = true };
+
+        Assert.True(PatternAnalyzer.HeldValueMightMatch(otherAbstract, tested));
+        Assert.True(PatternAnalyzer.HeldValueMightMatch(open, tested));
+        Assert.False(PatternAnalyzer.HeldValueMightMatch(closed, tested));
+
+        closed.BaseAbstractTypes.Add(tested);
+        Assert.True(PatternAnalyzer.HeldValueMightMatch(closed, tested));
     }
 
     [Theory]

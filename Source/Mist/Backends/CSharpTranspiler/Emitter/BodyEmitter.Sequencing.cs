@@ -13,17 +13,14 @@ internal static partial class BodyEmitter
     {
         if(returnStmt.Value is { } value && OptionalUnion.IsVoid(value.Type))
         {
-            using var evaluating = AtStatement(value, writer, diagnostics);
-
-            using(var hoisted = EmitHoisted(value, writer, diagnostics, discarded: true))
+            if(value is InvocationExpression)
             {
-                if(value is InvocationExpression && !hoisted.Consumes(value))
-                {
-                    writer.Write("");
-                    EmitExpression(value, writer, diagnostics);
-                    writer.Append(";");
-                    writer.AppendLine();
-                }
+                EmitSequenced(value, null, writer, diagnostics);
+            }
+            else
+            {
+                using var evaluating = AtStatement(value, writer, diagnostics);
+                using var hoisted = EmitHoisted(value, writer, diagnostics, discarded: true);
             }
 
             writer.WriteLine(BareReturn());
@@ -53,6 +50,12 @@ internal static partial class BodyEmitter
         IMistType? slot = null,
         bool lendsResult = false)
     {
+        if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        {
+            EmitConditionalBranch(conditional, writer, diagnostics);
+            return;
+        }
+
         using var evaluating = AtStatement(value, writer, diagnostics);
         using var hoisted = EmitHoisted(value, writer, diagnostics, discarded: lead is null, branchTaken);
 
@@ -61,6 +64,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var bound = lead is null ? BindAtStatement(value, writer, diagnostics) : null;
         writer.Write(lead ?? StatementLead(value));
         if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
             || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
@@ -83,7 +87,9 @@ internal static partial class BodyEmitter
 
     internal static bool NeedsStatements(Expression value, bool discarded)
     {
-        return !UnitHoisting.Plan(value, discarded).IsEmpty || (discarded && EvaluatesCaptures(value));
+        return !UnitHoisting.Plan(value, discarded).IsEmpty
+            || (discarded && (EvaluatesCaptures(value)
+                || (value is InvocationExpression call && (NeedsConditionalBranch(call) || BindsCallOperands(call)))));
     }
 
     internal static UnitHoisting.Hoisting EmitHoisted(
@@ -113,6 +119,12 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
+                if(step.ResumableLocation is { } root)
+                {
+                    hoisting.Bind(step, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics));
+                    continue;
+                }
+
                 var location = TemporaryName();
                 writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
@@ -137,13 +149,13 @@ internal static partial class BodyEmitter
             {
                 using var evaluating = AtStatement(step.Expression, writer, diagnostics);
 
-                if(step.Expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional
-                    && CompletesPromoted(conditional))
+                if(step.Expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
                 {
-                    ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+                    EmitConditionalBranch(conditional, writer, diagnostics);
                 }
                 else
                 {
+                    using var bound = BindAtStatement(step.Expression, writer, diagnostics);
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }
 

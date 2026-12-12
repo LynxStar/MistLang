@@ -3,9 +3,11 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -19,9 +21,48 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
+        public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
+        {
+            var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph);
+            NestedEntries? nestedEntries = null;
+            if(needsReplay)
+            {
+                entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
+                var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
+                var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
+
+                // A hoisted call can need the verdict of a signature written later in this graph.
+                written?.JudgeIn(graph, solution);
+                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written);
+                var replacements = new Lazy<ReplacementFacts>(() => new ReplacementFacts(graph, flow, solution));
+                solution.Replay((state, step) =>
+                {
+                    nestedEntries?.Record(state, step);
+                    Replayed(graph, flow, state, step, replacements);
+                });
+                nestedEntries?.RecordUncalled(solution);
+            }
+
+            foreach(var (node, nested) in graph.Nested)
+            {
+                var entryFacts = nestedEntries?.At(node);
+                if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
+                {
+                    JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing);
+                }
+            }
+        }
+
+        private void JudgeNested(object node, FlowGraph graph, FactState entry)
+        {
+            var function = (node as LocalFunctionStatement)?.Function;
+            new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
+                .Judge(graph, entry, function?.ParametersList);
+        }
+
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
-            Judge(graph, state, step, replacements);
+            Judge(state, step, replacements);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
             {
@@ -43,7 +84,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void NeedClosing(FactState state, IMistType source, IMistType target, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
+        private void NeedClosing(FactState state, IMistType source, IMistType target, SyntaxNode at, IReadOnlyList<Expression> about, SlotMeeting? meeting = null)
         {
             if(source is not ErrorType && SlotIdentity.Judge(state, source, target, through: null, factReading, budget, Met(meeting)) is { } unproven)
             {
@@ -78,10 +119,10 @@ internal sealed partial class RefinementAnalyzer
 
         private SlotMeeting Met(SlotMeeting? meeting)
         {
-            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated, Refused = refused };
+            return (meeting ?? SlotMeeting.Fit) with { Values = sites.Values, Evaluated = evaluated, Refused = refused, WrittenRefusals = written?.Refusals };
         }
 
-        private void ReportClosing(UnprovenSlot unproven, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about)
+        private void ReportClosing(UnprovenSlot unproven, SyntaxNode at, IReadOnlyList<Expression> about)
         {
             refused.UnionWith(about);
 

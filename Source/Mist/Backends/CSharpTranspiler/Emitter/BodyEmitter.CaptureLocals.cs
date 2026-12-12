@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -396,13 +395,12 @@ internal static partial class BodyEmitter
             top = conversion.Operand;
         }
 
-        if(top is null || sequenced?.Contains(top) == true)
+        if(top is null || sequenced?.Contains(top) == true || Leading(top) is not { IsEmpty: false } sequence)
         {
             return null;
         }
 
         var enclosing = boundParts;
-        var sequence = Leading(top);
 
         foreach(var step in sequence.Steps)
         {
@@ -413,31 +411,13 @@ internal static partial class BodyEmitter
             }
             else if(step.Part is { } part && Binds(part))
             {
-                BindStatementPart(part, writer, diagnostics);
+                var name = TemporaryName();
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(part.Type)} {name} = {Render(part, diagnostics)};");
+                boundParts = new Dictionary<Expression, string>(boundParts ?? [], ReferenceEqualityComparer.Instance) { [part] = name };
             }
         }
 
-        // A void dispatch needs the receiver's slot, but cannot be an arm of a switch expression.
-        if(top is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false, Receiver: { } receiver }, Method: { } method } invocation
-            && OptionalUnion.IsVoid(top.Type) && TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(receiver.Type))
-            && AbstractDispatch.ReadsReceiver(method, receiver))
-        {
-            foreach(var part in SlotBindings(invocation))
-            {
-                BindStatementPart(part, writer, diagnostics);
-            }
-        }
-
-        return sequence.IsEmpty && ReferenceEquals(enclosing, boundParts)
-            ? null
-            : new StatementEvaluation(new Sequenced(sequence), enclosing);
-    }
-
-    private static void BindStatementPart(Expression part, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var name = TemporaryName();
-        writer.WriteLine($"{TypeNameEmitter.EmitInferable(part.Type)} {name} = {Render(part, diagnostics)};");
-        boundParts = new Dictionary<Expression, string>(boundParts ?? [], ReferenceEqualityComparer.Instance) { [part] = name };
+        return new StatementEvaluation(new Sequenced(sequence), enclosing);
     }
 
     private sealed class StatementEvaluation(Sequenced owners, Dictionary<Expression, string>? parts) : IDisposable

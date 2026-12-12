@@ -163,7 +163,8 @@ public sealed class ValueRouteCaptureLocalEmissionTests
         var call = Call(len, [capture.Value], [creation], [rings]);
 
         Assert.Equal(
-            ["int __c1;", "int k = (((__c1 = n) switch { _ => new Probe.List<Probe.Ring>() }) switch { var __e1 => Len(__c1, __e1) });"],
+            ["int __c1;", "int k = (((Probe.List<Probe.Ring>)(((__c1 = n) switch { _ => new Probe.List<Probe.Ring>() })))"
+                + " switch { var __e1 => Len(__c1, __e1) });"],
             Statements(new LocalDeclarationStatement(new LocalVariable("k", slots.Int), call)));
     }
 

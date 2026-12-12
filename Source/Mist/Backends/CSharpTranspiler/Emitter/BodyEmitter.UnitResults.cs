@@ -73,6 +73,14 @@ internal static partial class BodyEmitter
                 return true;
 
             case FunctionReferenceExpression group when group.Type is IFunctionType function:
+                if((boundParts?.GetValueOrDefault(group) ?? UnitHoisting.Substitution(group)) is { } bound)
+                {
+                    var parameters = TypeNameEmitter.Expand(function.ParameterTypes);
+                    var arguments = string.Join(", ", parameters.Select((_, i) => $"__arg{i}"));
+                    writer.Append($"({arguments}) => {{ {bound}({arguments}); {UnitReturn} }}");
+                    return true;
+                }
+
                 var unitFunction = UnitResultSlots.Function(function);
                 if(EmitCapturedMethodGroup(group, writer, diagnostics, unitFunction))
                 {

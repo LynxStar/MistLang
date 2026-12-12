@@ -379,9 +379,8 @@ internal static partial class BodyEmitter
 
         switch(statement)
         {
-            case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional }
-                when CompletesPromoted(conditional):
-                ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+            case ExpressionStatement { Expression: InvocationExpression conditional } when NeedsConditionalBranch(conditional):
+                EmitConditionalBranch(conditional, writer, diagnostics);
                 break;
 
             case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } drop }
@@ -406,6 +405,7 @@ internal static partial class BodyEmitter
                         break;
                     }
 
+                    using var bound = BindAtStatement(exprStmt.Expression, writer, diagnostics);
                     writer.Write(StatementLead(exprStmt.Expression));
 
                     if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
@@ -1064,13 +1064,13 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!CompletesPromoted(expression))
+        if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        {
+            EmitConditionalValue(conditional, writer, diagnostics);
+        }
+        else if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
-        }
-        else if(expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional)
-        {
-            ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: false, writer, diagnostics, EmitDirect);
         }
         else if(blockingAwaits)
         {
@@ -1206,7 +1206,7 @@ internal static partial class BodyEmitter
                 when ExtensionCalls.Carrier(extension.Method) is { } carrier:
                 if(SlotBindings(extension) is { Count: > 0 } carried)
                 {
-                    EmitBoundCall(carried, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
+                    EmitBoundCall(extension, carried, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
                     break;
                 }
 
@@ -1235,7 +1235,7 @@ internal static partial class BodyEmitter
 
                 if(SlotBindings(invocation) is { Count: > 0 } bindings)
                 {
-                    EmitBoundCall(bindings, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
+                    EmitBoundCall(invocation, bindings, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
                     break;
                 }
 

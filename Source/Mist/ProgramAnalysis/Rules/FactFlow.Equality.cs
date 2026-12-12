@@ -38,19 +38,50 @@ internal sealed partial class FactFlow
             return ReferenceEquals(mine.Type, theirs.Type);
         }
 
-        foreach(var holder in left.Bindings.Order)
+        bool binding(object holder, object otherHolder)
         {
             var mine = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } theirs
-                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(holder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
+            if(right.Bindings.Get(otherHolder) is not { } theirs
+                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(otherHolder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
             {
                 return false;
             }
 
             var a = left.Details.GetValueOrDefault(mine) ?? Knowledge.Unknown;
             var b = right.Details.GetValueOrDefault(theirs) ?? Knowledge.Unknown;
-            if(!a.Values.Equals(b.Values) || !a.Bounds.SetEquals(b.Bounds) || !Equals(a.Length, b.Length) || !Equals(a.Slice, b.Slice)
-                || a.RefusedSlice != b.RefusedSlice || !Equals(a.Literal, b.Literal) || !Equals(a.IndexValue, b.IndexValue) || !Equals(a.Real, b.Real) || !a.Matches.SetEquals(b.Matches))
+            return a.Values.Equals(b.Values) && a.Bounds.SetEquals(b.Bounds) && Equals(a.Length, b.Length) && Equals(a.Slice, b.Slice)
+                && a.RefusedSlice == b.RefusedSlice && Equals(a.Literal, b.Literal) && Equals(a.IndexValue, b.IndexValue) && Equals(a.Real, b.Real) && a.Matches.SetEquals(b.Matches);
+        }
+
+        List<MemberHolder>? members = null;
+        foreach(var holder in left.Bindings.Order)
+        {
+            if(holder is MemberHolder member && FollowsReceiver(member))
+            {
+                (members ??= []).Add(member);
+            }
+            else if(!binding(holder, holder))
+            {
+                return false;
+            }
+        }
+
+        if(members is not null)
+        {
+            foreach(var (expression, result) in left.Results)
+            {
+                if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
+                    && !pair(mine, theirs))
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach(var member in members ?? [])
+        {
+            var receiver = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
+            if(!pair(member.Receiver, receiver) || !binding(member, member with { Receiver = receiver }))
             {
                 return false;
             }

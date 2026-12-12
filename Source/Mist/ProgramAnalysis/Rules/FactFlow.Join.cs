@@ -2,13 +2,21 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
     public FactState Join(FactState left, FactState right)
+    {
+        return Join(left, right, null);
+    }
+
+    private FactState Join(FactState left, FactState right, (Expression Receiver, Value Before, Value After)? call)
     {
         if(left.Bag.Unreachable || right.Bag.Unreachable)
         {
@@ -31,29 +39,36 @@ internal sealed partial class FactFlow
         };
         var mine = new List<Fact>();
         var theirs = new List<Fact>();
-        var pairs = new Dictionary<(Value, Value), Value>();
+        var pairs = new Dictionary<(Value Before, Value After), Value>();
+        var changed = new Queue<(Value Before, Value After, Value Joined)>();
         foreach(var holder in left.Bindings.Order)
         {
-            var before = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } after)
+            if(right.Bindings.Get(holder) is { } after)
             {
-                continue;
+                merge(holder, left.Bindings.Values[holder], after);
             }
+        }
 
-            if(!pairs.TryGetValue((before, after), out var value))
+        if(call is { } receiver)
+        {
+            var value = mergeValue(receiver.Before, receiver.After);
+            joined = joined with { Results = joined.Results.SetItem(receiver.Receiver, new Term(value)) };
+        }
+
+        if(changed.Count > 0)
+        {
+            var members = left.Bindings.Order.OfType<MemberHolder>().Where(FollowsReceiver)
+                .ToLookup(holder => holder.Receiver);
+            while(changed.TryDequeue(out var pair))
             {
-                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
-                pairs.Add((before, after), value);
-                if(!ReferenceEquals(before, after))
+                foreach(var holder in members[pair.Before])
                 {
-                    mine.Add(new Fact(new Term(value).Subtract(new Term(before)), Relation.Equal));
-                    theirs.Add(new Fact(new Term(value).Subtract(new Term(after)), Relation.Equal));
+                    if(right.Bindings.Get(holder with { Receiver = pair.After }) is { } value)
+                    {
+                        merge(holder with { Receiver = pair.Joined }, left.Bindings.Values[holder], value);
+                    }
                 }
             }
-
-            joined = joined with { Bindings = joined.Bindings.Set(holder, value) };
-            joined = joined.SetItem(holder, JoinKnowledge(left.Details.GetValueOrDefault(before) ?? Knowledge.Unknown,
-                right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
         }
 
         joined = joined with { Details = Carried(left, right, Carried(right, left, joined.Details)) };
@@ -61,6 +76,36 @@ internal sealed partial class FactFlow
             .Concat(joined.Results.Values.SelectMany(term => term.Variables))
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
         return joined with { Bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live) };
+
+        void merge(object holder, Value before, Value after)
+        {
+            joined = joined with { Bindings = joined.Bindings.Set(holder, mergeValue(before, after)) };
+            joined = joined.SetItem(holder, JoinKnowledge(left.Details.GetValueOrDefault(before) ?? Knowledge.Unknown,
+                right.Details.GetValueOrDefault(after) ?? Knowledge.Unknown));
+        }
+
+        Value mergeValue(Value before, Value after)
+        {
+            if(!pairs.TryGetValue((before, after), out var value))
+            {
+                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
+                pairs.Add((before, after), value);
+                if(!ReferenceEquals(before, after))
+                {
+                    changed.Enqueue((before, after, value));
+                    mine.Add(new Fact(new Term(value).Subtract(new Term(before)), Relation.Equal));
+                    theirs.Add(new Fact(new Term(value).Subtract(new Term(after)), Relation.Equal));
+                }
+            }
+
+            return value;
+        }
+    }
+
+    private static bool FollowsReceiver(MemberHolder holder)
+    {
+        return holder.Member is TypeParameter or AbstractSlot
+            || (holder.Member is Field field && TupleStorage.PositionalFields(holder.Receiver.Type).Contains(field));
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

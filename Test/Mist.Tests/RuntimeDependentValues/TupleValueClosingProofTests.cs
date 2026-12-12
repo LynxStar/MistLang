@@ -1,0 +1,126 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+[Trait("Tier", "2")]
+public sealed class TupleValueClosingProofTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly MemberType ring;
+    private readonly LocalVariable n;
+    private readonly LocalVariable m;
+
+    public TupleValueClosingProofTests()
+    {
+        n = new LocalVariable("n", slots.Refinements.Between(slots.Int, 11L, 29L, "Range"));
+        m = new LocalVariable("m", slots.Refinements.Between(slots.Int, 11L, 19L, "Small"));
+        ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+    }
+
+    public static TheoryData<bool> Depths { get; } = [false, true];
+
+    private IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer, params Statement[] statements)
+    {
+        return slots.Refinements.Built.Analyze(analyzer, HandBuiltModel.Block(statements));
+    }
+
+    private IMistType Tuple(IMistType element, bool nested)
+    {
+        var interner = slots.Refinements.Built.Interner;
+        var pair = interner.GetOrCreateTupleType([element, slots.Int]);
+
+        return nested ? interner.GetOrCreateTupleType([pair, slots.Int]) : pair;
+    }
+
+    private LocalDeclarationStatement Held(LocalVariable made, bool nested, out LocalVariable held)
+    {
+        var ofMade = slots.Capture(made, slots.Int);
+        var closing = slots.Closed(ring, ofMade.Value);
+        var creation = new NewExpression(HandBuiltModel.Node(), closing, [], null, [], []) { Captures = [ofMade] };
+        Expression literal = new TupleLiteralExpression(HandBuiltModel.Node(), [creation, slots.Refinements.Literal(1L)], [null, null], Tuple(closing, nested: false));
+
+        if(nested)
+        {
+            literal = new TupleLiteralExpression(HandBuiltModel.Node(), [literal, slots.Refinements.Literal(2L)], [null, null], Tuple(closing, nested: true));
+        }
+
+        held = new LocalVariable("t", Tuple(closing, nested));
+
+        return HandBuiltSlots.Declare(held, literal);
+    }
+
+    private LocalDeclarationStatement Entering(LocalVariable held, LocalVariable written, bool nested, bool inUnion = true)
+    {
+        var ofWritten = slots.Capture(written, slots.Int);
+        var tuple = Tuple(slots.Closed(ring, ofWritten.Value), nested);
+        var target = inUnion ? slots.Refinements.Built.Interner.GetOrCreateUnionType([tuple, slots.Refinements.String]) : tuple;
+
+        return HandBuiltSlots.Declare(new LocalVariable("b", target), HandBuiltRefinements.Read(held), ofWritten);
+    }
+
+    [Theory]
+    [MemberData(nameof(Depths))]
+    public void ATupleValueEntersAUnionsTupleWhoseSlotsAdmitWhatItsOwnDo(bool nested)
+    {
+        var made = Held(m, nested, out var held);
+        var alike = new LocalVariable("k", m.Type);
+
+        Assert.Empty(Analyze(new RefinementAnalyzer(), made, Entering(held, m, nested)));
+        Assert.Empty(Analyze(new AssignabilityAnalyzer(), made, Entering(held, m, nested)));
+        Assert.Empty(Analyze(new RefinementAnalyzer(), made, Entering(held, alike, nested)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Depths))]
+    public void ATupleValueDoesNotEnterAUnionsTupleOfAWiderClosing(bool nested)
+    {
+        var made = Held(m, nested, out var held);
+        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, Entering(held, n, nested)));
+
+        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Contains("'Ring<m>' is not proven to be 'Ring<n>': 'm' and 'n' are not proven identical", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Analyze(new AssignabilityAnalyzer(), made, Entering(held, n, nested)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Depths))]
+    public void ATupleValueWhoseSlotIsNotProvenToFitTheUnionsTupleIsRefusedAsTheLiteralIs(bool nested)
+    {
+        var wide = Held(n, nested, out var ofRange);
+        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), wide, Entering(ofRange, m, nested)));
+
+        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Contains("'Ring<n>' is not proven to be 'Ring<m>': 'n' is not proven to lie in 'int >= 11 and <= 19'", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(Analyze(new AssignabilityAnalyzer(), wide, Entering(ofRange, m, nested)));
+    }
+
+    [Theory]
+    [MemberData(nameof(Depths))]
+    public void ATupleValueMadeBeforeItsVariableIsReassignedIsRefused(bool nested)
+    {
+        var made = Held(n, nested, out var held);
+        var reassigned = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(n), slots.Refinements.Literal(15L)));
+        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, reassigned, Entering(held, n, nested)));
+
+        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Contains("'Ring<n>' is not proven to be 'Ring<15>': 'n' is not proven to lie in 'int == 15'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATupleValueMeetingATupleOutsideAUnionIsLeftToTheTupleConversion()
+    {
+        var made = Held(m, nested: false, out var held);
+        var refused = Assert.Single(Analyze(new AssignabilityAnalyzer(), made, Entering(held, m, nested: false, inUnion: false)));
+
+        Assert.Equal("MIST0157", refused.Number.Value);
+        Assert.Empty(Analyze(new RefinementAnalyzer(), made, Entering(held, m, nested: false, inUnion: false)));
+    }
+}

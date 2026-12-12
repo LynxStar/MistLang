@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -24,25 +25,21 @@ internal static class BaseMembers
     {
         return node switch
         {
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: not TypeReferenceExpression } callee, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method }
-                when SlotBases.Asked(Present(callee)) is { } closing
-                => new Reach(Canonical(method), closing, callee.Member is MethodGroupResult { Paths: { } paths } && paths.TryGetValue(method, out var path) ? path : null),
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: not TypeReferenceExpression } callee, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method } call
+                => Reached(method, Present(callee), call.ReceiverPath),
 
-            FunctionReferenceExpression { Receiver: { } receiver and not TypeReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method }
-                when SlotBases.Asked(receiver.Type) is { } closing
-                => new Reach(Canonical(method), closing, null),
+            FunctionReferenceExpression { Receiver: { } receiver and not TypeReferenceExpression, Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method } reference
+                => Reached(method, receiver.Type, reference.ReceiverPath),
 
             MemberAccessExpression { Receiver: not TypeReferenceExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } found } access
-                when SlotBases.Asked(Present(access)) is { } closing
-                => new Reach(Canonical(found.Field), closing, found.BaseConstructions),
+                => Reached(found.Field, Present(access), found.BaseConstructions),
 
             MemberAccessExpression { Receiver: not TypeReferenceExpression, Member: PropertyResult { Property.Modifiers.IsStatic: false } found } access
-                when InstanceSlotReads.Through(access) is null && SlotBases.Asked(Present(access)) is { } closing
-                => new Reach(Canonical(found.Property), closing, found.BaseConstructions),
+                when InstanceSlotReads.Through(access) is null
+                => Reached(found.Property, Present(access), found.BaseConstructions),
 
             IndexExpression { Indexer: { Modifiers.IsStatic: false } indexer, Slice: null, FromEnd: null } index
-                when SlotBases.Asked(index.Receiver.Type) is { } closing
-                => new Reach(indexer, closing, null),
+                => Reached(indexer, index.Receiver.Type, index.ReceiverPath),
 
             _ => null,
         };
@@ -99,12 +96,23 @@ internal static class BaseMembers
                 : null;
     }
 
+    private static Reach? Reached(object member, IMistType? receiver, IReadOnlyList<ConstructedType> path)
+    {
+        if(receiver is not null && ConversionRelation.Unrefined(receiver) is TypeParameter && path.Count > 0)
+        {
+            return SlotBases.Asked(path[0]) is { } constraint ? new Reach(Canonical(member), constraint, [.. path.Skip(1)], ThroughConstraint: true) : null;
+        }
+
+        return SlotBases.Asked(receiver) is { } closing ? new Reach(Canonical(member), closing, path) : null;
+    }
+
     /// <summary>The type the member is reached on, or null where the base forwards it.</summary>
     public static IMistType? Owner(Reach reach)
     {
         var definition = (MemberType)reach.Closing.Definition;
 
-        if(reach.InPattern || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
+        if(reach.InPattern || (reach.ThroughConstraint && definition is AbstractType)
+            || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
         {
             return null;
         }
@@ -125,6 +133,19 @@ internal static class BaseMembers
         }
 
         return HoldsUnknown(closing) ? null : closing;
+    }
+
+    public static bool UsesConstraint(IMistType? receiver, Reach reach)
+    {
+        return reach.ThroughConstraint && reach.Closing.Definition is AbstractType
+            && receiver is not null && TypeNameEmitter.Closed(receiver) is TypeParameter;
+    }
+
+    public static string? MarkerArgument(Reach reach)
+    {
+        return Owner(reach) is null && SlotBases.ConstraintMarker((MemberType)reach.Closing.Definition, reach.Member) is { } marker
+            ? $"default({SlotBases.Spelled(reach.Closing)}.{marker})"
+            : null;
     }
 
     /// <summary>The owner as a carrier type of the declaration sees it, where its members are answered.</summary>
@@ -209,4 +230,5 @@ internal static class BaseMembers
     }
 }
 
-internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool InPattern = false);
+internal sealed record Reach(
+    object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool InPattern = false, bool ThroughConstraint = false);

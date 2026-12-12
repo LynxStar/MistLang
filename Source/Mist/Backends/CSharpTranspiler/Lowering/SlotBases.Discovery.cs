@@ -16,7 +16,7 @@ internal sealed partial class SlotBases
         var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
-        var reaches = new List<(Reach Reach, IMistType? Type)>();
+        var reaches = new List<(Reach Reach, IMistType? Type, bool MethodGroup)>();
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
         var writtenProperties = new HashSet<(MemberType Definition, Property Property)>();
@@ -26,9 +26,10 @@ internal sealed partial class SlotBases
         {
             foreach(var node in WithRefinements(root.Root))
             {
-                if(BaseMembers.Of(node) is { } reach)
+                if(BaseMembers.Of(node) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
                 {
-                    reaches.Add((reach, (node as Expression)?.Type));
+                    _ = asked.Add(reached);
+                    reaches.Add((reach, (node as Expression)?.Type, node is FunctionReferenceExpression));
                 }
 
                 foreach(var target in node switch
@@ -108,7 +109,7 @@ internal sealed partial class SlotBases
             {
                 if(BaseMembers.PatternRead(subject, subpattern) is { } reach)
                 {
-                    reaches.Add((reach, subpattern.MemberType));
+                    reaches.Add((reach, subpattern.MemberType, false));
                 }
             }
         }
@@ -120,15 +121,31 @@ internal sealed partial class SlotBases
 
         var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
 
-        foreach(var (reach, _) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
+        foreach(var (reach, _, methodGroup) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
         {
             var definition = (MemberType)reach.Closing.Definition;
             var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
 
-            if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
+            var existing = forwards.FirstOrDefault(each => ReferenceEquals(each.Member, reach.Member));
+            if(existing is null)
             {
                 var writesProperty = reach.Member is Property property && writtenProperties.Contains((definition, property));
-                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path, writesProperty)];
+                forwarded[definition] = [.. forwards,
+                    new Forwarded(reach.Member, reach.Path, writesProperty, reach.ThroughConstraint, methodGroup, reach.InPattern)];
+            }
+            else
+            {
+                var combined = existing with
+                {
+                    ThroughConstraint = existing.ThroughConstraint || reach.ThroughConstraint,
+                    MethodGroup = existing.MethodGroup || methodGroup,
+                    ReadInPattern = existing.ReadInPattern || reach.InPattern,
+                };
+
+                if(combined != existing)
+                {
+                    forwarded[definition] = [.. forwards.Select(each => ReferenceEquals(each, existing) ? combined : each)];
+                }
             }
         }
 
@@ -179,7 +196,7 @@ internal sealed partial class SlotBases
         }
     }
 
-    private static bool FollowMemberTypes(List<(Reach Reach, IMistType? Type)> reaches, HashSet<MemberType> asked)
+    private static bool FollowMemberTypes(List<(Reach Reach, IMistType? Type, bool MethodGroup)> reaches, HashSet<MemberType> asked)
     {
         var before = asked.Count;
 

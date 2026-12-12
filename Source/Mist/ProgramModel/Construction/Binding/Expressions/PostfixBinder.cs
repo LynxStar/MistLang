@@ -251,6 +251,11 @@ internal static partial class PostfixBinder
                 ProjectedWithholding.Frames(group, ctx.Scope, interner));
         }
 
+        var receiverPath = group.Paths?.GetValueOrDefault(selected) ?? [];
+        var statedCaptures = group.StatedCapturesFor(selected);
+        var inferredCaptures = slots.CapturesOf(selected);
+        selected = selected.ConstraintDeclaration ?? selected;
+
         bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
 
         var declaredReturn = ClrInboundLifting.Close(
@@ -303,10 +308,11 @@ internal static partial class PostfixBinder
 
         var invocation = new InvocationExpression(node, callee, placed, returnType, selected, parameterTypes)
         {
+            ReceiverPath = receiverPath,
             CatchAdapter = catchAdapter,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
-            Captures = [.. captures ?? [], .. group.StatedCapturesFor(selected), .. slots.CapturesOf(selected), .. lengths, .. ReceiverSlots.Used(group.ReceiverCaptures, [returnType, .. parameterTypes])],
+            Captures = [.. captures ?? [], .. statedCaptures, .. inferredCaptures, .. lengths, .. ReceiverSlots.Used(group.ReceiverCaptures, [returnType, .. parameterTypes])],
             WrittenRef = ArgumentBinder.RefFlags(arguments),
             InAsyncContext = ctx.IsAsyncContext,
         };

@@ -192,6 +192,17 @@ internal sealed partial class SlotBases : IDisposable
         };
     }
 
+    public static string? ConstraintMarker(MemberType type, object member)
+    {
+        if(type is not AbstractType)
+        {
+            return null;
+        }
+
+        var index = Forwards(type).ToList().FindIndex(each => each.ThroughConstraint && ReferenceEquals(each.Member, member));
+        return index >= 0 ? $"ǀSlot_{index}" : null;
+    }
+
     public static bool IsCopied(ConstructedType based)
     {
         return based.Definition is StructType;
@@ -527,6 +538,8 @@ internal sealed record Discovered(
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded,
     IReadOnlyDictionary<Pattern, IMistType> Matched);
 
-internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path, bool WritesProperty = false);
+internal sealed record Forwarded(
+    object Member, IReadOnlyList<ConstructedType>? Path, bool WritesProperty = false,
+    bool ThroughConstraint = false, bool MethodGroup = false, bool ReadInPattern = false);
 
 internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

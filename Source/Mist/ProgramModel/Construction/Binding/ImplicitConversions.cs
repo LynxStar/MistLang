@@ -90,7 +90,10 @@ internal static class ImplicitConversions
 
         if(method is null || ValuePack.FlattenedSlot(method.ParametersList) is not { } flattened)
         {
-            return [.. arguments.Select((argument, i) => i < parameterTypes.Count ? At(argument, parameterTypes[i], interner, site) : argument)];
+            return [.. arguments.Select((argument, i) =>
+                i < parameterTypes.Count
+                    ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site)
+                    : argument)];
         }
 
         if(flattened >= parameterTypes.Count || ParamsCollection.ElementOf(parameterTypes[flattened]) is not { } element)
@@ -105,7 +108,17 @@ internal static class ImplicitConversions
         {
             var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
 
-            return slot >= parameterTypes.Count ? argument : At(argument, slot == flattened && expanded ? element : parameterTypes[slot], interner, site);
+            return slot >= parameterTypes.Count ? argument
+                : AtParameter(argument, parameters[slot], slot == flattened && expanded ? element : parameterTypes[slot],
+                    interner, site);
         })];
+    }
+
+    private static Expression AtParameter(
+        Expression argument, Parameter? parameter, IMistType target, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site)
+    {
+        return parameter?.Modifier.RequiresStorageIdentity == true
+            ? argument : At(argument, target, interner, site);
     }
 }

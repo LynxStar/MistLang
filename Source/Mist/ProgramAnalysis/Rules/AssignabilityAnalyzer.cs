@@ -102,11 +102,13 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     private static void Check(AnalysisContext context, ValueTarget target)
     {
         var interner = context.Model.TypeInterner;
-        var descriptor = target.Value is { } value
+        var descriptor = target.RequiresIdentity ? Assignability.JudgeByReference(target.From, target.To)
+            : target.Value is { } value
             ? Assignability.Judge(value, target.To, interner) ?? Assignability.Boxing(value.Type, target.To, interner)
             : Assignability.Judge(target.From, target.To, interner) ?? Assignability.Boxing(target.From, target.To, interner);
 
-        if(descriptor is not null && target.At is { } at && !UnheldCopies.Report(context, target.From, target.To, at, target.About))
+        if(descriptor is not null && target.At is { } at
+            && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
             context.Report(descriptor, at, target.About, DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To));
         }

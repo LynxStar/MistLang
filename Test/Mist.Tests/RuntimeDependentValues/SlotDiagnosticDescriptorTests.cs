@@ -15,7 +15,7 @@ public sealed class SlotDiagnosticDescriptorTests
             null!, BackendDiagnostics.TypeValueOfValueRoutedClosing,
             null!, null!,
             null!, null!,
-            null!, BackendDiagnostics.InferredSlotNestedInArgument,
+            null!, null!,
             BackendDiagnostics.ValueRoutedSlotOutOfReach, BackendDiagnostics.ValueRoutedParameterAsType,
             null!, BackendDiagnostics.SlotSensitiveClosingArgument,
             null!,
@@ -26,7 +26,7 @@ public sealed class SlotDiagnosticDescriptorTests
             .Where(number => string.CompareOrdinal(number, minted[0].Number.Value) < 0)
             .Max(number => int.Parse(number[4..], System.Globalization.CultureInfo.InvariantCulture));
 
-        Assert.Equal(["MIST0488", "MIST0489", "MIST0491", "MIST0493", "MIST0494", "MIST0495", "MIST0496", "MIST0497", "MIST0501", "MIST0503", "MIST0628"], retired);
+        Assert.Equal(["MIST0488", "MIST0489", "MIST0491", "MIST0493", "MIST0494", "MIST0495", "MIST0496", "MIST0497", "MIST0498", "MIST0501", "MIST0503", "MIST0628"], retired);
         Assert.Equal(
             Enumerable.Range(1, minted.Length).Select(offset => $"MIST{issued + offset:D4}"),
             minted.Select((descriptor, i) => descriptor?.Number.Value ?? retired.Single(number => number == $"MIST{issued + i + 1:D4}")));

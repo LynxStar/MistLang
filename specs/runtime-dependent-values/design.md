@@ -1280,9 +1280,9 @@ the backend synthesizes one, so a struct holding the closing in a field, an
 auto-property or a nested struct starts from its default with the inner stamp
 inside, and otherwise the struct built from its parts through `__FromParts`
 with the hidden slot values filled in; `MistArray.Stamp` copies it into every
-element of the array or the span. MIST0498 stays for what the frontend does
-not infer: a slot stated as `unknown`, a method group converted against a
-type with a slot nested under `unknown`, and an extension block's receiver.
+element of the array or the span. MIST0498 is retired. Binding reports
+MIST0490 when a nested slot supplies no value to a call, a method group
+conversion or an extension receiver.
 Item 3 landed with MIST-2329 (*Identity by value: overloads that differ only
 in a slot*).
 
@@ -2204,16 +2204,12 @@ cannot be answered:
   value-routed struct, MIST0496, or a struct that holds one by value,
   MIST0503. The elements start from the CLR zero, the hidden field with them.
   Both retired by item 4 of *Identity by value*.
-- A method's slot inferred from a closing nested in another type's argument,
-  MIST0498. No member reads the value back. Item 2 of *Identity by value*
-  carries a capture in a local; the number stays for a slot nested under
-  `unknown`, which has no value anywhere, and stage 8 withdraws the capture
-  case, since a nested capture stands for a refinement.
-- A read of a value-routed parameter where no value reaches, MIST0499: an
-  attribute argument, and a copy that union specialization makes with a
-  closing of the parameter's owner in a type argument. A conversion into the
-  type and a nested type were retired from it by item 7 of *Identity by
-  value*.
+- MIST0499 covers a read introduced by substitution in a union-specialized
+  copy when the value from the site supplying the type argument cannot reach
+  the copy. A slot read written in the member's own body uses the receiver's
+  field or its hidden argument. An attribute argument that reads a
+  value-routed slot also receives MIST0499 and remains for the owner to rule
+  on.
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
 
 Merging main's ownership v3 (MIST-2239) added MIST0628, a conversion of a
@@ -2269,12 +2265,8 @@ Everything else a body does with its parameter is unaffected: holding it,
 passing it, returning it, and calling members through it. `List<Ring<n>>` runs
 today and still does.
 
-Three things this leaves:
+Two things this leaves:
 
-- A copy that union specialization makes is refused more widely than it needs
-  to be (MIST0499 on a read the member's own body wrote, MIST-1366). With the
-  first exemption above the copy's test of `T | string` needs no comparison,
-  and the read can be told from one that came through the argument.
 - A CLR generic's body is not visible. Whether a CLR method that tests its type
   parameter, as `OfType` does, can be reached with such a closing is measured
   by the stage that builds this, and reported, not assumed.

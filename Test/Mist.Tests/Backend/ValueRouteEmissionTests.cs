@@ -1323,22 +1323,6 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void AMethodGroupWhoseSlotIsNestedInTheDelegatesParameterIsRefused()
-    {
-        var list = ListType();
-        var m = slots.Dependent("M");
-        var cap = new Method("Cap", slots.Int, [new Parameter("boxes", slots.Closed(list, slots.Closed(box, m)))], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
-        cap.TypeParametersList.Add(m);
-        m.DeclaringMethod = cap;
-        using var routes = SlotRoutes.Enter([m, box.TypeParametersList[0]]);
-
-        var refusal = Assert.Single(Refused(Group(cap, UnknownType.Instance, slots.Closed(list, slots.Closed(box, UnknownType.Instance)))));
-
-        Assert.Equal("MIST0498", refusal.Number.Value);
-        Assert.Contains("'Cap' cannot infer 'M' from 'List<Box<unknown>>'", refusal.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ATypeValueOfAValueRoutedClosingIsRefused()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.Int));

@@ -83,6 +83,14 @@ rule TypeArgument
     | type:TypeReference              as TypeReferenceTypeArgument
     ;
 
+rule RecoveringTypeArgumentList = LESS_THAN RecoveringTypeArgument (COMMA RecoveringTypeArgument)* RIGHT_BRACE;
+rule RecoveringTypeArgument
+    = TypeArgument &TypeArgumentEnd          as ValidTypeArgument
+    | Expression &TypeArgumentEnd            as ExpressionTypeArgument
+    ;
+
+rule TypeArgumentEnd = COMMA | RIGHT_BRACE;
+
 rule BracketedPackList = TypeReference (COMMA TypeReference)*;
 
 // ─── Parser Rules — Constraint Clauses ───────────────────────────────────────

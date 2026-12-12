@@ -13,9 +13,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How a member reached through a closing that holds <c>unknown</c> is reached statically through the nominal base
 /// <see cref="SlotBases"/> gives its declaration (runtime-dependent-values design, <em>Two routes</em>). A member
-/// the declaration inherits from a type whose closing the receiver fixes is reached on that type, as on any value
-/// of it; any other member is answered through the base by a forwarder each carrier type implements, its types
-/// read with the declaration's dependent parameters unknown. A field is forwarded as the reference to it, so it
+/// a class or an abstract inherits from a type whose closing the receiver fixes is reached on that type, as on any
+/// value of it; any other member is answered through the base by a forwarder each carrier type implements, its types
+/// read with the declaration's dependent parameters unknown. A struct holds every member it inherits itself and its
+/// box is no ancestor struct, so all of a struct's members are forwarded. A field is forwarded as the reference to it, so it
 /// is read, written and lent by location as a field is, unless its type names a dependent parameter, which no
 /// reference the base declares can spell; that field is forwarded as a value.
 /// </summary>
@@ -111,7 +112,7 @@ internal static class BaseMembers
     {
         var definition = (MemberType)reach.Closing.Definition;
 
-        if(reach.InPattern || (reach.ThroughConstraint && definition is AbstractType)
+        if(reach.InPattern || definition is StructType || (reach.ThroughConstraint && definition is AbstractType)
             || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
         {
             return null;

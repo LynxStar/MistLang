@@ -240,7 +240,7 @@ internal static class TypeArgumentInference
         return DelegateShape.Of(AliasTransparency.Expand(declared, interner));
     }
 
-    private static bool Mentions(IMistType type, TypeParameter parameter)
+    internal static bool Mentions(IMistType type, TypeParameter parameter)
     {
         return type switch
         {

@@ -16,10 +16,14 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class ExchangeBinder
 {
-    public static ReplaceExpression BindReplace(
+    public static Expression BindReplace(
         StormSyntaxNode node, VoidCoalescingNode slotNode, ExpressionNode valueNode, BindingContext ctx, BuilderContext context)
     {
-        var slot = Operand(slotNode, ctx, context);
+        var slot = Operand(slotNode, ctx, context, out var rejectedTypeArguments);
+        if(rejectedTypeArguments)
+        {
+            return slot;
+        }
 
         Expression value;
         using(ctx.PushTargetType(slot.Type))
@@ -104,10 +108,15 @@ internal static class ExchangeBinder
 
     private static Expression Operand(VoidCoalescingNode node, BindingContext ctx, BuilderContext context)
     {
+        return Operand(node, ctx, context, out _);
+    }
+
+    private static Expression Operand(VoidCoalescingNode node, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+    {
         Expression operand;
         using(ctx.PushWriteTarget(AssignmentTargets.AccessNodeOf(node), StorageAccess.ReadWrite))
         {
-            operand = OperatorBinder.BindVoidCoalescing(node, ctx, context);
+            operand = OperatorBinder.BindVoidCoalescing(node, ctx, context, out rejectedTypeArguments);
         }
 
         return operand is LocalReferenceExpression { IsNarrowed: true } reference ? new LocalReferenceExpression(reference.Node, reference.Local) : operand;

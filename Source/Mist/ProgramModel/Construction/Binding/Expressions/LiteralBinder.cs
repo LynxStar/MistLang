@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -134,6 +135,7 @@ internal static class LiteralBinder
         var targetElements = (ctx.TargetType as ITupleType)?.ElementTypes;
         var elements = new List<Expression>();
         var elementNames = new List<string?>();
+        var recoveredThrough = 0;
 
         var elementNodes = GrammarRepetition.TwoLeadsAndRepeated(
             node.First, node.Rest, node.TupleLiteralElements);
@@ -159,8 +161,7 @@ internal static class LiteralBinder
 
             using(ctx.PushTargetType(targets?[i]))
             {
-                elements.Add(ImplicitConversions.At(
-                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner, (ctx.Scope, context)));
+                elements.Add(BindLiteralElement(value, targets?[i], ctx, context, ref recoveredThrough));
             }
         }
 
@@ -183,6 +184,7 @@ internal static class LiteralBinder
     {
         var targetElementType = ArrayElementType(ctx.TargetType);
         var elements = new List<Expression>();
+        var recoveredThrough = 0;
 
         // Elements are bound against the target ELEMENT type, not the array target
         // itself: element `1` is an int, not an int[]. When there is no array target the
@@ -192,13 +194,9 @@ internal static class LiteralBinder
         {
             using(ctx.PushTargetType(targetElementType))
             {
-                var interner = context.ProgramModel.TypeInterner;
-
-                elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(list.First, ctx, context), targetElementType, interner, (ctx.Scope, context)));
-
-                foreach(var expression in list.Expressions)
+                foreach(var expression in list.Expressions.Prepend(list.First))
                 {
-                    elements.Add(ImplicitConversions.At(ExpressionBinder.BindExpression(expression, ctx, context), targetElementType, interner, (ctx.Scope, context)));
+                    elements.Add(BindLiteralElement(expression, targetElementType, ctx, context, ref recoveredThrough));
                 }
             }
         }
@@ -229,6 +227,23 @@ internal static class LiteralBinder
 
         var arrayType = context.Resolver.ConstructArray(elementType, elements.Count);
         return new ArrayLiteralExpression(node, elementType, elements, arrayType) { IsTargetTyped = targetElementType is not null };
+    }
+
+    private static Expression BindLiteralElement(ExpressionNode node, IMistType? target, BindingContext ctx, BuilderContext context,
+        ref int recoveredThrough)
+    {
+        if(node.Span.Start < recoveredThrough)
+        {
+            return new ErrorExpression(node);
+        }
+
+        var bound = ExpressionBinder.BindExpression(node, ctx, context);
+        if(bound is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
+        {
+            recoveredThrough = end;
+        }
+
+        return ImplicitConversions.At(bound, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
     }
 
     private static IMistType? ArrayElementType(IMistType? type)

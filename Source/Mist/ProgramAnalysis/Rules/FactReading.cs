@@ -14,6 +14,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class FactReading(LiftedReturns lifted)
 {
+    private readonly HashSet<Value> learningSlotFacts = [];
+
     public Term Read(ref FactState state, Expression expression)
     {
         var term = ReadTerm(ref state, expression);
@@ -31,6 +33,11 @@ internal sealed class FactReading(LiftedReturns lifted)
         if(state.Results.TryGetValue(expression, out var result) && expression is not LocalReferenceExpression and not FieldReferenceExpression and not MemberAccessExpression)
         {
             return result;
+        }
+
+        if(expression is SwitchExpression && state.Bindings.Get(expression) is { } selected)
+        {
+            return new Term(selected);
         }
 
         if(expression is CloneExpression clone)
@@ -171,6 +178,21 @@ internal sealed class FactReading(LiftedReturns lifted)
         };
         if(stable && state.Bindings.Get(holder) is { } existing)
         {
+            if(state.Details.GetValueOrDefault(existing)?.NeedsSlotFactsOnRead == true
+                && expression is MemberAccessExpression slot && SlotReads.Contract(slot) is { } slotContract
+                && learningSlotFacts.Add(existing))
+            {
+                try
+                {
+                    LearnTypeFacts(ref state, existing, slotContract, declared: true);
+                    LearnReadFacts(ref state, existing, slot, slotContract);
+                }
+                finally
+                {
+                    _ = learningSlotFacts.Remove(existing);
+                }
+            }
+
             return new Term(existing);
         }
 
@@ -200,6 +222,17 @@ internal sealed class FactReading(LiftedReturns lifted)
             state = state with { Bindings = state.Bindings.Set(holder, value) };
         }
 
+        LearnReadFacts(ref state, value, expression, contract);
+        if(stable && holder is TypeParameter { IsDependent: true } dependent)
+        {
+            Relate(ref state, dependent);
+        }
+
+        return new Term(value);
+    }
+
+    private void LearnReadFacts(ref FactState state, Value value, Expression expression, IMistType contract)
+    {
         if(expression is MemberAccessExpression access2 && SlotReads.IsLength(access2))
         {
             state = state with { Bag = AddValues(state.Bag, value, FactFlow.Length(state, access2.Receiver, lifted) ?? Admitted.AtLeast(0)) };
@@ -217,12 +250,6 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         AddSymbols(ref state, value, contract, (expression as MemberAccessExpression)?.Receiver);
-        if(stable && holder is TypeParameter { IsDependent: true } dependent)
-        {
-            Relate(ref state, dependent);
-        }
-
-        return new Term(value);
     }
 
     private static Field? StableTupleSlot(FactState state, MemberAccessExpression access)
@@ -357,6 +384,12 @@ internal sealed class FactReading(LiftedReturns lifted)
     public static Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
     {
         var value = new Value(type, name, node);
+        LearnTypeFacts(ref state, value, type, declared);
+        return value;
+    }
+
+    private static void LearnTypeFacts(ref FactState state, Value value, IMistType type, bool declared)
+    {
         var bag = state.Bag;
         if(IntegralTypes.Range(type) is { } range)
         {
@@ -375,7 +408,6 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         state = state with { Bag = bag };
-        return value;
     }
 
     public Term? Symbol(ref FactState state, SymbolicBound bound, Expression? instance = null)

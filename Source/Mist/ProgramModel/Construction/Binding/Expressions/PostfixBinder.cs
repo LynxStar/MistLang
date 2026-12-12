@@ -236,15 +236,13 @@ internal static partial class PostfixBinder
 
         group.SettleStated(choice.Selected);
 
+        if(slots.RefuseCall(choice, group.Receiver, node, context))
+        {
+            return new ErrorExpression(node, [receiver, .. bound]);
+        }
+
         if(choice.Selected is not { } selected)
         {
-            if(choice.Uninferred.Count > 0 && slots.RefusedFor(choice.Uninferred[0]) is { } refused)
-            {
-                context.Diagnostics.ReportAtNodeTyped(
-                    ProgramModelDiagnostics.SlotNotInferable, node, null, new NameValue(refused.Parameter.Name), DiagnosticSnapshot.Type(refused.Type));
-                return new ErrorExpression(node, [receiver, .. bound]);
-            }
-
             return OverloadFailure.Retain(
                 choice, group.Candidates, bound,
                 $"method '{group.MemberName}'", node, context.Diagnostics, [receiver, .. bound],
@@ -508,7 +506,9 @@ internal static partial class PostfixBinder
         }
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
-            || (receiver is TypeReferenceExpression reference && RefinementClosings.Refuse(reference.ReferencedType, found, node, context.Diagnostics)))
+            || (receiver is TypeReferenceExpression reference && RefinementClosings.Refuse(reference.ReferencedType, found, node, context.Diagnostics))
+            || (found is ExtensionPropertyResult extension && SlotInference.RefuseUncarriedReceiver(extension.Block, extension.BlockClosing,
+                !extension.Property.Modifiers.IsStatic && receiver is not TypeReferenceExpression, node, context)))
         {
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, member: found, isFailed: true);
         }

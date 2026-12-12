@@ -26,9 +26,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
 /// a type argument, <c>Holder&lt;Ring&lt;N&gt;&gt;</c> or Ring's own <c>Same&lt;Ring&lt;N&gt;&gt;</c>, is one
 /// C# copy for every value of that closing's slot, which belongs to whatever named the instance and not to
-/// the copy's receiver or hidden parameter, so the copy has no value of it; only the slot normalized into
-/// its own ordinal of the instance is the copy's own, and a copy whose argument carries the slot of its own
-/// declaration cannot tell the argument's value from its own, so it reads neither. A read no reach supplies
+/// the copy's receiver or hidden parameter. When the argument and the body name the same slot, the
+/// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies
 /// is refused by name rather than written as a member C# cannot find.
 /// </summary>
 internal sealed class SlotReach : IDisposable
@@ -299,45 +298,65 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(sources, every: false, $"the restated default '{method.Name}'");
     }
 
-    public static IDisposable? OfSpecialized(ConstructedType instance)
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(ConstructedType instance)
     {
         var own = (instance.Definition as IHasTypeParameters)?.TypeParametersList ?? [];
 
         return OfSpecialized(
-            instance.TypeArguments, own,
+            instance.TypeArguments, own, SlotRoutes.ValueRouted(instance), TypeSubstitution.ForReceiver(instance),
             $"the copy of '{MistType.StripArity(instance.Definition.Name)}' emitted for '{TypeDisplay.Mist(instance)}', which is one C# type for every value of it standing in its type arguments");
     }
 
-    public static IDisposable? OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
     {
         var name = MistType.StripArity(method.Name);
 
         return OfSpecialized(
             arguments, method.TypeParametersList,
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
+            TypeSubstitution.ForMethod(method, arguments),
             $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
     }
 
-    private static SlotReach? OfSpecialized(IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own, string site)
+    private static (TypeSubstitution, IDisposable?) OfSpecialized(
+        IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own, IReadOnlyList<TypeParameter> bodySlots,
+        TypeSubstitution substitution, string site)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        var renamed = TypeSubstitution.Empty;
 
-        for(var ordinal = 0; ordinal < arguments.Count; ordinal++)
+        for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
-            if(ordinal < own.Count && ReferenceEquals(arguments[ordinal], own[ordinal]))
+            var argument = arguments[ordinal];
+            if(ReferenceEquals(argument, own[ordinal]))
             {
                 continue;
             }
 
-            foreach(var slot in TypeParameterReach.Collect(arguments[ordinal]))
+            foreach(var slot in TypeParameterReach.Collect(argument).Where(SlotRoutes.IsValueRouted))
             {
-                if(SlotRoutes.IsValueRouted(slot))
+                if(!bodySlots.Contains(slot))
                 {
                     sources[slot] = null;
+                    continue;
                 }
+
+                if(!renamed.Bindings.ContainsKey(slot))
+                {
+                    var fromArgument = new SpecializedSlot(slot);
+                    sources[fromArgument] = null;
+                    renamed = renamed.With(slot, fromArgument);
+                }
+            }
+
+            var marked = renamed.Apply(argument, interner: null);
+            if(!ReferenceEquals(marked, argument))
+            {
+                substitution = substitution.With(own[ordinal], marked);
             }
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, site);
+        return (substitution, sources.Count == 0 ? null : new SlotReach(sources, every: false, site));
     }
 
     internal static string Owner(TypeParameter slot)

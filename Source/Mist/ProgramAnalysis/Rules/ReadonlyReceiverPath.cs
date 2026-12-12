@@ -55,8 +55,8 @@ internal static class ReadonlyReceiverPath
         {
             IndexExpression or InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } => true,
-            InvocationExpression { Method.Name: "Slice" } call when InstanceOf(call) is { } instance
-                && Requirement.Unrefined(instance.Type) is ConstructedType { Definition.FullyQualifiedName: var name }
+            InvocationExpression { Method.Modifiers.IsStatic: false } call
+                when Requirement.Unrefined(call.Type) is ConstructedType { Definition.FullyQualifiedName: var name }
                 => name == WellKnownTypes.Span.FullyQualifiedName || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
             _ => false,
         };

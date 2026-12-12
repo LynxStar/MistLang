@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -68,6 +69,22 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         Assert.Null(ReadonlyParameterReceivers.PathOf(At(call)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASpanReturnedByValueIsAViewOfTheReadonlyParameter(bool readOnlySpan)
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var known = readOnlySpan ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
+        var span = new ConstructedType(new StructType(known.Name, "Standard", null, null, null), [Outer, UnknownType.Instance]);
+        var call = ByValueResult(item, span, "GetSpan");
+
+        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(call));
+
+        Assert.Same(item, root);
+        Assert.True(crossesView);
+    }
+
     [Fact]
     public void AByValueResultKeepsTheReadonlyRootOfItsViewReceiver()
     {
@@ -126,10 +143,11 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(Outer, 0L), Outer);
     }
 
-    private static InvocationExpression ByValueResult(Expression receiver)
+    private static InvocationExpression ByValueResult(Expression receiver, IMistType? type = null, string name = "BoxView")
     {
-        var method = new Method("BoxView", Outer, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = Outer };
+        type ??= Outer;
+        var method = new Method(name, type, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = Outer };
         return new InvocationExpression(
-            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, Outer), [], Outer, method, []);
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, name, type), [], type, method, []);
     }
 }

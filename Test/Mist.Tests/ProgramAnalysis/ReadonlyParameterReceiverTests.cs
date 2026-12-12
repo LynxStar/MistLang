@@ -139,6 +139,9 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("ref return", false, "field", FieldAssigned)]
     [InlineData("ref return", false, "replace", FieldAssigned)]
     [InlineData("ref return", false, "call", CallsMutable)]
+    [InlineData("returned span", false, "field", FieldAssigned)]
+    [InlineData("returned span", false, "call", CallsMutable)]
+    [InlineData("returned span", false, "read", null)]
     [InlineData("slice", false, "readonly call", null)]
     [InlineData("ref return", false, "read", null)]
     public void WritesAndMutableCallsThroughViewsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
@@ -188,6 +191,7 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("element", false, "call", "Bump")]
     [InlineData("ref return", false, "call", "Bump")]
+    [InlineData("returned span", false, "call", "Bump")]
     [InlineData("slice", true, "call", "Bump")]
     [InlineData("element", true, "getter", "Self")]
     [InlineData("ref return", true, "bound method", "Bump")]
@@ -215,10 +219,17 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("slice", true, true)]
     [InlineData("ref return", true, true)]
     [InlineData("slice", false, true)]
+    [InlineData("returned span slice", true, false)]
+    [InlineData("returned span slice", false, false)]
     public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly, bool throughResult)
     {
         var view = View(shape, isReadonly);
-        var source = throughResult ? FieldOf(ByValueResult(view), count) : view;
+        var source = shape switch
+        {
+            "returned span slice" => FieldOf(view, count),
+            _ when throughResult => FieldOf(ByValueResult(view), count),
+            _ => view,
+        };
         var alias = new LocalVariable("alias", source.Type) { IsRef = true, Referent = source };
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, source));
         var findings = model.Analyze(new PositionAnalyzer(), body);
@@ -271,7 +282,12 @@ public sealed class ReadonlyParameterReceiverTests
         var node = HandBuiltModel.Node();
         var span = new ConstructedType(
             new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [counter, UnknownType.Instance]);
-        var type = shape == "ref return" ? (IMistType)counter : span;
+        var type = shape switch
+        {
+            "ref return" => (IMistType)counter,
+            "returned span" or "returned span slice" => new StructType("Wrapper", "Probe", null, null, null),
+            _ => span,
+        };
         var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
         var root = new LocalReferenceExpression(node, new LocalVariable("p", type)
         {
@@ -283,11 +299,14 @@ public sealed class ReadonlyParameterReceiverTests
             return Call(root, new Method("At", counter, [], new MemberModifiers { IsRef = true, IsReadonly = true }));
         }
 
-        Expression receiver = shape switch
+        Expression view = shape is "returned span" or "returned span slice"
+            ? Call(root, new Method("GetSpan", span, [], new MemberModifiers { IsReadonly = true }))
+            : root;
+        var receiver = shape switch
         {
-            "slice" => new IndexExpression(node, root, HandBuiltModel.Literal(model.Type("Range")), span),
-            "slice method" => Call(root, new Method("Slice", span, [], new MemberModifiers { IsReadonly = true })),
-            _ => root,
+            "slice" or "returned span slice" => new IndexExpression(node, view, HandBuiltModel.Literal(model.Type("Range")), span),
+            "slice method" => Call(view, new Method("Slice", span, [], new MemberModifiers { IsReadonly = true })),
+            _ => view,
         };
         return new IndexExpression(node, receiver, HandBuiltModel.Literal(integer, 0L), counter);
     }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -68,6 +69,55 @@ public sealed class CapturedReceiverDecisionTests
         var local = new LocalVariable(parameter.Name, type) { Parameter = parameter, IsRef = true, IsReadonly = true };
 
         Assert.True(BodyEmitter.BindsCapturedLocation(Read(local)));
+    }
+
+    [Theory]
+    [InlineData("Span<,>", true, true)]
+    [InlineData("Span<,>", false, true)]
+    [InlineData("ReadOnlySpan<,>", true, true)]
+    [InlineData("Array<,>", true, false)]
+    public void GenericArraysUsedByViewsExposeTheirBackingStorage(string resultType, bool closed, bool tracked)
+    {
+        var built = new HandBuiltModel();
+        var array = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [type]);
+        var definition = built.Type(resultType);
+        var result = closed ? (IMistType)built.Interner.GetOrCreateConstructedType(definition, [type]) : definition;
+
+        Assert.Same(tracked ? type : null, CapturedReceivers.ArrayViewStorage(array, result));
+    }
+
+    [Theory]
+    [InlineData("Span<,>", null, true)]
+    [InlineData("ReadOnlySpan<,>", null, true)]
+    [InlineData("Span<,>", true, true)]
+    [InlineData("Span<,>", false, false)]
+    public void ElementBindingUsesTheLocationWhenTheElementIsAReference(string collectionType, bool? indexerByRef, bool binds)
+    {
+        var built = new HandBuiltModel();
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type(collectionType), [type]);
+        var index = Read(new LocalVariable("position", built.Type("Int32")));
+        var element = new IndexExpression(HandBuiltModel.Node(), Read(new LocalVariable("items", collection)), index, type)
+        {
+            Indexer = indexerByRef is { } isRef ? new Indexer(type, [], new MemberModifiers { IsRef = isRef }) : null,
+        };
+
+        Assert.Equal(binds, BodyEmitter.BindsCapturedLocation(element));
+    }
+
+    [Theory]
+    [InlineData(false, false, "int")]
+    [InlineData(true, false, "ref int")]
+    [InlineData(true, true, "ref readonly int")]
+    public void IndexerSignaturesPreserveTheReturnLocation(bool byRef, bool readOnly, string expected)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var indexer = new Indexer(integer, [new Parameter("index", integer, default)],
+            new MemberModifiers { IsRef = byRef, ReturnsReadonlyRef = readOnly });
+        var writer = new CSharpWriter();
+
+        IndexerEmitter.Emit(indexer, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
+
+        Assert.StartsWith($"public {expected} this[int index]", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

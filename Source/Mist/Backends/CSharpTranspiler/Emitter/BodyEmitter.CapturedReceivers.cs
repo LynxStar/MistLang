@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -126,8 +127,7 @@ internal static partial class BodyEmitter
             writer.Append(", ");
         }
         else if(CapturedReceivers.CarriesReceiverStorage(assignment.Target.Type)
-            && Unlocated(assignment.Target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsReadonly: false } }
-                or FieldReferenceExpression { Field.Modifiers.IsReadonly: false } or InvocationExpression { Signature.Modifiers.IsRef: true }
+            && CanRebindCapturedLocation(Unlocated(assignment.Target))
             && IsDirectLocation(Unlocated(assignment.Target)))
         {
             writer.Append($"{CapturedReceivers.BoxType(assignment.Target.Type)}.Rebind(ref ");
@@ -142,6 +142,39 @@ internal static partial class BodyEmitter
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
         writer.Append(")");
         return true;
+    }
+
+    private static bool CanRebindCapturedLocation(Expression location)
+    {
+        return location switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsReadonly: false } }
+                or FieldReferenceExpression { Field.Modifiers.IsReadonly: false }
+                or InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
+                or IndexExpression { Indexer.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } } => true,
+            IndexExpression { Indexer: null, Slice: null } index
+                => SlotLift.Definition(Unaliased(TypeNameEmitter.Closed(index.Receiver.Type))).FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName,
+            _ => false,
+        };
+    }
+
+    private static bool StartTrackingArray(IMistType? element, CSharpWriter writer)
+    {
+        if(element is null)
+        {
+            return false;
+        }
+
+        writer.Append($"{CapturedReceivers.BoxType(element)}.TrackArray(");
+        return true;
+    }
+
+    private static void FinishTrackingArray(bool tracking, CSharpWriter writer)
+    {
+        if(tracking)
+        {
+            writer.Append(")");
+        }
     }
 
     private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, Method? callee, CSharpWriter writer, DiagnosticBag diagnostics)

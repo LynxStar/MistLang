@@ -651,7 +651,11 @@ internal static partial class BodyEmitter
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
             // A projected CLR member may expect a nominal delegate where its Mist target is func.
+            var arrayStorage = parameter is not null && LendingConvention.PassesLocation(parameter)
+                ? null : CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType);
+            var tracking = StartTrackingArray(arrayStorage, writer);
             EmitCoerced(argument, parameter?.Type, writer, diagnostics, entered: closedTarget);
+            FinishTrackingArray(tracking, writer);
             return;
         }
 
@@ -1508,7 +1512,9 @@ internal static partial class BodyEmitter
                 break;
 
             case ArrayCreationExpression arrayCreation:
+                var tracksAllocation = StartTrackingArray(CapturedReceivers.ArrayStorage(arrayCreation.Type), writer);
                 EmitStorage("new", arrayCreation.ElementType, arrayCreation.Size, writer, diagnostics);
+                FinishTrackingArray(tracksAllocation, writer);
                 break;
 
             case StackallocExpression allocation:
@@ -1520,6 +1526,7 @@ internal static partial class BodyEmitter
                 // expression so the target type is never required at the use site. An ANONYMOUS element
                 // is the exception it cannot be: C# has no name for that type, so the only spelling is
                 // the implicit one, which reads the element type back off the elements.
+                var tracksLiteral = StartTrackingArray(CapturedReceivers.ArrayStorage(arrayLiteral.Type), writer);
                 writer.Append(arrayLiteral.ElementType is AnonymousType
                     ? "new[]"
                     : $"new {TypeNameEmitter.Emit(arrayLiteral.ElementType)}[]");
@@ -1531,6 +1538,7 @@ internal static partial class BodyEmitter
                     writer.Append(" }");
                 }
 
+                FinishTrackingArray(tracksLiteral, writer);
                 break;
 
             case TupleLiteralExpression tupleLiteral:
@@ -2802,9 +2810,11 @@ internal static partial class BodyEmitter
         // retains the CLR constructor contract when no instance or method witness is available.
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count, length => SlotValue(length, diagnostics)) is { } generated)
         {
+            var tracking = StartTrackingArray(CapturedReceivers.ArrayStorage(newExpression.Type), writer);
             writer.Append(
                 $"MistArray.Generate<{generated.Element}>({generated.Length}, "
                 + $"{Render(newExpression.Arguments[0], diagnostics)})");
+            FinishTrackingArray(tracking, writer);
             return;
         }
 

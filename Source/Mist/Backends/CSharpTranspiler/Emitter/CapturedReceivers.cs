@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -113,6 +114,21 @@ internal sealed class CapturedReceivers : IDisposable
             && Indexability.ArrayElement(TypeNameEmitter.Closed(index.Receiver.Type)) is not null
                 ? index
                 : null;
+    }
+
+    internal static IMistType? ArrayStorage(IMistType type)
+    {
+        return Indexability.ArrayElement(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } element
+            && CarriesReceiverStorage(element, throughReturn: true) ? element : null;
+    }
+
+    internal static IMistType? ArrayViewStorage(IMistType argument, IMistType result)
+    {
+        var definition = SlotLift.Definition(BodyEmitter.Unaliased(TypeNameEmitter.Closed(result)));
+        return definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
+            || definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName
+            ? ArrayStorage(argument)
+            : null;
     }
 
     public static bool NeedsSharedStorage(Parameter parameter, IMistType? argumentType = null, bool returnsRef = false)
@@ -386,6 +402,14 @@ internal sealed class CapturedReceivers : IDisposable
             }
 
             writer.WriteLine("public static ref readonly T TrackReadonlyElement(T[] items, System.Index index) { return ref TrackReadonlyElement(items, index.GetOffset(items.Length)); }");
+            writer.WriteLine("[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(items))]");
+            writer.WriteLine("public static T[]? TrackArray(T[]? items)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (typeof(T).IsValueType && items is { Length: > 0 }) _ = elements.GetOrCreateValue(items);");
+                writer.WriteLine("return items;");
+            }
+
             writer.WriteLine("public static TDelegate BindLocation<TDelegate>(in T location, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
             using(writer.Block())
             {
@@ -440,10 +464,33 @@ internal sealed class CapturedReceivers : IDisposable
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");
             using(writer.Block())
             {
-                writer.WriteLine("return Find(in location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
+                writer.WriteLine("return FindExisting(in location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
             }
 
             writer.WriteLine("private static MistǀReceiver<T>? Find(in T location)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (FindExisting(in location) is { } existing) return existing;");
+                writer.WriteLine("foreach (var (items, _) in elements)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("ref var first = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(items);");
+                    writer.WriteLine("ref var candidate = ref System.Runtime.CompilerServices.Unsafe.AsRef(in location);");
+                    writer.WriteLine("var offset = System.Runtime.CompilerServices.Unsafe.ByteOffset(ref first, ref candidate);");
+                    writer.WriteLine("var size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                    writer.WriteLine("if (offset < 0 || offset % size != 0 || offset / size >= items.Length) continue;");
+                    writer.WriteLine("var index = (int)(offset / size);");
+                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref items[index], ref candidate))");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("return Element(items, index);");
+                    }
+                }
+
+                writer.WriteLine("return null;");
+            }
+
+            writer.WriteLine("private static MistǀReceiver<T>? FindExisting(in T location)");
             using(writer.Block())
             {
                 writer.WriteLine("foreach (var entry in locations)");

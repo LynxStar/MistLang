@@ -91,14 +91,14 @@ public sealed class UnionCarrierEmissionTests
 
             Assert.StartsWith("(value is var __e1 && !(", nested);
             Assert.Contains("{ AsStringOrNull: string and var __e2 }", nested);
-            Assert.Contains("&& !(((object)__e2 is null or Standard.Void))", nested);
+            Assert.Contains("&& !(((object)__e2 is null or global::Standard.Void))", nested);
             return;
         }
 
         var emitted = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", union), conjunction, BooleanType));
         var type = numeric ? "int" : "string";
 
-        Assert.Equal($"(value is {{ As{present.Name}OrNull: {type} and var __e1 }} && !(((object)__e1 is null or Standard.Void)))", emitted);
+        Assert.Equal($"(value is {{ As{present.Name}OrNull: {type} and var __e1 }} && !(((object)__e1 is null or global::Standard.Void)))", emitted);
     }
 
     [Fact]

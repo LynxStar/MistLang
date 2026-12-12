@@ -69,7 +69,7 @@ internal static class Matching
         var required = Required(target);
         foreach(var alternative in bag.Alternatives)
         {
-            var equal = Equal(bag, alternative, text);
+            var equal = bag.EqualValues(text, alternative);
             if(!equal.Any(value => literal(value) is { } known && LiteralPredicates.Decide(target, known, matchLimit) == true) && (required is not { } patterns
                 || !patterns.All(pattern => equal.Any(value => matched(value).Contains(pattern) || (Required(value.Type) ?? []).Contains(pattern)))))
             {
@@ -78,21 +78,5 @@ internal static class Matching
         }
 
         return true;
-    }
-
-    private static List<Value> Equal(Bag bag, Alternative alternative, Value text)
-    {
-        var copies = bag.Relevant([text], alternative.Facts).Where(fact => fact is { Relation: Relation.Equal, Values: null } && fact.Term.Constant.IsZero
-            && fact.Term.Multipliers is [var first, var second] && first == -second).ToList();
-        var equal = new List<Value> { text };
-        for(var i = 0; i < equal.Count; i++)
-        {
-            foreach(var copy in copies.Where(copy => copy.Term.Variables.Contains(equal[i])))
-            {
-                equal.AddRange(copy.Term.Variables.Where(other => !equal.Contains(other)));
-            }
-        }
-
-        return equal;
     }
 }

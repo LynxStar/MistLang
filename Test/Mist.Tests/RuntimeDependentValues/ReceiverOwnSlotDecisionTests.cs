@@ -149,8 +149,8 @@ public sealed class ReceiverOwnSlotDecisionTests
         var made = new Value(reached.Type, "h.R", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(new MemberHolder(owner, k), m) };
 
-        Assert.Same(m, SlotReads.Created(Evaluated(state, receiver, owner), reached, new Term(made)).Bindings.Get(new MemberHolder(made, capacity)));
-        Assert.Null(SlotReads.Created(state, reached, new Term(made)).Bindings.Get(new MemberHolder(made, capacity)));
+        Assert.Same(m, SlotReads.Created(Evaluated(state, receiver, owner), reached, new Term(made), reading).Bindings.Get(new MemberHolder(made, capacity)));
+        Assert.Null(SlotReads.Created(state, reached, new Term(made), reading).Bindings.Get(new MemberHolder(made, capacity)));
     }
 
     [Fact]

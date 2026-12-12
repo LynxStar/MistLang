@@ -391,6 +391,51 @@ public sealed class NominalBasePropertyPatternTests
             PropertyPatternEmissionTests.Emit(expression));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AHoistedBooleanBranchTestsItsOwnStructValue()
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var word = new Field("Word", slots.Refinements.String, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = root };
+        root.FieldsList.Add(word);
+        var regex = new RegexPattern(HandBuiltModel.Node(), word.Type, "word");
+        var readWord = new PropertySubpattern(HandBuiltModel.Node(), word.Name, regex, word.Type, new FieldResult(word, root, []));
+        var members = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId(), readWord]);
+        var negated = new NegatedPattern(HandBuiltModel.Node(), closing, members);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing), negated, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(closing, negated).Model);
+
+        var emitted = PropertyPatternEmissionTests.Emit(expression);
+        Assert.StartsWith("(value is var __e1 && (__e1.ǀCopy is var __e2 &&", emitted);
+        Assert.Contains("__e2 is { ǀRef_Id: 0, ǀRef_Word: var __e3 }", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void ReadonlyAndGuardedSwitchSubjectsAreReadAsValues(bool switched)
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), closing, [ReadId()]);
+        var subject = new LocalVariable("value", closing) { IsRef = !switched, IsReadonly = !switched };
+        var reference = HandBuiltRefinements.Read(subject);
+        var guard = HandBuiltRefinements.Local(slots.Refinements.Bool, "guard");
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), closing, null);
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+        var zero = HandBuiltModel.Literal(slots.Int, 0);
+        Expression expression = switched
+            ? new SwitchExpression(HandBuiltModel.Node(), reference,
+                [new SwitchArm(HandBuiltModel.Node(), pattern, guard, one), new SwitchArm(HandBuiltModel.Node(), fallback, null, zero)], slots.Int)
+            : new IsPatternExpression(HandBuiltModel.Node(), reference, pattern, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(closing, pattern).Model);
+
+        var emitted = PropertyPatternEmissionTests.Emit(expression);
+        Assert.StartsWith(switched ? "value.ǀCopy switch { { ǀRef_Id: 0 } when guard" : "value.ǀCopy is { ǀRef_Id: 0 }", emitted);
+    }
+
     private MemberType Generic(MemberType type)
     {
         type.Modifiers = DeclarationFragments.Public;

@@ -21,7 +21,7 @@ internal static class BooleanPatternConditions
         };
     }
 
-    private static bool ContainsCondition(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
+    public static bool ContainsCondition(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
     {
         return pattern switch
         {

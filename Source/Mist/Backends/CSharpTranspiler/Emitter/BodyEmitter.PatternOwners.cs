@@ -364,12 +364,11 @@ internal static partial class BodyEmitter
         }
 
         var done = TemporaryName();
-        var readReceiver = SwitchReadsReceiver(choice);
         EmitWrapped(held, 0, () =>
         {
             var scrutinee = TemporaryName();
             writer.Write($"var {scrutinee} = ");
-            EmitScrutinee(choice.Scrutinee, readReceiver, 0, writer, diagnostics);
+            EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics);
             writer.Append(";");
             writer.AppendLine();
 
@@ -383,7 +382,7 @@ internal static partial class BodyEmitter
 
             foreach(var arm in arms)
             {
-                EmitOwningArm(arm, choice, scrutinee, available, done, result, writer, diagnostics, readReceiver);
+                EmitOwningArm(arm, choice, scrutinee, available, done, result, writer, diagnostics);
             }
 
             writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
@@ -393,7 +392,7 @@ internal static partial class BodyEmitter
 
     private static void EmitOwningArm(
         SwitchArm arm, SwitchExpression choice, string scrutinee, string? available, string done,
-        Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics, bool readReceiver)
+        Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var handoff = LifetimeLowering.Active.Taken(arm);
         var source = handoff is null ? null : LifetimeLowering.FlagOf(handoff.Holder);
@@ -402,7 +401,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             writer.Write("case ");
-            EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, includeGuard: false, readReceiver: readReceiver);
+            EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, includeGuard: false);
             writer.Append(":");
             writer.AppendLine();
 

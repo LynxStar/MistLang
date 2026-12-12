@@ -1832,21 +1832,21 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var readReceiver = PatternReceiver(isPattern.Scrutinee) is not null && ReadsPatternMembers(pattern);
         if(owned.Count > 0)
         {
             writer.Append("(");
-            EmitScrutinee(isPattern.Scrutinee, readReceiver, RelationalPrecedence, writer, diagnostics);
+            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (text, tests) = RenderPattern(pattern, diagnostics, copyBindings: readReceiver);
+            var (text, tests) = RenderPattern(pattern, diagnostics);
             writer.Append($" && {bound} is {text}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
+        var readReceiver = PatternReceiver(isPattern.Scrutinee) is not null && ReadsPatternMembers(pattern);
         var (patternText, hoisted) = RenderPattern(pattern, diagnostics, copyBindings: readReceiver);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
@@ -1857,7 +1857,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitScrutinee(isPattern.Scrutinee, readReceiver, RelationalPrecedence, writer, diagnostics);
+        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver);
         writer.Append($" is {patternText}");
 
         if(hoisted.Count > 0)
@@ -1877,6 +1877,7 @@ internal static partial class BodyEmitter
     {
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
+        // Bind independent snapshots after structural reads and before the guards that can use them.
         using var bindings = copyBindings ? new BindingCopies(hoisted) : null;
 
         if(carrier is null)
@@ -1998,13 +1999,13 @@ internal static partial class BodyEmitter
     {
         var narrowed = NarrowedUnion(switchExpression);
 
-        var readReceiver = SwitchReadsReceiver(switchExpression);
-        EmitScrutinee(switchExpression.Scrutinee, readReceiver, SwitchPrecedence + 1, writer, diagnostics);
+        var (readReceiver, copyBindings) = SwitchPatternReceiver(switchExpression);
+        EmitScrutinee(switchExpression.Scrutinee, SwitchPrecedence + 1, writer, diagnostics, readReceiver);
         writer.Append(" switch { ");
 
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
         {
-            EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, readReceiver: readReceiver);
+            EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings);
             writer.Append(" => ");
             EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
         });
@@ -2022,7 +2023,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitArmHead(
         SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics,
-        string guardLead = " when ", bool includeGuard = true, bool readReceiver = false)
+        string guardLead = " when ", bool includeGuard = true, bool copyBindings = false)
     {
         using var scrutinee = Subject(subject);
         using var armed = ArmHead();
@@ -2033,7 +2034,7 @@ internal static partial class BodyEmitter
 
         if(evaluating is not null)
         {
-            writer.Append($"var {evaluating}{guardLead}");
+            writer.Append(copyBindings ? $"{{ {SlotBases.Copy}: var {evaluating} }}{guardLead}" : $"var {evaluating}{guardLead}");
         }
 
         using var prelude = evaluating is null ? null : EmitPrelude(owned, "", writer, diagnostics);
@@ -2048,14 +2049,14 @@ internal static partial class BodyEmitter
             head.Append($"var {bound}");
             hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
         }
-        else if(readReceiver && arm.Guard is null && arm.Pattern.Binding is { } binding && IsBoxedStruct(binding.Type)
+        else if(copyBindings && arm.Guard is null && arm.Pattern.Binding is { } binding && IsBoxedStruct(binding.Type)
             && arm.Pattern is CatchAllPattern or PropertyPattern { TypeTest: null, Subpatterns.Count: 0 })
         {
             head.Append($"{{ {SlotBases.Copy}: var {LocalNames.Of(binding)} }}");
         }
         else
         {
-            var (patternText, nested) = RenderPattern(arm.Pattern, diagnostics, copyBindings: readReceiver);
+            var (patternText, nested) = RenderPattern(arm.Pattern, diagnostics, copyBindings: copyBindings && evaluating is null);
             head.Append(patternText);
             hoisted.AddRange(nested);
         }
@@ -2286,9 +2287,7 @@ internal static partial class BodyEmitter
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(pattern, bound, SlotBases.NarrowedSubject(pattern) ?? matchedSubject,
-                (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
-                typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
+            hoisted.Add(RenderBooleanPatternGuard(pattern, bound, hoisted, diagnostics));
             return;
         }
 

@@ -198,9 +198,9 @@ internal static class ArgumentBinder
     private static Expression BindTupleElement(ExpressionNode element, BindingContext ctx, BuilderContext context)
     {
         var inner = Unparenthesized(element);
-        if(inner is LambdaFormExpressionNode { Lambda: { } lambda } && LambdaBinder.NeedsParameterTypes(lambda))
+        if(inner is LambdaFormExpressionNode { Lambda: { } lambda })
         {
-            return new UnboundLambdaExpression(lambda);
+            return new UnboundLambdaExpression(lambda, LambdaTrials.NaturalType(lambda, ctx, context));
         }
 
         if(NeedsTarget(inner))
@@ -472,7 +472,8 @@ internal static class ArgumentBinder
             var slot = slots?[i];
             return element switch
             {
-                UnboundLambdaExpression lambda => LambdaTrials.BindAgainst(lambda, slot, ctx, context),
+                UnboundLambdaExpression lambda => LambdaTrials.BindAgainst(
+                    lambda, TupleArgumentConversion.NeedsLambdaTarget(lambda, slot, interner) ? slot : null, ctx, context),
                 UnboundContextualExpression contextual => ContextualExpressionTrials.BindAgainst(contextual, slot, ctx, context),
                 MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, slot ?? ErrorType.Instance, context, ctx.Scope),
                 TupleLiteralExpression nested when TupleArgumentConversion.IsDeferred(nested) => SettleTuple(nested, slot, ctx, context),

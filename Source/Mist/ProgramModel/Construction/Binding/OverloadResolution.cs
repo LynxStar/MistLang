@@ -132,6 +132,14 @@ internal static class OverloadResolution
                 candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admitTupleElements: true));
         }
 
+        if(applicable.Count == 0 && lambdas is not null
+            && arguments.Any(argument => argument is TupleLiteralExpression && TupleArgumentConversion.IsDeferred(argument)))
+        {
+            applicable = closed.FindAll(candidate => IsApplicable(
+                candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask,
+                admitTupleElements: true, admitLambdaResultConversion: true));
+        }
+
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -388,7 +396,8 @@ internal static class OverloadResolution
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
         Func<IMistType, IMistType>? constructTask,
-        bool admitTupleElements = false)
+        bool admitTupleElements = false,
+        bool admitLambdaResultConversion = false)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -436,9 +445,9 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.IsDeferred(tuple))
+            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask))
+                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask, admitLambdaResultConversion))
                 {
                     return false;
                 }
@@ -447,7 +456,8 @@ internal static class OverloadResolution
             }
 
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
-                && !(admitTupleElements && TupleLiteralConversion.Fits(arguments[i], parameter, interner)))
+                && !(admitTupleElements && arguments[i] is TupleLiteralExpression literal
+                    && TupleArgumentConversion.Fits(literal, parameter, interner, lambdas, contextual, constructTask, admitLambdaResultConversion)))
             {
                 return false;
             }

@@ -49,6 +49,86 @@ public sealed class ContextualTupleArgumentTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void AStandaloneLambdaCanUseTheTupleSlotsResultType(bool hasParameter, bool nested, bool hasExactOverload)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var wider = f.Built.Type("Int64");
+        var text = f.Built.Type("String");
+        var bound = HandBuiltModel.Class("Base");
+        var source = new TypeParameter("T", 0, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", source);
+        _ = f.Local("number", integer);
+        IReadOnlyList<IMistType> inputs = hasParameter ? [integer] : [];
+
+        IMistType slot(IMistType result)
+        {
+            var function = f.Built.Interner.GetOrCreateFunctionType(inputs, result);
+            return new TupleType([bound, nested ? new TupleType([bound, function]) : function]);
+        }
+
+        var method = Member(owner, "Pick", wider, slot(wider));
+        _ = Member(owner, "Pick", integer, new TupleType([text, text]));
+        if(hasExactOverload)
+        {
+            method = Member(owner, "Pick", integer, slot(integer));
+        }
+
+        var lambda = Lambda(Expression(Identifier(hasParameter ? "x" : "number")), "Int32");
+        if(!hasParameter)
+        {
+            lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        }
+
+        var value = Expression(Identifier("value"));
+        var lambdaExpression = new LambdaFormExpressionNode { Lambda = lambda };
+        var argument = Tuple(value, nested ? Tuple(value, lambdaExpression) : lambdaExpression);
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
+        var element = nested ? Assert.IsType<TupleLiteralExpression>(tuple.Elements[1]).Elements[1] : tuple.Elements[1];
+
+        Assert.Same(method, call.Method);
+        Assert.Same(source, tuple.Elements[0].Type);
+        var result = Assert.IsType<LambdaExpression>(element);
+        Assert.Same(hasExactOverload ? integer : wider, Assert.IsAssignableFrom<IFunctionType>(result.Type).ReturnType);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ALambdaBodyConstructionUsesTheTupleSlotsResultType()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var item = HandBuiltModel.Class("Item");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        _ = f.Local("api", owner);
+        _ = f.Local("value", integer);
+        var function = f.Built.Interner.GetOrCreateFunctionType([integer], item);
+        var method = Member(owner, "Pick", integer, new TupleType([integer, function]));
+        _ = Member(owner, "Pick", integer, new TupleType([text, text]));
+        var construction = Expression(At<TargetTypedNewExpressionPrimaryNode>());
+        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(construction, "Int32") };
+        var argument = Tuple(Expression(Identifier("value")), lambda);
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+        var tuple = Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments));
+
+        Assert.Same(method, call.Method);
+        var result = Assert.IsType<LambdaExpression>(tuple.Elements[1]);
+        Assert.Same(item, Assert.IsType<NewExpression>(result.Result).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void ATargetTypedConstructionUsesTheSelectedTupleSlot()
     {

@@ -415,7 +415,7 @@ internal static class TypeArgumentInference
     private static void MatchArgument(
         IMistType declared, Expression argument, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds)
     {
-        if(argument is VoidLiteralExpression || TupleArgumentConversion.IsDeferred(argument))
+        if(argument is VoidLiteralExpression || TupleArgumentConversion.HasDeferredType(argument.Type))
         {
             return;
         }

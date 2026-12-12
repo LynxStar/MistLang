@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,7 +33,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     {
         if(!stated.TryGetValue(lambda, out var types))
         {
-            types = Run(() => LambdaBinder.StatedParameterTypes(lambda.Lambda, ctx, context)).Bound;
+            types = Run(() => LambdaBinder.StatedParameterTypes(lambda.Lambda, ctx, context), context).Bound;
             stated[lambda] = types;
         }
 
@@ -123,6 +124,26 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
         }
     }
 
+    internal static IMistType? NaturalType(LambdaExpressionNode node, BindingContext ctx, BuilderContext context)
+    {
+        if(LambdaBinder.NeedsParameterTypes(node))
+        {
+            return null;
+        }
+
+        var (bound, failed) = Run(() =>
+        {
+            using(ctx.PushTargetType(null))
+            {
+                return LambdaBinder.Bind(node, ctx, context);
+            }
+        }, context);
+
+        return !failed && bound is LambdaExpression { Type: IFunctionType { ReturnType: not ErrorType } }
+            ? bound.Type
+            : null;
+    }
+
     private Trial Bind(Func<Expression> bind)
     {
         var (bound, failed) = Run(() =>
@@ -131,12 +152,12 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             {
                 return bind();
             }
-        });
+        }, context);
 
         return new Trial(bound, failed || bound is ErrorExpression);
     }
 
-    private (T Bound, bool Failed) Run<T>(Func<T> trial)
+    private static (T Bound, bool Failed) Run<T>(Func<T> trial, BuilderContext context)
     {
         T bound = default!;
         var withheld = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(trial));

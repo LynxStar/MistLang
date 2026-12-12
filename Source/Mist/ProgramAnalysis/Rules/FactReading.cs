@@ -16,6 +16,18 @@ internal sealed class FactReading(LiftedReturns lifted)
 {
     public Term Read(ref FactState state, Expression expression)
     {
+        var term = ReadTerm(ref state, expression);
+        if(expression is MemberAccessExpression access && SlotReads.Parameter(access) is { } slot
+            && SlotReads.Argument(access, slot) is (CapturedValue or RefinementArgument) and var argument && SlotReads.IsStamped(slot))
+        {
+            state = SlotReads.LearnStamped(state, term, argument, slot);
+        }
+
+        return term;
+    }
+
+    private Term ReadTerm(ref FactState state, Expression expression)
+    {
         if(state.Results.TryGetValue(expression, out var result) && expression is not LocalReferenceExpression and not FieldReferenceExpression and not MemberAccessExpression)
         {
             return result;
@@ -24,6 +36,20 @@ internal sealed class FactReading(LiftedReturns lifted)
         if(expression is CloneExpression clone)
         {
             return Read(ref state, clone.Source);
+        }
+
+        if(expression is ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } identity
+            && Requirement.Unrefined(identity.Type) is StructType structure
+            && ReferenceEquals(structure, Requirement.Unrefined(identity.Operand.Type)))
+        {
+            var prepared = state;
+            var operand = Evaluated(ref prepared, identity.Operand);
+            if(operand is { Constant.IsZero: true, Variables: [var held] } && operand.Multipliers[0].IsOne
+                && prepared.Details.GetValueOrDefault(held)?.StampedRefinements.IsEmpty == false)
+            {
+                state = prepared;
+                return operand;
+            }
         }
 
         if(expression is ImplicitConversionExpression { Operator: null } conversion && IntegralTypes.Range(conversion.Type) is { } range)

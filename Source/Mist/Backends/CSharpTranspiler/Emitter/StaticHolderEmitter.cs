@@ -226,7 +226,7 @@ internal static class StaticHolderEmitter
     {
         if(initializer is null)
         {
-            if(StructStamp.Of(type, diagnostics) is { } stamp)
+            if(StructStamp.ForStaticStorage(type, diagnostics) is { } stamp)
             {
                 writer.WriteLine($"this.{target} = {stamp};");
             }

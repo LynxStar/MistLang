@@ -146,6 +146,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: new SlotMeeting(SlotCapture.Of(assignment.Target), Receiver: Through(assignment.Target))
                         {
                             Declared = Declared(assignment.Target),
+                            Path = OwnSlots.Path(assignment.Target),
                             TargetSite = SlotIdentity.LocalSite(assignment.Target),
                         });
 
@@ -161,7 +162,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     var result = CompoundValue(ref state, compound);
                     if(NeedOperands(state, (BinaryExpression)result))
                     {
-                        Need(state, result, Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: new SlotMeeting(SlotCapture.Of(compound.Target), Receiver: Through(compound.Target)) { Declared = Declared(compound.Target) });
+                        Need(state, result, Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: new SlotMeeting(SlotCapture.Of(compound.Target), Receiver: Through(compound.Target)) { Declared = Declared(compound.Target), Path = OwnSlots.Path(compound.Target) });
                     }
 
                     if(compound.Target is IndexExpression incremented)
@@ -199,7 +200,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
                     NeedArguments(
                         state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
-                        [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call));
+                        [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call));
                     break;
 
                 case { Node: NewExpression construction }
@@ -389,8 +390,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             var reported = 0;
             for(var i = 0; i < considered.Count; i++)
             {
-                var contract = RealRequirement.KindOf(value.Type) is null ? Requirement.OfType(considered[i]) : Requirement.OfReal(considered[i]);
-                var outcome = contract is not null ? Proves(state, value, contract, reading, measured, considered[i]) : ProvesMatch(state, value, considered[i]);
+                var outcome = ProveRefinement(state, value, considered[i], reading, measured);
                 if(outcome is Proven)
                 {
                     return;

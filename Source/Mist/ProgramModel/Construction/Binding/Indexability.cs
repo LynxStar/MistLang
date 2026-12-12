@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -39,7 +40,7 @@ internal static class Indexability
             ;
     }
 
-    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Scope scope, BuilderContext context)
+    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Scope scope, TypeInterner interner)
     {
         var receiver = Unwrapped(receiverType);
         if(ArrayElement(receiver) is not null)
@@ -47,14 +48,13 @@ internal static class Indexability
             return null;
         }
 
-        var interner = context.ProgramModel.TypeInterner;
         var (owner, assembly) = AccessSite(scope);
         OverloadChoice<Indexer>? intPosition = null;
 
         foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
         {
             if(indexer is not { Modifiers.IsStatic: false, Getter: { } getter, ParametersList: [var parameter] }
-                || !GetterIsAccessible(getter, indexer.Modifiers.Accessibility, indexer.DeclaringType, owner, assembly))
+                || !GetterIsAccessible(getter, indexer.Modifiers.Accessibility, indexer.DeclaringType, owner, assembly, receiver))
             {
                 continue;
             }
@@ -76,10 +76,10 @@ internal static class Indexability
     }
 
     private static bool GetterIsAccessible(
-        PropertyAccessor getter, Accessibility memberAccess, MistType? declaring, MistType? owner, MistAssembly? assembly)
+        PropertyAccessor getter, Accessibility memberAccess, MistType? declaring, MistType? owner, MistAssembly? assembly, IMistType receiver)
     {
         return declaring is null || MemberAccess.Admits(owner, assembly,
-            getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring);
+            getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring, receiver);
     }
 
     private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
@@ -238,18 +238,14 @@ internal static class Indexability
 
     public static PropertyResult? Count(IMistType receiverType, Scope? scope = null)
     {
-        if(Declaring(receiverType) is not { } declaring)
-        {
-            return null;
-        }
-
+        var receiver = Unwrapped(receiverType);
         var (owner, assembly) = scope is null ? default : AccessSite(scope);
         foreach(var name in CountNames)
         {
-            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))
+            if(TypeMemberLookup.Find(receiver, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))
                     is PropertyResult { Property: { Getter: { } getter } property } result
                 && IsInt(property.Type)
-                && (scope is null || GetterIsAccessible(getter, property.Modifiers.Accessibility, result.DeclaringType as MistType, owner, assembly)))
+                && (scope is null || GetterIsAccessible(getter, property.Modifiers.Accessibility, result.DeclaringType as MistType, owner, assembly, receiver)))
             {
                 return result;
             }
@@ -323,12 +319,6 @@ internal static class Indexability
     {
         var unaliased = receiverType is TypeAlias { AliasedType: { } aliased } ? aliased : receiverType;
         return unaliased is RefinedType refined ? refined.BaseType : unaliased;
-    }
-
-    private static MistType? Declaring(IMistType receiverType)
-    {
-        var receiver = Unwrapped(receiverType);
-        return ((receiver as ConstructedType)?.Definition ?? receiver) as MistType;
     }
 
     private static bool IsInt(IMistType type)

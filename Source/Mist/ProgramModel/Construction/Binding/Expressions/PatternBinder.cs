@@ -400,7 +400,7 @@ internal static partial class PatternBinder
         BuilderContext context, bool scrutineeFailed)
     {
         var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        var choice = Indexability.SelectPosition(matched, ctx.Scope, context);
+        var choice = Indexability.SelectPosition(matched, ctx.Scope, context.ProgramModel.TypeInterner);
         var elementType = Indexability.ArrayElement(matched) ?? (choice is { Selected: { } selected }
             ? Indexability.IndexerType(selected, choice.Substitution, context)
             : ErrorType.Instance);

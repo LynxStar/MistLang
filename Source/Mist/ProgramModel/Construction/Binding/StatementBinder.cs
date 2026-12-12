@@ -240,9 +240,9 @@ internal static class StatementBinder
 
         if(expression is AssignmentExpression { Target: LocalReferenceExpression { Local: var local } } assignment && ctx.Scope is BodyScope body)
         {
-            if(assignment.IsCoalescing && OptionalUnion.InnerType(local.Type) is { } inner && !OptionalUnion.ContainsVoid(assignment.Value.Type))
+            if(assignment.IsCoalescing && OptionalUnion.ContainsVoid(local.Type) && !OptionalUnion.ContainsVoid(assignment.Value.Type))
             {
-                body.Narrow(local, inner);
+                body.Narrow(local, OptionalLifting.NonVoidPortion(local.Type, context.ProgramModel.TypeInterner));
             }
             else if(!assignment.IsCoalescing && (OptionalUnion.ContainsVoid(assignment.Value.Type) || OptionalUnion.IsVoid(assignment.Value.Type)))
             {

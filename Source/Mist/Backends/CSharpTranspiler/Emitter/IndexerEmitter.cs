@@ -22,7 +22,7 @@ internal static class IndexerEmitter
         }
 
         var modifiers = MemberModifierEmitter.Emit(indexer.Modifiers, emitReadonly, NativeSlotFills.Fills(indexer));
-        var type = TypeNameEmitter.Emit(indexer.Type);
+        var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
 
         if(OverloadNames.Marker(indexer) is { } marker)

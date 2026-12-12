@@ -136,12 +136,12 @@ internal sealed class FactReading(LiftedReturns lifted)
         return new Term(fresh);
     }
 
-    public Term Own(ref FactState state, Expression receiver, TypeParameter slot)
+    public Term Own(ref FactState state, MemberAccessExpression read)
     {
-        var read = SlotReads.Read(receiver, slot);
+        var slot = SlotReads.Parameter(read)!;
         var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
 
-        return pinned && state.Results.TryGetValue(receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
+        return pinned && state.Results.TryGetValue(read.Receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
             ? HoldSlot(ref state, owner, read, slot)
             : Read(ref state, read);
     }

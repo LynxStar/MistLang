@@ -140,9 +140,23 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
             return null;
         }
 
-        return SlotReads.Holdings(Receiver.Type).SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
+        var holdings = OwnSlots.Constraint(Receiver.Type, Path) is { } selected ? [selected] : SlotReads.Holdings(Receiver.Type);
+        return holdings.SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
             ? declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
                 && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot))
             : []).FirstOrDefault();
+    }
+
+
+    public MemberAccessExpression? ReadReceiverSlot(IMistType slot)
+    {
+        if(ReceiverSlot(slot) is not { } own)
+        {
+            return null;
+        }
+
+        return slot is CapturedValue { Capture.Initializer: MemberAccessExpression read } marked && Owned.ContainsKey(marked.Capture)
+            ? read
+            : SlotReads.Read(Receiver!, own, OwnSlots.Constraint(Receiver!.Type, Path));
     }
 }

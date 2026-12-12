@@ -198,7 +198,7 @@ internal static partial class SlotIdentity
                 return new UnprovenSlot(
                     Spelled(state, fitting.Held), Spelled(state, constituent),
                     Shown(state, pair.Argument, pair.Parameter, via),
-                    meeting.ReceiverSlot(pair.Slot) is { } own ? RefinementFindings.Display(SlotReads.Read(meeting.Receiver!, own)) : Shown(state, pair.Slot, pair.Parameter, null),
+                    meeting.ReadReceiverSlot(pair.Slot) is { } own ? RefinementFindings.Display(own) : Shown(state, pair.Slot, pair.Parameter, null),
                     proof, refinement)
                 {
                     Holding = Holding(pair, meeting, closing),
@@ -375,16 +375,16 @@ internal static partial class SlotIdentity
         }
 
         var read = pair.Read ?? pair.Parameter;
-        var left = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression { Receiver: var from } } reached && meeting.Reached.TryGetValue(reached.Capture, out var reaching)
-            ? reading.Own(ref state, from, reaching)
-            : through is not null && OwnSlots.Slot(through, read.Ordinal) is { } member
-                ? reading.Own(ref state, member.Receiver, member.Own)
-                : through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, read, evaluated: meeting.Continuing is not null);
+        var left = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression from } reached && meeting.Reached.ContainsKey(reached.Capture)
+            ? reading.Own(ref state, from)
+            : through is not null && OwnSlots.Read(through, read.Ordinal) is { } member
+                ? reading.Own(ref state, member)
+            : through is null && !meeting.OneValue(pair.Argument) ? null : SlotReads.Value(ref state, reading, pair.Argument, through, read, evaluated: meeting.Continuing is not null);
 
         if(SlotReads.StandsForOneValue(pair.Slot) || meeting.IsExact(pair.Slot) || SlotReads.Refinement(state, pair.Slot) is not { } admitted)
         {
-            var right = meeting.ReceiverSlot(pair.Slot) is { } own
-                ? reading.Own(ref state, meeting.Receiver!, own)
+            var right = meeting.ReadReceiverSlot(pair.Slot) is { } own
+                ? reading.Own(ref state, own)
                 : SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter);
 
             return (right is null ? null : left is not null ? Equal(state, left, right, budget) : Single(ref state, Admits(state, pair.Argument, pair.Parameter), right, budget), null);
@@ -439,11 +439,11 @@ internal static partial class SlotIdentity
 
     private static Proof? Alike(ref FactState state, Pair pair, FactReading reading, Budget? budget, SlotMeeting meeting)
     {
-        var argument = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression { Receiver: var from } } reached && meeting.Reached.TryGetValue(reached.Capture, out var reaching)
-            ? reading.Own(ref state, from, reaching)
+        var argument = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression from } reached && meeting.Reached.ContainsKey(reached.Capture)
+            ? reading.Own(ref state, from)
             : meeting.OneValue(pair.Argument) && pair.Argument is not LiftedType ? SlotReads.Value(ref state, reading, pair.Argument, null, pair.Read ?? pair.Parameter) : null;
-        var slot = meeting.ReceiverSlot(pair.Slot) is { } own
-            ? reading.Own(ref state, meeting.Receiver!, own)
+        var slot = meeting.ReadReceiverSlot(pair.Slot) is { } own
+            ? reading.Own(ref state, own)
             : meeting.OneValue(pair.Slot) && pair.Slot is not LiftedType ? SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter) : null;
 
         return (argument, slot) switch

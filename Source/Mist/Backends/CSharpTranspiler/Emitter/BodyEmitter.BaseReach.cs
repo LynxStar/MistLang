@@ -46,8 +46,13 @@ internal static partial class BodyEmitter
         string? memberName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitReachReceiver(access.Receiver, reach, writer, diagnostics);
-        writer.Append(access.IsConditional ? "?." : ".");
+        if(BaseMembers.MarkerArgument(reach) is { } marker)
+        {
+            writer.Append(access.IsConditional ? $"?[{marker}]" : $"[{marker}]");
+            return;
+        }
 
+        writer.Append(access.IsConditional ? "?." : ".");
         if(BaseMembers.Owner(reach) is not null)
         {
             writer.Append(CalleeName(memberName ?? access.MemberName, typeArguments.Arguments, typeArguments.Parameters));
@@ -59,9 +64,15 @@ internal static partial class BodyEmitter
         writer.Append(forwarder.StartsWith("ǀRef_", StringComparison.Ordinal) ? $"{forwarder}()" : forwarder);
     }
 
-    private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics, bool methodGroup = false)
     {
         var owner = BaseMembers.Owner(reach);
+
+        if(!methodGroup && BaseMembers.UsesConstraint(receiver.Type, reach))
+        {
+            EmitSubExpression(receiver, PostfixPrecedence, writer, diagnostics);
+            return;
+        }
 
         if(owner is null && receiver is LocalReferenceExpression { Local: var local } && SlotBases.Binds(local) && !SlotBases.Holds(local))
         {
@@ -247,7 +258,7 @@ internal static partial class BodyEmitter
         return Locating(top);
     }
 
-    private static Expression Unlocated(Expression expression)
+    internal static Expression Unlocated(Expression expression)
     {
         while(true)
         {

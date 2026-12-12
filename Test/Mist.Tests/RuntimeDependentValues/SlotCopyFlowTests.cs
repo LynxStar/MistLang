@@ -37,6 +37,46 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AnUnreadCopyCarriesTheSelectedConstraintClosing(bool sameClosing, bool replaceSource)
+    {
+        var take = HandBuiltSlots.Generic(new AbstractType("ITake<,>", "Probe", new Scope(null), null, null), "N", slots.ZeroOrPositive);
+        var slot = take.TypeParametersList[0];
+        take.TypeParametersList.Add(new TypeParameter("A", 1, take.Scope, take));
+        var unknown = slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int);
+        var first = slots.Closed(take, unknown, slots.Int);
+        var second = slots.Closed(take, unknown, slots.Refinements.String);
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.Add(new TypeConstraint(first));
+        type.ConstraintsList.Add(new TypeConstraint(second));
+        var source = new LocalVariable("source", type);
+        var copy = new LocalVariable("copy", type);
+        var other = new LocalVariable("other", type);
+        var receiver = Read(copy);
+        var method = new Method("Take", slots.Refinements.Built.Type("Void"), [new Parameter("items", slots.ArrayOf(slot))], new MemberModifiers()) { DeclaringType = take };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
+        var sourceRead = new MemberAccessExpression(HandBuiltModel.Node(), Read(source), slot.Name, slots.ZeroOrPositive, member: new TypeResult(slot, [sameClosing ? second : first]));
+        var length = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, sourceRead, ++position);
+        var call = HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [slots.Create(length)], method.ReturnType,
+            method, [slots.ArrayOf(unknown)])
+        { ReceiverPath = [second] });
+        Statement[] writes = replaceSource ? [Write(Read(source), Read(other))] : [];
+
+        var findings = Analyze([Copy(copy, Read(source)), .. writes, call]);
+
+        if(sameClosing && !replaceSource)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AnAssignmentCarriesTheSlotWhetherOrNotItWasAlreadyRead(bool readFirst)

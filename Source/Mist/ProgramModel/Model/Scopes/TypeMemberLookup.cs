@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -14,7 +15,7 @@ internal static class TypeMemberLookup
 {
     public static LookupResult Find(MistType type, LookupRequest request)
     {
-        var candidates = new CandidateSet();
+        var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
         return candidates.Resolve();
     }
@@ -27,20 +28,26 @@ internal static class TypeMemberLookup
     public static void Gather(MistType type, LookupRequest request, CandidateSet candidates)
     {
         var queue = new Queue<(MistType Type, int Depth, IReadOnlyList<ConstructedType> Path)>();
-        var seen = new HashSet<MistType>();
+        var seen = new HashSet<(MistType Definition, string? Closing)>();
+        var constrained = type is TypeParameter;
+        var stateSeen = new HashSet<MistType>();
 
         queue.Enqueue((type, 0, []));
-        _ = seen.Add(type);
+        _ = seen.Add((type, null));
 
         while(queue.Count > 0)
         {
             var (current, depth, path) = queue.Dequeue();
 
-            AddTypeNames(current, request, depth, path, candidates);
-            AddState(current, request, depth, path, candidates);
+            if(stateSeen.Add(current))
+            {
+                AddTypeNames(current, request, depth, path, candidates);
+                AddState(current, request, depth, path, candidates);
+            }
+
             AddMethods(current, request, depth, path, candidates);
 
-            EnqueueBases(current, depth, path, queue, seen);
+            EnqueueBases(current, depth, path, queue, seen, constrained);
         }
     }
 
@@ -58,18 +65,19 @@ internal static class TypeMemberLookup
         int depth,
         IReadOnlyList<ConstructedType> path,
         Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        HashSet<(MistType Definition, string? Closing)> seen,
+        bool constrained)
     {
         if(type is ConcreteType { BaseType: { } concreteBase })
         {
-            Enqueue(concreteBase, depth, path, queue, seen);
+            Enqueue(concreteBase, depth, path, queue, seen, constrained);
         }
 
         if(type is MemberType memberType)
         {
             foreach(var abstractBase in memberType.BaseAbstractTypes.Where(abstractBase => Searches(memberType, abstractBase)))
             {
-                Enqueue(abstractBase, depth, path, queue, seen);
+                Enqueue(abstractBase, depth, path, queue, seen, constrained);
             }
         }
 
@@ -79,7 +87,7 @@ internal static class TypeMemberLookup
             {
                 if(constraint is TypeConstraint { ConstraintType: MistType constraintType })
                 {
-                    Enqueue(constraintType, depth, path, queue, seen);
+                    Enqueue(constraintType, depth, path, queue, seen, constrained);
                 }
             }
         }
@@ -89,7 +97,7 @@ internal static class TypeMemberLookup
         // The newtype stays nominally distinct; only member LOOKUP reaches through.
         if(type is Newtype { SourceType: MistType newtypeSource })
         {
-            Enqueue(newtypeSource, depth, path, queue, seen);
+            Enqueue(newtypeSource, depth, path, queue, seen, constrained);
         }
     }
 
@@ -111,16 +119,31 @@ internal static class TypeMemberLookup
         int depth,
         IReadOnlyList<ConstructedType> path,
         Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        HashSet<(MistType Definition, string? Closing)> seen,
+        bool constrained)
     {
         var constructed = baseType as ConstructedType;
 
-        if((constructed?.Definition ?? baseType) is not MistType definition || !seen.Add(definition))
+        if((constructed?.Definition ?? baseType) is not MistType definition
+            || (constrained && path.Any(step => ReferenceEquals(step.Definition, definition))))
         {
             return;
         }
 
-        queue.Enqueue((definition, depth + 1, constructed is null ? path : [.. path, constructed]));
+        var reached = constructed is null ? path : [.. path, constructed];
+        var closing = constrained && reached.Count > 0 ? ClosingKey(reached) : null;
+        if(!seen.Add((definition, closing)))
+        {
+            return;
+        }
+
+        queue.Enqueue((definition, depth + 1, reached));
+    }
+
+    private static string ClosingKey(IReadOnlyList<ConstructedType> path)
+    {
+        var closed = TypeSubstitution.ForPath(null, path.Take(path.Count - 1).ToList(), null).Apply(path[^1], null);
+        return OverloadSignature.TypeOf(closed) ?? closed.FullyQualifiedName;
     }
 
     /// <summary>

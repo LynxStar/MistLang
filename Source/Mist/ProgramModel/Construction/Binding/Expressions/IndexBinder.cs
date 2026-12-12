@@ -104,7 +104,7 @@ internal static class IndexBinder
 
         if(takesPosition && parameterTypes is [var position])
         {
-            if(Indexability.Count(receiver.Type) is { Property: var count } found)
+            if(Indexability.Count(receiver.Type, ctx.Scope) is { Property: var count } found)
             {
                 Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
                 fromEnd = new CountedIndexer(selected, position, count);

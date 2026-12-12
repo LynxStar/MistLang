@@ -34,6 +34,13 @@ internal static class OwnedTypes
         return IsValue(Requirement.Unrefined(type)) || Unwrapped(type) is ITupleType;
     }
 
+    public static bool IsStructStorage(IMistType type)
+    {
+        return IsValueHolder(type)
+            || (Requirement.Unrefined(type) is TypeParameter parameter
+                && parameter.ConstraintsList.Exists(constraint => constraint.Kind is TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable));
+    }
+
     public static bool IsOwnedType(IMistType type, CloneDerivation clones)
     {
         return Unwrapped(type) switch

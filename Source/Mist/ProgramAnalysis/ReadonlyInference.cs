@@ -197,10 +197,13 @@ internal sealed partial class ReadonlyInference(
                     && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees)),
             IndexExpression { FromEnd: { } counted } indexed => CountWrites(counted, origins.Of(indexed.Receiver), callees),
             IndexExpression { Slice: { } slice } sliced => SliceWrites(slice, origins.Of(sliced.Receiver), callees),
-            ListPattern { Reads: { } reads } list => CountWrites(reads, Origin.External, callees)
-                || UnprovenGetter(reads.Indexer.Getter, reads.Indexer.Modifiers, reads.Indexer.DeclaringType, callees)
-                || SliceWrites(list.Slice, Origin.External, callees),
-            ListPattern { Slice: { } slice } => SliceWrites(slice, Origin.External, callees),
+            ListPattern list => PatternCalls.Of(list).Any(accessor => accessor switch
+            {
+                Property count => UnprovenGetter(count.Getter, count.Modifiers, count.DeclaringType, callees),
+                Indexer indexer => UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees),
+                Method slice => Unproven(slice, callees),
+                _ => false,
+            }),
             // An intrinsic operator is the target's own arithmetic, with no body that could write.
             BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } binaryOperator } => Unproven(binaryOperator, callees),
             UnaryExpression { Operator: { Modifiers.IsIntrinsic: false } unaryOperator } => Unproven(unaryOperator, callees),
@@ -222,7 +225,7 @@ internal sealed partial class ReadonlyInference(
             ExtensionPropertyAccessExpression { Property: { } extended } extension =>
                 !OwnLocalCallee(extended.Getter, extended.Modifiers, origins.Of(extension.Receiver))
                 && UnprovenGetter(extended.Getter, extended.Modifiers, extended.DeclaringType, callees),
-            PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: { } tested } } =>
+            PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } tested =>
                 UnprovenGetter(tested.Getter, tested.Modifiers, tested.DeclaringType, callees),
             ForEachStatement loop => LoopWrites(loop, origins, callees),
             _ => false,

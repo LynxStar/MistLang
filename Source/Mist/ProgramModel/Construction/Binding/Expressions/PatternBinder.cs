@@ -409,7 +409,7 @@ internal static partial class PatternBinder
         BuilderContext context, bool scrutineeFailed)
     {
         var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        var choice = Indexability.SelectPosition(matched, node, context);
+        var choice = Indexability.SelectPosition(matched, ctx.Scope, context.ProgramModel.TypeInterner);
         var elementType = Indexability.ArrayElement(matched) ?? (choice is { Selected: { } selected }
             ? Indexability.IndexerType(selected, choice.Substitution, context)
             : ErrorType.Instance);
@@ -431,7 +431,7 @@ internal static partial class PatternBinder
             var position = choice.Substitution.Apply(positionalIndexer.ParametersList[0].Type, context.ProgramModel.TypeInterner);
 
             indexer = positionalIndexer;
-            count = Indexability.Count(matched);
+            count = Indexability.Count(matched, ctx.Scope);
             if(written.Any(element => element is PatternElementListPatternElementNode))
             {
                 context.ProgramModel.ConstructorConstraintClosures.RecordMember(indexer.Scope, choice.Substitution, node, ctx.Scope);
@@ -441,7 +441,7 @@ internal static partial class PatternBinder
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(matched));
             }
-            else if(!Indexability.IsIndex(position))
+            else if(!Indexability.IsIndex(ConversionRelation.Unrefined(position)))
             {
                 reads = new CountedIndexer(positionalIndexer, position, count.Property);
             }
@@ -473,7 +473,7 @@ internal static partial class PatternBinder
 
                 if(sliceType is ErrorType && !refused && matched is not ErrorType)
                 {
-                    count ??= Indexability.Count(matched);
+                    count ??= Indexability.Count(matched, ctx.Scope);
                     if(count is not null && Indexability.CountedSliceOf(matched, count.Property, slice, ctx.Scope, context) is { } counted)
                     {
                         (sliceType, slices) = counted;

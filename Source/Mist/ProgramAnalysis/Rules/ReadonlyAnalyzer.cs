@@ -41,7 +41,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         JudgeClosings(context, inference, promises);
     }
 
-    private static void Walk(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, object? judged = null)
+    private static void Walk(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises,
+        object? judged = null, Expression? scrutinee = null)
     {
         if(node is Block { IsReadonly: true } block)
         {
@@ -62,12 +64,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         if(!ReferenceEquals(node, judged))
         {
-            Judge(node, frame, context, inference, promises);
+            Judge(node, frame, context, inference, promises, scrutinee);
         }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Walk(child, frame, context, inference, promises, node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged);
+            Walk(child, frame, context, inference, promises,
+                node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged,
+                ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
         }
     }
 
@@ -82,15 +86,36 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Judge(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
+    private static void Judge(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
     {
         promises.Observe(node);
-        JudgeCounted(node, frame, context, inference);
 
         if(frame.IsReadonly)
         {
             JudgeTriggers(node, frame, context, inference, promises);
         }
+        else if(node is Expression formatted)
+        {
+            JudgeFormatting(formatted, frame, context, inference, promises);
+        }
+
+        if(ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } implicitCall)
+        {
+            var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
+            var at = node switch
+            {
+                Pattern pattern => pattern.Node,
+                PropertySubpattern subpattern => subpattern.Node,
+                _ => expression!.Node,
+            };
+
+            context.Report(implicitCall.Diagnostic, at, expression is null ? [] : [expression],
+                new NameValue(implicitCall.Member), new NameValue(implicitCall.Receiver));
+            return;
+        }
+
+        JudgeCounted(node, frame, context, inference);
 
         switch(node)
         {
@@ -123,6 +148,20 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:
                 JudgeEntry(entry, frame, context, inference);
+                break;
+
+            case Expression expression when expression is InvocationExpression or IndexExpression { Slice.Method: not null }
+                && ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly) is { } localCall:
+                context.Report(
+                    localCall.Diagnostic, expression.Node, [expression],
+                    new NameValue(localCall.Member), new NameValue(localCall.Receiver));
+                break;
+
+            case Expression expression when expression is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
+                && ReadonlyLocalReceivers.MutableGetter(expression, context.DirectionOf(expression), inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } localGetter:
+                context.Report(
+                    localGetter.Diagnostic, expression.Node, [expression],
+                    new NameValue(localGetter.Member), new NameValue(localGetter.Receiver));
                 break;
 
             case InvocationExpression { Method: null } call when frame.IsReadonly:
@@ -254,7 +293,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeGetter(extension.Property, extension, frame, context, inference);
                 break;
 
-            case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: { } tested } } subpattern when frame.IsReadonly:
+            case PropertySubpattern subpattern when frame.IsReadonly && PatternCalls.GetterOf(subpattern) is { } tested:
                 if(!inference.IsReadonlyGetter(tested))
                 {
                     context.Report(
@@ -320,25 +359,13 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static string? MutableRead(ListPattern list, PurityInference inference)
     {
-        if(list.Reads is { } reads)
+        return PatternCalls.Of(list).Select(accessor => accessor switch
         {
-            if(!inference.IsReadonlyGetter(reads.Count))
-            {
-                return reads.Count.Name;
-            }
-
-            if(!inference.IsReadonlyGetter(reads.Indexer))
-            {
-                return "this[]";
-            }
-        }
-
-        return list.Slice switch
-        {
-            { Indexer: { } indexer } when !inference.IsReadonlyGetter(indexer) => "this[]",
-            { Method: { } method } when !inference.IsReadonly(method) => method.Name,
+            Property count when !inference.IsReadonlyGetter(count) => count.Name,
+            Indexer indexer when !inference.IsReadonlyGetter(indexer) => "this[]",
+            Method method when !inference.IsReadonly(method) => method.Name,
             _ => null,
-        };
+        }).FirstOrDefault(name => name is not null);
     }
 
     private static bool AllocatesReadonly(NewExpression allocation, PurityInference inference)

@@ -1,6 +1,8 @@
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -39,16 +41,64 @@ internal static class Indexability
             ;
     }
 
-    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Storm.Runtime.SyntaxNode node, BuilderContext context)
+    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Scope scope, TypeInterner interner)
     {
-        if(ArrayElement(receiverType) is not null || Indexers(receiverType) is not { Count: > 0 } indexers)
+        var receiver = Unwrapped(receiverType);
+        if(ArrayElement(receiver) is not null)
         {
             return null;
         }
 
-        var position = Position(node, context);
-        var choice = Select(indexers, receiverType, position, context);
-        return Takes(choice, position.Type, context) ? choice : null;
+        var (owner, assembly) = AccessSite(scope);
+        OverloadChoice<Indexer>? intPosition = null;
+
+        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        {
+            if(indexer is not { Modifiers.IsStatic: false, Getter: { } getter, ParametersList: [var parameter] }
+                || !GetterIsAccessible(getter, indexer.Modifiers.Accessibility, indexer.DeclaringType, owner, assembly, receiver))
+            {
+                continue;
+            }
+
+            var closing = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner);
+            var type = ConversionRelation.Unrefined(closing.Apply(parameter.Type, interner));
+            if(IsIndex(type))
+            {
+                return new OverloadChoice<Indexer> { Selected = indexer, Substitution = closing };
+            }
+
+            if(IsInt(type))
+            {
+                intPosition ??= new OverloadChoice<Indexer> { Selected = indexer, Substitution = closing };
+            }
+        }
+
+        return intPosition;
+    }
+
+    private static bool GetterIsAccessible(
+        PropertyAccessor getter, Accessibility memberAccess, MistType? declaring, MistType? owner, MistAssembly? assembly, IMistType receiver)
+    {
+        return declaring is null || MemberAccess.Admits(owner, assembly,
+            getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring, receiver);
+    }
+
+    private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
+    {
+        MistType? owner = null;
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is TypeScope type)
+            {
+                owner ??= type.Type;
+            }
+            else if(current is AssemblyScope unit)
+            {
+                return (owner, unit.Assembly);
+            }
+        }
+
+        return (owner, owner?.Assembly);
     }
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
@@ -147,8 +197,7 @@ internal static class Indexability
 
     /// <summary>
     /// A from-end index that no indexer takes as it is reaches the element through a position instead,
-    /// as C# lowers <c>c[^1]</c> onto Count and an int indexer, so it selects as a list pattern's
-    /// positional element does.
+    /// as C# lowers <c>c[^1]</c> onto Count and an int indexer.
     /// </summary>
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding = null)
@@ -191,17 +240,16 @@ internal static class Indexability
         return paths.Count == 0 ? null : paths;
     }
 
-    public static PropertyResult? Count(IMistType receiverType)
+    public static PropertyResult? Count(IMistType receiverType, Scope? scope)
     {
-        if(Declaring(receiverType) is not { } declaring)
-        {
-            return null;
-        }
-
+        var receiver = Unwrapped(receiverType);
+        var (owner, assembly) = scope is null ? default : AccessSite(scope);
         foreach(var name in CountNames)
         {
-            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)) is PropertyResult { Property: { Getter: not null } property } result
-                && IsInt(property.Type))
+            if(TypeMemberLookup.Find(receiver, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))
+                    is PropertyResult { Property: { Getter: { } getter } property } result
+                && IsInt(property.Type)
+                && (scope is null || GetterIsAccessible(getter, property.Modifiers.Accessibility, result.DeclaringType as MistType, owner, assembly, receiver)))
             {
                 return result;
             }
@@ -275,12 +323,6 @@ internal static class Indexability
     {
         var unaliased = receiverType is TypeAlias { AliasedType: { } aliased } ? aliased : receiverType;
         return unaliased is RefinedType refined ? refined.BaseType : unaliased;
-    }
-
-    private static MistType? Declaring(IMistType receiverType)
-    {
-        var receiver = Unwrapped(receiverType);
-        return ((receiver as ConstructedType)?.Definition ?? receiver) as MistType;
     }
 
     private static bool IsInt(IMistType type)

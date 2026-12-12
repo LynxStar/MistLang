@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -79,6 +80,67 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Fact]
+    public void AGuardPreparesItsBorrowOnlyAfterMatchingAndBreaksToTheNextArmOnFailure()
+    {
+        var node = HandBuiltModel.Node();
+        var x = f.Local("x", f.Int32);
+        var pattern = new ComparisonPattern(node, f.Int32, ComparisonKind.Equal, HandBuiltModel.Literal(f.Int32, 1));
+        var guard = Check(Assign(x, HandBuiltModel.Literal(f.Int32, 7)));
+        var choice = new SwitchExpression(node, f.Call(f.Risky),
+        [
+            new SwitchArm(node, pattern, guard, Ref(x)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitChoice(choice);
+
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
+        Assert.Matches(@"case 1:\s+\{\s+int (\w+) = x = 7;\s+int (\w+) = await pending;\s+if \(!\(Sink\.Check\(ref \1, \2\)\)\)", emitted);
+        Assert.Matches(@"(?s)break;\s+\}\s+(\w+) = x;\s+goto (\w+);.*case var _:\s+\{\s+\1 = 0;\s+goto \2;", emitted);
+    }
+
+    [Fact]
+    public void AGuardBindingRemainsAssignedInTheNextLinkAndTheResult()
+    {
+        var node = HandBuiltModel.Node();
+        var binding = f.Local("n", f.Int32);
+        var test = f.Is(Ref(f.Local("input", f.Int32)), binding);
+        var check = Check(Assign(f.Local("x", f.Int32), Ref(binding)));
+        var guard = new BinaryExpression(node, test, BinaryOperatorKind.LogicalAnd, check, f.Boolean);
+        var choice = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), guard, Ref(binding)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitChoice(choice);
+
+        Assert.Matches(@"if \(!\(input is int n\)\)\s+\{\s+break;\s+\}\s+int \w+ = x = n;", emitted);
+        Assert.Matches(@"(?s)await pending;.*Sink\.Check\(ref .*break;\s+\}\s+\w+ = n;", emitted);
+    }
+
+    [Fact]
+    public void ASequencedGuardAndItsResultUseTheSameBorrowedPatternStorage()
+    {
+        var node = HandBuiltModel.Node();
+        var element = Element();
+        var binding = f.Local("e", element.Type, OwnershipKind.Borrowed);
+        var pattern = new TypeTestPattern(node, element.Type, binding);
+        var guard = Check(Assign(f.Local("x", f.Int32), new MemberAccessExpression(node, Ref(binding), "Value", f.Int32)));
+        var read = new MemberAccessExpression(node, Ref(binding), "Value", f.Int32);
+        var choice = new SwitchExpression(node, element,
+        [
+            new SwitchArm(node, pattern, guard, read),
+            new SwitchArm(node, new CatchAllPattern(node, element.Type, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitChoice(choice);
+
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
+        Assert.Matches(@"(?s)case Gauge _:.*x = (\w+\.Item1\[\w+\.Item2\])\.Value;.*await pending;.*Sink\.Check\(ref .* = \1\.Value;", emitted);
+    }
+
+    [Fact]
     public void AConditionalCallPreparesItsArgumentsOnlyForAPresentReceiver()
     {
         var node = HandBuiltModel.Node();
@@ -94,6 +156,23 @@ public sealed class SuspendedLocationEmissionTests
         BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
 
         Assert.Matches(@"(?s)if \(__e1 is not null\)\s+\{\s+int __e2 = x = Sink.Risky\(\);\s+int __e3 = await pending;\s+__e1\?\.Show\(ref __e2, __e3\);", writer.ToString());
+    }
+
+    private InvocationExpression Check(Expression argument)
+    {
+        var node = HandBuiltModel.Node();
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var method = new Method("Check", f.Boolean, [first, new Parameter("second", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var access = new MemberAccessExpression(node, new TypeReferenceExpression(node, f.Sink), method.Name, f.Boolean);
+        return new InvocationExpression(node, access, [argument, Drop(f.Local("pending", f.ValueTaskOf(f.Int32)))], f.Boolean, method, [f.Int32, f.Int32]);
+    }
+
+    private static string EmitChoice(SwitchExpression choice)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitSequenced(choice, "return ", writer, new DiagnosticBag());
+        return writer.ToString();
     }
 
     private IndexExpression Element()

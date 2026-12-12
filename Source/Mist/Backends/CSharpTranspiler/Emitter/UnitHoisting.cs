@@ -83,6 +83,11 @@ internal static class UnitHoisting
             : OptionalUnion.IsVoid(call.Method?.ReturnType ?? call.Type);
     }
 
+    internal static bool NeedsGuardStatements(SwitchExpression choice)
+    {
+        return choice.Arms.Any(arm => arm.Guard is { } guard && NeedsSequencing(guard));
+    }
+
     private static bool NeedsSequencing(Expression expression)
     {
         var operands = Operands(expression);
@@ -453,7 +458,7 @@ internal static class UnitHoisting
         private string? Refusal(Expression expression)
         {
             if(expression is SwitchExpression switchExpression && !BodyEmitter.SwitchOwns(switchExpression)
-                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && NeedsSequencing(guard)))
+                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && UnitCalls(guard).Any()))
             {
                 return "in a switch arm's guard, which C# evaluates in a case label that holds no statement";
             }

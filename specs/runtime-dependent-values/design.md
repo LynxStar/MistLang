@@ -2135,8 +2135,11 @@ Item 8 also applies when a type argument closes a constructor constraint.
 The writer already supplies a factory for each `new()` or `new(signature)`
 constraint. That factory is the construction part of the description. It
 takes the declared constructor arguments and supplies the product's hidden
-arguments before them. A generic body calls the factory for the selected
-signature. It can create several instances from the same description.
+arguments before them. If the selected constructor needs an overload marker,
+the factory passes it first, using the signature after substitution. The
+marker is needed even when the hidden factory belongs to a nested type
+argument. A generic body calls the factory for the selected signature. It
+can create several instances from the same description.
 
 - A method receives the factories as hidden parameters. A type receives them
   in its constructor and stores them for its instance members. Static

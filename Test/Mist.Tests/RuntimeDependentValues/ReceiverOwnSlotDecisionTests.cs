@@ -75,7 +75,9 @@ public sealed class ReceiverOwnSlotDecisionTests
         var held = new Value(x.Type, "x", HandBuiltModel.Node());
         var state = FactState.Empty with { Bindings = Bindings.Empty.Set(x, held).Set(new MemberHolder(held, capacity), m).Set(own, m) };
 
-        Assert.Equal<(Expression, TypeParameter)?>((receiver, capacity), OwnSlots.Slot(read, 1));
+        var slot = Assert.IsType<MemberAccessExpression>(OwnSlots.Read(read, 1));
+        Assert.Same(receiver, slot.Receiver);
+        Assert.Same(capacity, SlotReads.Parameter(slot));
         Assert.Null(SlotIdentity.Judge(Evaluated(state, receiver, held), read, slots.ArrayOf(own.Value), reading, meeting: new SlotMeeting([own])));
         Assert.NotNull(SlotIdentity.Judge(Evaluated(state with { Bindings = state.Bindings.Set(own, n) }, receiver, held), read, slots.ArrayOf(own.Value), reading, meeting: new SlotMeeting([own])));
     }

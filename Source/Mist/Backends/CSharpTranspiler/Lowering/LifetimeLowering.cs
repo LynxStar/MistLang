@@ -149,7 +149,7 @@ internal static class LifetimeLowering
             return null;
         }
 
-        if(declaration.Initializer is null && !BodyEmitter.HasSuspendedStorage(local))
+        if(declaration.Initializer is null && !BodyEmitter.HasSuspendedStorage(local) && CapturedReceivers.Box(local) is null)
         {
             BodyEmitter.EvaluateAhead(declaration.Captures, writer, diagnostics);
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(local.Type)} {LocalNames.Of(local)} = default!;");

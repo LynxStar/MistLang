@@ -18,7 +18,8 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
-            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || HasSuspendedStorage(declaration.Local))
+            if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || HasSuspendedStorage(declaration.Local)
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local))
             {
                 using(writer.Block())
                 {
@@ -89,13 +90,24 @@ internal static partial class BodyEmitter
             _ => "",
         };
 
-        var name = LocalNames.Of(local);
+        var name = LocalNames.Binding(local);
         var storage = SuspendedStorageType(local);
         var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
         var declared = $"{keyword}{type} {name}";
         if(declaration.Initializer is not { } initializer)
         {
-            writer.WriteLine(storage is null ? $"{declared};" : $"{declared} = new {storage}(null);");
+            if(storage is not null)
+            {
+                writer.WriteLine($"{declared} = new {storage}(null);");
+            }
+            else if(CapturedReceivers.Box(local) is not null)
+            {
+                CapturedReceivers.EmitBinding(local, "default!", writer);
+            }
+            else
+            {
+                writer.WriteLine($"{declared};");
+            }
         }
         else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
         {
@@ -106,6 +118,11 @@ internal static partial class BodyEmitter
         else
         {
             emitInitializer(initializer, declared);
+        }
+
+        if(declaration.Initializer is not null)
+        {
+            CapturedReceivers.EmitBinding(local, name, writer);
         }
 
         if(local.IsDiscard)
@@ -124,18 +141,22 @@ internal static partial class BodyEmitter
             }
 
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-            if(location)
+            var track = CapturedReceivers.TracksAlias(local) || CapturedReceivers.CarriesReceiverStorage(local.Type);
+            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, keyword == "ref readonly "))
             {
-                EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
-            }
-            else if(LentCopies.Lease(lease, declaration, clones) is { } copy)
-            {
-                var counter = 0;
-                writer.Append(StructCopyEmitter.Copy(RenderAt(value, PostfixPrecedence, diagnostics), copy, clones, ref counter));
-            }
-            else
-            {
-                EmitCoerced(value, local.Type, writer, diagnostics);
+                if(location)
+                {
+                    EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
+                }
+                else if(LentCopies.Lease(lease, declaration, clones) is { } copy)
+                {
+                    var counter = 0;
+                    writer.Append(StructCopyEmitter.Copy(RenderAt(value, PostfixPrecedence, diagnostics), copy, clones, ref counter));
+                }
+                else
+                {
+                    EmitCoerced(value, local.Type, writer, diagnostics);
+                }
             }
 
             writer.Append(storage is null ? ";" : ");");

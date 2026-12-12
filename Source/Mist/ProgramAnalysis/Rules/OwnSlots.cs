@@ -37,8 +37,8 @@ internal static class OwnSlots
         {
             MemberAccessExpression { Member: FieldResult field, Receiver: { } receiver } => (receiver, field.Field.Type, field.BaseConstructions),
             MemberAccessExpression { Member: PropertyResult property, Receiver: { } receiver } => (receiver, property.Property.Type, property.BaseConstructions),
-            InvocationExpression { Receiver: MemberAccessExpression { Receiver: { } receiver } callee, Signature: { } method } => (receiver, method.ReturnType, Path(callee)),
-            IndexExpression { Indexer: { } indexer, Receiver: var receiver } => (receiver, indexer.Type, null),
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: { } receiver }, Signature: { } method } call => (receiver, method.ReturnType, Path(call)),
+            IndexExpression { Indexer: { } indexer, Receiver: var receiver } => (receiver, indexer.Type, Path(value)),
             _ => null,
         };
     }
@@ -51,17 +51,20 @@ internal static class OwnSlots
             MemberAccessExpression { Member: FieldResult field } => field.BaseConstructions,
             MemberAccessExpression { Member: PropertyResult property } => property.BaseConstructions,
             MemberAccessExpression { Member: MethodGroupResult { Methods: [var method], Paths: { } paths } } => paths.GetValueOrDefault(method),
+            InvocationExpression { ReceiverPath.Count: > 0 } call => call.ReceiverPath,
             InvocationExpression call => Path(call.Receiver),
+            IndexExpression index => index.ReceiverPath,
             _ => null,
         };
     }
 
-    public static (Expression Receiver, TypeParameter Own)? Slot(Expression value, int ordinal)
+    public static MemberAccessExpression? Read(Expression value, int ordinal)
     {
         return Reached(value) is var (receiver, declared, path) && receiver is not (TypeReferenceExpression or ThisExpression)
             && SlotReads.Receiving(declared) is ConstructedType open && ordinal < open.TypeArguments.Count
-            && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named && Own(named, receiver.Type, path) is var (_, own)
-                ? (receiver, own)
+            && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named
+            && Own(named, receiver.Type, path) is var (closing, own)
+                ? SlotReads.Read(receiver, own, closing)
                 : null;
     }
 
@@ -73,7 +76,7 @@ internal static class OwnSlots
             && parameter.Ordinal < closing.TypeArguments.Count
             && Unknown(closing.TypeArguments[parameter.Ordinal]))
         {
-            var read = SlotReads.Read(receiver, parameter);
+            var read = SlotReads.Read(receiver, parameter, closing);
             var capture = new SlotCapture(
                 RefinementFindings.Display(read), InstanceSlotRead.Contract(parameter) ?? domain, ConversionRelation.Unrefined(domain), read,
                 receiver.Node.Span.Start);
@@ -113,7 +116,7 @@ internal static class OwnSlots
     {
         parameter = Received(parameter) ?? parameter;
 
-        var head = Head(receiving, path);
+        var head = Constraint(receiving, path);
 
         if(parameter.DeclaringType is not { } reached
             || (head ?? SlotReads.Holding(receiving, reached)) is not { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters declaring } closing)
@@ -136,7 +139,7 @@ internal static class OwnSlots
         return mapped is { IsDependent: true, IsPack: false } && declaring.TypeParametersList.Exists(own => ReferenceEquals(own, mapped)) ? (closing, mapped) : null;
     }
 
-    private static ConstructedType? Head(IMistType receiving, IReadOnlyList<ConstructedType>? path)
+    internal static ConstructedType? Constraint(IMistType receiving, IReadOnlyList<ConstructedType>? path)
     {
         return path is { Count: > 0 } && SlotReads.Receiving(receiving) is TypeParameter
             && SlotReads.Holdings(receiving).Any(holding => ReferenceEquals(holding.Definition, path[0].Definition))

@@ -28,7 +28,7 @@ internal static partial class SlotIdentity
                 return Refusal(state, UnprovenKind.NeedsExactClass, into.Target.Definition, fitting);
 
             case AbstractConversionKind.Same:
-                return Widened(state, into, fitting.Meeting) is { } suggestion
+                return Widened(state, into, fitting) is { } suggestion
                     ? Refusal(state, UnprovenKind.Widens, constituent, fitting) with { Suggestion = suggestion }
                     : Fit(ref state, into.Closings[0].Closing, into.Target, open: null, constituent, fitting);
         }
@@ -127,17 +127,19 @@ internal static partial class SlotIdentity
             || Admits(state, target.TypeArguments[parameter.Ordinal], parameter).Contains((long)constant));
     }
 
-    private static string? Widened(FactState state, AbstractConversion into, SlotMeeting meeting)
+    private static string? Widened(FactState state, AbstractConversion into, Fitting fitting)
     {
         var source = into.Closings[0].Closing;
         var target = into.Target;
+        var meeting = fitting.Meeting;
 
         foreach(var parameter in DependentSlots(target))
         {
             var (argument, slot) = (source.TypeArguments[parameter.Ordinal], target.TypeArguments[parameter.Ordinal]);
 
             if(Same(argument, slot) || SlotReads.StandsForOneValue(slot)
-                || (slot is CapturedValue captured && (meeting.IsExact(captured) || meeting.OneValue(captured) || SlotReads.Known(state, captured) is not null)))
+                || (slot is CapturedValue captured && (meeting.IsExact(captured) || meeting.OneValue(captured) || SlotReads.Known(state, captured) is not null
+                    || ReceiverRead(state, captured, fitting.Written, parameter.Ordinal) is not null)))
             {
                 continue;
             }

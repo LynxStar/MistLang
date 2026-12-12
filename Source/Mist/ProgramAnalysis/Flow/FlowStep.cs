@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -19,10 +20,10 @@ namespace Mist.ProgramAnalysis.Flow;
 /// block, on every path that leaves it and innermost first among that exit's Leave steps: an expression statement,
 /// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or
 /// for, at its false exit and after each branch or round; a foreach, at its exit; a switch arm, after its result
-/// and where it is passed over.
+/// and where it is passed over. SelectionTarget names the switch only on the path that evaluated the arm's result.
 /// </summary>
 internal readonly record struct FlowStep(
-    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false);
+    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false, SwitchExpression? SelectionTarget = null);
 
 internal enum FlowStepKind
 {

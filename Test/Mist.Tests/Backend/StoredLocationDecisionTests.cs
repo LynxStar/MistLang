@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -76,6 +79,36 @@ public sealed class StoredLocationDecisionTests
             ? LendingConventionTests.Type("optional " + member)
             : new UnionType([LendingConventionTests.Type(member), LendingConventionTests.Type("owned class")]);
 
+        Assert.Equal(expected, StoredLocations.SharedByCopy(held));
+    }
+
+    [Theory]
+    [InlineData("linear struct", 1, false, true)]
+    [InlineData("linear struct", 2, false, true)]
+    [InlineData("affine struct", 3, false, true)]
+    [InlineData("linear struct", 1, true, true)]
+    [InlineData("linear struct", 2, true, true)]
+    [InlineData("linear class", 1, false, false)]
+    [InlineData("linear class", 2, true, false)]
+    public void AGenericStructSharesWhatItsTypeArgumentsStore(string member, int depth, bool asUnionMember, bool expected)
+    {
+        var cell = HandBuiltModel.Struct("Cell");
+        var parameter = new TypeParameter("T", 0, cell.Scope, cell);
+        cell.TypeParametersList.Add(parameter);
+        cell.FieldsList.Add(new Field("A", parameter, OwnershipKind.Unrestricted, default) { DeclaringType = cell });
+        IMistType held = new UnionType([LendingConventionTests.Type(member), LendingConventionTests.Type("owned class")]);
+
+        for(var i = 0; i < depth; i++)
+        {
+            held = new ConstructedType(cell, [held]);
+        }
+
+        if(asUnionMember)
+        {
+            held = new UnionType([held, LendingConventionTests.Type("owned class")]);
+        }
+
+        Assert.False(StoredLocations.SharedByCopy(cell));
         Assert.Equal(expected, StoredLocations.SharedByCopy(held));
     }
 }

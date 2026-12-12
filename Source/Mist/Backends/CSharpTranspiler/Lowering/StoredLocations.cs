@@ -58,14 +58,41 @@ internal static class StoredLocations
     private static bool SharedByCopy(IMistType type, HashSet<StructType> visiting)
     {
         type = Requirement.Unrefined(TypeNameEmitter.Closed(type));
-        return (type is ConstructedType constructed ? constructed.Definition : type) switch
+        var closed = type as ConstructedType;
+        var substitution = TypeSubstitution.ForReceiver(closed);
+
+        switch(closed?.Definition ?? type)
         {
-            TypeAlias { AliasedType: { } aliased } => SharedByCopy(aliased, visiting),
-            UnionType union => union.Constituents.Any(constituent => (!OptionalUnion.IsOptional(union) && InCarrier(constituent)) || SharedByCopy(constituent, visiting)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => SharedByCopy(element, visiting)),
-            StructType held when visiting.Add(held) => InstanceStorage.Of(held).Any(slot => SharedByCopy(slot.Type, visiting)),
-            _ => false,
-        };
+            case TypeAlias { AliasedType: { } aliased }:
+                return SharedByCopy(substitution.Apply(aliased, interner: null), visiting);
+
+            case UnionType union:
+                return union.Constituents.Any(constituent => (!OptionalUnion.IsOptional(union) && InCarrier(constituent)) || SharedByCopy(constituent, visiting));
+
+            case ITupleType tuple:
+                return tuple.ElementTypes.Any(element => SharedByCopy(element, visiting));
+
+            case StructType held when visiting.Add(held):
+                try
+                {
+                    return InstanceStorage.Of(held).Any(slot => SharedByCopy(substitution.Apply(slot.Type, interner: null), visiting));
+                }
+                finally
+                {
+                    _ = visiting.Remove(held);
+                }
+
+            case StructType:
+                return Closing(closed).Any(argument => SharedByCopy(argument, visiting));
+
+            default:
+                return false;
+        }
+    }
+
+    private static IEnumerable<IMistType> Closing(ConstructedType? closed)
+    {
+        return closed is null ? [] : [.. closed.TypeArguments, .. Closing(closed.Enclosing)];
     }
 
     private static IMistType? Member(UnionType union, IMistType bound)

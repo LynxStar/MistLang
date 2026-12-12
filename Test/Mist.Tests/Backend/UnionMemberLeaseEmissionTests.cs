@@ -206,6 +206,38 @@ public sealed class UnionMemberLeaseEmissionTests
         Assert.Contains("internal static Present Sharing(byte tag, object value) => new Present(tag, value);", narrow.ToString());
     }
 
+    [Fact]
+    public void ADerivedCloneCopiesAGenericStructClosedWithAUnionOfLocatedStructs()
+    {
+        var cell = HandBuiltModel.Struct("Cell");
+        var parameter = new TypeParameter("T", 0, cell.Scope, cell);
+        cell.TypeParametersList.Add(parameter);
+        cell.FieldsList.Add(new Field("A", parameter, OwnershipKind.Unrestricted, default) { DeclaringType = cell });
+        var closed = new ConstructedType(cell, [new UnionType([gauge, meter])]);
+        var plain = new ConstructedType(cell, [HandBuiltModel.Enum("Mode", f.Int32)]);
+        var pack = HandBuiltModel.OwnedClass("Pack");
+        foreach(var (name, type) in new (string, IMistType)[] { ("C", closed), ("N", new ConstructedType(cell, [closed])), ("M", new UnionType([closed, f.Box])), ("P", plain) })
+        {
+            pack.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, default) { DeclaringType = pack });
+        }
+
+        var model = new HandBuiltModel();
+        model.Model.Clones = new CloneDerivation([]);
+        var writer = new CSharpWriter();
+        var counter = 0;
+        using var demand = CloneDemand.Enter(model.Model);
+
+        DerivedCloneEmitter.EmitSlotCopier(pack, writer);
+        var emitted = writer.ToString();
+
+        Assert.Equal(["C", "N", "M"], CloneDemand.SlotsNeedingCopy(pack, model.Model.Clones).Select(slot => slot.Name));
+        Assert.Contains("this.C = this.C.Clone();", emitted);
+        Assert.Contains("this.N = this.N.Clone();", emitted);
+        Assert.Matches(@"this\.M\.AsCell\w*\.Clone\(\)", emitted);
+        Assert.DoesNotContain("this.P =", emitted);
+        Assert.Null(DerivedCloneEmitter.Copy("p", plain, model.Model.Clones, ref counter));
+    }
+
     private static StructType Located(string name, SubstructuralDiscipline discipline = SubstructuralDiscipline.Linear)
     {
         var type = HandBuiltModel.Struct(name);

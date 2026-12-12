@@ -40,10 +40,10 @@ internal static partial class SlotIdentity
             : new FitSite(node);
     }
 
-    private static ConstructedType? DeclaredClosing(SlotMeeting meeting, FitSite site, ConstructedType actual, IMistType constituent)
+    private static ConstructedType? DeclaredClosing(SlotMeeting meeting, FitSite site, ConstructedType actual)
     {
         return site.Declared is { } declared && site.Declaration is { } node && meeting.WrittenRefusals?.ContainsKey(node) == true
-            ? SlotReads.Closing(Held(declared, constituent), actual.Definition)
+            ? SlotReads.Closing(SlotReads.Receiving(declared), actual.Definition)
             : null;
     }
 

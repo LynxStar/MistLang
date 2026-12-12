@@ -263,8 +263,8 @@ internal static partial class SlotIdentity
     private static UnprovenSlot? Fit(ref FactState state, ConstructedType reaching, ConstructedType closing, ConstructedType? open, IMistType constituent, Fitting fitting)
     {
         var meeting = fitting.Meeting;
-        var declaredSource = DeclaredClosing(meeting, fitting.SourceSite, reaching, constituent);
-        var declaredTarget = DeclaredClosing(meeting, fitting.TargetSite, closing, constituent);
+        var declaredSource = DeclaredClosing(meeting, fitting.SourceSite, reaching);
+        var declaredTarget = DeclaredClosing(meeting, fitting.TargetSite, closing);
 
         foreach(var pair in Pairs(reaching, closing, meeting, open, declaredSource: declaredSource, declaredTarget: declaredTarget))
         {

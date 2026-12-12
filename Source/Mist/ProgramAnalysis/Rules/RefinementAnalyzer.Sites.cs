@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -26,11 +27,11 @@ internal sealed partial class RefinementAnalyzer
                 LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
-                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target), OwnSlots.Path(assignment.Target)),
+                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), StorageDeclaration(assignment.Target).Type, OwnSlots.Path(assignment.Target)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target), OwnSlots.Path(compound.Target)),
+                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), StorageDeclaration(compound.Target).Type, OwnSlots.Path(compound.Target)),
                 SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target), OwnSlots.Path(store.Target))),
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, StorageDeclaration(store.Target).Type, OwnSlots.Path(store.Target))),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
@@ -137,23 +138,25 @@ internal sealed partial class RefinementAnalyzer
 
         private static SlotMeeting Exchanged(object exchange, Expression target)
         {
-            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = Declared(target), Path = OwnSlots.Path(target) };
+            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = StorageDeclaration(target).Type, Path = OwnSlots.Path(target) };
         }
 
         private static IMistType Stored(Expression target)
         {
             return target is MemberAccessExpression { IsConditional: true } && OptionalUnion.InnerType(target.Type) is { } stored
-                && !OptionalUnion.ContainsVoid(Declared(target) ?? stored) ? stored : target.Type;
+                && !OptionalUnion.ContainsVoid(StorageDeclaration(target).Type ?? stored) ? stored : target.Type;
         }
 
-        private static IMistType? Declared(Expression target)
+        private static (IMistType? Type, SyntaxNode? Site) StorageDeclaration(Expression target)
         {
             return target switch
             {
-                MemberAccessExpression { Member: FieldResult field } => field.Field.Type,
-                MemberAccessExpression { Member: PropertyResult property } => property.Property.Type,
-                IndexExpression { Indexer: { } indexer } => indexer.Type,
-                _ => null,
+                FieldReferenceExpression { Field: var field } => (field.Type, field.DeclarationNode),
+                PropertyReferenceExpression { Property: var property } => (property.Type, property.DeclarationNode),
+                MemberAccessExpression { Member: FieldResult { Field: var field } } => (field.Type, field.DeclarationNode),
+                MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Type, property.DeclarationNode),
+                IndexExpression { Indexer: { } indexer } => (indexer.Type, indexer.DeclarationNode),
+                _ => (null, SlotIdentity.LocalSite(target)),
             };
         }
 

@@ -620,6 +620,12 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
+        if(UnitHoisting.EnteredArgument(argument) is { } entered)
+        {
+            writer.Append(entered);
+            return;
+        }
+
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(parameter is not null && LendingConvention.ByLocation(parameter))

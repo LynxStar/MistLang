@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -39,6 +40,45 @@ public sealed class SlotCallStatementDecisionTests
     }
 
     [Theory]
+    [InlineData(ByRefDirection.Ref, false)]
+    [InlineData(ByRefDirection.Ref, true)]
+    [InlineData(ByRefDirection.In, false)]
+    [InlineData(ByRefDirection.Out, true)]
+    public void ALocationAndSlotCarrierAreBoundInSourceOrderBeforeALaterUnitCall(ByRefDirection direction, bool carrierFirst)
+    {
+        var node = HandBuiltModel.Node();
+        var scope = new Scope(null);
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var nothing = slots.Refinements.Built.Type("Void");
+        var slot = new TypeParameter("N", 0, scope, null) { IsDependent = true, Domain = (MistType)slots.Int };
+        var length = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        var array = slots.ArrayOf(length);
+        var make = new Method("Make", array, [], modifiers);
+        var location = new Method("Locate", slots.Int, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var note = new Method("Note", nothing, [], modifiers);
+
+        var carrier = new InvocationExpression(node, new MethodReferenceExpression(node, make), [], array, make, []);
+        var reference = new InvocationExpression(node, new MethodReferenceExpression(node, location), [], slots.Int, location, []);
+        var unit = new InvocationExpression(node, new MethodReferenceExpression(node, note), [], nothing, note, []);
+        var referenceModifier = new ParameterModifier(direction == ByRefDirection.In, true, OwnershipKind.Unrestricted, direction);
+        var destination = new Parameter("destination", slots.Int, referenceModifier);
+        var items = new Parameter("items", slots.ArrayOf(slot));
+        List<Parameter> parameters = [carrierFirst ? items : destination, carrierFirst ? destination : items, new Parameter("unit", nothing)];
+        var use = new Method("Use", nothing, parameters, modifiers) { Scope = scope };
+        use.TypeParametersList.Add(slot);
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, use, [length]),
+            [carrierFirst ? carrier : reference, carrierFirst ? reference : carrier, unit], nothing, use,
+            [carrierFirst ? array : slots.Int, carrierFirst ? slots.Int : array, nothing]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        using var plan = UnitHoisting.Plan(call, discarded: true);
+
+        Assert.Equal(call.Arguments.Append(call), plan.Steps.Select(step => step.Expression));
+        Assert.Equal(UnitHoisting.StepKind.SpillLocation, plan.Steps[carrierFirst ? 1 : 0].Kind);
+        Assert.Equal(direction == ByRefDirection.In, plan.Steps[carrierFirst ? 1 : 0].ReadOnly);
+    }
+
+    [Theory]
     [InlineData(true, true, true, true)]
     [InlineData(true, true, false, false)]
     [InlineData(true, false, true, false)]
@@ -61,6 +101,7 @@ public sealed class SlotCallStatementDecisionTests
 
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal(needsStatements, BodyEmitter.NeedsSlotBindingStatement(call));
+        int? expected = needsStatements ? 0 : null;
+        Assert.Equal(expected, BodyEmitter.SlotBindingPrefix(call));
     }
 }

@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
 
 namespace Mist.Tests.Backend;
@@ -33,6 +36,19 @@ public sealed class StoredLocationDecisionTests
         var bound = LendingConventionTests.Type(payload);
 
         Assert.Equal(expected, StoredLocations.Of("o", LendingConventionTests.Type("optional " + payload), bound));
+    }
+
+    [Fact]
+    public void ANarrowedLocalIsReachedThroughTheCarrierItDeclares()
+    {
+        var ticket = LendingConventionTests.Type("linear struct");
+        var local = new LocalVariable("o", LendingConventionTests.Type("optional linear struct"));
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), local, ticket);
+        var plain = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+
+        Assert.Same(local.Type, StoredLocations.Carrier(narrowed));
+        Assert.Same(local.Type, StoredLocations.Carrier(plain));
+        Assert.Equal("MistOwnership.NarrowedPayload(in o)", StoredLocations.Of("o", StoredLocations.Carrier(narrowed), ticket, narrowed: true));
     }
 
     [Fact]

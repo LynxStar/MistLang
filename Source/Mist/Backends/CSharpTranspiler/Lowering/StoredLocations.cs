@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -16,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class StoredLocations
 {
-    public static string? Of(string carrier, IMistType source, IMistType bound)
+    public static string? Of(string carrier, IMistType source, IMistType bound, bool narrowed = false)
     {
         if(BodyEmitter.SameLocationType(source, bound))
         {
@@ -26,14 +27,22 @@ internal static class StoredLocations
         var held = Requirement.Unrefined(TypeNameEmitter.Closed(source));
         if(OptionalUnion.InnerType(held) is { } payload)
         {
-            return TypeNameEmitter.IsValueKind(payload) && BodyEmitter.SameLocationType(payload, bound)
-                ? $"MistOwnership.PresentPayload(ref {carrier})[0]"
-                : null;
+            if(!TypeNameEmitter.IsValueKind(payload) || !BodyEmitter.SameLocationType(payload, bound))
+            {
+                return null;
+            }
+
+            return narrowed ? $"MistOwnership.NarrowedPayload(in {carrier})" : $"MistOwnership.PresentPayload(ref {carrier})[0]";
         }
 
         return held is UnionType union && Member(union, bound) is { } member
             ? $"{carrier}.{UnionCarrierNames.StoredAccessor(member, union)}"
             : null;
+    }
+
+    public static IMistType Carrier(Expression location)
+    {
+        return location is LocalReferenceExpression { IsNarrowed: true } narrowed ? narrowed.Local.Type : location.Type;
     }
 
     public static bool InCarrier(IMistType constituent)

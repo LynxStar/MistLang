@@ -109,6 +109,50 @@ public sealed class UnionMemberLeaseEmissionTests
     }
 
     [Fact]
+    public void AnIsOverANarrowedUnionLocalBorrowsTheMemberTheLocalStores()
+    {
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var source = f.Local("m", new UnionType([gauge, meter, absent]));
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), source, new UnionType([gauge, meter]));
+        var branch = new IfStatement(Is(narrowed, binding, gauge), HandBuiltModel.Block(Return(Ref(binding))), null);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(branch));
+
+        Assert.Contains("ref Gauge e = ref m.StoredGauge;", emitted);
+    }
+
+    [Fact]
+    public void ASwitchArmOverANarrowedUnionLocalReadsTheMemberTheLocalStores()
+    {
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var source = f.Local("m", new UnionType([gauge, meter, absent]));
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var other = f.Local("t", meter, OwnershipKind.Borrowed);
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), source, new UnionType([gauge, meter]));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), narrowed,
+            [Arm(binding, gauge, null, Member(binding, "Rpm", f.Int32)), Arm(other, meter, null, Member(other, "V", f.Int32))], f.Int32);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(Return(choice)));
+
+        Assert.Contains("=> m.StoredGauge.Rpm", emitted);
+        Assert.Contains("=> m.StoredMeter.V", emitted);
+    }
+
+    [Fact]
+    public void AnIsOverANarrowedOptionalLocalBorrowsThePresentPayload()
+    {
+        var optional = new UnionType([gauge, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var narrowed = new LocalReferenceExpression(HandBuiltModel.Node(), f.Local("o", optional), gauge);
+        var branch = new IfStatement(Is(narrowed, binding, null), HandBuiltModel.Block(Return(Ref(binding))), null);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(branch));
+
+        Assert.Contains("ref Gauge e = ref MistOwnership.NarrowedPayload(in o);", emitted);
+    }
+
+    [Fact]
     public void AStoredMemberReadBeforeAnAwaitedArgumentKeepsItsCopy()
     {
         var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
@@ -142,6 +186,24 @@ public sealed class UnionMemberLeaseEmissionTests
         Assert.DoesNotContain("StoredTally", carrier);
         Assert.Contains("value.IsGauge ? new Wide(1, value.Payload) : new Wide(2, value.AsTally)", carrier);
         Assert.Equal("(u.IsGauge ? (Union_Gauge_Tally)(u.AsGauge) : u)", DerivedCloneEmitter.Copy("u", union, new CloneDerivation([]), ref counter));
+    }
+
+    [Fact]
+    public void NarrowingAwayTheAbsentMemberKeepsTheBoxOfALocatedStruct()
+    {
+        var plain = HandBuiltModel.Struct("Tally");
+        var present = new UnionType([gauge, plain]);
+        var optional = new UnionType([gauge, plain, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var carriers = new Dictionary<string, UnionType> { ["Present"] = present, ["Optional"] = optional };
+        var wide = new CSharpWriter();
+        var narrow = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit("Optional", optional, carriers, wide);
+        UnionCarrierEmitter.Emit("Present", present, carriers, narrow);
+
+        Assert.Contains("case 1: return Present.Sharing(1, _value);", wide.ToString());
+        Assert.Contains("case 2: return (Present)AsTally;", wide.ToString());
+        Assert.Contains("internal static Present Sharing(byte tag, object value) => new Present(tag, value);", narrow.ToString());
     }
 
     private static StructType Located(string name, SubstructuralDiscipline discipline = SubstructuralDiscipline.Linear)

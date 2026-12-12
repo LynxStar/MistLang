@@ -28,6 +28,12 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine("_value = value;");
             }
 
+            if(union.Constituents.Any(StoredLocations.InCarrier))
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal static {name} {UnionCarrierNames.SharedEntry}(byte tag, object value) => new {name}(tag, value);");
+            }
+
             ResultDropEmitter.Emit(union, writer);
             UnionDropEmitter.Emit(union, writer);
 
@@ -89,8 +95,8 @@ internal static class UnionCarrierEmitter
             foreach(var part in narrow.Constituents)
             {
                 var held = $"As{UnionCarrierNames.ConstituentName(part, wide)}";
-                var entry = UnionEntry.NeedsFactory(narrow, part)
-                    ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
+                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({TagOf(narrow, part)}, _value)"
+                    : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
                     : $"({name}){held}";
                 writer.WriteLine($"case {TagOf(wide, part)}: return {entry};");
             }

@@ -32,6 +32,8 @@ internal static class UnionCarrierNames
         return $"Stored{ConstituentName(constituent, union)}";
     }
 
+    public const string SharedEntry = "Sharing";
+
     public static string CarrierName(UnionType union)
     {
         var names = union.Constituents

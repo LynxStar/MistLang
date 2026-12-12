@@ -109,7 +109,7 @@ internal static partial class BodyEmitter
         return StaticHolders.Through(TypeNameEmitter.Emit(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
     }
 
-    private static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)
+    internal static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)
     {
         var written = Unaliased(TypeNameEmitter.Closed(reference.ReferencedType));
 

@@ -295,7 +295,8 @@ internal static partial class PostfixBinder
         var callee = group.Receiver is null
             ? new MethodReferenceExpression(node, selected, methodTypeArguments)
             : (Expression)new MemberAccessExpression(
-                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional)
+                node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional,
+                member: group.Paths?.ContainsKey(selected) == true ? new MethodGroupResult([selected], group.Paths) : null)
             { BoundReceiverType = group.BoundReceiverType };
 
         context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, selected);
@@ -510,11 +511,12 @@ internal static partial class PostfixBinder
 
         if(receiver is not TypeReferenceExpression && InstanceSlotRead.Parameter(found) is { } slot)
         {
-            var closing = InstanceSlotRead.Closing((TypeResult)found, constructed, context.ProgramModel.TypeInterner);
+            var foundSlot = (TypeResult)found;
+            var closing = InstanceSlotRead.Closing(foundSlot, constructed, interner);
 
             if(InstanceSlotRead.TypeOf(slot, closing) is { } read)
             {
-                return new MemberAccessExpression(node, receiver, memberName, read, member: found);
+                return new MemberAccessExpression(node, receiver, memberName, read, member: InstanceSlotRead.ThroughReceiver(foundSlot, constructed, interner));
             }
         }
 

@@ -2874,6 +2874,7 @@ literal inferred array arguments: 4, 5, 6
 literal array writes: 7, 7
 literal initialized array fields: 15, 15, 15
 captured array elements: 15, 15, 15
+captured array factory: 15, 15, 15
 arrays at equal refinements: 15, 15, 15
 captured initialized array fields: 15, 15, 15
 refined array elements: 15, 15, 15
@@ -3066,6 +3067,8 @@ stack element capture before length: slot length (2, 15, 16)
 routed receiver across await: select earlier await (17, 17, 0)
 routed ref argument across await: select await (19, 19, 8)
 routed readonly ref argument across await: select await (34, 1)
+routed ref argument before unit and await: select mark await carry (20, 9)
+routed readonly ref argument before unit and await: select mark await carry (35, 1)
 routed field receiver across await: select earlier await (17, 0)
 routed static receiver across await: earlier await (17)
 routed ref result: earlier carry (17, 20)
@@ -3086,6 +3089,9 @@ abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 witnessed element storage: 7, 8, 15, 16
 witnessed stack element: 15, 16
+stamped static struct fields: 15, 16, 7, 8
+stamped static struct properties: 16, 17, 7, 8
+operator operand closing witness: True, False
 forwarded closing witness: True, False
 generic static storage: 5, 6
 witnessed constructor capture: slot (3, True, False)

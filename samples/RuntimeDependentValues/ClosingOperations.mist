@@ -107,6 +107,23 @@ public class WitnessWrapper<T>
     public TypeWitness<T> Tester = new TypeWitness<T>();
 }
 
+public class OperatorWitness<T>
+{
+    public static bool operator +(OperatorWitness<T> left, Object value) { return value is T; }
+}
+
+public class DependentWitnessStorage<N:ZeroOrPositiveInt>
+{
+    public static WitnessCell<N> Field;
+    public static WitnessCell<N> Property { get; set; }
+}
+
+public class WitnessStorage
+{
+    public static WitnessCell<7> Field;
+    public static WitnessCell<7> Property { get; set; }
+}
+
 public class WitnessFactory<T> where T : new()
 {
     public T Item;
@@ -277,6 +294,18 @@ public class ClosingOperations
         Console.WriteLine($"witnessed element storage: {seven[0].Size()}, {seven[1].Value}, {captured[0].Size()}, {captured[1].Value}");
         var stack = BlankStack<WitnessCell<n>>();
         Console.WriteLine($"witnessed stack element: {stack.Size()}, {stack.Value}");
+
+        var dependentField = DependentWitnessStorage<n>.Field;
+        var dependentProperty = DependentWitnessStorage<16>.Property;
+        var ordinaryField = WitnessStorage.Field;
+        var ordinaryProperty = WitnessStorage.Property;
+        Console.WriteLine($"stamped static struct fields: {dependentField.Size()}, {dependentField.Value}, {ordinaryField.Size()}, {ordinaryField.Value}");
+        Console.WriteLine($"stamped static struct properties: {dependentProperty.Size()}, {dependentProperty.Value}, {ordinaryProperty.Size()}, {ordinaryProperty.Value}");
+
+        var matching = new OperatorWitness<Ring<n>>();
+        var different = new OperatorWitness<Ring<16>>();
+        Object operand = new Ring<n>();
+        Console.WriteLine($"operator operand closing witness: {matching + operand}, {different + operand}");
 
         Console.WriteLine($"forwarded closing witness: {ForwardWitness<Ring<15>>(ring)}, {ForwardWitness<Ring<16>>(ring)}");
         PerClosing<Ring<15>>.Hits += 4;

@@ -67,7 +67,7 @@ public class RoutedCallSource
         Index = 1;
     }
 
-    public int[] CarryAfterMark(int[] data, void marked) { return Carry(data); }
+    public int[] CarryAfterMark(void marked, int[] data) { return Carry(data); }
 
     public ref int ValuePlace()
     {
@@ -121,6 +121,17 @@ public class ClosingRoutedCalls
         source.Trace = "";
         var seen = ReadLocation(ref values[source.Select()], await source.Later(data));
         Console.WriteLine($"routed readonly ref argument across await:{source.Trace} ({seen}, {source.Index})");
+
+        source.Index = 0;
+        source.Trace = "";
+        int[2] markedValues = [5, 9];
+        Change(ref markedValues[source.Select()], source.CarryAfterMark(source.Mark(), await source.Later(data)));
+        Console.WriteLine($"routed ref argument before unit and await:{source.Trace} ({markedValues[0]}, {markedValues[1]})");
+
+        source.Index = 0;
+        source.Trace = "";
+        var markedRead = ReadLocation(ref markedValues[source.Select()], source.CarryAfterMark(source.Mark(), await source.Later(data)));
+        Console.WriteLine($"routed readonly ref argument before unit and await:{source.Trace} ({markedRead}, {source.Index})");
 
         source.Index = 0;
         source.Trace = "";
@@ -189,7 +200,7 @@ public class ClosingRoutedCalls
 
         source.Index = 0;
         source.Trace = "";
-        var earlier = KeepEarlier(source.Earlier(), source.CarryAfterMark(data, source.Mark()));
+        var earlier = KeepEarlier(source.Earlier(), source.CarryAfterMark(source.Mark(), data));
         Console.WriteLine($"routed value before a unit in its carrier:{source.Trace} ({earlier}, {source.Index})");
 
         var span = stackalloc int[1];

@@ -76,6 +76,15 @@ public class GridArrays
             Console.WriteLine($"captured array elements: {cells[0].Size()}, {ring.Size()}, {sized.Size()}");
         }
 
+        var madeCells = GridCells.Many<x>();
+        var madeRings = GridRings.Many<x>();
+        var madeSizes = GridSizedValues.Many<x>();
+        if (madeCells.Length > 0 && madeRings.Length > 0 && madeSizes.Length > 0
+            && madeRings[0] is GridRing<x> madeRing && madeSizes[0] is GridSized<x> madeSize)
+        {
+            Console.WriteLine($"captured array factory: {madeCells[0].Size()}, {madeRing.Size()}, {madeSize.Size()}");
+        }
+
         GridCell<Range>[] refinedCells = cells;
         GridRing<Range>[] refinedRings = rings;
         GridSized<Range>[] refinedSizes = sizes;

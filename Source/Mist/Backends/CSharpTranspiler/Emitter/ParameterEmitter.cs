@@ -33,6 +33,12 @@ internal static class ParameterEmitter
             }
             else if(ArgumentKeywords.BorrowsByRef(parameter, method))
             {
+                if(BorrowMarker.Name(parameter, method) is { } marker)
+                {
+                    BorrowMarker.Used = true;
+                    parts.Add($"{BorrowMarker.Type} {marker}");
+                }
+
                 passing = "scoped ref ";
             }
 

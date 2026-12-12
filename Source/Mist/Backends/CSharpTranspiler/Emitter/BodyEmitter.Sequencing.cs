@@ -105,7 +105,7 @@ internal static partial class BodyEmitter
         {
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
                 continue;
             }
 
@@ -120,13 +120,13 @@ internal static partial class BodyEmitter
                     EmitSequenced(step.Expression, "return ", writer, diagnostics);
                 }
 
-                hoisting.Bind(step, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
                 continue;
             }
 
             if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
             {
-                hoisting.Bind(step, PrepareLocation(step.Expression, writer, diagnostics));
+                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
                 continue;
             }
 
@@ -137,16 +137,16 @@ internal static partial class BodyEmitter
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();
-                hoisting.Bind(step, location);
+                hoisting.Bind(step.Expression, location, isLocation: true);
                 continue;
             }
 
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics,
-                    location: step.Kind == UnitHoisting.StepKind.LowerLocation, readOnly: step.ReadOnly) is { } result)
+                var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly) is { } result)
                 {
-                    hoisting.Bind(step, result);
+                    hoisting.Bind(step.Expression, result, isLocation: location);
                 }
 
                 continue;
@@ -164,14 +164,14 @@ internal static partial class BodyEmitter
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }
 
-                hoisting.Bind(step, "Standard.Void.Instance");
+                hoisting.Bind(step.Expression, "Standard.Void.Instance");
                 continue;
             }
 
             var temporary = TemporaryName();
             var text = Render(step.Expression, diagnostics);
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(step.Expression.Type)} {temporary} = {text};");
-            hoisting.Bind(step, temporary);
+            hoisting.Bind(step.Expression, temporary, isLocation: true);
         }
 
         return hoisting;

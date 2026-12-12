@@ -2,6 +2,10 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.ProgramAnalysis;
 
 namespace Mist.Tests.Backend;
 
@@ -172,6 +176,34 @@ public sealed class UnitHoistingEmissionTests
         Assert.Contains(
             $"private static string {call.Groups[1].Value}(int n)\n{{\nProbe.Log.F();\nreturn Probe.Log.G(Standard.Void.Instance, n);\n}}",
             emitted);
+    }
+
+    [Theory]
+    [InlineData(ConstructorChainKind.Base, "base")]
+    [InlineData(ConstructorChainKind.This, "this")]
+    public void AChainedBorrowTakesTheAddressOfOneHostedResult(ConstructorChainKind kind, string target)
+    {
+        var owner = (ClassType)new UnitHoistingFixture().Hosts();
+        var original = Assert.Single(owner.ConstructorsList);
+        var open = LendingConventionTests.Type("owned type parameter");
+        var borrower = new Constructor("Target", owner, [LendingConventionTests.Declared(open, "borrowed")], default);
+        var constructor = new Constructor("Hosts", owner, original.ParametersList, original.Modifiers)
+        {
+            DeclaringType = owner,
+            ChainKind = kind,
+            ChainedConstructor = borrower,
+            ChainParameterTypes = original.ChainParameterTypes,
+            ChainArgumentsList = { Assert.Single(original.ChainArgumentsList) },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        ConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = Normalize(writer.ToString());
+        Assert.Matches($@": {target}\(ref \(new string\[\] \{{ __ChainArgument\d+\(n\) \}}\)\[0\]\)", emitted);
+        Assert.Equal(1, Regex.Count(emitted, @"Probe\.Log\.F\(\);"));
     }
 
     [Theory]

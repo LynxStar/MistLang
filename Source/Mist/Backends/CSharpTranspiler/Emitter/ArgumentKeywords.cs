@@ -44,6 +44,12 @@ internal static class ArgumentKeywords
         };
     }
 
+    public static string Prefix(Parameter parameter, Method? method)
+    {
+        var keyword = For(parameter, method);
+        return BorrowMarker.Name(parameter, method) is null ? keyword : $"default({BorrowMarker.Type}), {keyword}";
+    }
+
     public static bool BorrowsByRef(Parameter parameter, Method? method)
     {
         return LendingConvention.ByLocation(parameter) && (method is null || !AsyncPromotion.EmitsAsync(method));

@@ -70,12 +70,12 @@ internal static partial class BodyEmitter
         if(storage.Element is { } item)
         {
             selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {selected}";
-            substitutions.Bind(item, $"{selected}.Item1[{selected}.Item2]");
+            substitutions.Bind(item, $"{selected}.Item1[{selected}.Item2]", isLocation: true);
         }
         else
         {
             selection = $"{RenderAt(storage.Receiver!, RelationalPrecedence, diagnostics)} is var {selected}";
-            substitutions.Bind(storage.Receiver!, selected);
+            substitutions.Bind(storage.Receiver!, selected, isLocation: true);
         }
 
         return new PatternStorage(RenderDirectLocation(source, diagnostics), selection);

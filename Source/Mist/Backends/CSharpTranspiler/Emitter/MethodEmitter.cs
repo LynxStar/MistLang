@@ -326,7 +326,7 @@ internal static class MethodEmitter
         var name = IdentifierSpelling.Of(parameter.Name);
         if(answer is null || index >= answer.ParametersList.Count)
         {
-            return ArgumentKeywords.For(parameter, slot) + name;
+            return ArgumentKeywords.Prefix(parameter, slot) + name;
         }
 
         var target = answer.ParametersList[index];
@@ -336,7 +336,7 @@ internal static class MethodEmitter
             return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
         }
 
-        return ArgumentKeywords.For(target, answer) + name + (incomingCell ? ".Value" : "");
+        return ArgumentKeywords.Prefix(target, answer) + name + (incomingCell ? ".Value" : "");
     }
 
     private static string Spelled(IReadOnlyList<IMistType> signature, TypeSubstitution substitution)

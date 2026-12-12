@@ -29,7 +29,9 @@ internal static class LendingConvention
 
     public static bool ByLocation(Parameter parameter, bool asynchronous)
     {
-        return BorrowsTypeParameter(parameter) ? !asynchronous : Borrows(parameter) && Located(parameter.Type);
+        return BorrowsTypeParameter(parameter)
+            ? !asynchronous || !AllowsCopy(parameter.Type)
+            : Borrows(parameter) && Located(parameter.Type);
     }
 
     private static bool Borrows(Parameter parameter)

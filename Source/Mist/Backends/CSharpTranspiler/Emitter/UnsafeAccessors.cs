@@ -97,7 +97,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
         [
             $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({ParameterEmitter.Emit(constructor.ParametersList, diagnostics)});",
+            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor)});",
         ]);
     }
 

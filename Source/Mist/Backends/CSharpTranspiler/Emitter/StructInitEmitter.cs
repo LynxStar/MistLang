@@ -95,7 +95,7 @@ internal static class StructInitEmitter
 
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
-            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics);
+            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
             writer.WriteLine($"private void {names[ancestor.Definition]}({parameters})");
 
             using(writer.Block())

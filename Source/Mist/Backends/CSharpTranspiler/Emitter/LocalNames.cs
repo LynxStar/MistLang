@@ -101,6 +101,11 @@ internal static class LocalNames
         }
 
         locations = AsyncLentLocations.In(body, method);
+        if(method is not null)
+        {
+            parameterNames = parameterNames.Concat(method.ParametersList.Select(parameter => BorrowMarker.Name(parameter, method)).OfType<string>());
+        }
+
         (active, activeFunctions) = Build(body, parameterNames);
         return new Body();
     }

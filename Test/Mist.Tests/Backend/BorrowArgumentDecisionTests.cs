@@ -12,6 +12,23 @@ namespace Mist.Tests.Backend;
 public sealed class BorrowArgumentDecisionTests
 {
     [Theory]
+    [InlineData("Read", "readonly ref", true)]
+    [InlineData("Read", "borrowed ref", true)]
+    [InlineData("Read", "frozen", false)]
+    [InlineData("Write", "readonly ref", false)]
+    public void OnlyAnExplicitReferenceAtTheSameOverloadPositionRequiresAMarker(string name, string tier, bool expected)
+    {
+        var owner = HandBuiltModel.Class("Reader");
+        var type = LendingConventionTests.Type("owned struct");
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var method = new Method("Read", type, [parameter], default) { DeclaringType = owner };
+        var other = new Method(name, type, [LendingConventionTests.Declared(type, tier)], default) { DeclaringType = owner };
+        owner.MethodsList.AddRange([method, other]);
+
+        Assert.Equal(expected, BorrowMarker.Name(parameter, method) is not null);
+    }
+
+    [Theory]
     [InlineData("readonly owned struct", true)]
     [InlineData("owned struct", false)]
     [InlineData("owned class", true)]

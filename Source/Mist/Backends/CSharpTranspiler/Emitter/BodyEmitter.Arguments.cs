@@ -46,7 +46,7 @@ internal static partial class BodyEmitter
             var argument = arguments[next++];
             if(parameter is not null)
             {
-                writer.Append(ArgumentKeywords.For(parameter, callee));
+                writer.Append(ArgumentKeywords.Prefix(parameter, callee));
             }
 
             if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
@@ -59,7 +59,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void EmitArgument(
+    private static void EmitArgument(
         Expression argument, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {

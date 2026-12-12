@@ -60,7 +60,7 @@ internal static class ConstraintSlotBridgeEmitter
     private static bool SamePassing(Method slot, Method answer)
     {
         return slot.ParametersList.Zip(answer.ParametersList).All(pair =>
-            ArgumentKeywords.For(pair.First, slot) == ArgumentKeywords.For(pair.Second, answer)
+            ArgumentKeywords.Prefix(pair.First, slot) == ArgumentKeywords.Prefix(pair.Second, answer)
             && AsyncLentLocations.TakesCell(slot, pair.First) == AsyncLentLocations.TakesCell(answer, pair.Second));
     }
 

@@ -63,12 +63,12 @@ internal static partial class BodyEmitter
             var storage = LenderStorage.Of(target);
             if(storage?.Element is { } element)
             {
-                parts.Bind(element.Receiver, Save(element.Receiver));
-                parts.Bind(element.Index, Save(element.Index));
+                parts.Bind(element.Receiver, Save(element.Receiver), isLocation: true);
+                parts.Bind(element.Index, Save(element.Index), isLocation: true);
             }
             else if(storage?.Receiver is { } receiver)
             {
-                parts.Bind(receiver, Save(receiver));
+                parts.Bind(receiver, Save(receiver), isLocation: true);
             }
             else if(storage is null)
             {

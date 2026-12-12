@@ -30,14 +30,21 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class UnitHoisting
 {
     [ThreadStatic]
-    private static Dictionary<Expression, string>? substitutions;
+    private static Dictionary<Expression, Replacement>? substitutions;
 
     [ThreadStatic]
     private static Block? body;
 
+    internal readonly record struct Replacement(string Text, bool IsLocation);
+
+    public static Replacement? ReplacementOf(Expression expression)
+    {
+        return substitutions is not null && substitutions.TryGetValue(expression, out var replacement) ? replacement : null;
+    }
+
     public static string? Substitution(Expression expression)
     {
-        return substitutions?.GetValueOrDefault(expression);
+        return ReplacementOf(expression)?.Text;
     }
 
     public static Body? Enter(Block block)
@@ -596,15 +603,10 @@ internal static class UnitHoisting
             return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
-        public void Bind(Step step, string text)
-        {
-            Bind(step.Expression, text);
-        }
-
-        public void Bind(Expression expression, string text)
+        public void Bind(Expression expression, string text, bool isLocation = false)
         {
             substitutions ??= [];
-            substitutions[expression] = text;
+            substitutions[expression] = new Replacement(text, isLocation);
             bound.Add(expression);
         }
 

@@ -16,7 +16,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow(
     BodyHolders holders, LiftedReturns lifted, FieldEffects? effects = null, FlowGraph? graph = null,
-    int alternativeCap = Bag.AlternativeCap, IReadOnlyDictionary<object, object>? closureSites = null)
+    int alternativeCap = Bag.AlternativeCap, IReadOnlyDictionary<object, List<object>>? closureSites = null)
     : IFlowLattice<FactState>
 {
     private readonly BodyHolders holders = holders;
@@ -36,9 +36,9 @@ internal sealed partial class FactFlow(
 
         if(step.Kind == FlowStepKind.Evaluate)
         {
-            if(closureSites?.TryGetValue(step.Node, out var closure) == true)
+            if(closureSites?.TryGetValue(step.Node, out var closures) == true)
             {
-                state = state with { SeenClosures = state.SeenClosures.Add(closure) };
+                state = state with { SeenClosures = state.SeenClosures.Union(closures) };
             }
 
             if(compoundReads.TryGetValue(step.Node, out var compounds))
@@ -56,8 +56,8 @@ internal sealed partial class FactFlow(
 
         switch(step)
         {
-            case { Kind: FlowStepKind.Assume, Node: AssignmentExpression { IsCoalescing: true } assignment }:
-                return AssumePresence(state, assignment, step.Holds);
+            case { Kind: FlowStepKind.AssumePresence, Node: Expression operand }:
+                return AssumePresence(state, operand, step.Holds);
 
             case { Kind: FlowStepKind.Assume, Node: Expression condition }:
                 return Learn(state, condition, step.Holds);

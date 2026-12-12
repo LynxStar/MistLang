@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -173,30 +174,107 @@ public sealed class OptionalNarrowingTests
         f.Check(true, f.Declare, HandBuiltRefinements.Evaluate(call), f.Fill, new LocalFunctionStatement(function, []));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AConditionalCallRefillsTheLocalOnlyWhenItsReceiverIsPresent(bool? present, bool refused)
+    {
+        var f = new Fixture();
+        var receiver = HandBuiltRefinements.Local(f.Optional, "sink");
+        var loop = f.ConditionalRefill(receiver);
+        if(present is { } hasValue)
+        {
+            Expression initial = hasValue ? f.Types.Literal(1L) : f.Absence;
+            f.Check(refused, HandBuiltRefinements.Give(receiver, initial), f.Declare, f.Fill, loop);
+        }
+        else
+        {
+            f.Check(refused, f.Declare, f.Fill, loop);
+        }
+    }
+
+    [Fact]
+    public void AConditionalCallOnAnAmbientReceiverMaySkipTheRefill()
+    {
+        var f = new Fixture();
+        var ambient = HandBuiltModel.Class("Sink");
+        ambient.Assembly = MistAssembly.Ambient;
+        var receiver = HandBuiltRefinements.Local(ambient, "sink");
+
+        f.Check(true, f.Declare, f.Fill, f.ConditionalRefill(receiver));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALocalFunctionAfterReturnCanBeReachedThroughALambda(bool deadCall)
+    {
+        var f = new Fixture();
+        var condition = HandBuiltRefinements.Local(f.Types.Bool, "again");
+        var loop = new WhileStatement(condition, HandBuiltModel.Block(f.Read, f.Clear));
+        var voidType = f.Types.Built.Type("Void");
+        var function = new Method("Show", voidType, [], new MemberModifiers()) { Body = HandBuiltModel.Block(f.Declare, f.Fill, loop) };
+        var receiver = new MethodReferenceExpression(HandBuiltModel.Node(), function);
+        var call = HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), receiver, [], voidType, function, []));
+        var code = HandBuiltRefinements.Local(f.Types.Int, "code");
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(
+            HandBuiltRefinements.Give(code, f.Types.Literal(deadCall ? 2L : 1L)),
+            HandBuiltRefinements.If(f.Types.Binary(code, BinaryOperatorKind.Equal, f.Types.Literal(1L)), call)), false, new FunctionType([], voidType));
+
+        f.Check(!deadCall, HandBuiltRefinements.Evaluate(lambda), new ReturnStatement(null, voidType), new LocalFunctionStatement(function, []));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACapturedStoreCanCopyAnOptionalValueProvenPresent(bool clears)
+    {
+        var f = new Fixture();
+        var replacement = HandBuiltRefinements.Local(f.Optional, "replacement");
+        Expression initial = clears ? f.Absence : f.Types.Literal(7L);
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Give(replacement, initial), f.Write(replacement));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, new FunctionType([], f.Types.Built.Type("Void")));
+
+        f.Check(clears, f.Declare, f.Fill, HandBuiltRefinements.Evaluate(lambda), f.Read);
+    }
+
     private sealed class Fixture
     {
         private readonly LocalReferenceExpression slot;
-        private readonly VoidLiteralExpression absence;
 
         public Fixture()
         {
-            slot = HandBuiltRefinements.Local(Types.Built.Interner.GetOrCreateUnionType([Types.Int, Types.Built.Type("Void")]), "n");
-            absence = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, slot.Type);
+            Optional = Types.Built.Interner.GetOrCreateUnionType([Types.Int, Types.Built.Type("Void")]);
+            slot = HandBuiltRefinements.Local(Optional, "n");
+            Absence = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, Optional);
         }
 
         public HandBuiltRefinements Types { get; } = new();
 
-        public Statement Declare => HandBuiltRefinements.Give(slot, absence);
+        public IMistType Optional { get; }
+
+        public VoidLiteralExpression Absence { get; }
+
+        public Statement Declare => HandBuiltRefinements.Give(slot, Absence);
 
         public Statement Fill => HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), slot, Types.Literal(4L), Types.Int, isCoalescing: true));
 
         public Statement Read => HandBuiltRefinements.Evaluate(new LocalReferenceExpression(HandBuiltModel.Node(31), slot.Local, Types.Int));
 
-        public Statement Clear => Write(absence);
+        public Statement Clear => Write(Absence);
 
         public Statement Write(Expression value)
         {
-            return HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(slot, value));
+            return HandBuiltRefinements.Evaluate(Store(value));
+        }
+
+        public Statement ConditionalRefill(Expression receiver)
+        {
+            var member = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Take", Optional, isConditional: true);
+            var call = new InvocationExpression(HandBuiltModel.Node(), member, [Store(Types.Literal(7L))], Optional, null, [Optional]);
+            var condition = HandBuiltRefinements.Local(Types.Bool, "again");
+            return new WhileStatement(condition, HandBuiltModel.Block(Read, Clear, HandBuiltRefinements.Evaluate(call)));
         }
 
         public void Check(bool refused, params Statement[] statements)
@@ -214,6 +292,11 @@ public sealed class OptionalNarrowingTests
             {
                 Assert.Empty(findings);
             }
+        }
+
+        private AssignmentExpression Store(Expression value)
+        {
+            return HandBuiltRefinements.Assign(slot, value);
         }
     }
 }

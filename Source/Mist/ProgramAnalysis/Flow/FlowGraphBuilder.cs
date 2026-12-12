@@ -8,9 +8,8 @@ namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// Branches expose bindings only on matching paths; literal conditions have only their reachable exit,
-/// so breaks from an unconditional loop count. Conditional access stays one expression because it
-/// binds nothing. A struct-field target writes storage without reading its local receiver; a class-field
-/// target dereferences and reads its receiver.
+/// so breaks from an unconditional loop count. A struct-field target writes storage without reading
+/// its local receiver; a class-field target dereferences and reads its receiver.
 /// </summary>
 internal sealed partial class FlowGraphBuilder
 {
@@ -304,13 +303,6 @@ internal sealed partial class FlowGraphBuilder
         }
     }
 
-    private static (FlowBlock, FlowBlock) Assumed(Expression condition, (FlowBlock WhenTrue, FlowBlock WhenFalse) exits)
-    {
-        exits.WhenTrue.Steps.Add(new FlowStep(FlowStepKind.Assume, condition));
-        exits.WhenFalse.Steps.Add(new FlowStep(FlowStepKind.Assume, condition, Holds: false));
-        return exits;
-    }
-
     private static (FlowBlock, FlowBlock) Evaluated(Expression node, FlowBlock whenTrue, FlowBlock whenFalse)
     {
         whenTrue.Steps.Add(Evaluate(node));
@@ -452,6 +444,9 @@ internal sealed partial class FlowGraphBuilder
             case AssignmentExpression assignment:
                 return Assignment(assignment, current);
 
+            case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call:
+                return ConditionalCall(call, access, current);
+
             case SwapExpression swap:
                 return Swap(swap, current);
 
@@ -588,7 +583,7 @@ internal sealed partial class FlowGraphBuilder
 
         current.Steps.Add(Evaluate(assignment.Target));
         current.Steps.Add(Run(assignment));
-        var (present, absent) = Assumed(assignment, Split(current));
+        var (present, absent) = Assumed(assignment.Target, Split(current), FlowStepKind.AssumePresence);
         absent = Expression(assignment.Value, absent);
         absent.Steps.Add(Evaluate(assignment));
         return Join(present, absent);

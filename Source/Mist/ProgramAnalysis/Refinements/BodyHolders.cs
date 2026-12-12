@@ -49,9 +49,9 @@ internal sealed class BodyHolders
 
     public IReadOnlySet<object> UnseenOptional { get; private init; }
 
-    public BodyHolders WithOptionalWrites(object root, IReadOnlySet<object> reachedSteps)
+    public BodyHolders WithOptionalWrites(object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing)
     {
-        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, reachedSteps), ReferenceEqualityComparer.Instance));
+        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, clearing), ReferenceEqualityComparer.Instance));
     }
 
     public BodyHolders WithOutsideOptionalWrites(IReadOnlySet<LocalVariable> writes)

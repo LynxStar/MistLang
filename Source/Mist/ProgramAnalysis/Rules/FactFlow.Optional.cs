@@ -13,9 +13,11 @@ internal sealed partial class FactFlow
     private static readonly IntegralSet Absent = new([new(0, 0)]);
     private static readonly IntegralSet Optional = new([new(0, 1)]);
 
-    public static bool MayBeVoid(Expression expression)
+    public static bool MayBeVoid(Expression expression, FactState? state = null)
     {
-        return expression is VoidLiteralExpression || OptionalUnion.IsVoid(expression.Type) || OptionalUnion.ContainsVoid(expression.Type);
+        state ??= Nothing;
+        return PresenceOf(state, expression) is not { } presence
+            || (presence.Variables is [var value] ? !state.Intervals(value).Equals(Present) : presence.Constant != 1);
     }
 
     private static Term? PresenceOf(FactState state, Expression expression)
@@ -70,21 +72,23 @@ internal sealed partial class FactFlow
         return state with { Bindings = state.Bindings.Set(key, value), Bag = bag };
     }
 
-    private FactState AssumePresence(FactState state, AssignmentExpression assignment, bool present)
+    private FactState AssumePresence(FactState state, Expression operand, bool present)
     {
-        if(assignment.Target is not LocalReferenceExpression { Local: var local } || !OptionalUnion.ContainsVoid(local.Type)
-            || holders.UnseenOptional.Contains(local))
+        if(operand is LocalReferenceExpression { Local: var local } && OptionalUnion.ContainsVoid(local.Type))
         {
-            return state;
+            if(holders.UnseenOptional.Contains(local))
+            {
+                return state;
+            }
+
+            return state.Bindings.Get(new Presence(local)) is { } known
+                ? state with { Bag = state.Bag.Add(Fact.In(known, present ? Present : Absent)) }
+                : SetPresence(state, local, new Term(present ? 1 : 0));
         }
 
-        var key = new Presence(local);
-        if(state.Bindings.Get(key) is not { } known)
-        {
-            return SetPresence(state, local, new Term(present ? 1 : 0));
-        }
-
-        return state with { Bag = state.Bag.Add(Fact.In(known, present ? Present : Absent)) };
+        return (OptionalUnion.ContainsVoid(operand.Type) || OptionalUnion.IsVoid(operand.Type)) && PresenceOf(state, operand) is { } presence
+            ? state with { Bag = state.Bag.Add(new Fact(presence.Subtract(new Term(present ? 1 : 0)), Relation.Equal)) }
+            : state;
     }
 
     private static FactState RemoveLocals(FactState state, IEnumerable<LocalVariable> locals)

@@ -38,50 +38,47 @@ internal sealed partial class FactFlow
             return ReferenceEquals(mine.Type, theirs.Type);
         }
 
-        bool binding(object holder, object otherHolder)
+        bool sameBinding(object holder, object other)
         {
             var mine = left.Bindings.Values[holder];
-            if(right.Bindings.Get(otherHolder) is not { } theirs
-                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(otherHolder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
+            if(right.Bindings.Get(other) is not { } theirs
+                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(other)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
             {
                 return false;
             }
 
             var a = left.Details.GetValueOrDefault(mine) ?? Knowledge.Unknown;
             var b = right.Details.GetValueOrDefault(theirs) ?? Knowledge.Unknown;
-            return a.Values.Equals(b.Values) && a.Bounds.SetEquals(b.Bounds) && Equals(a.Length, b.Length) && Equals(a.Slice, b.Slice)
-                && a.RefusedSlice == b.RefusedSlice && Equals(a.Literal, b.Literal) && Equals(a.IndexValue, b.IndexValue) && Equals(a.Real, b.Real) && a.Matches.SetEquals(b.Matches);
+            if(!a.Values.Equals(b.Values) || !a.Bounds.SetEquals(b.Bounds) || !Equals(a.Length, b.Length) || !Equals(a.Slice, b.Slice)
+                || a.RefusedSlice != b.RefusedSlice || !Equals(a.Literal, b.Literal) || !Equals(a.IndexValue, b.IndexValue) || !Equals(a.Real, b.Real) || !a.Matches.SetEquals(b.Matches))
+            {
+                return false;
+            }
+
+            return true;
         }
 
-        List<MemberHolder>? members = null;
         foreach(var holder in left.Bindings.Order)
         {
-            if(holder is MemberHolder member && FollowsReceiver(member))
-            {
-                (members ??= []).Add(member);
-            }
-            else if(!binding(holder, holder))
+            if(holder is not MemberHolder && !sameBinding(holder, holder))
             {
                 return false;
             }
         }
 
-        if(members is not null)
+        foreach(var (expression, result) in left.Results)
         {
-            foreach(var (expression, result) in left.Results)
+            if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
+                && !pair(mine, theirs))
             {
-                if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
-                    && !pair(mine, theirs))
-                {
-                    return false;
-                }
+                return false;
             }
         }
 
-        foreach(var member in members ?? [])
+        foreach(var member in left.Bindings.Order.OfType<MemberHolder>())
         {
-            var receiver = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
-            if(!pair(member.Receiver, receiver) || !binding(member, member with { Receiver = receiver }))
+            var owner = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
+            if(!pair(member.Receiver, owner) || !sameBinding(member, member with { Receiver = owner }))
             {
                 return false;
             }
@@ -145,7 +142,9 @@ internal sealed partial class FactFlow
             && !left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
             && forward.All(pair => left.Details.GetValueOrDefault(pair.Key) is var a && right.Details.GetValueOrDefault(pair.Value) is var b
                 && (a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)
+                && (a?.NeedsSlotFactsOnRead ?? false) == (b?.NeedsSlotFactsOnRead ?? false)
                 && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? [])
+                && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? [])
                 && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? []));
     }
 }

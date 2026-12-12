@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -40,6 +41,27 @@ public sealed class TupleLiteralAssignabilityTests
 
         Assert.Null(Assignability.Judge(value, destination, model.Interner));
         Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(Local(value.Type), destination, model.Interner));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeconstructionSuppliesExpressionsForLiteralElements(bool literalInitializer)
+    {
+        var model = new HandBuiltModel();
+        var number = HandBuiltModel.Literal(model.Type("Int32"), 1);
+        var nested = Tuple(model, Local(model.Type("String")), number);
+        var tuple = Tuple(model, nested, number);
+        var initializer = literalInitializer ? (Expression)tuple : Local(tuple.Type);
+        var target = new LocalVariable("pair", nested.Type) { DeclarationNode = HandBuiltModel.Node(20) };
+        var statement = new TupleDeconstructionStatement([target, new LocalVariable("number", number.Type)], initializer);
+
+        var site = ValueTargets.Of(statement, model.Interner).First();
+
+        Assert.Same(literalInitializer ? nested : null, site.Value);
+        Assert.Same(nested.Type, site.From);
+        Assert.Same(target.Type, site.To);
+        Assert.Same(target.DeclarationNode, site.At);
     }
 
     [Theory]

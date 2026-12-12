@@ -295,12 +295,15 @@ internal static class ValueTargets
             yield break;
         }
 
+        var literal = deconstruction.Initializer as TupleLiteralExpression;
         for(var i = 0; i < elements.Count; i++)
         {
             if(deconstruction.ElementConversions[i] is null)
             {
-                var at = deconstruction.Targets[i].DeclarationNode ?? deconstruction.Initializer.Node;
-                yield return new ValueTarget(null, elements[i], deconstruction.Targets[i].Type, at, [deconstruction.Initializer]);
+                var target = deconstruction.Targets[i];
+                var value = literal?.Elements[i];
+                var at = target.DeclarationNode ?? deconstruction.Initializer.Node;
+                yield return new ValueTarget(value, elements[i], target.Type, at, [value ?? deconstruction.Initializer]);
             }
         }
     }

@@ -1,4 +1,4 @@
-// Tier 3 (Component): which Standard declarations the backend supplies rather than emits.
+// which Standard declarations the backend supplies rather than emits.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
@@ -38,6 +38,7 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void ACarriedBodyNamesTheReceiverWhereItWroteThisOrNothing()
     {
         var model = BuildModel(
@@ -65,14 +66,14 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
         var carrier = writer.ToString();
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        AssertCarries(carrier, "extension(Probe.Widget @this)");
+        AssertCarries(carrier, "extension(global::Probe.Widget @this)");
         AssertCarries(carrier, "return @this.Value % 2 == 0;");
         AssertCarries(carrier, "return !@this.IsEven();");
         AssertCarries(carrier, "return @this;");
         AssertCarries(carrier, "return !@this.Negative;");
-        AssertCarries(carrier, "extension(Probe.Widget)");
+        AssertCarries(carrier, "extension(global::Probe.Widget)");
         AssertCarries(carrier, "public static int One()");
-        AssertCarries(carrier, "return Probe.Widget.Zero() + 1;");
+        AssertCarries(carrier, "return global::Probe.Widget.Zero() + 1;");
     }
 
     internal static void AssertCarries(string carrier, string expected)
@@ -89,6 +90,7 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void TheVoidStandInCarriesEveryMemberVoidMistDeclares()
     {
         var source = File.ReadAllText(Path.Combine(StdlibTestHelper.FindRepoRoot(), "Source", "Standard", "Void.mist"));
@@ -104,7 +106,7 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
         Assert.All(declared.OperatorsList, op => Assert.Contains($"operator {op.Symbol}(Void ", standIn));
         Assert.All(
             declared.CastOperatorsList,
-            cast => Assert.Contains($"{(cast.IsImplicit ? "implicit" : "explicit")} operator System.{cast.TargetType.Name}(Void ", standIn));
+            cast => Assert.Contains($"{(cast.IsImplicit ? "implicit" : "explicit")} operator global::System.{cast.TargetType.Name}(Void ", standIn));
         Assert.All(declared.ConstructorsList, constructor => Assert.Empty(constructor.ParametersList));
         Assert.NotEmpty(declared.OperatorsList);
     }

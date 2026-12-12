@@ -49,7 +49,7 @@ public sealed class ClosedOperatorEmissionTests
             ParameterTypes = [closed, closed],
         };
 
-        Assert.Equal("int result = t + ((Probe.Tag<int>)(m));", Emitted(new LocalDeclarationStatement(new LocalVariable("result", integer), sum)));
+        Assert.Equal("int result = t + ((global::Probe.Tag<int>)(m));", Emitted(new LocalDeclarationStatement(new LocalVariable("result", integer), sum)));
     }
 
     private static LocalReferenceExpression Ref(string name, IMistType type)

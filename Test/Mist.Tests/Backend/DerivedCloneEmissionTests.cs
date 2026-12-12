@@ -71,14 +71,14 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
     {
         var emitted = EmitDeclaration("Page", "var shared = new Page(); owned Page mine = shared;");
 
-        Assert.Contains("public Probe.Page Clone()", emitted);
-        Assert.Contains("var copy = (Probe.Page)MemberwiseClone();", emitted);
+        Assert.Contains("public global::Probe.Page Clone()", emitted);
+        Assert.Contains("var copy = (global::Probe.Page)MemberwiseClone();", emitted);
         Assert.Contains("copy.__CloneSlots_Page();", emitted);
         Assert.Contains("this.Title = this.Title?.Clone()!;", emitted);
-        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in this.Footer) = this.Footer?.Clone()!;", emitted);
+        Assert.Contains("global::System.Runtime.CompilerServices.Unsafe.AsRef(in this.Footer) = this.Footer?.Clone()!;", emitted);
         Assert.Contains("this.Edge = this.Edge.Clone();", emitted);
-        Assert.Contains("this.Note = (this.Note is { } __present0 ? (Probe.Style?)(__present0?.Clone()!) : default(Probe.Style?));", emitted);
-        Assert.Contains(": Standard.IClonable<Probe.Page>", emitted);
+        Assert.Contains("this.Note = (this.Note is { } __present0 ? (global::Probe.Style?)(__present0?.Clone()!) : default(global::Probe.Style?));", emitted);
+        Assert.Contains(": global::Standard.IClonable<global::Probe.Page>", emitted);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
     {
         var emitted = EmitDeclaration("Margin", "var shared = new Page(); owned Page mine = shared;");
 
-        Assert.Contains("public Probe.Margin Clone()", emitted);
+        Assert.Contains("public global::Probe.Margin Clone()", emitted);
         Assert.Contains("var copy = this;", emitted);
         Assert.Contains("copy.Rule = copy.Rule?.Clone()!;", emitted);
         Assert.DoesNotContain("copy.Inset =", emitted);
@@ -99,11 +99,11 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
         var animal = EmitDeclaration("Animal", clones);
         var dog = EmitDeclaration("Dog", clones);
 
-        Assert.Contains("public virtual Probe.Animal Clone()", animal);
-        Assert.Contains("var copy = (Probe.Animal)MemberwiseClone();", animal);
+        Assert.Contains("public virtual global::Probe.Animal Clone()", animal);
+        Assert.Contains("var copy = (global::Probe.Animal)MemberwiseClone();", animal);
         Assert.Contains("protected void __CloneSlots_Animal()", animal);
-        Assert.Contains("public override Probe.Dog Clone()", dog);
-        Assert.Contains("var copy = (Probe.Dog)base.Clone();", dog);
+        Assert.Contains("public override global::Probe.Dog Clone()", dog);
+        Assert.Contains("var copy = (global::Probe.Dog)base.Clone();", dog);
         Assert.Contains("copy.__CloneSlots_Dog();", dog);
         Assert.DoesNotContain("copy.__CloneSlots_Animal();", dog);
     }
@@ -114,7 +114,7 @@ public sealed class DerivedCloneEmissionTests : ProgramModelProbe
         var emitted = EmitDeclaration("Holder<>", "var shared = new Holder<Style>(); owned Holder<Style> mine = shared;");
 
         Assert.Contains("this.Item = __CloneSlot(this.Item);", emitted);
-        Assert.Contains("public Probe.Style Clone()", EmitDeclaration("Style", "var shared = new Holder<Style>(); owned Holder<Style> mine = shared;"));
+        Assert.Contains("public global::Probe.Style Clone()", EmitDeclaration("Style", "var shared = new Holder<Style>(); owned Holder<Style> mine = shared;"));
     }
 
     [Fact]

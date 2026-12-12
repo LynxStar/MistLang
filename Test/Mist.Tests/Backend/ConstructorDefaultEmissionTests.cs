@@ -43,7 +43,7 @@ public sealed class ConstructorDefaultEmissionTests
     [InlineData("string", "\"\"")]
     [InlineData("enum", "Mode.__CreateDefault()")]
     [InlineData("optional", "null")]
-    [InlineData("constructed", "Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())")]
+    [InlineData("constructed", "global::Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())")]
     [InlineData("constrained", "__default_T()")]
     public void StorageKinds_UseTheExistingDefaultAndWitnessRoute(string kind, string expected)
     {

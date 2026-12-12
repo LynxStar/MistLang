@@ -29,7 +29,7 @@ internal static class UnionEntry
             return null;
         }
 
-        return $"{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}";
+        return $"global::{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}";
     }
 
     /// <summary>C# will not chain the enum's operator, which reaches only its underlying type, into the carrier's.</summary>

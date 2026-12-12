@@ -1,4 +1,4 @@
-// Tier 3 (Component): how a generic nested type is spelled once it is carried under an instantiation of
+// how a generic nested type is spelled once it is carried under an instantiation of
 // its enclosing generic. Asserted on the emitted text, because a derivation that spells the nested type by
 // its declaring type's own parameters names a type parameter C# has no binding for there.
 
@@ -10,6 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class NestedGenericTypeEmissionTests
 {
     private const string Types = """
@@ -30,9 +31,9 @@ public sealed class NestedGenericTypeEmissionTests
         """;
 
     [Theory]
-    [InlineData("Probe", "Probe.Outer<string>.Inner<int> written = new Probe.Outer<string>().Make();")]
-    [InlineData("Swarm", "public Probe.Outer<string>.Inner<int> Made()")]
-    [InlineData("Swarm", "return new Probe.Outer<string>.Inner<int>();")]
+    [InlineData("Probe", "global::Probe.Outer<string>.Inner<int> written = new global::Probe.Outer<string>().Make();")]
+    [InlineData("Swarm", "public global::Probe.Outer<string>.Inner<int> Made()")]
+    [InlineData("Swarm", "return new global::Probe.Outer<string>.Inner<int>();")]
     public void AGenericNestedTypeIsSpelledUnderItsEnclosingInstantiation(string typeName, string spelled)
     {
         Assert.Contains(spelled, EmitDeclaration(typeName));

@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -70,19 +69,6 @@ internal static class TypeNameEmitter
         var closed = typeArguments.Select(Closed).ToList();
 
         return UnionSpecialization.IsClosed(closed) ? UnionSpecialization.Name(method.Name, closed) : null;
-    }
-
-    public static string StaticOwner(IMistType type)
-    {
-        type = Closed(type);
-        var name = Emit(type);
-        var definition = PurityJudge.DefinitionOf(type);
-        if(definition is not ConcreteType { Assembly.HasMistSource: true, IsIntrinsic: false } || name == "dynamic")
-        {
-            return name;
-        }
-
-        return "global::" + (type is MemberType { DeclaringType: DeclaredType } nested ? Qualified(nested) : name);
     }
 
     public static string Emit(IMistType type, DiagnosticBag diagnostics)
@@ -224,7 +210,7 @@ internal static class TypeNameEmitter
 
         if(keying && !valueKind)
         {
-            return $"MistContext.Optional<{name}>";
+            return $"global::MistContext.Optional<{name}>";
         }
 
         return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
@@ -309,7 +295,7 @@ internal static class TypeNameEmitter
     {
         var spelled = EmitDelegate(function);
 
-        return keying && function.IsPure ? $"MistContext.Pure<{spelled}>" : spelled;
+        return keying && function.IsPure ? $"global::MistContext.Pure<{spelled}>" : spelled;
     }
 
     private static string EmitDelegate(FunctionType function)
@@ -320,13 +306,13 @@ internal static class TypeNameEmitter
         if(OptionalUnion.IsVoid(function.ReturnType))
         {
             return parameters.Count == 0
-                ? "System.Action"
-                : $"System.Action<{string.Join(", ", parameters)}>"
+                ? "global::System.Action"
+                : $"global::System.Action<{string.Join(", ", parameters)}>"
                 ;
         }
 
         parameters.Add(Emit(function.ReturnType));
-        return $"System.Func<{string.Join(", ", parameters)}>";
+        return $"global::System.Func<{string.Join(", ", parameters)}>";
     }
 
     /// <summary>
@@ -352,8 +338,8 @@ internal static class TypeNameEmitter
 
         return parts.Length switch
         {
-            0 => "System.ValueTuple",
-            1 => $"System.ValueTuple<{parts[0]}>",
+            0 => "global::System.ValueTuple",
+            1 => $"global::System.ValueTuple<{parts[0]}>",
             _ => $"({string.Join(", ", parts)})",
         };
     }
@@ -455,9 +441,8 @@ internal static class TypeNameEmitter
             return $"{Qualified(declaring)}.{name}";
         }
 
-        // Qualified for the reason ShouldQualify gives.
-        return definition is DeclaredType { NamespaceName: { Length: > 0 } namespaceName }
-            ? $"{IdentifierSpelling.Qualified(namespaceName)}.{name}"
+        return definition is DeclaredType declared
+            ? IdentifierSpelling.Global(declared.NamespaceName, name)
             : name
             ;
     }
@@ -550,23 +535,15 @@ internal static class TypeNameEmitter
             return $"{Qualified(declaring)}.{segment}";
         }
 
-        return string.IsNullOrEmpty(type.NamespaceName)
-            ? segment
-            : $"{IdentifierSpelling.Qualified(type.NamespaceName)}.{segment}"
-            ;
+        return IdentifierSpelling.Global(type.NamespaceName, segment);
     }
 
     /// <summary>
-    /// C# resolves a bare name against the enclosing namespace first, so a cross-project
-    /// <c>Program</c> emitted bare silently binds to the emitting namespace's own <c>Program</c>.
+    /// The first segment of a type reference must resolve in the global namespace, independent
+    /// of the names in scope where the reference is emitted.
     /// </summary>
     private static bool ShouldQualify(DeclaredType type)
     {
-        if(string.IsNullOrEmpty(type.NamespaceName))
-        {
-            return false;
-        }
-
         // Synthetic types have no declaration to qualify against. An AMBIENT type is qualified like
         // any other, since EmitUsings writes only what the source imported.
         if(!type.Assembly.HasMistSource && type.Assembly.Kind != MistAssemblyKind.Ambient)

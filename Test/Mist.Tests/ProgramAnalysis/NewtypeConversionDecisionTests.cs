@@ -379,13 +379,14 @@ public sealed class NewtypeConversionDecisionTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void ALeaveIntoAUnion_EmitsAsItsCarrierSoCSharpCannotChooseAgain()
     {
         var writer = new CSharpWriter();
 
         BodyEmitter.EmitExpression(DeclarationIn("Point | Entity intoACarrier = position;", "", "").Initializer!, writer, new DiagnosticBag());
 
-        Assert.Equal("((Union_Entity_Point)(((Probe.Point)(position))))", writer.ToString());
+        Assert.Equal("((Union_Entity_Point)(((global::Probe.Point)(position))))", writer.ToString());
     }
 
     [Theory]

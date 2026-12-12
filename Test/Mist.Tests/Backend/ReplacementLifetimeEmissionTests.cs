@@ -38,8 +38,8 @@ public sealed class ReplacementLifetimeEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(declaration, source, Run(assignment)));
 
-        Assert.Contains(take ? "MistExchange.TakeInto<Token?>(MistExchange.Replace<Token?>(null, ref b), ref a, static"
-            : "MistExchange.Assign<Token?>(ref a, new Token(2), static", emitted, StringComparison.Ordinal);
+        Assert.Contains(take ? "global::MistExchange.TakeInto<Token?>(global::MistExchange.Replace<Token?>(null, ref b), ref a, static"
+            : "global::MistExchange.Assign<Token?>(ref a, new Token(2), static", emitted, StringComparison.Ordinal);
         Assert.Contains("?.Drop(); }", emitted, StringComparison.Ordinal);
         Assert.Contains("}, ref __e1)", emitted, StringComparison.Ordinal);
     }
@@ -71,7 +71,7 @@ public sealed class ReplacementLifetimeEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
 
-        Assert.Contains("MistExchange.Assign<Token>(ref ", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistExchange.Assign<Token>(ref ", emitted, StringComparison.Ordinal);
         Assert.Contains("First, new Token(2), static", emitted, StringComparison.Ordinal);
         Assert.Contains("static __e1 => { if (__e1 is not null) { __e1.Drop(); } });", emitted, StringComparison.Ordinal);
     }
@@ -88,7 +88,7 @@ public sealed class ReplacementLifetimeEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
 
-        Assert.Contains("MistExchange.Assign<Shared>(ref Box.Slot, new Shared(2), static __e1 => { if (__e1 is not null) { __e1.Drop(); } });", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistExchange.Assign<Shared>(ref Box.Slot, new Shared(2), static __e1 => { if (__e1 is not null) { __e1.Drop(); } });", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class ReplacementLifetimeEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
 
-        Assert.Contains("MistExchange.Assign<Lease>(ref this.Slot, next, static __e1 => { __e1.Drop(); });", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistExchange.Assign<Lease>(ref this.Slot, next, static __e1 => { __e1.Drop(); });", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class ReplacementLifetimeEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
 
-        Assert.Contains("MistExchange.Conditional<Token?>(holder is { } __e1 ? MistExchange.Assign<Token>(ref __e1.First, new Token(2), static", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistExchange.Conditional<Token?>(holder is { } __e1 ? global::MistExchange.Assign<Token>(ref __e1.First, new Token(2), static", emitted, StringComparison.Ordinal);
         Assert.Contains("static __e2 => { if (__e2 is not null) { __e2.Drop(); } }) : default!)", emitted, StringComparison.Ordinal);
     }
 

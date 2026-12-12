@@ -27,9 +27,9 @@ public sealed class ResourceTransferRuntimeBoundaryTests
     [Fact]
     public void EmittedReleasesRunExactlyOnceOnEveryPathAtTheRuntimeBoundary()
     {
-        var source = Harness();
+        var source = Harness(out var helpers);
         var compilation = CSharpCompilation.Create("ResourceTransferBoundary" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(source)], CSharpCompilationDriver.CoreReferences,
+            [CSharpSyntaxTree.ParseText(helpers), CSharpSyntaxTree.ParseText(source)], CSharpCompilationDriver.CoreReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
@@ -53,7 +53,7 @@ public sealed class ResourceTransferRuntimeBoundaryTests
         }
     }
 
-    private string Harness()
+    private string Harness(out string helpers)
     {
         var take = new Parameter("take", f.Boolean);
         var owned = Owned("t", f.Token);
@@ -82,13 +82,12 @@ public sealed class ResourceTransferRuntimeBoundaryTests
         LifetimeLowering.Emit(ownership);
         var ambient = new CSharpWriter();
         ContextLowering.Emit(ambient);
+        helpers = $"{ownership}\n{ambient}";
 
         return $$"""
             using System;
             using System.Collections.Generic;
             namespace Probe;
-            {{ownership}}
-            {{ambient}}
             public sealed class Token
             {
                 public int Id;

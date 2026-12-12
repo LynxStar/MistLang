@@ -1,4 +1,4 @@
-// Tier 3 (Component): how an implicit conversion is spelled in C#, over the real Standard sources. Asserted on
+// how an implicit conversion is spelled in C#, over the real Standard sources. Asserted on
 // the emitted text because each shape here is a Roslyn error with the operand written bare -- C# has no implicit
 // conversion from an enum to its value, will not apply a declared operator beside a second user-defined one, and
 // has no conversion from Regex to string at all. No sample can hold them: the baseline is shared with classic,
@@ -12,6 +12,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class ImplicitConversionEmissionTests
 {
     private const string Types = """
@@ -94,7 +95,7 @@ public sealed class ImplicitConversionEmissionTests
     [Fact]
     public void AnOperandReachingTheParameterByALosslessStep_IsCastToTheParameterFirst()
     {
-        Assert.Contains("Probe.Level level = ((Probe.Level)((int)(priority)));", Emit("Priority priority = Priority.High; Level level = priority;"), StringComparison.Ordinal);
+        Assert.Contains("global::Probe.Level level = ((global::Probe.Level)((int)(priority)));", Emit("Priority priority = Priority.High; Level level = priority;"), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -107,7 +108,7 @@ public sealed class ImplicitConversionEmissionTests
     [InlineData("var total = new Level() + priority;")]
     public void AtAPositionWithItsOwnEmissionPath_TheOperandIsStillCastToTheParameter(string statement)
     {
-        Assert.Contains("((Probe.Level)((int)(priority)))", Emit("Priority priority = Priority.High; " + statement), StringComparison.Ordinal);
+        Assert.Contains("((global::Probe.Level)((int)(priority)))", Emit("Priority priority = Priority.High; " + statement), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public sealed class ImplicitConversionEmissionTests
     {
         var emitted = Emit("Priority[] priorities = [Priority.High]; foreach(Level each in priorities) { }");
 
-        Assert.Matches(@"foreach \((?:Probe\.)?Priority (__element\d+) in priorities\)\s*\{\s*Probe\.Level each = \(\(Probe\.Level\)\(\(int\)\(\1\)\)\);", emitted);
+        Assert.Matches(@"foreach \(global::Probe\.Priority (__element\d+) in priorities\)\s*\{\s*global::Probe\.Level each = \(\(global::Probe\.Level\)\(\(int\)\(\1\)\)\);", emitted);
     }
 
     [Fact]
@@ -123,13 +124,13 @@ public sealed class ImplicitConversionEmissionTests
     {
         var emitted = Emit("(Priority, int) pair = (Priority.High, 1); (Level first, int second) = pair;");
 
-        Assert.Matches(@"\((?:Probe\.)?Priority, int\) (__tuple\d+) = pair;\s*Probe\.Level first = \(\(Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", emitted);
+        Assert.Matches(@"\(global::Probe\.Priority, int\) (__tuple\d+) = pair;\s*global::Probe\.Level first = \(\(global::Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", emitted);
     }
 
     [Fact]
     public void ALambdaResult_IsCastToTheParameter()
     {
-        Assert.Contains("((Probe.Level)((int)(p)))", Emit("func<Priority, Level> convert = p => p;"), StringComparison.Ordinal);
+        Assert.Contains("((global::Probe.Level)((int)(p)))", Emit("func<Priority, Level> convert = p => p;"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -144,13 +145,13 @@ public sealed class ImplicitConversionEmissionTests
         TypeEmitter.EmitTypeBody(
             Assert.IsType<ClassType>(model.TypesByFQN["Probe.Panel"]), ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
 
-        Assert.Contains("((Probe.Level)((int)(Probe.Panel.Current())))", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("((global::Probe.Level)((int)(global::Probe.Panel.Current())))", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("Point p = new Beacon();", "Probe.Point p = ((Probe.Position)(new Probe.Beacon()));")]
-    [InlineData("int | string u = new Tally();", "((int)(new Probe.Tally()))")]
-    [InlineData("Box<long> widened = 5;", "Probe.Box<long> widened = ((Probe.Box<long>)((long)(5)));")]
+    [InlineData("Point p = new Beacon();", "global::Probe.Point p = ((global::Probe.Position)(new global::Probe.Beacon()));")]
+    [InlineData("int | string u = new Tally();", "((int)(new global::Probe.Tally()))")]
+    [InlineData("Box<long> widened = 5;", "global::Probe.Box<long> widened = ((global::Probe.Box<long>)((long)(5)));")]
     public void AResultReachingTheSlotLosslessly_IsCastToTheResultSoCSharpAppliesOneOperatorAtATime(string statement, string expected)
     {
         Assert.Contains(expected, Emit(statement), StringComparison.Ordinal);
@@ -159,15 +160,15 @@ public sealed class ImplicitConversionEmissionTests
     [Theory]
     [InlineData("string declared = pattern;", "string declared = (pattern).ToString();")]
     [InlineData("string assigned = \"\"; assigned = pattern;", "assigned = (pattern).ToString();")]
-    [InlineData("var length = Sink.Length(pattern);", "Probe.Sink.Length((pattern).ToString())")]
+    [InlineData("var length = Sink.Length(pattern);", "global::Probe.Sink.Length((pattern).ToString())")]
     public void ARegexWhereAStringIsExpected_ReadsItsPatternAtEverySite(string statement, string expected)
     {
         Assert.Contains(expected, Emit("var pattern = `^[a-z]+$`; " + statement), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData("Label label = pattern;", "Probe.Label label = ((Probe.Label)((pattern).ToString()));")]
-    [InlineData("string text = new Pattern();", "string text = (((System.Text.RegularExpressions.Regex)(new Probe.Pattern()))).ToString();")]
+    [InlineData("Label label = pattern;", "global::Probe.Label label = ((global::Probe.Label)((pattern).ToString()));")]
+    [InlineData("string text = new Pattern();", "string text = (((global::System.Text.RegularExpressions.Regex)(new global::Probe.Pattern()))).ToString();")]
     public void ARegexStepBesideADeclaredOperator_ReadsThePatternOnItsSideOfTheCall(string statement, string expected)
     {
         Assert.Contains(expected, Emit("var pattern = `^[a-z]+$`; " + statement), StringComparison.Ordinal);

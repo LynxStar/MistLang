@@ -212,7 +212,7 @@ public sealed class KeywordIdentifierEmissionTests
         var helper = new ClassType("Helper<>", "HelloMist.unsafe", new Scope(null), null, null);
         helper.TypeParametersList.Add(new TypeParameter("T", 0, helper.Scope, helper));
 
-        Assert.Equal("HelloMist.@unsafe.Helper<int>", TypeNameEmitter.Emit(new ConstructedType(helper, [Integer])));
+        Assert.Equal("global::HelloMist.@unsafe.Helper<int>", TypeNameEmitter.Emit(new ConstructedType(helper, [Integer])));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class KeywordIdentifierEmissionTests
         var method = new Method("goto", Integer, [new Parameter("lock", Integer)], Public) { DeclaringBlock = block };
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Read(new LocalVariable("g", greeting)), "goto", Integer);
 
-        Assert.Equal("HelloMist.@unsafe.GreetingExtensions.@goto(g, 70)", EmitExpression(new InvocationExpression(
+        Assert.Equal("global::HelloMist.@unsafe.GreetingExtensions.@goto(g, 70)", EmitExpression(new InvocationExpression(
             HandBuiltModel.Node(), access, [HandBuiltModel.Literal(Integer, 70L)], Integer, method, [Integer])));
     }
 

@@ -52,21 +52,23 @@ public sealed class ExtensionCarrierEmissionTests
     private static readonly Lazy<(string Calls, string Carriers)> Emitted = new(Emit);
 
     [Theory]
-    [InlineData("int stated = Probe.BoxExtensions_Probe_0.Put<Probe.Animal, Probe.Dog>(box, new Probe.Dog());")]
-    [InlineData("int inferred = Probe.BoxExtensions_Probe_0.Put<Probe.Animal, Probe.Dog>(box, new Probe.Dog());")]
-    [InlineData("int widened = Probe.BoxExtensions_Probe_0.Put<Probe.Animal, Probe.Animal>(box, new Probe.Dog());")]
+    [Trait("Tier", "4")]
+    [InlineData("int stated = global::Probe.BoxExtensions_Probe_0.Put<global::Probe.Animal, global::Probe.Dog>(box, new global::Probe.Dog());")]
+    [InlineData("int inferred = global::Probe.BoxExtensions_Probe_0.Put<global::Probe.Animal, global::Probe.Dog>(box, new global::Probe.Dog());")]
+    [InlineData("int widened = global::Probe.BoxExtensions_Probe_0.Put<global::Probe.Animal, global::Probe.Animal>(box, new global::Probe.Dog());")]
     public void AGenericBlocksMethodCalledWithItsOwnTypeArguments_IsWrittenTheBlocksToo(string written)
     {
         Assert.Contains(written, Emitted.Value.Calls);
     }
 
     [Theory]
-    [InlineData("public static int Put<T, U>(this Probe.Box<T> self, U item)", "where U : T")]
-    [InlineData("public static int Count<U>(this Probe.Holder self, U shape)", "where U : Probe.IShape")]
-    [InlineData("public static U Fresh<U>(this Probe.Holder self, System.Func<U> __construct_U_0)", "where U : new()")]
-    [InlineData("public static U Make<U>(this Probe.Holder self, System.Func<string, U> __construct_U_0, string text)", "where U : Mist.Emission.CSharp.__IConstruct_string<U>")]
-    [InlineData("public static int Plus<TN>(this Probe.Holder self, int value)", "where TN : IConstIntegral")]
-    [InlineData("public static U Blank<U>(this Probe.Holder self, System.Func<U> __default_U)", "{")]
+    [Trait("Tier", "4")]
+    [InlineData("public static int Put<T, U>(this global::Probe.Box<T> self, U item)", "where U : T")]
+    [InlineData("public static int Count<U>(this global::Probe.Holder self, U shape)", "where U : global::Probe.IShape")]
+    [InlineData("public static U Fresh<U>(this global::Probe.Holder self, global::System.Func<U> __construct_U_0)", "where U : new()")]
+    [InlineData("public static U Make<U>(this global::Probe.Holder self, global::System.Func<string, U> __construct_U_0, string text)", "where U : global::Mist.Emission.CSharp.__IConstruct_string<U>")]
+    [InlineData("public static int Plus<TN>(this global::Probe.Holder self, int value)", "where TN : IConstIntegral")]
+    [InlineData("public static U Blank<U>(this global::Probe.Holder self, global::System.Func<U> __default_U)", "{")]
     public void AnExtensionMethodsConstraints_AreDeclaredOnItsCarrier(string signature, string next)
     {
         var lines = Emitted.Value.Carriers.Split('\n').Select(line => line.Trim()).ToList();
@@ -119,20 +121,20 @@ public sealed class ExtensionCarrierEmissionTests
         ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted);
 
         var text = writer.ToString();
-        var keys = hasContext ? "System.Type __context_0, System.Type __context_1" : "";
-        Assert.Contains(isStatic ? $"Read<T, U>({keys})" : $"Read<T, U>(this Probe.Box<T> self{(hasContext ? ", " + keys : "")})", text);
+        var keys = hasContext ? "global::System.Type __context_0, global::System.Type __context_1" : "";
+        Assert.Contains(isStatic ? $"Read<T, U>({keys})" : $"Read<T, U>(this global::Probe.Box<T> self{(hasContext ? ", " + keys : "")})", text);
         Assert.Equal(hasContext, ContextLowering.Used());
 
         if(hasContext)
         {
-            Assert.Contains("var value = (U)MistContext.Peek(__context_0);", text);
-            Assert.Contains("var ignored = (T)MistContext.Peek(__context_1);", text);
-            Assert.True(text.IndexOf("MistContext.Peek(__context_0)", StringComparison.Ordinal)
+            Assert.Contains("var value = (U)global::MistContext.Peek(__context_0);", text);
+            Assert.Contains("var ignored = (T)global::MistContext.Peek(__context_1);", text);
+            Assert.True(text.IndexOf("global::MistContext.Peek(__context_0)", StringComparison.Ordinal)
                 < text.IndexOf("return value;", StringComparison.Ordinal));
         }
         else
         {
-            Assert.DoesNotContain("MistContext.Peek", text);
+            Assert.DoesNotContain("global::MistContext.Peek", text);
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());

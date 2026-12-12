@@ -38,7 +38,7 @@ public sealed class SplitGuardElseIfTests
             if (First())
             {
                 BeforeSecond();
-                if (Second(Standard.Void.Instance))
+                if (Second(global::Standard.Void.Instance))
                 {
                     __e1 = true;
                     ThenBody();
@@ -47,7 +47,7 @@ public sealed class SplitGuardElseIfTests
             if (!__e1)
             {
                 BeforeAlternative();
-                if (Alternative(Standard.Void.Instance))
+                if (Alternative(global::Standard.Void.Instance))
                 {
                     ElseIfBody();
                 }

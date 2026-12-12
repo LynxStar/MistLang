@@ -33,4 +33,9 @@ internal static class IdentifierSpelling
     {
         return string.Join(".", dottedName.Split('.').Select(Of));
     }
+
+    public static string Global(string namespaceName, string typeName)
+    {
+        return namespaceName.Length == 0 ? $"global::{typeName}" : $"global::{Qualified(namespaceName)}.{typeName}";
+    }
 }

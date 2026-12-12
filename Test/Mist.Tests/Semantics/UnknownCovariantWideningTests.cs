@@ -95,9 +95,10 @@ public sealed class UnknownCovariantWideningTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AConstructionWithNoUnknownKeepsItsArguments()
     {
-        Assert.Equal("Probe.MyList<int>", TypeNameEmitter.Emit(TypeOf("MyList<int>")));
+        Assert.Equal("global::Probe.MyList<int>", TypeNameEmitter.Emit(TypeOf("MyList<int>")));
     }
 
     /// <summary>

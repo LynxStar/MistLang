@@ -47,7 +47,7 @@ internal static class UnknownUnions
             return $"{condition(tested, "__payload")} ? {entry} : ";
         });
         var bindingText = pattern.Binding is { } bound ? $" {LocalNames.Of(bound)}" : "";
-        var rebuilt = $"((System.Func<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
+        var rebuilt = $"((global::System.Func<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
             + string.Concat(parts) + $"default({carrier}?)))({value})";
         return $"{rebuilt} is {carrier}{bindingText}";
     }

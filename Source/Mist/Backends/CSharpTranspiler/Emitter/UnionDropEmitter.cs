@@ -53,7 +53,7 @@ internal static class UnionDropEmitter
     private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer, bool awaits = false)
     {
         writer.WriteBlankLine();
-        writer.WriteLine(awaits ? $"public async System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
+        writer.WriteLine(awaits ? $"public async global::System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
 
         using(writer.Block())
         {

@@ -1,4 +1,4 @@
-// Tier 3 (Component): the shape of the task-combinator runtime, and of a call whose result is discarded.
+// the shape of the task-combinator runtime, and of a call whose result is discarded.
 // The wrappers exist to supply the declared shape, so where nothing observes it -- a statement-position
 // await -- the CLR call is written directly and no wrapper is owed.
 
@@ -27,6 +27,7 @@ public sealed class TaskCombinatorEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void OnlyTheVoidWhenAllIsAsync()
     {
         var writer = new CSharpWriter();
@@ -34,29 +35,31 @@ public sealed class TaskCombinatorEmissionTests
         TaskCombinators.Emit(writer);
         var text = writer.ToString();
 
-        Assert.Contains("public static async System.Threading.Tasks.Task<Standard.Void[]> WhenAll(", text);
-        Assert.Contains("public static System.Threading.Tasks.Task<T[]> WhenAll<T>(", text);
-        Assert.Contains("public static System.Threading.Tasks.Task WhenAny(", text);
-        Assert.Contains("public static System.Threading.Tasks.Task<T> WhenAny<T>(", text);
+        Assert.Contains("public static async global::System.Threading.Tasks.Task<global::Standard.Void[]> WhenAll(", text);
+        Assert.Contains("public static global::System.Threading.Tasks.Task<T[]> WhenAll<T>(", text);
+        Assert.Contains("public static global::System.Threading.Tasks.Task WhenAny(", text);
+        Assert.Contains("public static global::System.Threading.Tasks.Task<T> WhenAny<T>(", text);
         Assert.Equal(1, text.Split("async ").Length - 1);
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void ADiscardedCombinatorCallsTheClrDirectly()
     {
         var text = EmitRun("Task[] pending = new Task[0];\nTask.WhenAll(pending);");
 
-        Assert.Contains("System.Threading.Tasks.Task.WhenAll(pending)", text);
+        Assert.Contains("global::System.Threading.Tasks.Task.WhenAll(pending)", text);
         Assert.DoesNotContain("MistTasks", text);
         Assert.False(TaskCombinators.Used());
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AnObservedCombinatorGoesThroughTheWrapper()
     {
         var text = EmitRun("Task[] pending = new Task[0];\nvar settled = Task.WhenAll(pending);");
 
-        Assert.Contains("MistTasks.WhenAll(pending)", text);
+        Assert.Contains("global::MistTasks.WhenAll(pending)", text);
         Assert.True(TaskCombinators.Used());
     }
 }

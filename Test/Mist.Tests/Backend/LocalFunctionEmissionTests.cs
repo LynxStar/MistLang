@@ -1,4 +1,4 @@
-// Tier 3 (Component): what a local function becomes in C#, asserted on the emitted TEXT because none
+// what a local function becomes in C#, asserted on the emitted TEXT because none
 // of it is observable from output: `public` dropped and `static` kept print the same, a sync
 // function the backend promoted to async (see AsyncPromotion) runs the same as a declared async one,
 // and a renamed parameter computes the same value.
@@ -12,6 +12,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class LocalFunctionEmissionTests : ProgramModelProbe
 {
     public LocalFunctionEmissionTests()
@@ -46,7 +47,7 @@ public sealed class LocalFunctionEmissionTests : ProgramModelProbe
     {
         var emitted = EmitProbe("async int Fetch() { return 1; } var t = Fetch();");
 
-        Assert.Contains("async System.Threading.Tasks.Task<int> Fetch()", emitted);
+        Assert.Contains("async global::System.Threading.Tasks.Task<int> Fetch()", emitted);
         Assert.Contains("await Fetch()", emitted);
     }
 
@@ -55,7 +56,7 @@ public sealed class LocalFunctionEmissionTests : ProgramModelProbe
     {
         var emitted = EmitProbe("async int Fetch() { return 1; } int Doubled() { var v = Fetch(); return v * 2; } var r = Doubled();");
 
-        Assert.Contains("async System.Threading.Tasks.Task<int> Doubled()", emitted);
+        Assert.Contains("async global::System.Threading.Tasks.Task<int> Doubled()", emitted);
         Assert.Contains("await Doubled()", emitted);
     }
 

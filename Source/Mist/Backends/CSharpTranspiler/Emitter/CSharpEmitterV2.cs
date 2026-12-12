@@ -591,7 +591,7 @@ internal sealed class CSharpEmitterV2
     {
         foreach(var ns in usings.Directives(unit, assembly))
         {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");
+            writer.WriteLine($"using global::{IdentifierSpelling.Qualified(ns)};");
         }
 
         writer.WriteBlankLine();
@@ -603,7 +603,7 @@ internal sealed class CSharpEmitterV2
 
         foreach(var name in declared)
         {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(name)};");
+            writer.WriteLine($"using global::{IdentifierSpelling.Qualified(name)};");
         }
 
         if(declared.Count > 0)

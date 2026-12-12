@@ -114,6 +114,7 @@ public sealed partial class InheritedGenericEmissionTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AClosedBaseSpellsItsArgumentInEveryInheritedMember()
     {
         var text = EmitStruct("Probe.IntBox");
@@ -121,7 +122,7 @@ public sealed partial class InheritedGenericEmissionTests : ProgramModelProbe
         Assert.Contains("int Get()", text);
         Assert.Contains("Container<int> With(int replacement)", text);
         Assert.Contains("__Container_ctor(int value)", text);
-        Assert.Contains("new Probe.Container<int>(replacement)", text);
+        Assert.Contains("new global::Probe.Container<int>(replacement)", text);
         Assert.DoesNotMatch(BaseParameter(), text);
     }
 
@@ -150,8 +151,8 @@ public sealed partial class InheritedGenericEmissionTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("Probe.IntHeld", "private IntHeld(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)")]
-    [InlineData("Probe.RenamedHeld<>", "private RenamedHeld(U p0, Mist.Emission.CSharp.__StructInit marker)")]
+    [InlineData("Probe.IntHeld", "private IntHeld(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)")]
+    [InlineData("Probe.RenamedHeld<>", "private RenamedHeld(U p0, global::Mist.Emission.CSharp.__StructInit marker)")]
     public void AnInheritedAutoPropertyIsCarriedByTheAncestorFactoryAsTheBaseClauseClosesIt(string type, string factory)
     {
         var text = EmitStruct(type);

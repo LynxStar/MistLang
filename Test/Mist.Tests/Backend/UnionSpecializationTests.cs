@@ -249,10 +249,11 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     }
 
     [Theory]
+    [Trait("Tier", "4")]
     [InlineData("Pair<int, string>", "public Union_Int32_String Held;")]
     [InlineData("Pair<string, int>", "public Union_Int32_String Held;")]
     [InlineData("Pair<int, int>", "public int Held;")]
-    [InlineData("Pair<int, int>", "public Probe.Cell<int> Boxed;")]
+    [InlineData("Pair<int, int>", "public global::Probe.Cell<int> Boxed;")]
     [InlineData("Slot<int>", "public int? Item;")]
     [InlineData("Slot<string>", "public string? Item;")]
     public void AnInstanceSpellsItsUnionsExactlyAsClosedCodeDoes(string instance, string expected)
@@ -294,9 +295,10 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     }
 
     [Theory]
-    [InlineData("IntKeep", "private static extern ref int? __Probe_KeepInt32_item(Probe.Keep__Standard_Int32 target);")]
-    [InlineData("IntHeld", "private static extern ref int? __In_Probe_HeldInt32_item(Probe.Held__Standard_Int32 __target);")]
-    [InlineData("IntHeld", "private static extern Probe.Held__Standard_Int32 __Out_Probe_HeldInt32_new(int? start, int tag);")]
+    [Trait("Tier", "4")]
+    [InlineData("IntKeep", "private static extern ref int? __Probe_KeepInt32_item(global::Probe.Keep__Standard_Int32 target);")]
+    [InlineData("IntHeld", "private static extern ref int? __In_Probe_HeldInt32_item(global::Probe.Held__Standard_Int32 __target);")]
+    [InlineData("IntHeld", "private static extern global::Probe.Held__Standard_Int32 __Out_Probe_HeldInt32_new(int? start, int tag);")]
     public void ANewtypeReachesASpecializedSourceAsTheClosedTypeItIs_NotThroughAHolder(string clone, string expected)
     {
         var model = StandardModelProbe.Build(
@@ -331,12 +333,13 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     }
 
     [Theory]
-    [InlineData("Kept", "private static extern ref string? __Probe_KeptString_item(Probe.Kept__Standard_String target);")]
-    [InlineData("Kept", "private static extern ref string? __Probe_KeepString_item(Probe.Keep__Standard_String target);")]
-    [InlineData("Helded", "private static extern ref string? __In_Probe_HeldString_item(Probe.Held__Standard_String __target);")]
-    [InlineData("Helded", "private static extern Probe.Held__Standard_String __Out_Probe_HeldString_new(string? start, int tag);")]
-    [InlineData("Helded", "private static extern int __In_Probe_HeldString_get_Tag(Probe.Held__Standard_String __target);")]
-    [InlineData("Helded", "private static extern void __Out_Probe_HeldString_set_Tag(Probe.Held__Standard_String __target, int value);")]
+    [Trait("Tier", "4")]
+    [InlineData("Kept", "private static extern ref string? __Probe_KeptString_item(global::Probe.Kept__Standard_String target);")]
+    [InlineData("Kept", "private static extern ref string? __Probe_KeepString_item(global::Probe.Keep__Standard_String target);")]
+    [InlineData("Helded", "private static extern ref string? __In_Probe_HeldString_item(global::Probe.Held__Standard_String __target);")]
+    [InlineData("Helded", "private static extern global::Probe.Held__Standard_String __Out_Probe_HeldString_new(string? start, int tag);")]
+    [InlineData("Helded", "private static extern int __In_Probe_HeldString_get_Tag(global::Probe.Held__Standard_String __target);")]
+    [InlineData("Helded", "private static extern void __Out_Probe_HeldString_set_Tag(global::Probe.Held__Standard_String __target, int value);")]
     [InlineData("Helded", "UnsafeAccessorKind.Method, Name = \"Take__o0\")]")]
     public void AGenericNewtypeEmittedPerInstance_ReachesItsSourceAtThatInstance(string clone, string expected)
     {
@@ -466,8 +469,8 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
     [InlineData("Duo<[String, Int32]>", "public int Item2 { get => Item.Item2; set => Item.Item2 = value; }")]
     [InlineData("Duo<[Int32, String]>", "return 2;")]
     [InlineData("Either<[Int32, Boolean]>", "public Union_Int32_String Held;")]
-    [InlineData("Nest<[String, Int32]>", "public Probe.Slot__Standard_Int32 Held;")]
-    [InlineData("Forward<[Boolean, Char]>", "public Probe.Duo__P2__Standard_Boolean__Standard_Char Inner;")]
+    [InlineData("Nest<[String, Int32]>", "public global::Probe.Slot__Standard_Int32 Held;")]
+    [InlineData("Forward<[Boolean, Char]>", "public global::Probe.Duo__P2__Standard_Boolean__Standard_Char Inner;")]
     public void AnInstanceOfAPackDeclaration_SpellsEachElementAsClosedCodeDoes(string instance, string expected)
     {
         Assert.Contains(expected, Lines(EmitInstance(instance)));
@@ -475,9 +478,9 @@ public sealed class UnionSpecializationTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("public class ClosedDuo : Probe.Duo__P2__Standard_Int32__Standard_String")]
+    [InlineData("public class ClosedDuo : global::Probe.Duo__P2__Standard_Int32__Standard_String")]
     [InlineData("public ClosedDuo() : base((1, \"c\"))")]
-    [InlineData("public Probe.Duo__P2__Standard_Int32__Standard_String Again()")]
+    [InlineData("public global::Probe.Duo__P2__Standard_Int32__Standard_String Again()")]
     public void AClosedReferenceToASpecializedPackDeclaration_NamesTheInstanceRatherThanAnArity(string expected)
     {
         Assert.Contains(expected, Lines(EmitType(Model(), "ClosedDuo")));

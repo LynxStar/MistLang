@@ -73,7 +73,7 @@ public sealed class SlotLiftFillerTests
         both.NestedTypes.Add(Alias(both, "Value", built.Type("String")));
 
         Assert.Null(SlotLift.Base(pair, keyOnly));
-        Assert.Equal("Probe.IPair<int, string>", TypeNameEmitter.Emit(SlotLift.Base(pair, both)!));
+        Assert.Equal("global::Probe.IPair<int, string>", TypeNameEmitter.Emit(SlotLift.Base(pair, both)!));
     }
 
     private static ClassType Filling(string name, IMistType filler, string slot = "Element")

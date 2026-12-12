@@ -50,7 +50,7 @@ public sealed class ConstructorFactoryClosingTests
 
         var lines = Emit(crate);
 
-        Assert.Contains("public class Crate<X> : Mist.Emission.CSharp.__IConstruct_int<Crate<X>>", lines);
+        Assert.Contains("public class Crate<X> : global::Mist.Emission.CSharp.__IConstruct_int<Crate<X>>", lines);
         Assert.Contains("public static Crate<X> __New(int arg0)", lines);
         Assert.Contains("return new Crate<X>((X)(object)arg0);", lines);
     }
@@ -88,7 +88,7 @@ public sealed class ConstructorFactoryClosingTests
 
         var lines = Emit(pair);
 
-        Assert.Contains("public class Pair<X, Y> : Mist.Emission.CSharp.__IConstruct_int_1<Pair<X, Y>, Y>", lines);
+        Assert.Contains("public class Pair<X, Y> : global::Mist.Emission.CSharp.__IConstruct_int_1<Pair<X, Y>, Y>", lines);
         Assert.Contains("public static Pair<X, Y> __New(int arg0, Y arg1)", lines);
         Assert.Contains("return new Pair<X, Y>((X)(object)arg0, arg1);", lines);
     }

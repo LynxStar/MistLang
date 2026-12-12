@@ -74,8 +74,8 @@ internal static class ArrayEnumeration
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine($"internal struct {StructName}<T> : System.Collections.Generic.IEnumerator<T>");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"internal struct {StructName}<T> : global::System.Collections.Generic.IEnumerator<T>");
 
         using(writer.Block())
         {
@@ -105,7 +105,7 @@ internal static class ArrayEnumeration
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("object System.Collections.IEnumerator.Current");
+            writer.WriteLine("object global::System.Collections.IEnumerator.Current");
             using(writer.Block())
             {
                 writer.WriteLine("get { return Current; }");

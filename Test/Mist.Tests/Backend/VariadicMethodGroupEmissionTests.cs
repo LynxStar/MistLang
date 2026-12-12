@@ -12,8 +12,8 @@ namespace Mist.Tests.Backend;
 public sealed class VariadicMethodGroupEmissionTests
 {
     [Theory]
-    [InlineData(0, "() => Api.Describe_0(default(System.ValueTuple))")]
-    [InlineData(1, "(__arg0) => Api.Describe_1<int>(System.ValueTuple.Create(__arg0))")]
+    [InlineData(0, "() => Api.Describe_0(default(global::System.ValueTuple))")]
+    [InlineData(1, "(__arg0) => Api.Describe_1<int>(global::System.ValueTuple.Create(__arg0))")]
     [InlineData(2, "(__arg0, __arg1) => Api.Describe_2<int, string>((__arg0, __arg1))")]
     public void FlatDelegateArgumentsArePackedForTheRecordedSpecialization(int width, string expected)
     {

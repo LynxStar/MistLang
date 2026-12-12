@@ -32,7 +32,7 @@ public sealed class DelegateInvocationEmissionTests
 
         Assert.Null(call.Method);
         Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
-        Assert.Equal("Fixture.Callback", TypeNameEmitter.Emit(call.Receiver.Type));
+        Assert.Equal("global::Fixture.Callback", TypeNameEmitter.Emit(call.Receiver.Type));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class DelegateInvocationEmissionTests
             InvokeMethod = invoke,
         };
 
-        Assert.Equal("callback(new Fixture.Predicate<int>((handler).Invoke))", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("callback(new global::Fixture.Predicate<int>((handler).Invoke))", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     private static ClassType Type(string name, string namespaceName)

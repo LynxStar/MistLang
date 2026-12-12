@@ -147,7 +147,7 @@ public sealed class PatternOwnerEmissionTests
         Assert.True(binding.Success, emitted);
         var flag = binding.Groups["flag"].Value;
         var stored = Regex.Match(emitted, @"Value (?<stored>__e\d+) = default!;").Groups["stored"].Value;
-        var scrutinee = Regex.Match(emitted, @"var (?<scrutinee>__e\d+) = MistOwnership\.Taken\(").Groups["scrutinee"].Value;
+        var scrutinee = Regex.Match(emitted, @"var (?<scrutinee>__e\d+) = global::MistOwnership\.Taken\(").Groups["scrutinee"].Value;
         Assert.NotEmpty(stored);
         Assert.NotEmpty(scrutinee);
 
@@ -280,7 +280,7 @@ public sealed class PatternOwnerEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
 
-        InOrder(emitted, "() =>", "{", "try", "return (MistOwnership.Taken(", "MistOwnership.Bound", "finally", "binding.Drop();", "finally", ".Drop();");
+        InOrder(emitted, "() =>", "{", "try", "return (global::MistOwnership.Taken(", "global::MistOwnership.Bound", "finally", "binding.Drop();", "finally", ".Drop();");
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class PatternOwnerEmissionTests
         using var active = LifetimeLowering.Enter(plan);
         var emitted = Emitted(HandBuiltModel.Block(branch));
 
-        var held = Regex.Match(emitted, @"MistOwnership\.Taken\(.*?, ref (?<flag>__e\d+)\)").Groups["flag"].Value;
+        var held = Regex.Match(emitted, @"global::MistOwnership\.Taken\(.*?, ref (?<flag>__e\d+)\)").Groups["flag"].Value;
         Assert.NotEmpty(held);
         InOrder(emitted, "MistOwnership.Taken(", " ?? ", "is Token", "MistOwnership.Bound", $"!({held} = false)", "= true)",
             "finally", "binding.Drop();", "finally", $"if ({held})", ".Drop();");

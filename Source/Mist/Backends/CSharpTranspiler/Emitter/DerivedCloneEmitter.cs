@@ -144,7 +144,7 @@ internal static class DerivedCloneEmitter
         foreach(var slot in CloneDemand.SlotsNeedingCopy(type, clones).Where(slot => slot.Property is not null))
         {
             writer.WriteBlankLine();
-            writer.WriteLine($"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Name}>k__BackingField\")]");
+            writer.WriteLine($"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Type)} {BackingName(slot)}({(type is StructType ? "ref " : "")}{self} target);");
         }
     }
@@ -152,7 +152,7 @@ internal static class DerivedCloneEmitter
     private static string Write(string target, string copied, bool isReadonly)
     {
         return isReadonly
-            ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
+            ? $"global::System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
             : $"{target} = {copied};";
     }
 

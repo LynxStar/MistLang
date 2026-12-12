@@ -55,7 +55,7 @@ public sealed class ExtensionPropertyCarrierEmissionTests
         });
 
         Assert.Contains(
-            "return Union_Int32Array3_Int32Array5.FromInt32Array3(self.Three);",
+            "return global::Union_Int32Array3_Int32Array5.FromInt32Array3(self.Three);",
             Emit(block).Split('\n').Select(line => line.Trim()));
     }
 

@@ -37,8 +37,8 @@ public sealed class StructAncestorConversionSignatureTests
             .Order(StringComparer.Ordinal);
         Assert.Equal(
             [
-                "public static implicit operator Probe.Middle<TSecond>(Leaf<TFirst, TSecond> value)",
-                "public static implicit operator Probe.Root<int>(Leaf<TFirst, TSecond> value)",
+                "public static implicit operator global::Probe.Middle<TSecond>(Leaf<TFirst, TSecond> value)",
+                "public static implicit operator global::Probe.Root<int>(Leaf<TFirst, TSecond> value)",
             ],
             signatures);
     }

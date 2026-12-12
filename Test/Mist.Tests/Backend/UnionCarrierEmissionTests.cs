@@ -73,22 +73,22 @@ public sealed class UnionCarrierEmissionTests
     {
         var target = Reference("value", SizedUnion);
 
-        Assert.Equal($"{Sized} value = {Sized}.FromInt32Array3(three);",
+        Assert.Equal($"{Sized} value = global::{Sized}.FromInt32Array3(three);",
             Statement(new LocalDeclarationStatement(new LocalVariable("value", SizedUnion), Reference("three", Three))));
-        Assert.Equal($"value = {Sized}.FromInt32Array5(five)",
+        Assert.Equal($"value = global::{Sized}.FromInt32Array5(five)",
             PropertyPatternEmissionTests.Emit(new AssignmentExpression(null!, target, Reference("five", Five), SizedUnion)));
-        Assert.Equal($"return {Sized}.FromInt32Array3(three);",
+        Assert.Equal($"return global::{Sized}.FromInt32Array3(three);",
             Statement(new ReturnStatement(Reference("three", Three), SizedUnion)));
-        Assert.Equal($"{Sized} value = {Sized}.FromInt32Array5(five);",
+        Assert.Equal($"{Sized} value = global::{Sized}.FromInt32Array5(five);",
             Statement(new LocalDeclarationStatement(new LocalVariable("value", AliasOf("Sized", SizedUnion)), Reference("five", Five))));
     }
 
     [Fact]
     public void AnExplicitEntry_UsesTheFactoryWhereACastCannot()
     {
-        Assert.Equal($"{Sized}.FromInt32Array5(five)",
+        Assert.Equal($"global::{Sized}.FromInt32Array5(five)",
             PropertyPatternEmissionTests.Emit(new CastExpression(null!, Reference("five", Five), SizedUnion, [], SizedUnion)));
-        Assert.Equal($"{Sized}.FromInt32Array3(three)",
+        Assert.Equal($"global::{Sized}.FromInt32Array3(three)",
             PropertyPatternEmissionTests.Emit(new AsExpression(
                 HandBuiltModel.Node(), Reference("three", Three), SizedUnion, AsConversionKind.Widening, null, SizedUnion)));
     }
@@ -96,7 +96,7 @@ public sealed class UnionCarrierEmissionTests
     [Fact]
     public void ElementsAndArms_EnterTheTypeTheyAreGatheredInto()
     {
-        Assert.Equal($"new {Sized}[] {{ {Sized}.FromInt32Array3(three), {Sized}.FromInt32Array5(five) }}",
+        Assert.Equal($"new {Sized}[] {{ global::{Sized}.FromInt32Array3(three), global::{Sized}.FromInt32Array5(five) }}",
             PropertyPatternEmissionTests.Emit(new ArrayLiteralExpression(
                 null!, SizedUnion, [Reference("three", Three), Reference("five", Five)], ArrayOf(SizedUnion, 2))));
 
@@ -105,7 +105,7 @@ public sealed class UnionCarrierEmissionTests
             new SwitchArm(null!, new CatchAllPattern(null!, BooleanType, null), null, Reference("five", Five)),
         ], SizedUnion);
 
-        Assert.Equal($"flag switch {{ var _ => {Sized}.FromInt32Array5(five) }}", PropertyPatternEmissionTests.Emit(picked));
+        Assert.Equal($"flag switch {{ var _ => global::{Sized}.FromInt32Array5(five) }}", PropertyPatternEmissionTests.Emit(picked));
     }
 
     [Fact]
@@ -114,14 +114,14 @@ public sealed class UnionCarrierEmissionTests
         var literal = new TupleLiteralExpression(null!, [Reference("three", Three), Reference("label", StringType)], [null, null],
             TupleOf(Three, StringType));
 
-        Assert.Equal($"({Sized}, string) pair = ({Sized}.FromInt32Array3(three), label);",
+        Assert.Equal($"({Sized}, string) pair = (global::{Sized}.FromInt32Array3(three), label);",
             Statement(new LocalDeclarationStatement(new LocalVariable("pair", TupleOf(SizedUnion, StringType)), literal)));
     }
 
     [Fact]
     public void ATupleValue_IsBoundOnceAndRebuiltAroundItsEnteringElement()
     {
-        Assert.Equal($"({Sized}, string) pair = (held is var __e1 ? ({Sized}.FromInt32Array3(__e1.Item1), __e1.Item2) : default);",
+        Assert.Equal($"({Sized}, string) pair = (held is var __e1 ? (global::{Sized}.FromInt32Array3(__e1.Item1), __e1.Item2) : default);",
             Statement(new LocalDeclarationStatement(
                 new LocalVariable("pair", TupleOf(SizedUnion, StringType)), Reference("held", TupleOf(Three, StringType)))));
     }
@@ -178,9 +178,9 @@ public sealed class UnionCarrierEmissionTests
         var narrowed = new TypeTestPattern(HandBuiltModel.Node(), small, bound, small, small.Predicate);
         const string name = "Union_Int32_Big_Gt100_Int32_Small_Lt10";
 
-        Assert.Equal($"{name} value = {name}.FromInt32_Small_Lt10(small);",
+        Assert.Equal($"{name} value = global::{name}.FromInt32_Small_Lt10(small);",
             Statement(new LocalDeclarationStatement(new LocalVariable("value", either), Reference("small", small))));
-        Assert.Equal($"return {name}.FromInt32_Big_Gt100(big);", Statement(new ReturnStatement(Reference("big", big), either)));
+        Assert.Equal($"return global::{name}.FromInt32_Big_Gt100(big);", Statement(new ReturnStatement(Reference("big", big), either)));
         Assert.Equal("value.AsInt32_Small_Lt10OrNull is int and < 10 and var s",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), Reference("value", either), narrowed, BooleanType)));
         Assert.Equal("value.AsInt32_Small_Lt10OrNull",

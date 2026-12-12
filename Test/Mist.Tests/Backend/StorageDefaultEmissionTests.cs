@@ -52,7 +52,7 @@ public sealed class StorageDefaultEmissionTests
         holder.DefaultBlock = new DefaultBlock([], new DefaultBlockDeclarationNode());
 
         Assert.Contains(
-            "private Holder(Mist.Emission.CSharp.__DefaultInit marker)\n{\n    this.Defaulted = Inner.__CreateDefault();\n}",
+            "private Holder(global::Mist.Emission.CSharp.__DefaultInit marker)\n{\n    this.Defaulted = Inner.__CreateDefault();\n}",
             Emit(holder), StringComparison.Ordinal);
     }
 

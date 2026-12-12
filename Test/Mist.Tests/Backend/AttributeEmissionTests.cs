@@ -13,6 +13,7 @@ namespace Mist.Tests.Backend;
 /// namespace System so the suffix filter has the fully qualified name it tests against, which keeps
 /// every case free of any CLR assembly load.
 /// </summary>
+[Trait("Tier", "4")]
 public sealed class AttributeEmissionTests : ProgramModelProbe
 {
     private readonly ProgramModelClass model;
@@ -153,13 +154,13 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
     [Fact]
     public void ClassDeclaration_CarriesItsAttribute()
     {
-        Assert.Equal("[System.MarkAttribute]\n", Render(Class("OnClass").DeclaredAttributesList));
+        Assert.Equal("[global::System.MarkAttribute]\n", Render(Class("OnClass").DeclaredAttributesList));
     }
 
     [Fact]
     public void StructDeclaration_CarriesItsAttribute()
     {
-        Assert.Equal("[System.MarkAttribute]\n", Render(Class("OnStruct").DeclaredAttributesList));
+        Assert.Equal("[global::System.MarkAttribute]\n", Render(Class("OnStruct").DeclaredAttributesList));
     }
 
     [Fact]
@@ -167,20 +168,20 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
     {
         var enumType = Assert.IsType<EnumType>(model.TypesByFQN["System.OnEnum"]);
 
-        Assert.Equal("[System.MarkAttribute]\n", Render(enumType.DeclaredAttributesList));
+        Assert.Equal("[global::System.MarkAttribute]\n", Render(enumType.DeclaredAttributesList));
     }
 
     [Fact]
     public void FieldDeclaration_CarriesItsAttribute()
     {
-        Assert.Equal("[System.MarkAttribute]\n", RenderFieldOf("OnClass", "Field"));
+        Assert.Equal("[global::System.MarkAttribute]\n", RenderFieldOf("OnClass", "Field"));
     }
 
     [Fact]
     public void PropertyDeclaration_CarriesItsAttribute()
     {
         Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").PropertiesList.Single().DeclaredAttributesList));
+            "[global::System.MarkAttribute]\n", Render(Class("OnClass").PropertiesList.Single().DeclaredAttributesList));
     }
 
     [Fact]
@@ -188,21 +189,21 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
     {
         var method = Class("OnClass").MethodsList.Single(candidate => candidate.Name == "Method");
 
-        Assert.Equal("[System.MarkAttribute]\n", Render(method.DeclaredAttributesList));
+        Assert.Equal("[global::System.MarkAttribute]\n", Render(method.DeclaredAttributesList));
     }
 
     [Fact]
     public void ConstructorDeclaration_CarriesItsAttribute()
     {
         Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").ConstructorsList.Single().DeclaredAttributesList));
+            "[global::System.MarkAttribute]\n", Render(Class("OnClass").ConstructorsList.Single().DeclaredAttributesList));
     }
 
     [Fact]
     public void IndexerDeclaration_CarriesItsAttribute()
     {
         Assert.Equal(
-            "[System.MarkAttribute]\n", Render(Class("OnClass").IndexersList.Single().DeclaredAttributesList));
+            "[global::System.MarkAttribute]\n", Render(Class("OnClass").IndexersList.Single().DeclaredAttributesList));
     }
 
     /// <summary>
@@ -215,14 +216,14 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
         var method = Class("OnClass").MethodsList.Single(candidate => candidate.Name == "Method");
 
         Assert.Equal(
-            "[System.MarkAttribute] int given",
+            "[global::System.MarkAttribute] int given",
             ParameterEmitter.Emit(method.ParametersList, new DiagnosticBag()));
     }
 
     [Fact]
     public void OneListOfTwo_AndTwoListsOfOne_EmitAlike()
     {
-        const string expected = "[System.MarkAttribute]\n[System.ProxyAttribute]\n";
+        const string expected = "[global::System.MarkAttribute]\n[global::System.ProxyAttribute]\n";
 
         Assert.Equal(expected, Render(Class("OneList").DeclaredAttributesList));
         Assert.Equal(expected, Render(Class("TwoLists").DeclaredAttributesList));
@@ -231,33 +232,33 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
     [Fact]
     public void PositionalArguments_KeepTheirOrder()
     {
-        Assert.Equal("[System.RangeAttribute(0, 100)]\n", RenderFieldOf("Args", "Scored"));
+        Assert.Equal("[global::System.RangeAttribute(0, 100)]\n", RenderFieldOf("Args", "Scored"));
     }
 
     [Fact]
     public void NamedArgument_KeepsItsName()
     {
-        Assert.Equal("[System.MarkAttribute(Label = \"x\")]\n", RenderFieldOf("Args", "Named"));
+        Assert.Equal("[global::System.MarkAttribute(Label = \"x\")]\n", RenderFieldOf("Args", "Named"));
     }
 
     [Fact]
     public void PrimitiveTypeArgument_BecomesTypeof()
     {
-        Assert.Equal("[System.ProxyAttribute(typeof(int))]\n", RenderFieldOf("Args", "Primitive"));
+        Assert.Equal("[global::System.ProxyAttribute(typeof(int))]\n", RenderFieldOf("Args", "Primitive"));
     }
 
     [Fact]
     public void ConstructedTypeArgument_BecomesTypeof()
     {
         Assert.Equal(
-            "[System.ProxyAttribute(typeof(System.Box<int>))]\n",
+            "[global::System.ProxyAttribute(typeof(global::System.Box<int>))]\n",
             RenderFieldOf("Args", "Constructed"));
     }
 
     [Fact]
     public void GenericAttribute_KeepsItsTypeArgument()
     {
-        Assert.Equal("[System.TypedAttribute<int>]\n", RenderFieldOf("Args", "GenericAttribute"));
+        Assert.Equal("[global::System.TypedAttribute<int>]\n", RenderFieldOf("Args", "GenericAttribute"));
     }
 
     /// <summary>

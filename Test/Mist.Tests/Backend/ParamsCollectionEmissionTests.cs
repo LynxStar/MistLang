@@ -34,10 +34,10 @@ public sealed class ParamsCollectionEmissionTests
     [Theory]
     [InlineData("Array", "params int[] xs")]
     [InlineData("Optional", "params int[]? xs")]
-    [InlineData("Listed", "params System.Collections.Generic.List<int> xs")]
-    [InlineData("Sequence", "params System.Collections.Generic.IEnumerable<int> xs")]
-    [InlineData("Spanned", "params System.ReadOnlySpan<int> xs")]
-    [InlineData("Headed", "string head, params System.Collections.Generic.List<int> xs")]
+    [InlineData("Listed", "params global::System.Collections.Generic.List<int> xs")]
+    [InlineData("Sequence", "params global::System.Collections.Generic.IEnumerable<int> xs")]
+    [InlineData("Spanned", "params global::System.ReadOnlySpan<int> xs")]
+    [InlineData("Headed", "string head, params global::System.Collections.Generic.List<int> xs")]
     public void AParamsCollection_IsDeclaredWithTheCSharpModifier(string method, string expected)
     {
         var takers = Model.Value.TypesByFQN.Values.OfType<MemberType>().Single(type => type.NamespaceName == "Probe" && type.Name == "Takers");

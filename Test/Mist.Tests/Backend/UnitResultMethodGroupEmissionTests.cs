@@ -43,8 +43,8 @@ public sealed class UnitResultMethodGroupEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal(
-            "Apply<Void>(((System.Func<Recorder, System.Func<int, string, Void>>)(__receiver => " +
-            "(__arg0, __arg1) => { __receiver.Record(__arg0, __arg1); return Standard.Void.Instance; }))(Recorder.Create()))",
+            "Apply<Void>(((global::System.Func<Recorder, global::System.Func<int, string, Void>>)(__receiver => " +
+            "(__arg0, __arg1) => { __receiver.Record(__arg0, __arg1); return global::Standard.Void.Instance; }))(Recorder.Create()))",
             emitted);
     }
 }

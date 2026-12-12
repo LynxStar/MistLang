@@ -1,4 +1,4 @@
-// Tier 3 (Component): how a cast's operand is spelled in C#, over the real Standard sources. Asserted on the
+// how a cast's operand is spelled in C#, over the real Standard sources. Asserted on the
 // emitted text: `(double)(a / b)` without its parentheses divides after the cast and prints 3.5 where Mist
 // prints 3, and a regex reaches a string through ToString because Roslyn refuses a C# cast between them.
 
@@ -10,6 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class CastEmissionTests
 {
     private const string Types = """
@@ -37,8 +38,8 @@ public sealed class CastEmissionTests
 
     [Theory]
     [InlineData("var plain = (string)pattern;", "string plain = (pattern).ToString();")]
-    [InlineData("var tag = (Tag)pattern;", "Probe.Tag tag = ((Probe.Tag)((pattern).ToString()));")]
-    [InlineData("var feet = (Feet)pattern;", "Probe.Feet feet = ((Probe.Feet)(((Probe.Meters)((pattern).ToString()))));")]
+    [InlineData("var tag = (Tag)pattern;", "global::Probe.Tag tag = ((global::Probe.Tag)((pattern).ToString()));")]
+    [InlineData("var feet = (Feet)pattern;", "global::Probe.Feet feet = ((global::Probe.Feet)(((global::Probe.Meters)((pattern).ToString()))));")]
     public void ACastReachingStringFromARegex_ReadsThePattern(string statement, string expected)
     {
         Assert.Contains(expected, Emit("var pattern = `ab+`; " + statement), StringComparison.Ordinal);

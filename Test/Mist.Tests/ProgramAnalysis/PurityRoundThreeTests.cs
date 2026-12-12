@@ -136,8 +136,8 @@ public sealed class PurityRoundThreeTests
     }
 
     [Theory]
-    [InlineData(true, "MistContext.Push<MistContext.Pure<System.Func<")]
-    [InlineData(false, "MistContext.Push<System.Func<")]
+    [InlineData(true, "global::MistContext.Push<global::MistContext.Pure<global::System.Func<")]
+    [InlineData(false, "global::MistContext.Push<global::System.Func<")]
     public void ContextKeyingErasesPure_NoLongerFilesAPlainFunctionWhereAPureOneIsRead(bool pure, string key)
     {
         Assert.Contains(key, new PurityFragments().EmittedContextKey(pure), StringComparison.Ordinal);

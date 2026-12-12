@@ -12,9 +12,9 @@ namespace Mist.Tests.Backend;
 public sealed class PackValueEmissionTests
 {
     [Theory]
-    [InlineData(0, "new System.Type[] {  }")]
-    [InlineData(1, "new System.Type[] { typeof(T1) }")]
-    [InlineData(2, "new System.Type[] { typeof(T1), typeof(T2) }")]
+    [InlineData(0, "new global::System.Type[] {  }")]
+    [InlineData(1, "new global::System.Type[] { typeof(T1) }")]
+    [InlineData(2, "new global::System.Type[] { typeof(T1), typeof(T2) }")]
     public void PackExpressionIsAnArrayOfItsSpecializedElementTypes(int width, string expected)
     {
         var pack = new TypeParameter("Ts", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };

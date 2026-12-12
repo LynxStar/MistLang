@@ -154,7 +154,7 @@ internal static class TypeEmitter
             // other half. Fully qualified rather than importing InteropServices, which would add a
             // using to every emitted file for the sake of the ones declaring a struct.
             writer.WriteLine(
-                "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]");
         }
 
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
@@ -507,7 +507,7 @@ internal static class TypeEmitter
             {
                 if(DerivedCloneEmitter.IsEmitted(concrete))
                 {
-                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
+                    bases.Add($"global::Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
                 }
 
                 continue;

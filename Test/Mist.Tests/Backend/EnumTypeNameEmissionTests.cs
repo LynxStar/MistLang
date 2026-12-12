@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "1")]
 public sealed class EnumTypeNameEmissionTests
 {
     private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
@@ -17,13 +18,13 @@ public sealed class EnumTypeNameEmissionTests
     [Fact]
     public void ATopLevelEnum_IsSpelledThroughItsNamespace()
     {
-        Assert.Equal("Probe.Mode", TypeNameEmitter.Emit(Enum("Mode", declaring: null)));
+        Assert.Equal("global::Probe.Mode", TypeNameEmitter.Emit(Enum("Mode", declaring: null)));
     }
 
     [Fact]
     public void ANestedEnum_IsSpelledThroughItsDeclaringType()
     {
-        Assert.Equal("Probe.Gauge.Mode", TypeNameEmitter.Emit(Enum("Mode", Class("Gauge", declaring: null))));
+        Assert.Equal("global::Probe.Gauge.Mode", TypeNameEmitter.Emit(Enum("Mode", Class("Gauge", declaring: null))));
     }
 
     [Fact]
@@ -31,7 +32,7 @@ public sealed class EnumTypeNameEmissionTests
     {
         var inner = Class("Inner", Class("Outer", declaring: null));
 
-        Assert.Equal("Probe.Outer.Inner.Mode", TypeNameEmitter.Emit(Enum("Mode", inner)));
+        Assert.Equal("global::Probe.Outer.Inner.Mode", TypeNameEmitter.Emit(Enum("Mode", inner)));
     }
 
     private static ClassType Class(string name, MistType? declaring)

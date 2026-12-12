@@ -93,7 +93,7 @@ internal static class MethodEmitter
         var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
         var arguments = ForwardingArguments(method);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
-        writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
+        writer.WriteLine($"    => {TypeNameEmitter.Emit(receiver)}.{name}({cell}{tail});");
         writer.WriteBlankLine();
     }
 

@@ -18,9 +18,9 @@ public sealed class UniversalToStringInvariantCultureEmissionTests
 {
     [Theory]
     [InlineData("class", "value.ToString();")]
-    [InlineData("formattable", "MistInvariant.Text(value);")]
-    [InlineData("primitive", "value.ToString(System.Globalization.CultureInfo.InvariantCulture);")]
-    [InlineData("unknown", "MistInvariant.Text(value);")]
+    [InlineData("formattable", "global::MistInvariant.Text(value);")]
+    [InlineData("primitive", "value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);")]
+    [InlineData("unknown", "global::MistInvariant.Text(value);")]
     public void UniversalZeroArgumentCallsKeepTheirFormattingBehavior(string receiverKind, string expected)
     {
         var model = new HandBuiltModel();

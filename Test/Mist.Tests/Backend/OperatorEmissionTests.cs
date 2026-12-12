@@ -1,4 +1,4 @@
-// Tier 3 (Component): what a user-declared operator emits. Asserted on the emitted TEXT because the
+// what a user-declared operator emits. Asserted on the emitted TEXT because the
 // sample cannot see most of it -- a misspelled symbol fails Roslyn and so the sample, but a type
 // whose equality warnings go unsuppressed still runs and prints the same, and the in-process compile
 // reports errors only.
@@ -11,6 +11,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class OperatorEmissionTests : ProgramModelProbe
 {
     public OperatorEmissionTests()
@@ -89,11 +90,11 @@ public sealed class OperatorEmissionTests : ProgramModelProbe
     {
         var emitted = EmitDeclaration("Vec2");
 
-        Assert.Contains("public static Probe.Vec2 operator +(Probe.Vec2 a, Probe.Vec2 b)", emitted);
-        Assert.Contains("public static Probe.Vec2 operator -(Probe.Vec2 v)", emitted);
-        Assert.Contains("public static bool operator ==(Probe.Vec2 a, Probe.Vec2 b)", emitted);
-        Assert.Contains("public static bool operator !=(Probe.Vec2 a, Probe.Vec2 b)", emitted);
-        Assert.Contains("public static bool operator !(Probe.Vec2 v)", emitted);
+        Assert.Contains("public static global::Probe.Vec2 operator +(global::Probe.Vec2 a, global::Probe.Vec2 b)", emitted);
+        Assert.Contains("public static global::Probe.Vec2 operator -(global::Probe.Vec2 v)", emitted);
+        Assert.Contains("public static bool operator ==(global::Probe.Vec2 a, global::Probe.Vec2 b)", emitted);
+        Assert.Contains("public static bool operator !=(global::Probe.Vec2 a, global::Probe.Vec2 b)", emitted);
+        Assert.Contains("public static bool operator !(global::Probe.Vec2 v)", emitted);
         Assert.DoesNotContain("op_", emitted);
     }
 

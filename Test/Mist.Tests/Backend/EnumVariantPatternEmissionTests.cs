@@ -30,9 +30,9 @@ public sealed class EnumVariantPatternEmissionTests
         var flag = Reference("flag", built.Type("Boolean"));
         var tested = Is(Reference("d", direction), Variant("North"));
 
-        Assert.Equal("(d == Probe.Direction.North)", Emit(tested));
+        Assert.Equal("(d == global::Probe.Direction.North)", Emit(tested));
         Assert.Equal(
-            "flag == (d == Probe.Direction.North)",
+            "flag == (d == global::Probe.Direction.North)",
             Emit(new BinaryExpression(HandBuiltModel.Node(), flag, BinaryOperatorKind.Equal, tested, built.Type("Boolean"))));
     }
 
@@ -50,8 +50,8 @@ public sealed class EnumVariantPatternEmissionTests
         ], built.Type("Int32"));
 
         Assert.Equal(
-            "d switch { var __e1 when __e1 == Probe.Direction.North && (a || b) => 1, "
-            + "var __e2 when __e2 == Probe.Direction.South => 2, var _ => 0 }",
+            "d switch { var __e1 when __e1 == global::Probe.Direction.North && (a || b) => 1, "
+            + "var __e2 when __e2 == global::Probe.Direction.South => 2, var _ => 0 }",
             Emit(switched));
     }
 
@@ -66,7 +66,7 @@ public sealed class EnumVariantPatternEmissionTests
         ], sequence);
 
         Assert.Equal(
-            "(steps is [var _, var __e1] && __e1 == Probe.Direction.South)",
+            "(steps is [var _, var __e1] && __e1 == global::Probe.Direction.South)",
             Emit(Is(Reference("steps", sequence), list)));
     }
 
@@ -90,7 +90,7 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal(
             disjunction ? ["Direction.North", "Direction.South"] : ["Direction.North"],
             refusals.Select(refusal => Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling));
-        Assert.DoesNotContain("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("global::Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
     }
 
     private ComparisonPattern Variant(string name)

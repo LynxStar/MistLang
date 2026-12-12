@@ -46,7 +46,7 @@ public sealed class UnknownConstructionSpellingTests
     {
         var integer = new HandBuiltModel().Type("Int32");
 
-        Assert.Equal("System.Collections.Generic.List<int>", TypeNameEmitter.Emit(ListOf(integer)));
+        Assert.Equal("global::System.Collections.Generic.List<int>", TypeNameEmitter.Emit(ListOf(integer)));
     }
 
     [Fact]

@@ -176,7 +176,7 @@ public sealed class ResultDropEmitterTests
     public void ACarriersDropReleasesANestedResultThroughItsInspection()
     {
         Assert.Contains(
-            "((((bool, Standard.Result<Token, string>))_value).Item2).Inspect().Drop();",
+            "((((bool, global::Standard.Result<Token, string>))_value).Item2).Inspect().Drop();",
             Emitted(Inspection(shapes.Result(f.Token, shapes.Text), shapes.Text)));
     }
 

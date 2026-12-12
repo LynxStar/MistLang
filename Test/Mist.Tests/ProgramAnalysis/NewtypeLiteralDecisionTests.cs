@@ -110,6 +110,7 @@ public sealed class NewtypeLiteralDecisionTests
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void ANegativeLiteral_EmitsParenthesizedUnderItsCast()
     {
         var model = Build("Age negative = -5;", out _);
@@ -118,7 +119,7 @@ public sealed class NewtypeLiteralDecisionTests
 
         BodyEmitter.EmitExpression(LastLocal(model).Initializer!, writer, diagnostics);
 
-        Assert.Equal("((Probe.Age)(-5))", writer.ToString());
+        Assert.Equal("((global::Probe.Age)(-5))", writer.ToString());
     }
 
     private static List<Diagnostic> Analyse(string statement)

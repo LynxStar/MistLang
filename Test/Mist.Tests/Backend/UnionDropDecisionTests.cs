@@ -129,7 +129,7 @@ public sealed class UnionDropDecisionTests
         box.FieldsList.Add(item);
 
         Assert.Equal([item], DropInsertion.DroppableFields(box));
-        Assert.Equal("MistOwnership.Released(this.Item);", DropInsertion.FieldDrop(item));
+        Assert.Equal("global::MistOwnership.Released(this.Item);", DropInsertion.FieldDrop(item));
     }
 
     [Fact]

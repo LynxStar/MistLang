@@ -91,7 +91,7 @@ internal static class CarriedOperator
         }
 
         var owner = declaring is ConcreteType { IsIntrinsic: true }
-            ? "MistIntrinsics." + declaring.Name + "_"
+            ? "global::MistIntrinsics." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
         return $"{owner}{name}({string.Join(", ", operands)})";
     }

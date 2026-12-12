@@ -55,10 +55,11 @@ public sealed class StructuredContextTests : ProgramModelProbe
     protected override string Preamble { get; } = "";
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AClauseIsReadableInTheBody()
     {
         Assert.Contains(
-            "var s = (string)MistContext.Peek<string>();",
+            "var s = (string)global::MistContext.Peek<string>();",
             EmitMember("Consumer", "Get"),
             StringComparison.Ordinal);
     }
@@ -77,10 +78,11 @@ public sealed class StructuredContextTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void AConstructorClauseIsEmittedToo()
     {
         Assert.Contains(
-            "var message = (string)MistContext.Peek<string>();",
+            "var message = (string)global::MistContext.Peek<string>();",
             EmitType("Greeter"),
             StringComparison.Ordinal);
     }
@@ -92,9 +94,9 @@ public sealed class StructuredContextTests : ProgramModelProbe
     /// </summary>
     [Theory]
     [Trait("Tier", "3")]
-    [InlineData("Optional", "Get<string?>(typeof(MistContext.Optional<string>))")]
+    [InlineData("Optional", "Get<string?>(typeof(global::MistContext.Optional<string>))")]
     [InlineData("Outer", "Get<T>(__context_0)")]
-    [InlineData("Reference", "Get<string?>(typeof(MistContext.Optional<string>))")]
+    [InlineData("Reference", "Get<string?>(typeof(global::MistContext.Optional<string>))")]
     public void ACallHandsTheCalleeTheKeyItClosedItsClauseTo(string member, string expected)
     {
         Assert.Contains(expected, EmitMember("Erased", member), StringComparison.Ordinal);

@@ -37,7 +37,7 @@ internal static class CloneCopyEmitter
 
         writer.WriteLine(Definition(to) is StructType
             ? $"var copy = default({target});"
-            : $"var copy = ({target})System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof({target}));");
+            : $"var copy = ({target})global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof({target}));");
 
         var clone = (ConcreteType)conversion.DeclaringType!;
 
@@ -83,7 +83,7 @@ internal static class CloneCopyEmitter
             var receiver = slot.Definition is StructType ? $"ref {owner}" : owner;
 
             lines.Add(
-                $"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{slot.Storage}\")]");
+                $"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{slot.Storage}\")]");
             lines.Add($"{accessibility} static extern ref {TypeNameEmitter.Emit(slot.Type)} {name(slot)}({receiver} target);");
         }
 

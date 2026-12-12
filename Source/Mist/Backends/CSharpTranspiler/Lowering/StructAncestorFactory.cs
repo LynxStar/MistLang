@@ -30,7 +30,7 @@ internal static class StructAncestorFactory
     /// the struct's own members, so a plausible user signature can match them exactly, and a
     /// constructor cannot be renamed out of the way the way <see cref="Name"/> can.
     /// </summary>
-    public const string MarkerType = $"{ConstructorConstraintInterfaces.Namespace}.__StructInit";
+    public const string MarkerType = $"global::{ConstructorConstraintInterfaces.Namespace}.__StructInit";
 
     public const string MarkerTypeName = "__StructInit";
 

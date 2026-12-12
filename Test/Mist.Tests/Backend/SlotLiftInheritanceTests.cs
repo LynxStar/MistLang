@@ -20,7 +20,7 @@ public sealed class SlotLiftInheritanceTests
 
         Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Lifted(named)));
         Assert.Equal("INamedBag<Element>", TypeEmitter.EmitTypeName(named));
-        Assert.Equal("Probe.IBag<Element>", TypeNameEmitter.Emit(SlotLift.Base(bag, named)!));
+        Assert.Equal("global::Probe.IBag<Element>", TypeNameEmitter.Emit(SlotLift.Base(bag, named)!));
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public sealed class SlotLiftInheritanceTests
         var named = Abstract("INamedBag", null, bag);
         var strings = Conformer(named);
 
-        Assert.Equal("Probe.INamedBag<string>", TypeNameEmitter.Emit(SlotLift.Base(named, strings)!));
+        Assert.Equal("global::Probe.INamedBag<string>", TypeNameEmitter.Emit(SlotLift.Base(named, strings)!));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class SlotLiftInheritanceTests
         keyed.TypeParametersList.Add(new TypeParameter("K", 0, keyed.Scope, keyed));
 
         Assert.Equal("IKeyedBag<K, Element>", TypeEmitter.EmitTypeName(keyed));
-        Assert.Equal("Probe.IBag<Element>", TypeNameEmitter.Emit(SlotLift.Base(bag, keyed)!));
+        Assert.Equal("global::Probe.IBag<Element>", TypeNameEmitter.Emit(SlotLift.Base(bag, keyed)!));
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class SlotLiftInheritanceTests
         var own = Abstract("IOwn", "O", first, second);
 
         Assert.Equal(["O", "F", "S", "D"], SlotLift.Lifted(own).Select(slot => slot.Name));
-        Assert.Equal("Probe.ISecond<S, D>", TypeNameEmitter.Emit(SlotLift.Base(second, own)!));
+        Assert.Equal("global::Probe.ISecond<S, D>", TypeNameEmitter.Emit(SlotLift.Base(second, own)!));
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class SlotLiftInheritanceTests
         var d = Abstract("ID", null, b, c);
 
         Assert.Same(a.TypeSlotsList[0], Assert.Single(SlotLift.Lifted(d)));
-        Assert.Equal("Probe.IC<E>", TypeNameEmitter.Emit(SlotLift.Base(c, d)!));
+        Assert.Equal("global::Probe.IC<E>", TypeNameEmitter.Emit(SlotLift.Base(c, d)!));
     }
 
     [Fact]
@@ -77,9 +77,9 @@ public sealed class SlotLiftInheritanceTests
         var shadowing = Abstract("IShadow", "E", a);
 
         Assert.Same(a.TypeSlotsList[0], Assert.Single(SlotLift.Lifted(both)));
-        Assert.Equal("Probe.IX<E>", TypeNameEmitter.Emit(SlotLift.Base(x, both)!));
+        Assert.Equal("global::Probe.IX<E>", TypeNameEmitter.Emit(SlotLift.Base(x, both)!));
         Assert.Same(shadowing.TypeSlotsList[0], Assert.Single(SlotLift.Lifted(shadowing)));
-        Assert.Equal("Probe.IA<E>", TypeNameEmitter.Emit(SlotLift.Base(a, shadowing)!));
+        Assert.Equal("global::Probe.IA<E>", TypeNameEmitter.Emit(SlotLift.Base(a, shadowing)!));
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class SlotLiftInheritanceTests
         parameter.ConstraintsList.Add(new TypeConstraint(named));
         var strings = Conformer(named);
 
-        Assert.Equal("Probe.INamedBag<Element>", TypeNameEmitter.Emit(SlotLift.Constraint(named)));
+        Assert.Equal("global::Probe.INamedBag<Element>", TypeNameEmitter.Emit(SlotLift.Constraint(named)));
         Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([parameter])));
         Assert.Same(built.Type("String"), Assert.Single(SlotLift.Fillers([strings], [parameter])));
     }

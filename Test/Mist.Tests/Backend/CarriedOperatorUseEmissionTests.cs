@@ -70,7 +70,7 @@ public sealed class CarriedOperatorUseEmissionTests
         Assert.Equal(1, Definitions(carrier, "Number_op_Multiply("));
         Assert.Equal(1, Definitions(carrier, "Number_op_Addition("));
         Assert.Equal(0, Definitions(carrier, "Number_op_Subtraction("));
-        Assert.Contains("return MistIntrinsics.Number_op_Addition(a, b);", carrier, StringComparison.Ordinal);
+        Assert.Contains("return global::MistIntrinsics.Number_op_Addition(a, b);", carrier, StringComparison.Ordinal);
     }
 
     [Fact]

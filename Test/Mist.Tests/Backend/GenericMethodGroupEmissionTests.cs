@@ -1,4 +1,4 @@
-// Tier 3 (Component): a generic method named as a value on the experimental pipeline. The model holds the
+// a generic method named as a value on the experimental pipeline. The model holds the
 // type arguments the target taught it, and the emitter states them, C# inferring a method group's only
 // from a delegate it may not be looking at -- a carrier's parameter, a method emitted per instantiation.
 
@@ -10,6 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class GenericMethodGroupEmissionTests
 {
     private const string Types = """
@@ -44,15 +45,15 @@ public sealed class GenericMethodGroupEmissionTests
         """;
 
     [Theory]
-    [InlineData("func<int, int> same = Api.Same;", "= Probe.Api.Same<int>;")]
-    [InlineData("func<string, string> same = Api.Same;", "= Probe.Api.Same<string>;")]
-    [InlineData("var applied = Api.Apply(Api.Same, 3);", "Probe.Api.Apply(Probe.Api.Same<int>, 3)")]
+    [InlineData("func<int, int> same = Api.Same;", "= global::Probe.Api.Same<int>;")]
+    [InlineData("func<string, string> same = Api.Same;", "= global::Probe.Api.Same<string>;")]
+    [InlineData("var applied = Api.Apply(Api.Same, 3);", "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
     [InlineData("var box = new Box(); func<bool, string> show = box.Show;", "= box.Show<bool>;")]
-    [InlineData("func<int?, string> lift = Api.Lift;", "= Probe.Api.Lift__Standard_Int32;")]
-    [InlineData("func<long, long> same = Api.Same<long>;", "= Probe.Api.Same<long>;")]
-    [InlineData("func<string?, string> lift = Api.Lift<string>;", "= Probe.Api.Lift__Standard_String;")]
-    [InlineData("var applied = Api.Apply(Api.Same<int>, 3);", "Probe.Api.Apply(Probe.Api.Same<int>, 3)")]
-    [InlineData("var twice = Api.Twice(3, Api.Same);", "Probe.Api.Twice<int>(3, Probe.Api.Same<int>)")]
+    [InlineData("func<int?, string> lift = Api.Lift;", "= global::Probe.Api.Lift__Standard_Int32;")]
+    [InlineData("func<long, long> same = Api.Same<long>;", "= global::Probe.Api.Same<long>;")]
+    [InlineData("func<string?, string> lift = Api.Lift<string>;", "= global::Probe.Api.Lift__Standard_String;")]
+    [InlineData("var applied = Api.Apply(Api.Same<int>, 3);", "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
+    [InlineData("var twice = Api.Twice(3, Api.Same);", "global::Probe.Api.Twice<int>(3, global::Probe.Api.Same<int>)")]
     public void AGenericMethodNamedAsAValue_StatesTheTypeArgumentsTheTargetTaughtIt(string statements, string expected)
     {
         Assert.Contains(expected, Emit("Probe", statements));
@@ -61,13 +62,13 @@ public sealed class GenericMethodGroupEmissionTests
     [Fact]
     public void AnInferringCall_StatesTheTypeArgumentsItsLambdaTaughtIt()
     {
-        Assert.Contains("Probe.Api.Pass<int, bool>(3, (int x) => x > 1)", Emit("Probe", "var passed = Api.Pass(3, x => x > 1);"));
+        Assert.Contains("global::Probe.Api.Pass<int, bool>(3, (int x) => x > 1)", Emit("Probe", "var passed = Api.Pass(3, x => x > 1);"));
     }
 
     [Fact]
     public void AGenericMethodNamedInsideGenericCode_IsStatedAtThatCodesOwnParameter()
     {
-        Assert.Contains("= Probe.Api.Same<K>;", Emit("Keeper<>", ""));
+        Assert.Contains("= global::Probe.Api.Same<K>;", Emit("Keeper<>", ""));
     }
 
     private static string Emit(string typeName, string statements)

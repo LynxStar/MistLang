@@ -120,7 +120,7 @@ internal static partial class BodyEmitter
         else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
         {
             var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {declared} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();" : $"{declared};");
+            writer.WriteLine(reference ? $"scoped {declared} = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();" : $"{declared};");
             EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
         }
         else

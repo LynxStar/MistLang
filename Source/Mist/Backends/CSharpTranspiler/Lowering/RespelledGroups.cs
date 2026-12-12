@@ -88,11 +88,11 @@ internal static class RespelledGroups
 
         var lambda = unitFunction is null
             ? $"({string.Join(", ", arguments)}) => {call}"
-            : $"({string.Join(", ", arguments)}) => {{ {call}; return Standard.Void.Instance; }}";
+            : $"({string.Join(", ", arguments)}) => {{ {call}; return global::Standard.Void.Instance; }}";
 
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"
-            : $"((System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
+            : $"((global::System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)
@@ -107,8 +107,8 @@ internal static class RespelledGroups
         var elements = string.Join(", ", arguments.Skip(slot).Take(count));
         var tuple = count switch
         {
-            0 => "default(System.ValueTuple)",
-            1 => $"System.ValueTuple.Create({elements})",
+            0 => "default(global::System.ValueTuple)",
+            1 => $"global::System.ValueTuple.Create({elements})",
             _ => $"({elements})",
         };
         return [.. arguments.Take(slot), tuple, .. arguments.Skip(slot + count)];

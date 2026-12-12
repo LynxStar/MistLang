@@ -1,5 +1,3 @@
-// Tier 3 (Component).
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -79,6 +77,7 @@ public sealed class DefaultSynthesisTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "4")]
     public void TypeBindingEntry_BuildsTheBoundTypeAndAppliesTheNestedOverrides()
     {
         var emitted = Emit(
@@ -100,7 +99,7 @@ public sealed class DefaultSynthesisTests : ProgramModelProbe
             """,
             "Scene");
 
-        Assert.Contains("var __default_Primary = Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
+        Assert.Contains("var __default_Primary = global::Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
         Assert.Contains("__default_Primary.Radius = 7;", emitted, StringComparison.Ordinal);
         Assert.Contains("this.Primary = __default_Primary;", emitted, StringComparison.Ordinal);
     }

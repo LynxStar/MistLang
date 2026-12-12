@@ -92,7 +92,7 @@ public sealed class CompoundAssignmentEmissionTests
 
         Assert.Equal(1, emitted.Split("Make(").Length - 1);
         Assert.Equal(1, emitted.Split("Next(").Length - 1);
-        Assert.EndsWith(") switch { (var __e1, var __e2) => __e1[__e2] = MistIntrinsics.Number_op_Addition(__e1[__e2], 5) })", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(") switch { (var __e1, var __e2) => __e1[__e2] = global::MistIntrinsics.Number_op_Addition(__e1[__e2], 5) })", emitted, StringComparison.Ordinal);
         Assert.StartsWith("_ = ((", EmitStatement(new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add,
             HandBuiltModel.Literal(Integer, 5L), number, plus, IncrementForm.None)), StringComparison.Ordinal);
     }
@@ -107,12 +107,12 @@ public sealed class CompoundAssignmentEmissionTests
 
         var emitted = Emit(new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(total), BinaryOperatorKind.Add, HandBuiltModel.Literal(Integer, 1L), number, plus, IncrementForm.Postfix));
 
-        Assert.Equal("(total switch { var __e1 => (total = MistIntrinsics.Number_op_Addition(__e1, 1), __e1).Item2 })", emitted);
+        Assert.Equal("(total switch { var __e1 => (total = global::MistIntrinsics.Number_op_Addition(__e1, 1), __e1).Item2 })", emitted);
     }
 
     [Theory]
-    [InlineData("None", "((i + 1) switch { var __e1 => this[__e1] = MistIntrinsics.Number_op_Addition(this[__e1], 5) })")]
-    [InlineData("Postfix", "((i + 1) switch { var __e1 => (this[__e1] switch { var __e2 => (this[__e1] = MistIntrinsics.Number_op_Addition(__e2, 5), __e2).Item2 }) })")]
+    [InlineData("None", "((i + 1) switch { var __e1 => this[__e1] = global::MistIntrinsics.Number_op_Addition(this[__e1], 5) })")]
+    [InlineData("Postfix", "((i + 1) switch { var __e1 => (this[__e1] switch { var __e2 => (this[__e1] = global::MistIntrinsics.Number_op_Addition(__e2, 5), __e2).Item2 }) })")]
     public void ACarriedOperatorBindingOnlyItsIndexParenthesizesTheIndexItSwitchesOn(string increment, string expected)
     {
         var form = Enum.Parse<IncrementForm>(increment);

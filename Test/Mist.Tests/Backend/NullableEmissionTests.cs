@@ -50,7 +50,7 @@ public sealed class NullableEmissionTests
         CastOperatorEmitter.Emit(conversion, writer, new DiagnosticBag());
 
         var emitted = writer.ToString();
-        Assert.Contains("[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"value\")]", emitted, StringComparison.Ordinal);
+        Assert.Contains("[return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"value\")]", emitted, StringComparison.Ordinal);
         Assert.Contains(isImplicit ? "operator Account?(OwnAccount? value)" : "operator OwnAccount?(Account? value)", emitted, StringComparison.Ordinal);
         Assert.Contains("if(value is null)", emitted, StringComparison.Ordinal);
         Assert.Contains("return null;", emitted, StringComparison.Ordinal);
@@ -93,7 +93,7 @@ public sealed class NullableEmissionTests
 
         FieldEmitter.Emit(field, false, writer, new DiagnosticBag());
 
-        Assert.Contains("[System.Diagnostics.CodeAnalysis.AllowNull]", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[global::System.Diagnostics.CodeAnalysis.AllowNull]", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("T item;", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(" = ", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("__default", writer.ToString(), StringComparison.Ordinal);
@@ -133,7 +133,7 @@ public sealed class NullableEmissionTests
 
         FieldEmitter.Emit(field, false, writer, new DiagnosticBag());
 
-        Assert.Equal($"[System.Diagnostics.CodeAnalysis.AllowNull]\npublic {expectedType} {name};",
+        Assert.Equal($"[global::System.Diagnostics.CodeAnalysis.AllowNull]\npublic {expectedType} {name};",
             writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Trim());
     }
 
@@ -165,13 +165,13 @@ public sealed class NullableEmissionTests
         parameter.ConstraintsList.Add(new KeywordConstraint(kind));
         var field = new Field("Value", parameter, OwnershipKind.Unrestricted, DeclarationFragments.Public);
 
-        Assert.Equal("MistOwnership.Released(this.Value);", DropInsertion.FieldDrop(field));
+        Assert.Equal("global::MistOwnership.Released(this.Value);", DropInsertion.FieldDrop(field));
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, "Standard.UnknownExtensions.GetType(value!)")]
-    [InlineData(true, "Standard.UnknownExtensions.GetType(value)")]
+    [InlineData(false, "global::Standard.UnknownExtensions.GetType(value!)")]
+    [InlineData(true, "global::Standard.UnknownExtensions.GetType(value)")]
     public void UniversalCarrierCallsProveOnlyNonoptionalGenericReceiversPresent(bool optional, string expected)
     {
         var built = new HandBuiltModel();

@@ -18,21 +18,21 @@ internal static class LocaleStartup
 
         // MSBuild reads a .g.cs with nullable annotations off; the runtime is written for the context Mist compiles it in.
         writer.WriteLine("#nullable enable");
-        writer.WriteLine("using System;");
+        writer.WriteLine("using global::System;");
         writer.Append(RuntimeSource().TrimEnd());
         writer.AppendLine();
         writer.WriteBlankLine();
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistLocaleStartup");
 
         using(writer.Block())
         {
-            writer.WriteLine("[System.Runtime.CompilerServices.ModuleInitializer]");
+            writer.WriteLine("[global::System.Runtime.CompilerServices.ModuleInitializer]");
             writer.WriteLine("internal static void Initialize()");
 
             using(writer.Block())
             {
-                writer.WriteLine("PosixLocale.Apply();");
+                writer.WriteLine("global::Mist.Backends.CSharpTranspiler.Runtime.PosixLocale.Apply();");
             }
         }
 

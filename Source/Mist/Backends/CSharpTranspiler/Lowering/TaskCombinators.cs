@@ -43,7 +43,7 @@ internal static class TaskCombinators
     public static string Rewrite(Method callee, IReadOnlyList<string> arguments)
     {
         used = true;
-        return $"MistTasks.{callee.Name}({arguments[0]})";
+        return $"global::MistTasks.{callee.Name}({arguments[0]})";
     }
 
     /// <summary>
@@ -52,7 +52,7 @@ internal static class TaskCombinators
     /// </summary>
     public static string Discarded(Method callee, string argument)
     {
-        return $"System.Threading.Tasks.Task.{callee.Name}({argument})";
+        return $"global::System.Threading.Tasks.Task.{callee.Name}({argument})";
     }
 
     private static bool IsTask(MemberType? declaring)
@@ -64,51 +64,51 @@ internal static class TaskCombinators
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistTasks");
 
         using(writer.Block())
         {
             writer.WriteLine(
-                "public static async System.Threading.Tasks.Task<Standard.Void[]> WhenAll(System.Threading.Tasks.Task[] tasks)");
+                "public static async global::System.Threading.Tasks.Task<global::Standard.Void[]> WhenAll(global::System.Threading.Tasks.Task[] tasks)");
             using(writer.Block())
             {
-                writer.WriteLine("await System.Threading.Tasks.Task.WhenAll(tasks);");
-                writer.WriteLine("return new Standard.Void[tasks.Length];");
+                writer.WriteLine("await global::System.Threading.Tasks.Task.WhenAll(tasks);");
+                writer.WriteLine("return new global::Standard.Void[tasks.Length];");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task<T[]> WhenAll<T>(System.Threading.Tasks.Task<T>[] tasks)");
+                "public static global::System.Threading.Tasks.Task<T[]> WhenAll<T>(global::System.Threading.Tasks.Task<T>[] tasks)");
             using(writer.Block())
             {
-                writer.WriteLine("return System.Threading.Tasks.Task.WhenAll(tasks);");
+                writer.WriteLine("return global::System.Threading.Tasks.Task.WhenAll(tasks);");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task WhenAny(System.Threading.Tasks.Task[] tasks)");
+                "public static global::System.Threading.Tasks.Task WhenAny(global::System.Threading.Tasks.Task[] tasks)");
             using(writer.Block())
             {
                 writer.WriteLine(
-                    "return System.Threading.Tasks.TaskExtensions.Unwrap(System.Threading.Tasks.Task.WhenAny(tasks));");
+                    "return global::System.Threading.Tasks.TaskExtensions.Unwrap(global::System.Threading.Tasks.Task.WhenAny(tasks));");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task<T> WhenAny<T>(System.Threading.Tasks.Task<T>[] tasks)");
+                "public static global::System.Threading.Tasks.Task<T> WhenAny<T>(global::System.Threading.Tasks.Task<T>[] tasks)");
             using(writer.Block())
             {
                 writer.WriteLine(
-                    "return System.Threading.Tasks.TaskExtensions.Unwrap(System.Threading.Tasks.Task.WhenAny(tasks));");
+                    "return global::System.Threading.Tasks.TaskExtensions.Unwrap(global::System.Threading.Tasks.Task.WhenAny(tasks));");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static void Complete(System.Threading.Tasks.Task task) => task.GetAwaiter().GetResult();");
+            writer.WriteLine("public static void Complete(global::System.Threading.Tasks.Task task) => task.GetAwaiter().GetResult();");
             writer.WriteBlankLine();
-            writer.WriteLine("public static void Complete(System.Threading.Tasks.ValueTask task) => task.AsTask().GetAwaiter().GetResult();");
+            writer.WriteLine("public static void Complete(global::System.Threading.Tasks.ValueTask task) => task.AsTask().GetAwaiter().GetResult();");
             writer.WriteBlankLine();
-            writer.WriteLine("public static void Complete<T>(System.Threading.Tasks.ValueTask<T> task) => task.AsTask().GetAwaiter().GetResult();");
+            writer.WriteLine("public static void Complete<T>(global::System.Threading.Tasks.ValueTask<T> task) => task.AsTask().GetAwaiter().GetResult();");
         }
     }
 }

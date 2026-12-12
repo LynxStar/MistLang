@@ -1,4 +1,4 @@
-// Tier 3 (Component): `void` in pattern position. Against an optional, C# spells it as a null test however
+// `void` in pattern position. Against an optional, C# spells it as a null test however
 // the optional is represented; the literal entering a carrier is the unit value because `null` would bind
 // to whichever reference constituent's conversion C# finds first.
 
@@ -10,6 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
+[Trait("Tier", "4")]
 public sealed class VoidPatternEmissionTests
 {
     private const string Types = """
@@ -54,8 +55,8 @@ public sealed class VoidPatternEmissionTests
     }
 
     [Theory]
-    [InlineData("int | string | void held = void;", "Union_Int32_String_Void held = Standard.Void.Instance;")]
-    [InlineData("int | string | void held = 3; var absent = held is void;", "bool absent = held.AsVoidOrNull is Standard.Void;")]
+    [InlineData("int | string | void held = void;", "Union_Int32_String_Void held = global::Standard.Void.Instance;")]
+    [InlineData("int | string | void held = 3; var absent = held is void;", "bool absent = held.AsVoidOrNull is global::Standard.Void;")]
     [InlineData("int? number = void;", "int? number = null;")]
     public void ACarrierUnion_KeepsItsTagTestAndTakesTheUnitValue(string statements, string expected)
     {
@@ -66,7 +67,7 @@ public sealed class VoidPatternEmissionTests
     public void VoidTestedAgainstAValueOfNoUnion_FindsAnAbsentOptionalOrTheUnitValue()
     {
         Assert.Contains(
-            "bool absent = widened is (null or Standard.Void);",
+            "bool absent = widened is (null or global::Standard.Void);",
             EmitRun("Probe", "int? number = void; unknown widened = number; var absent = widened is void;"));
     }
 

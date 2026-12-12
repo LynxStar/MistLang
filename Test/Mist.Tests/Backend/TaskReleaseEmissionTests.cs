@@ -17,7 +17,7 @@ public sealed class TaskReleaseEmissionTests
 
     [Theory]
     [InlineData(false, "await t;")]
-    [InlineData(true, "MistTasks.Complete(t);")]
+    [InlineData(true, "global::MistTasks.Complete(t);")]
     public void ATaskIsAwaitedWhereTheBodyMayAwaitAndCompletedInPlaceElsewhere(bool blocking, string expected)
     {
         Assert.Equal(expected, TaskReleases.Completion("t", f.Task, blocking));
@@ -28,7 +28,7 @@ public sealed class TaskReleaseEmissionTests
     {
         BodyEmitter.ResetTemporaries();
 
-        Assert.Equal("if (p is { } __e1) { MistTasks.Complete(__e1); }", TaskReleases.Completion("p", f.Optional(f.ValueTask), blocking: true));
+        Assert.Equal("if (p is { } __e1) { global::MistTasks.Complete(__e1); }", TaskReleases.Completion("p", f.Optional(f.ValueTask), blocking: true));
     }
 
     [Theory]
@@ -47,9 +47,9 @@ public sealed class TaskReleaseEmissionTests
         var emitted = writer.ToString();
 
         Assert.Contains("public void Drop()", emitted, StringComparison.Ordinal);
-        Assert.Contains("MistTasks.Complete(((System.Threading.Tasks.Task<int>)_value));", emitted, StringComparison.Ordinal);
-        Assert.Contains("public async System.Threading.Tasks.ValueTask AwaitAtScopeExit()", emitted, StringComparison.Ordinal);
-        Assert.Contains("await ((System.Threading.Tasks.Task<int>)_value);", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistTasks.Complete(((global::System.Threading.Tasks.Task<int>)_value));", emitted, StringComparison.Ordinal);
+        Assert.Contains("public async global::System.Threading.Tasks.ValueTask AwaitAtScopeExit()", emitted, StringComparison.Ordinal);
+        Assert.Contains("await ((global::System.Threading.Tasks.Task<int>)_value);", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class TaskReleaseEmissionTests
 
         Assert.Equal([job], DropInsertion.DroppableFields(holder));
         Assert.True(DropInsertion.SynthesizesDrop(holder));
-        Assert.Equal("if (this.Job is { } __e1) { MistTasks.Complete(__e1); }", DropInsertion.FieldDrop(job));
+        Assert.Equal("if (this.Job is { } __e1) { global::MistTasks.Complete(__e1); }", DropInsertion.FieldDrop(job));
     }
 
     [Fact]
@@ -77,6 +77,6 @@ public sealed class TaskReleaseEmissionTests
             UnionCarrierEmitter.Emit("Carrier", union, new Dictionary<string, UnionType>(), writer);
         }
 
-        Assert.Contains($"public System.Threading.Tasks.ValueTask<int>? {UnionCarrierNames.NarrowingAccessor(f.ValueTask, union)} =>", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"public global::System.Threading.Tasks.ValueTask<int>? {UnionCarrierNames.NarrowingAccessor(f.ValueTask, union)} =>", writer.ToString(), StringComparison.Ordinal);
     }
 }

@@ -24,7 +24,7 @@ public sealed class CollapsedUnionReleaseTests
     [Theory]
     [InlineData("a linear class for both", "old?.Drop()")]
     [InlineData("a linear struct for both", "old.Drop()")]
-    [InlineData("an outer type parameter for both", "MistOwnership.Released(old)")]
+    [InlineData("an outer type parameter for both", "global::MistOwnership.Released(old)")]
     [InlineData("a linear class and Int32", "old.Drop()")]
     public void AUnionOfTypeParametersIsReleasedAsTheTypeItClosesTo(string closing, string release)
     {

@@ -23,6 +23,6 @@ internal static class UnitResultSlots
 
     public static string Function(IFunctionType function)
     {
-        return $"System.Func<{string.Join(", ", function.ParameterTypes.Append(function.ReturnType).Select(TypeNameEmitter.Emit))}>";
+        return $"global::System.Func<{string.Join(", ", function.ParameterTypes.Append(function.ReturnType).Select(TypeNameEmitter.Emit))}>";
     }
 }

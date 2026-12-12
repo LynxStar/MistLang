@@ -68,7 +68,7 @@ public sealed class ClrSpellingTests : IDisposable
     {
         var emitted = EmitBody("Console.WriteLine(Math.Abs(-1));");
 
-        Assert.Contains("System.Console.WriteLine(System.Math.Abs(-1).ToString(System.Globalization.CultureInfo.InvariantCulture))", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::System.Console.WriteLine(global::System.Math.Abs(-1).ToString(global::System.Globalization.CultureInfo.InvariantCulture))", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -103,8 +103,8 @@ public sealed class ClrSpellingTests : IDisposable
         var probe = File.ReadAllText(Directory.EnumerateFiles(outputDir, "Probe.cs", SearchOption.AllDirectories).Single());
         var usings = probe.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("using ", StringComparison.Ordinal)).ToList();
 
-        Assert.Equal(["using Standard;"], usings);
-        Assert.Contains("System.Console.WriteLine(1.ToString(System.Globalization.CultureInfo.InvariantCulture));", probe, StringComparison.Ordinal);
+        Assert.Equal(["using global::Standard;"], usings);
+        Assert.Contains("global::System.Console.WriteLine(1.ToString(global::System.Globalization.CultureInfo.InvariantCulture));", probe, StringComparison.Ordinal);
     }
 
     private static void AssertClean(ImmutableArray<Diagnostic> diagnostics)

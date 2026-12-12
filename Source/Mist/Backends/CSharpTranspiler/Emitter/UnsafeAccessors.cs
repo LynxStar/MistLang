@@ -16,7 +16,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal sealed class UnsafeAccessors(MemberType home, string prefix, DiagnosticBag diagnostics)
 {
-    private const string Attribute = "[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind";
+    private const string Attribute = "[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind";
 
     private readonly Dictionary<object, string> names = [];
     private readonly List<IReadOnlyList<string>> declarations = [];

@@ -77,6 +77,46 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnfilledDefaultDoesNotHideTheInheritedFillerOfAnotherSlot(bool distinctAbstract)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Integer));
+        if(distinctAbstract)
+        {
+            _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+            var other = shape.Fragment.Abstract("IOther");
+            QualifiedFixture.Default(other, "Pick", shape.Text).ParametersList.Add(new Parameter("value", shape.Integer));
+            shape.Concrete.BaseAbstractTypes.Add(other);
+        }
+
+        var parent = shape.Fragment.Class("Parent");
+        var argument = DeclarationFragments.Parameter(parent, parent.Scope, "U");
+        _ = DeclarationFragments.Method(parent, "Pick", argument, argument);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = new ConstructedType(parent, [shape.Integer]);
+        shape.Concrete.BaseType = middle;
+
+        Assert.Empty(DefaultMemberDuplication.For(shape.Concrete, shape.Concrete.MethodsList));
+    }
+
+    [Fact]
+    public void AnInheritedOverloadDoesNotSuppressADefaultWithDifferentParameters()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var parent = shape.Fragment.Class("Parent");
+        _ = DeclarationFragments.Method(parent, "Pick", shape.Integer, shape.Integer);
+        shape.Concrete.BaseType = parent;
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(shape.Concrete, shape.Concrete.MethodsList));
+
+        Assert.False(restated.Explicit);
+        Assert.Same(shape.OfText, restated.Closing);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AnInheritedMemberSuppressesTheDefaultOnlyWhenItsClosedSignatureMatches(bool matches)

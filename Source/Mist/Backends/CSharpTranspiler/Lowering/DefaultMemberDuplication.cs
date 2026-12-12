@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -38,6 +39,9 @@ internal static class DefaultMemberDuplication
         var restated = new List<RestatedDefault>();
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        var inheritedMethods = type is ClassType
+            ? fillers.Where(filler => filler.Method is { ImplementedClosing: null } method && !ReferenceEquals(method.DeclaringType, type)).ToList()
+            : [];
         var seen = new List<IMistType>();
         var reached = AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null)
             .Select(entry => (entry, ThroughWith: false));
@@ -90,7 +94,9 @@ internal static class DefaultMemberDuplication
                 var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
 
                 if(!Claims(declared, method.Name, written.Count)
-                    && !Claims(restated.Where(entry => !entry.Explicit).Select(entry => entry.Method), method.Name, method.ParametersList.Count))
+                    && !Claims(restated.Where(entry => !entry.Explicit).Select(entry => entry.Method), method.Name, method.ParametersList.Count)
+                    && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
+                        && FillsSlot(type, filler.Method!, fillers)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
                 }
@@ -98,6 +104,14 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    private static bool FillsSlot(ConcreteType type, Method inherited, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
+    {
+        return QualifiedAnswers.Reached(type).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
+            slot.Name == inherited.Name && !slot.Modifiers.IsStatic && ReferenceEquals(inherited,
+                ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance,
+                    interner: null, receiver: type, closing: reached.Closing)?.Member)));
     }
 
     private static bool Claims(IEnumerable<Method> methods, string name, int parameterCount)

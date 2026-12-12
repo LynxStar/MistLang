@@ -58,6 +58,13 @@ internal static class SlotReads
 
     public static MemberAccessExpression Read(Expression receiver, TypeParameter parameter, ConstructedType? closing = null)
     {
+        if(closing is not null && parameter.Ordinal < closing.TypeArguments.Count
+            && closing.TypeArguments[parameter.Ordinal] is CapturedValue { Capture.Initializer: MemberAccessExpression own }
+            && ReferenceEquals(own.Receiver, receiver) && ReferenceEquals(Parameter(own), parameter))
+        {
+            return own;
+        }
+
         return new MemberAccessExpression(receiver.Node, receiver, parameter.Name, parameter.Domain ?? receiver.Type,
             member: new TypeResult(parameter, closing is null ? null : [closing]));
     }

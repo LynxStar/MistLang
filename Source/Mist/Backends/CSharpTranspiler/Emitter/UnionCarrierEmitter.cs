@@ -60,7 +60,8 @@ internal static class UnionCarrierEmitter
                 var arms = narrow.Constituents.Select((constituent, i) =>
                 {
                     var constituentName = UnionCarrierNames.ConstituentName(constituent, narrow);
-                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.As{constituentName})";
+                    var held = StoredLocations.InCarrier(constituent) ? "Payload" : $"As{constituentName}";
+                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.{held})";
                     return i == narrow.Constituents.Count - 1 ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
                 });
 
@@ -115,6 +116,26 @@ internal static class UnionCarrierEmitter
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
             + $"=> _tag == {tag} ? ({typeName})_value : null;");
+
+        if(StoredLocations.InCarrier(constituent))
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public ref {typeName} {UnionCarrierNames.StoredAccessor(constituent, union)}");
+            using(writer.Block())
+            {
+                writer.WriteLine("get");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"if (_tag != {tag})");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+                    }
+
+                    writer.WriteLine($"return ref System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
+                }
+            }
+        }
     }
 
     /// <summary>

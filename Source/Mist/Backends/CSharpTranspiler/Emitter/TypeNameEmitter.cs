@@ -470,7 +470,8 @@ internal static class TypeNameEmitter
 
         if(UnionSpecialization.NameOf(constructed) is { } specializedName)
         {
-            return Qualify(constructed.Definition, specializedName);
+            var anchors = Spelled(constructed, anchorsOnly: true);
+            return Qualify(constructed.Definition, anchors.Count == 0 ? specializedName : $"{specializedName}<{string.Join(", ", anchors)}>");
         }
 
         // A variadic construction names the SPECIALIZATION its arity asks for, with the pack
@@ -492,7 +493,7 @@ internal static class TypeNameEmitter
     /// The C# type arguments of a construction: every argument but those of value-routed slots, which
     /// the instance or the call carries instead (<see cref="SlotRoutes"/>).
     /// </summary>
-    private static List<string> Spelled(ConstructedType constructed)
+    private static List<string> Spelled(ConstructedType constructed, bool anchorsOnly = false)
     {
         var spelled = new List<string>();
         var whole = spellingCase || SlotAnchors.Whole(constructed);
@@ -507,7 +508,7 @@ internal static class TypeNameEmitter
                     spelled.Add(whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal]));
                 }
             }
-            else
+            else if(!anchorsOnly)
             {
                 spelled.Add(EmitArgument(constructed.Definition, ordinal, constructed.TypeArguments[ordinal]));
             }
@@ -526,7 +527,7 @@ internal static class TypeNameEmitter
     {
         return Unaliased(Closed(constituent)) is ConstructedType { Definition: MemberType definition } closing
             && SlotAnchors.Viewed(definition)
-            && UnionSpecialization.NameOf(closing) is null;
+            && (!UnionSpecialization.Specializes(definition) || UnionSpecialization.NameOf(closing) is not null);
     }
 
     public static bool ErasesDifferently(IMistType type)
@@ -603,6 +604,11 @@ internal static class TypeNameEmitter
 
     public static string EmitView(ConstructedType closing)
     {
+        if(UnionSpecialization.NameOf(closing) is { } specializedName)
+        {
+            return Qualify(closing.Definition, $"{specializedName}{SlotAnchors.Stored}");
+        }
+
         var args = new List<string>();
 
         for(var ordinal = 0; ordinal < closing.TypeArguments.Count; ordinal++)

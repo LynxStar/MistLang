@@ -17,6 +17,8 @@ internal sealed record Knowledge(Admitted Values, ImmutableHashSet<Bound> Bounds
 {
     public static readonly Knowledge Unknown = new(Admitted.Everything, ImmutableHashSet<Bound>.Empty);
 
+    public bool IsAbsent { get; init; }
+
     public ImmutableHashSet<string> Matches { get; init; } = [];
 
     public ImmutableHashSet<int> MemberResultSlots { get; init; } = [];

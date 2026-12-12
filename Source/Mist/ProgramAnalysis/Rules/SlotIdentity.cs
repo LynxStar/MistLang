@@ -57,7 +57,7 @@ internal static partial class SlotIdentity
         foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
             var facts = meeting?.Continuing is { } continueFrom ? continueFrom(operand) : meeting?.Evaluated.GetValueOrDefault(operand) ?? state;
-            if(facts is not null && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
+            if(facts is not null && !SlotReads.IsAbsent(operand, facts) && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
             {
                 return unproven;
             }
@@ -123,7 +123,7 @@ internal static partial class SlotIdentity
 
     private static UnprovenSlot? Judge(FactState state, IMistType source, IMistType target, Expression? through, Fitting fitting)
     {
-        if(Absent(fitting.Written))
+        if(SlotReads.IsAbsent(fitting.Written))
         {
             return null;
         }
@@ -582,12 +582,6 @@ internal static partial class SlotIdentity
     private static IMistType Held(IMistType source, IMistType target)
     {
         return OptionalUnion.IsOptional(SlotReads.Plain(target)) ? SlotReads.Receiving(source) : source;
-    }
-
-    private static bool Absent(Expression? written)
-    {
-        return written is VoidLiteralExpression { Reading: VoidReading.Absence }
-            || (written is DefaultExpression absent && OptionalUnion.IsOptional(SlotReads.Plain(absent.Type)));
     }
 
     private static IReadOnlyList<IMistType> Constituents(IMistType target)

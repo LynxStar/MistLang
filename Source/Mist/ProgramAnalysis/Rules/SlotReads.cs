@@ -602,6 +602,20 @@ internal static class SlotReads
         };
     }
 
+    public static bool IsAbsent(Expression? value, FactState? state = null)
+    {
+        return value switch
+        {
+            VoidLiteralExpression { Reading: VoidReading.Absence } => true,
+            DefaultExpression absent => OptionalUnion.IsOptional(Plain(absent.Type)),
+            ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } conversion when OptionalUnion.IsOptional(Plain(conversion.Type))
+                => IsAbsent(conversion.Operand, state),
+            not null when state?.Results.GetValueOrDefault(value) is { Constant.IsZero: true, Variables: [var held] } term && term.Multipliers[0].IsOne
+                => state.Details.GetValueOrDefault(held)?.IsAbsent == true,
+            _ => false,
+        };
+    }
+
     public static IMistType Plain(IMistType type)
     {
         return Requirement.Unrefined(type);

@@ -17,7 +17,7 @@ internal sealed partial class SlotBases
         var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
         var reaches = new List<(Reach Reach, IMistType? Type, bool MethodGroup)>();
-        var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var lent = new Dictionary<LocalVariable, bool>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
         var writtenProperties = new HashSet<(MemberType Definition, Property Property)>();
         var sites = new List<(Pattern Pattern, IMistType Held)>();
@@ -58,7 +58,10 @@ internal sealed partial class SlotBases
                     }
                 }
 
-                lent.UnionWith(LentWhole(node));
+                foreach(var (local, target) in LentWhole(node))
+                {
+                    lent[local] = lent.GetValueOrDefault(local) || ObjectLocation(target);
+                }
 
                 if(Placed(node) is { Definition: MemberType placed })
                 {
@@ -157,7 +160,7 @@ internal sealed partial class SlotBases
             aggregates,
             [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
             [.. based.Select(binding => binding.Local)],
-            [.. based.Where(binding => !binding.Copied && lent.Contains(binding.Local)).Select(binding => binding.Local)],
+            [.. based.Where(binding => lent.TryGetValue(binding.Local, out var asObject) && (!binding.Copied || asObject)).Select(binding => binding.Local)],
             forwarded,
             matched);
     }

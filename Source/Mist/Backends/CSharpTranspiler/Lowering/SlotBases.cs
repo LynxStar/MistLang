@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -24,8 +25,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// a test against an abstract's closing counts the object's closings that fit and passes on exactly one
 /// (Requirement 11.6): the base answers the count, and a type reaching the abstract at more than one closing
 /// answers it for all of them. A struct's binding holds a copy of the tested value in a box typed as the nominal
-/// base. A member reached through the base is
-/// reached statically, by the forwarder <see cref="BaseMembers"/> gives it, and a closing holding <c>unknown</c> that
+/// base, or as <c>object</c> when lent to a parameter whose location holds an object. A member reached through the base
+/// is reached statically, by the forwarder <see cref="BaseMembers"/> gives it, and a closing holding <c>unknown</c> that
 /// such a member yields has its declaration based too, so what is reached through it is static as well. A declaration
 /// value-routed for another reason has one C# type already, and the test uses it. Only a closing written at the
 /// top of the test gets the base, and only of a declaration whose shape the base can answer; any other closing
@@ -417,7 +418,7 @@ internal sealed partial class SlotBases : IDisposable
             : null;
     }
 
-    private static IEnumerable<LocalVariable> LentWhole(object node)
+    private static IEnumerable<(LocalVariable Local, IMistType Target)> LentWhole(object node)
     {
         if(node is not InvocationExpression { Parameters: { } parameters } invocation)
         {
@@ -429,9 +430,21 @@ internal sealed partial class SlotBases : IDisposable
             if((parameters[i].Modifier.Direction is not ByRefDirection.None || LendingConvention.ByLocation(parameters[i]))
                 && Peeled(invocation.Arguments[i]) is LocalReferenceExpression { Local: var local })
             {
-                yield return local;
+                var target = invocation.ParameterTypes is { } targets && i < targets.Count ? targets[i] : parameters[i].Type;
+                yield return (local, target);
             }
         }
+    }
+
+    private static bool ObjectLocation(IMistType type)
+    {
+        var target = Unwrapped(type);
+        if(target is UnionType optional && OptionalUnion.InnerType(optional) is { } inner)
+        {
+            target = Unwrapped(inner);
+        }
+
+        return target is UnknownType or ClassType { FullyQualifiedName: "System.Object", Assembly.Kind: MistAssemblyKind.Ambient };
     }
 
     private static Expression Peeled(Expression argument)

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -106,25 +107,80 @@ public sealed class TupleLiteralClosingProofTests
         Assert.Empty(Analyze(new RefinementAnalyzer(), HandBuiltRefinements.If(equal, scalar, literal)));
     }
 
-    [Fact]
-    public void AConstructorMeetsTupleLiteralElementsByTheSameEqualityAsScalarArguments()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorMeetsTupleLiteralElementsByTheSameEqualityAsScalarArguments(bool withInitializer)
     {
         var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
-        var captured = slots.Capture(new LocalVariable("k", slots.Int), slots.Int);
+        var destination = new LocalVariable("k", slots.Int);
+        var captured = slots.Capture(destination, slots.Int);
         var source = new LocalVariable("m", slots.Int);
         var closed = slots.Closed(ring, captured.Value);
         var tuple = Tuple(Make(source), closed, nested: false);
+        var scalar = construct(Make(source), closed);
+        var literal = construct(tuple, tuple.Type);
 
-        AssertSameRefusal(construct(Make(source), closed), construct(tuple, tuple.Type));
+        AssertSameRefusal(scalar, literal);
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(source), BinaryOperatorKind.Equal, HandBuiltRefinements.Read(destination));
+        Assert.Empty(Analyze(new RefinementAnalyzer(), HandBuiltRefinements.If(equal, scalar, literal)));
 
         Statement construct(Expression argument, IMistType expected)
         {
             var constructor = new Constructor("Box", box, [new Parameter("value", expected)], new MemberModifiers());
-            var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(box, captured.Value), [argument], constructor, [], [expected])
+            var initializer = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Tag", slots.Refinements.Literal(1L), slots.Int);
+            var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(box, captured.Value), [argument], constructor, withInitializer ? [initializer] : [], [expected])
             {
                 Captures = [captured],
             };
             return HandBuiltRefinements.Evaluate(creation);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AFieldWriteMeetsTupleLiteralElementsByTheSameEqualityAsScalarWrites(bool isStatic, bool replace)
+    {
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
+        var source = new LocalVariable("m", slots.Int);
+        var destination = new LocalVariable("k", slots.Int);
+        var captured = slots.Capture(destination, slots.Int);
+        var closed = slots.Closed(ring, captured.Value);
+        var declared = slots.Closed(ring, box.TypeParametersList[0]);
+        var tuple = Tuple(Make(source), closed, nested: false);
+        var scalar = write(Make(source), closed, declared);
+        var literal = write(tuple, tuple.Type, slots.Refinements.Built.Interner.GetOrCreateTupleType([declared, slots.Int]));
+
+        AssertSameRefusal(scalar, literal);
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(source), BinaryOperatorKind.Equal, HandBuiltRefinements.Read(destination));
+        Assert.Empty(Analyze(new RefinementAnalyzer(), HandBuiltRefinements.If(equal, scalar, literal)));
+
+        Statement write(Expression value, IMistType targetType, IMistType declaredType)
+        {
+            var owner = slots.Closed(box, captured.Value);
+            var field = new Field("Value", declaredType, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = isStatic }) { DeclaringType = box };
+            var storage = new LocalVariable("box", owner);
+            Expression receiver = isStatic
+                ? new TypeReferenceExpression(HandBuiltModel.Node(), owner)
+                : HandBuiltRefinements.Read(storage);
+            var target = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, targetType, member: new FieldResult(field, owner, []))
+            {
+                Captures = isStatic ? [captured] : [],
+            };
+            Expression written = replace
+                ? new ReplaceExpression(HandBuiltModel.Node(), target, value, targetType)
+                : new AssignmentExpression(HandBuiltModel.Node(), target, value, targetType);
+            var writeStatement = HandBuiltRefinements.Evaluate(written);
+            if(isStatic)
+            {
+                return writeStatement;
+            }
+
+            var creation = new NewExpression(HandBuiltModel.Node(), owner, [], null, [], []) { Captures = [captured] };
+            return HandBuiltModel.Block(HandBuiltSlots.Declare(storage, creation), writeStatement);
         }
     }
 

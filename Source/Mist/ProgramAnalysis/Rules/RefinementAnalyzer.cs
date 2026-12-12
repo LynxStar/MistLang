@@ -158,7 +158,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                 case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }
                     when StorageLocations.NotAssignable(assignment.Target) is null:
-                    Need(state, assignment.Value, assignment.IsCoalescing ? StorageLocations.AssignedType(assignment, context.Model.TypeInterner) : Stored(assignment.Target), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: new SlotMeeting(SlotCapture.Of(assignment.Target), Receiver: Through(assignment.Target)) { Declared = Declared(assignment.Target), Path = OwnSlots.Path(assignment.Target) });
+                    Need(state, assignment.Value, StorageClosing.Assigned(assignment, context.Model.TypeInterner), assignment.Value, onConstraint: RefinementFindings.Display(assignment.Target), meeting: StorageClosing.Meeting(assignment.Target));
 
                     if(!assignment.IsCoalescing && assignment.Target is IndexExpression written)
                     {
@@ -172,7 +172,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     var result = CompoundValue(ref state, compound);
                     if(NeedOperands(state, (BinaryExpression)result))
                     {
-                        Need(state, result, Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: new SlotMeeting(SlotCapture.Of(compound.Target), Receiver: Through(compound.Target)) { Declared = Declared(compound.Target), Path = OwnSlots.Path(compound.Target) });
+                        Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target));
                     }
 
                     if(compound.Target is IndexExpression incremented)
@@ -183,9 +183,17 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } when !context.HasFailure((Expression)step.Node):
+                    if(step.Node is ReplaceExpression replace)
+                    {
+                        foreach(var (element, expected, meeting) in sites.Replaced(replace))
+                        {
+                            NeedClosing(state, element, expected, meeting);
+                        }
+                    }
+
                     foreach(var (target, value) in Exchanges.Stores(step.Node).Where(store => StorageLocations.NotAssignable(store.Target) is null))
                     {
-                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: Exchanged(step.Node, target));
+                        Need(state, value, target.Type, value, onConstraint: RefinementFindings.Display(target), meeting: StorageClosing.Meeting(target, alike: step.Node is SwapExpression));
 
                         if(target is IndexExpression exchanged)
                         {

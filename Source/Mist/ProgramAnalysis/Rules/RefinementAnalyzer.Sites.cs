@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,11 +25,11 @@ internal sealed partial class RefinementAnalyzer
                 LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
-                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target), OwnSlots.Path(assignment.Target)),
+                    || StorageClosing.OwesThrough(assignment.Target, StorageClosing.Assigned(assignment, context.Model.TypeInterner)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target), OwnSlots.Path(compound.Target)),
+                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || StorageClosing.OwesThrough(compound.Target, StorageClosing.Stored(compound.Target)),
                 SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target), OwnSlots.Path(store.Target))),
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || StorageClosing.OwesThrough(store.Target, store.Target.Type)),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
@@ -99,39 +98,6 @@ internal sealed partial class RefinementAnalyzer
         private static bool Operates(BinaryExpression operation)
         {
             return SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
-        }
-
-        // The value a written member, or a user operator's owner, is reached through, whose own slots each value met there meets.
-        private static Expression? Through(Expression target)
-        {
-            return target switch
-            {
-                MemberAccessExpression { Member: FieldResult or PropertyResult } member => member.Receiver,
-                IndexExpression { Indexer: not null } index => index.Receiver,
-                _ => null,
-            };
-        }
-
-        private static SlotMeeting Exchanged(object exchange, Expression target)
-        {
-            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = Declared(target), Path = OwnSlots.Path(target) };
-        }
-
-        private static IMistType Stored(Expression target)
-        {
-            return target is MemberAccessExpression { IsConditional: true } && OptionalUnion.InnerType(target.Type) is { } stored
-                && !OptionalUnion.ContainsVoid(Declared(target) ?? stored) ? stored : target.Type;
-        }
-
-        private static IMistType? Declared(Expression target)
-        {
-            return target switch
-            {
-                MemberAccessExpression { Member: FieldResult field } => field.Field.Type,
-                MemberAccessExpression { Member: PropertyResult property } => property.Property.Type,
-                IndexExpression { Indexer: { } indexer } => indexer.Type,
-                _ => null,
-            };
         }
 
         private static bool Lent(IReadOnlyList<Parameter>? parameters)

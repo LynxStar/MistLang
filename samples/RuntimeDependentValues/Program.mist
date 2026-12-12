@@ -266,8 +266,10 @@ public class Program
         Console.WriteLine("--- 15. Closings through inheritance, tuples and storage ---");
         ClosingComposition.Shapes(15);
         ClosingComposition.Ancestors(15);
+        ClosingComposition.ForeachCopies();
         ClosingComposition.Tuples(15);
         ClosingComposition.SizedStorage(15, 3u, 4L, 5UL);
+        ClosingComposition.NativeArraySizes(new IntPtr(6), new UIntPtr(7u));
         ClosingComposition.StampableRefinements(new SlotPoint(4));
 
         Console.WriteLine("--- 16. Closing-sensitive operations ---");
@@ -278,6 +280,7 @@ public class Program
 
         Console.WriteLine("--- 17. Closings in unions ---");
         ClosingUnions.Delegates();
+        ClosingUnions.WidenedPurity();
         ClosingUnions.SharedEntries(15);
         ClosingUnions.Specialization(15);
     }

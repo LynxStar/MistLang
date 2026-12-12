@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using Standard;
 
 namespace RuntimeDependentValues;
@@ -25,6 +26,12 @@ public struct BaseTag<N:ZeroOrPositiveInt>
     public int Value = N;
     public int Size() { return N; }
     public string ReadSlotText() { return N.ToString(); }
+}
+
+public struct LoopTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+    public void SetValue(int value) { Value = value; }
 }
 
 public struct ExtraTag<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : BaseTag<N>
@@ -128,14 +135,6 @@ public class ClosingComposition
         }
 
         var bundle = new RoutedBundle<BaseTag<unknown>>(widened);
-        var pairs = [(ancestor, 1)];
-        foreach ((BaseTag<unknown>, int) row in pairs)
-        {
-            var copy = row.Item1;
-            copy.Value = 9;
-            Console.WriteLine($"boxed tuple copy: {copy.Value}, {row.Item1.Value}, {row.Item2}");
-        }
-
         var allocated = new Array<ExtraTag<unknown, 3>, 1>(i => widened);
         foreach (BaseTag<unknown> item in allocated)
         {
@@ -155,6 +154,30 @@ public class ClosingComposition
         changed ??= ancestor;
         changed.Value = 8;
         Console.WriteLine($"write through narrowed optional: {changed.Value}, {ancestor.Value}");
+    }
+
+    public static void ForeachCopies()
+    {
+        LoopTag<unknown> boxed = new LoopTag<15>();
+        var pairs = [(boxed, 1)];
+        foreach ((LoopTag<unknown>, int) row in pairs)
+        {
+            row.Item1.SetValue(9);
+            Console.WriteLine($"foreach boxed tuple copy: {row.Item1.Value}, {row.Item2}");
+        }
+
+        Console.WriteLine($"foreach source value: {pairs[0].Item1.Value}");
+
+        var nested = [((boxed, 2), 3)];
+        unknown storage = nested;
+        if (storage is IList clearable)
+        {
+            clearable.Clear();
+            foreach (((LoopTag<unknown>, int), int) row in nested)
+            {
+                Console.WriteLine($"foreach unfilled tuple slot: {row.Item1.Item2}, {row.Item2}");
+            }
+        }
     }
 
     public static void Tuples(Range n)
@@ -209,6 +232,13 @@ public class ClosingComposition
             scratch[0] = array[0] + 1;
             Console.WriteLine($"native sizes and refinement rank: {array.Length}, {scratch.Length}, {unsignedScratch.Length}, {shortScratch.Length}, {refined.Length}, {scratch[0]}");
         }
+    }
+
+    public static void NativeArraySizes(IntPtr signedLength, UIntPtr unsignedLength)
+    {
+        var signed = new int[signedLength];
+        var unsigned = new int[unsignedLength];
+        Console.WriteLine($"native integer array lengths: {signed.Length}, {unsigned.Length}");
     }
 
     public static void StampableRefinements(SlotPoint point)

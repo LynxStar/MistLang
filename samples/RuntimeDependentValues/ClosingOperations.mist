@@ -112,6 +112,9 @@ public class ClosingOperations
 
         func<Range, int> fresh = size => new GridCell<size>().Size();
         Console.WriteLine($"lambda capture per call: {fresh(15)}, {fresh(16)}");
+
+        with Ring<n> installed = ring;
+        Console.WriteLine($"typed with capture: {installed.Size()}");
     }
 
     public static void Receivers(Range n, bool first)
@@ -122,14 +125,27 @@ public class ClosingOperations
         var maybeLength = optional?.Accept(window.Read());
         var optionalLength = maybeLength ?? 0;
         var called = window.Accept(first switch { true => window.Read(), false => window.FromOwnSlot() });
-        var matching = new int[n];
-        int[n]? maybe = matching;
-        S.Blit(matching, maybe ?? matching);
-        var coalesced = matching.Length;
-        Console.WriteLine($"receiver slot through optional, switch and coalesce: {optionalLength}, {called}, {coalesced}");
+        Console.WriteLine($"receiver slot through optional and switch: {optionalLength}, {called}");
 
         int[Range] same = first switch { true => window.Read(), false => window.FromOwnSlot() };
         Console.WriteLine($"constructor and field relation: {same.Length}, {window.data.Length}");
+        CoalescedDestinations<n>();
+    }
+
+    private static void CoalescedDestinations<N:Range>()
+    {
+        var source = new int[N];
+        var primary = new int[N];
+        var fallback = new int[N];
+        source[0] = 7;
+        int[N]? present = primary;
+        S.Blit(source, present ?? fallback);
+        Console.WriteLine($"coalesced blit with a present target: {primary[0]}, {fallback[0]}");
+
+        source[0] = 8;
+        int[N]? absent = void;
+        S.Blit(source, absent ?? fallback);
+        Console.WriteLine($"coalesced blit with an absent target: {primary[0]}, {fallback[0]}");
     }
 
     public static void DefaultsAndWitnesses(Range n)

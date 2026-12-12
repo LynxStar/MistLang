@@ -7,6 +7,8 @@ type LargeSlot = int >= 10 and < 20;
 type SmallFactory = func<Ring<SmallSlot>>;
 type LargeFactory = func<Ring<LargeSlot>>;
 type PureSmallFactory = pure func<Ring<SmallSlot>>;
+type PureReading = pure func<int>;
+type Reading = func<int>;
 type LeftSized = ISized<1>;
 type RightSized = ISized<2>;
 
@@ -46,6 +48,24 @@ public class ClosingUnions
         if (a is SmallFactory takeSmall && b is LargeFactory takeLarge)
         {
             Console.WriteLine($"delegate union keeps its result refinement: {takeSmall().Size()}, {takeLarge().Size()}, {a is PureSmallFactory}, {b is SmallFactory}");
+        }
+    }
+
+    public static void WidenedPurity()
+    {
+        PureReading measure = () => 7;
+        PureReading | string pureEntry = measure;
+        Reading | string widened = pureEntry;
+        if (pureEntry is PureReading && widened is Reading read)
+        {
+            Console.WriteLine($"union widens a pure delegate: {widened is string}, {read()}");
+        }
+
+        (PureReading, int) | string pureTuple = (measure, 3);
+        (Reading, int) | string widenedTuple = pureTuple;
+        if (widenedTuple is (Reading, int) row)
+        {
+            Console.WriteLine($"union widens a tuple with a pure delegate: {widenedTuple is string}, {row.Item1()}, {row.Item2}");
         }
     }
 

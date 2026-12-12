@@ -2936,12 +2936,14 @@ later slot in a contract: 20
 inherited static storage: 16, 17, 5
 initialized refinement fields: 15, 15, 15
 ancestor conversions: 15, 15, 15, 15
-boxed tuple copy: 9, 15, 1
 allocated derived value: 15
 unknown generic field and inherited slots: 15, 15, 3
 ancestor switch: 15, True
 ancestor as: 15
 write through narrowed optional: 8, 15
+foreach boxed tuple copy: 9, 1
+foreach source value: 15
+foreach unfilled tuple slot: 0, 0
 tuple pattern: 15, 3
 nested tuple literal: 15, 4, 5
 active tuple alternative: 16
@@ -2951,6 +2953,7 @@ tuple argument: 21
 tuple switch argument: 22
 tuple switch replacement: 15, 5, 15, 9
 native sizes and refinement rank: 3, 4, 5, 3, 15, 9
+native integer array lengths: 6, 7
 stampable refinement through pattern and copy: 4
 --- 16. Closing-sensitive operations ---
 same closing swap: 2, 1
@@ -2963,13 +2966,18 @@ typed foreach: 15
 typed deconstruction: 15, 7
 default and method group: 15, 15
 lambda capture per call: 15, 16
-receiver slot through optional, switch and coalesce: 15, 15, 15
+typed with capture: 15
+receiver slot through optional and switch: 15, 15
 constructor and field relation: 15, 15
+coalesced blit with a present target: 7, 0
+coalesced blit with an absent target: 7, 8
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 generic static storage: 5, 6
 --- 17. Closings in unions ---
 delegate union keeps its result refinement: 5, 15, False, False
+union widens a pure delegate: False, 7
+union widens a tuple with a pure delegate: False, 7, 3
 widened shared union member: 15, True
 shared union switch and as: 15, 15
 abstract union sibling: 2, 1

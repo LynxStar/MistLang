@@ -169,7 +169,9 @@ internal static partial class BodyEmitter
             }
 
             var temporary = TemporaryName();
-            var text = Render(step.Expression, diagnostics);
+            var text = CloneDemand.PrivateCopy(step.Expression) is { } copy
+                ? RenderPrivateCopy(step.Expression, copy, diagnostics)
+                : Render(step.Expression, diagnostics);
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(step.Expression.Type)} {temporary} = {text};");
             hoisting.Bind(step.Expression, temporary, isLocation: true);
         }
@@ -189,10 +191,10 @@ internal static partial class BodyEmitter
 
         var name = TemporaryName();
         var lead = $"{TypeNameEmitter.EmitInferable(source.Type)} {name} = ";
-        if(CloneDemand.ClonesBeforeAwait(argument))
+        if(CloneDemand.PrivateCopy(source) is { } copy)
         {
             using var nested = EmitHoisted(source, writer, diagnostics);
-            writer.WriteLine($"{lead}{RenderAt(source, PostfixPrecedence, diagnostics)}.Clone();");
+            writer.WriteLine($"{lead}{RenderPrivateCopy(source, copy, diagnostics)};");
         }
         else
         {

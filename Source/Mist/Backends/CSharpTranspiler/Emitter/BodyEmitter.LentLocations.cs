@@ -290,6 +290,22 @@ internal static partial class BodyEmitter
         }
     }
 
+    internal static IEnumerable<Expression> PrivateLocations(Expression argument, bool acrossAwait)
+    {
+        var source = LocationOperand(argument);
+        return PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) switch
+        {
+            LocationKind.Temporary => [source],
+            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms)
+                .SelectMany(arm => PrivateLocations(arm.Result, acrossAwait: false)),
+            LocationKind.Coalesce when source is CoalesceExpression coalesce =>
+                ReachedField(coalesce, readOnly: false) is null
+                    ? PrivateLocations(coalesce.Left, acrossAwait: false).Concat(PrivateLocations(coalesce.Right, acrossAwait: false))
+                    : PrivateLocations(coalesce.Right, acrossAwait: false),
+            _ => [],
+        };
+    }
+
     internal static bool SpillsAsTemporary(Expression argument, bool acrossAwait = false)
     {
         if(!LendingConvention.LendsStorage(argument.Type))
@@ -378,6 +394,10 @@ internal static partial class BodyEmitter
         {
             EmitCoerced(value, target, writer, diagnostics);
         }
+        else if(CloneDemand.PrivateCopy(value) is { } copy)
+        {
+            writer.Append(RenderPrivateCopy(value, copy, diagnostics, rendered));
+        }
         else if(rendered is not null)
         {
             writer.Append(rendered);
@@ -388,6 +408,12 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(" })[0]");
+    }
+
+    private static string RenderPrivateCopy(Expression source, OwnedCopy copy, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        var read = rendered ?? RenderAt(source, PostfixPrecedence, diagnostics);
+        return StructCopyEmitter.Copy(read, copy, CloneDemand.Clones!, ref temporaries);
     }
 
     private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

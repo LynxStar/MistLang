@@ -29,7 +29,7 @@ internal sealed class CloneDemand
     [ThreadStatic]
     private static CloneDemand? active;
 
-    private readonly HashSet<Expression> suspendedClones = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, OwnedCopy> privateCopies = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<ConcreteType> reached = new(ReferenceEqualityComparer.Instance);
 
@@ -97,7 +97,7 @@ internal sealed class CloneDemand
                 && root.Root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is var index
                 && index >= 0 && CallArguments.ParameterAt(chained.ParametersList, index) is { } parameter)
             {
-                NeedLentArgument(parameter, argument);
+                NeedLentArguments(chained, [new CallArgument(argument, parameter, parameter.Modifier)]);
             }
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
@@ -193,8 +193,12 @@ internal sealed class CloneDemand
         for(var i = 0; i < arguments.Count; i++)
         {
             var (argument, parameter) = arguments[i];
-            NeedLentArgument(parameter, argument);
-            if(!LendingConvention.ByLocation(parameter) || !LendingConvention.AllowsCopy(argument.Type)
+            if(LentCopies.ClonesArgument(parameter, argument, clones, copy => runsClone(copy) == false))
+            {
+                Need(argument.Type);
+            }
+
+            if(!LendingConvention.AllowsPrivateCopy(parameter, argument.Type)
                 || !LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true))
             {
                 continue;
@@ -204,21 +208,11 @@ internal sealed class CloneDemand
             {
                 Need(argument.Type);
             }
-            else if(ArgumentKeywords.BorrowsByRef(parameter, callee)
-                && BodyEmitter.NeedsLocationPreparation(argument, arguments.Skip(i + 1).Any(next => BodyEmitter.ContainsAwait(next.Argument)))
-                && !LentCopies.Fresh(argument, clones, copy => runsClone(copy) == false))
+            else if(ArgumentKeywords.BorrowsByRef(parameter, callee))
             {
-                _ = suspendedClones.Add(argument);
-                Need(argument.Type);
+                var acrossAwait = arguments.Skip(i + 1).Any(next => BodyEmitter.ContainsAwait(next.Argument));
+                NeedPrivateCopies(argument, acrossAwait, construct: false);
             }
-        }
-    }
-
-    private void NeedLentArgument(Parameter parameter, Expression operand)
-    {
-        if(LentCopies.ClonesArgument(parameter, operand, clones, copy => runsClone(copy) == false))
-        {
-            Need(operand.Type);
         }
     }
 
@@ -227,6 +221,28 @@ internal sealed class CloneDemand
         if(LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones, copy => runsClone(copy) == false))
         {
             NeedConstruction(OwnedStructCopies.Of(operand.Type, clones));
+        }
+        else if(CastLowering.ByLocation(conversion) && LendingConvention.AllowsCopy(operand.Type))
+        {
+            NeedPrivateCopies(operand, acrossAwait: false, construct: true);
+        }
+    }
+
+    private void NeedPrivateCopies(Expression argument, bool acrossAwait, bool construct)
+    {
+        foreach(var source in BodyEmitter.PrivateLocations(argument, acrossAwait))
+        {
+            if(LentCopies.Fresh(source, clones, copy => runsClone(copy) == false))
+            {
+                continue;
+            }
+
+            var plan = construct ? OwnedStructCopies.Of(source.Type, clones) : new OwnedCopy(source.Type, OwnedCopyKind.Clone, [], []);
+            if(plan.Required)
+            {
+                privateCopies[source] = plan;
+                NeedConstruction(plan);
+            }
         }
     }
 
@@ -248,9 +264,9 @@ internal sealed class CloneDemand
         return new Scope(() => active = enclosing);
     }
 
-    public static bool ClonesBeforeAwait(Expression argument)
+    public static OwnedCopy? PrivateCopy(Expression source)
     {
-        return active?.suspendedClones.Contains(argument) == true;
+        return active?.privateCopies.GetValueOrDefault(source);
     }
 
     public static bool IsSkipped(CloneExpression clone)

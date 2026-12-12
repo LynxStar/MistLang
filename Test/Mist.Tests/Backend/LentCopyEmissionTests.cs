@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -70,6 +71,94 @@ public sealed class LentCopyEmissionTests
 
         Assert.Equal(cloned, CloneDemand.Emits(structure));
         Assert.Equal(cloned, BodyEmitter.Render(call, new DiagnosticBag()).Contains("value.Clone()", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, "Change(ref holder.Held)")]
+    [InlineData(true, "Change(ref (new Mixed[] { holder.Held.Clone() })[0])")]
+    public void AFieldBorrowClonesOwnedFieldsOnlyForPrivateStorage(bool readOnly, string expected)
+    {
+        var f = new LifetimeFragments();
+        var type = MixedStruct(f.Model);
+        var holder = LifetimeFragments.Ref(f.Local("holder", f.Holder));
+        var field = new Field("Held", type, default, new MemberModifiers { IsReadonly = readOnly }) { DeclaringType = f.Holder };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), holder, field.Name, type, member: new FieldResult(field, f.Holder, []));
+        var callee = new Method("Change", f.Void, [LendingConventionTests.Declared(type, "borrowed")], default);
+        var call = CloneFragments.Call(callee, null, 0, access);
+        Root(f.Model, call);
+        using var demand = CloneDemand.Enter(f.Model.Model);
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal(readOnly, CloneDemand.Emits(type));
+    }
+
+    [Fact]
+    public void APrivateConversionOperandConstructsItsOwnedFields()
+    {
+        var model = new HandBuiltModel();
+        var type = MixedStruct(model);
+        var target = model.Type("Int32");
+        var source = CloneFragments.Ref(new LocalVariable("item", type) { IsReadonly = true });
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var conversion = new CastOperator(target, parameter, false, default) { DeclaringType = type };
+        type.CastOperatorsList.Add(conversion);
+        var cast = new CastExpression(HandBuiltModel.Node(), source, target, [new ConversionFunction(conversion, type, target)], target);
+        Root(model, cast);
+        using var demand = CloneDemand.Enter(model.Model);
+
+        Assert.True(CloneDemand.Constructs(type));
+        Assert.Equal("Mixed.__mistBorrowCast0(ref (new Mixed[] { item.__CopyOwned() })[0])", BodyEmitter.Render(cast, new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void OnlyThePrivateSwitchArmClonesItsOwnedFields()
+    {
+        var f = new LifetimeFragments();
+        var type = MixedStruct(f.Model);
+        var node = HandBuiltModel.Node();
+        var item = CloneFragments.Ref(new LocalVariable("item", type) { IsReadonly = true });
+        var selection = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, item),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, LifetimeFragments.Ref(f.Local("other", type))),
+        ], type);
+        var callee = new Method("Change", f.Void, [LendingConventionTests.Declared(type, "borrowed")], default);
+        var call = CloneFragments.Call(callee, null, 0, selection);
+        Root(f.Model, call);
+        using var demand = CloneDemand.Enter(f.Model.Model);
+
+        var emitted = BodyEmitter.Render(call, new DiagnosticBag());
+
+        Assert.Contains("? ref (new Mixed[] { item.Clone() })[0]", emitted);
+        Assert.Contains("? ref other :", emitted);
+    }
+
+    [Fact]
+    public void APrivateBorrowClonesOnceBeforeAHoistedArgument()
+    {
+        var f = new LifetimeFragments();
+        var type = MixedStruct(f.Model);
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        var item = CloneFragments.Ref(new LocalVariable("item", type) { IsReadonly = true });
+        var callee = new Method("Change", f.Void, [LendingConventionTests.Declared(type, "borrowed"), new Parameter("n", unit)], default);
+        var call = CloneFragments.Call(callee, null, 0, item, LifetimeFragments.Drop(f.Local("pending", f.ValueTaskOf(unit))));
+        Root(f.Model, call);
+        using var demand = CloneDemand.Enter(f.Model.Model);
+        BodyEmitter.ResetTemporaries();
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
+
+        Assert.Equal("Mixed __e1 = item.Clone();\nawait pending;\nChange(ref __e1, global::Standard.Void.Instance);\n", writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private static StructType MixedStruct(HandBuiltModel model)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.DerivedClone = new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, IsDerivedClone = true };
+        return structure;
     }
 
     [Fact]

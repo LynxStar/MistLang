@@ -198,8 +198,17 @@ internal sealed partial class RefinementAnalyzer
 
     private static bool ProvesForwarded(FactState state, FactReading reading, TypeParameter parameter, IMistType argument, Budget budget)
     {
+        if(SlotReads.Value(ref state, reading, argument, null, parameter) is not { } term)
+        {
+            return false;
+        }
+
+        if(parameter.Domain is { } domain && SlotReads.IsStamped(parameter))
+        {
+            return SlotReads.ProvesStamped(state, term, domain);
+        }
+
         return Demanded(parameter) is { } required
-            && SlotReads.Value(ref state, reading, argument, null, parameter) is { } term
             && Chain.Prove(state.Bag, [.. ContractReader.Intervals(required.Values.Not(), term)], term.Variables.ToHashSet(), budget) is Proven;
     }
 

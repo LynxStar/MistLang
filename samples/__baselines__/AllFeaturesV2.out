@@ -3073,6 +3073,11 @@ routed dependent default: slot carry touch (30)
 routed value before a unit in its carrier: earlier mark carry (17, 1)
 routed span before its carrier: 18 carry
 routed unit in loop headers and lambda: carry start/15 body carry step/15 carry lambda/15
+inferred slot from a creation in a statement: first create last use 15/15/21/1/2
+inferred slot from a call result: first make last use 16/16/22/3/4 (16)
+inferred slot from an element before await: first pick last await use 18/18/24/5/6 (18)
+inferred slot from a member in lambdas: first holder last use 17/17/23/7/8 first holder last use 17/17/23/9/10 (17)
+inferred slot under a conditional call: first holder last use 17/17/23/11/12 first holder last use 17/17/23/13/14 (17) | (-1)
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 witnessed element storage: 7, 8, 15, 16

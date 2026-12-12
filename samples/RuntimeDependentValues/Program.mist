@@ -305,6 +305,7 @@ public class Program
         ClosingRoutedCalls.Locations(15);
         ClosingRoutedCalls.Result(15);
         ClosingRoutedCalls.Evaluation(15);
+        ClosingInferredCalls.Show(15);
         ClosingOperations.DefaultsAndWitnesses(15);
         ClosingDefaults.InheritedDefaults();
         ClosingDefaults.StructDefaults(15);

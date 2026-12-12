@@ -135,7 +135,7 @@ internal static partial class BodyEmitter
                 {
                     ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
                 }
-                else
+                else if(!EmitStaticUnitCall(step.Expression, writer, diagnostics))
                 {
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }

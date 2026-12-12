@@ -213,7 +213,7 @@ internal static partial class BodyEmitter
 
     private static string StatementLead(Expression expression)
     {
-        return expression is ResultIdentityExpression
+        return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null
             || (expression is CompoundAssignmentExpression compound && CarriedOperator.Applies(compound)
                 && (compound.IncrementForm == IncrementForm.Postfix
                     || ReturnsLocation(compound.Target)

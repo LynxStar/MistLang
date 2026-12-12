@@ -107,8 +107,16 @@ internal static partial class BodyEmitter
 
     private static StructType? CopiedStaticOwner(MemberType? declaring, Expression? receiver)
     {
+        return CopyMatch(declaring, receiver) is { } match
+            && (match.Comparisons.Count == 0 || SelectedStaticCopy(receiver))
+            ? match.Owner
+            : null;
+    }
+
+    private static StaticHolders.CopyMatch? CopyMatch(MemberType? declaring, Expression? receiver)
+    {
         return staticCopy is { } copy && declaring is not null && receiver is TypeReferenceExpression reference
-            ? StaticHolders.CopiedOwner(copy.Owner, copy.Declaring, declaring, Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)))
+            ? StaticHolders.MatchCopy(copy.Owner, copy.Declaring, declaring, Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)))
             : null;
     }
 

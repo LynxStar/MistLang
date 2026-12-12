@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,6 +15,36 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class StaticHolderInheritedEmissionTests
 {
+    [Fact]
+    public void AQualifiedCallThroughARuntimeClosingSelectsTheCopiedOrOriginalMethod()
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Base<>"), "N", slots.Int);
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "M", slots.Int);
+        outer.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var refinements = new SlotRefinements();
+        refinements.Keep(capture, IntegralSet.Everything);
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(ancestor, capture.Value));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.Int);
+        var invocation = new InvocationExpression(HandBuiltModel.Node(), access, [], slots.Int, method, null);
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0], outer.TypeParametersList[0]]);
+        using var predicates = SlotPredicates.Enter(refinements);
+        using var anchors = SlotAnchors.Enter([]);
+        using var enclosing = BodyEmitter.Within(outer);
+        using var copying = BodyEmitter.CopyingStatics(outer, ancestor);
+        using var holder = SlotReach.OfAbsorbingHolder(outer);
+        var diagnostics = new DiagnosticBag();
+
+        var emitted = BodyEmitter.Render(invocation, diagnostics);
+
+        Assert.Contains("EqualityComparer<int>.Default.Equals(n, 5)", emitted, StringComparison.Ordinal);
+        Assert.Contains("? Probe.Outer<TM>.Read(__holderǀ__M) : Probe.Base<", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(".Read(n))", emitted, StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(5, "Probe.Outer<TM>.Bump(__holderǀ__M)")]
     [InlineData(6, "Probe.Base<Const_6>.Bump(6)")]

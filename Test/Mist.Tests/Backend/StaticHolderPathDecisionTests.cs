@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -60,9 +61,30 @@ public sealed class StaticHolderPathDecisionTests
         var five = slots.Closed(ancestor, slots.Literal(5));
         outer.BaseType = five;
 
-        Assert.Same(outer, StaticHolders.CopiedOwner(outer, ancestor, ancestor, new ConstructedType(ancestor, [new LiftedType(slots.Int, 5L)])));
-        Assert.Null(StaticHolders.CopiedOwner(outer, ancestor, ancestor, slots.Closed(ancestor, slots.Literal(6))));
-        Assert.Null(StaticHolders.CopiedOwner(outer, ancestor, ancestor, slots.Closed(other, slots.Literal(5))));
+        var exact = StaticHolders.MatchCopy(outer, ancestor, ancestor, new ConstructedType(ancestor, [new LiftedType(slots.Int, 5L)]));
+        Assert.Same(outer, exact!.Owner);
+        Assert.Empty(exact.Comparisons);
+        Assert.Null(StaticHolders.MatchCopy(outer, ancestor, ancestor, slots.Closed(ancestor, slots.Literal(6))));
+        Assert.Null(StaticHolders.MatchCopy(outer, ancestor, ancestor, slots.Closed(other, slots.Literal(5))));
+    }
+
+    [Fact]
+    public void AQualifiedAccessInACopyComparesOnlyTheRuntimeSlot()
+    {
+        var ancestor = Struct("Base<,>", "N");
+        var slot = ancestor.TypeParametersList[0];
+        ancestor.TypeParametersList.Add(new TypeParameter("T", 1, ancestor.Scope, ancestor));
+        var outer = Struct("Outer<>", "M");
+        var five = slots.Literal(5);
+        var named = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        outer.BaseType = slots.Closed(ancestor, five, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var match = StaticHolders.MatchCopy(outer, ancestor, ancestor, slots.Closed(ancestor, named, slots.Int));
+
+        Assert.Same(outer, match!.Owner);
+        Assert.Equal(new StaticHolders.SlotComparison(slot, named, five), Assert.Single(match.Comparisons));
+        Assert.Null(StaticHolders.MatchCopy(outer, ancestor, ancestor, slots.Closed(ancestor, named, outer.TypeParametersList[0])));
     }
 
     [Fact]
@@ -76,10 +98,10 @@ public sealed class StaticHolderPathDecisionTests
         middle.BaseType = slots.Closed(root, middleSlot);
         outer.BaseType = slots.Closed(middle, outerSlot);
 
-        Assert.Same(outer, StaticHolders.CopiedOwner(outer, middle, root, slots.Closed(root, outerSlot)));
-        Assert.Same(outer, StaticHolders.CopiedOwner(outer, middle, root, outer.BaseType));
-        Assert.Null(StaticHolders.CopiedOwner(outer, middle, root, slots.Closed(root, middleSlot)));
-        Assert.Null(StaticHolders.CopiedOwner(outer, root, root, outer.BaseType));
+        Assert.Same(outer, StaticHolders.MatchCopy(outer, middle, root, slots.Closed(root, outerSlot))?.Owner);
+        Assert.Same(outer, StaticHolders.MatchCopy(outer, middle, root, outer.BaseType)?.Owner);
+        Assert.Null(StaticHolders.MatchCopy(outer, middle, root, slots.Closed(root, middleSlot)));
+        Assert.Null(StaticHolders.MatchCopy(outer, root, root, outer.BaseType));
     }
 
     [Fact]

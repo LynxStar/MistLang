@@ -106,7 +106,7 @@ internal static class StaticHolders
         return absorbing ?? (owner is null || ReferenceEquals(owner, method.DeclaringType) ? method.DeclaringType : null);
     }
 
-    public static StructType? CopiedOwner(StructType owner, StructType source, MemberType member, IMistType written)
+    public static CopyMatch? MatchCopy(StructType owner, StructType source, MemberType member, IMistType written)
     {
         var definition = written is ConstructedType constructed ? constructed.Definition : written;
         if(definition is not StructType through || !UnsafeReach.DerivesFrom(source, through) || !UnsafeReach.DerivesFrom(through, member))
@@ -121,8 +121,51 @@ internal static class StaticHolders
         }
 
         var closing = TypeSubstitution.ForPath(receiver: null, ancestor.Path, interner: null).Apply(ancestor.Reference, interner: null);
-        return SameClosing(written, TypeNameEmitter.Closed(closing)) ? owner : null;
+        closing = TypeNameEmitter.Closed(closing);
+        if(SameClosing(written, closing))
+        {
+            return new CopyMatch(owner, []);
+        }
+
+        if(written is not ConstructedType actual || closing is not ConstructedType absorbed
+            || !SameClosing(actual.Enclosing, absorbed.Enclosing)
+            || actual.TypeArguments.Count != absorbed.TypeArguments.Count
+            || actual.TypeArguments.Count != through.TypeParametersList.Count)
+        {
+            return null;
+        }
+
+        var comparisons = new List<SlotComparison>();
+        for(var i = 0; i < actual.TypeArguments.Count; i++)
+        {
+            var supplied = actual.TypeArguments[i];
+            var expected = absorbed.TypeArguments[i];
+            if(SameClosing(supplied, expected))
+            {
+                continue;
+            }
+
+            var slot = through.TypeParametersList[i];
+            if(!SlotRoutes.IsValueRouted(slot) || !HasValue(supplied) || !HasValue(expected)
+                || (supplied is LiftedType && expected is LiftedType))
+            {
+                return null;
+            }
+
+            comparisons.Add(new SlotComparison(slot, supplied, expected));
+        }
+
+        return new CopyMatch(owner, comparisons);
     }
+
+    private static bool HasValue(IMistType argument)
+    {
+        return argument is LiftedType or CapturedValue or TypeParameter { IsDependent: true };
+    }
+
+    public sealed record CopyMatch(StructType Owner, IReadOnlyList<SlotComparison> Comparisons);
+
+    public readonly record struct SlotComparison(TypeParameter Slot, IMistType Supplied, IMistType Expected);
 
     private static bool SameClosing(IMistType? left, IMistType? right)
     {
@@ -261,6 +304,14 @@ internal static class StaticHolders
     public static bool ByValue(TypeParameter slot)
     {
         return slot.IsDependent && SlotReads.IsStamped(slot);
+    }
+
+    public static string ValuesEqual(TypeParameter slot, string supplied, string expected)
+    {
+        var keyword = SlotRoutes.Keyword(slot);
+        return ByValue(slot)
+            ? $"new {Runtime()}.Value<{keyword}>({supplied}).Equals(new {Runtime()}.Value<{keyword}>({expected}))"
+            : $"System.Collections.Generic.EqualityComparer<{keyword}>.Default.Equals({supplied}, {expected})";
     }
 
     private static string KeyPart(TypeParameter slot)

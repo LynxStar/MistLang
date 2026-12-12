@@ -84,6 +84,14 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<SlotCapture> UncarriedReads(object node)
     {
+        if(node is Expression expression)
+        {
+            foreach(var capture in StaticDispatchCaptures(expression))
+            {
+                yield return capture;
+            }
+        }
+
         switch(node)
         {
             case InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, parameters, _):

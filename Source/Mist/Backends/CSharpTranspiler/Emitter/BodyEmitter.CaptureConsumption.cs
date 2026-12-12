@@ -67,6 +67,11 @@ internal static partial class BodyEmitter
 
     private static bool ConsumedByCall(InvocationExpression invocation, SlotCapture capture)
     {
+        if(StaticDispatchCaptures(invocation).Contains(capture))
+        {
+            return false;
+        }
+
         if(CallTypeArguments(invocation) is not var (arguments, parameters, method))
         {
             return false;
@@ -86,6 +91,11 @@ internal static partial class BodyEmitter
 
     private static bool ConsumedByAccess(MemberAccessExpression access, SlotCapture capture)
     {
+        if(StaticDispatchCaptures(access).Contains(capture))
+        {
+            return false;
+        }
+
         if(ConsumedByHolder(access, capture))
         {
             return true;

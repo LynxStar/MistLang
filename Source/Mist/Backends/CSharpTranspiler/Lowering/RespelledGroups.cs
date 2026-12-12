@@ -36,6 +36,11 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
+        if(BodyEmitter.StaticGroupDispatch(reference, () => Lambda(reference, receiver, diagnostics, unitFunction), diagnostics) is { } dispatched)
+        {
+            return dispatched;
+        }
+
         if(ClrCatch.Is(reference.Method))
         {
             return ClrCatchEmitter.Reference(reference, diagnostics);

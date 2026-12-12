@@ -1085,7 +1085,7 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(EmitTupleCopy(expression, writer, diagnostics))
+        if(EmitStaticDispatch(expression, writer, diagnostics) || EmitTupleCopy(expression, writer, diagnostics))
         {
             return;
         }

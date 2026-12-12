@@ -188,6 +188,36 @@ public sealed class LaterSlotCallEmissionTests
     }
 
     [Fact]
+    public void GenericUnitResultAdaptsTheBoundMethodGroup()
+    {
+        var array = slots.ArrayOf(UnknownType.Instance);
+        var nothing = slots.Refinements.Built.Type("Void");
+        var groupType = new FunctionType([array], nothing);
+        var owner = HandBuiltModel.Class("Reader");
+        var method = new Method("Load", nothing, [new Parameter("items", array)], default) { DeclaringType = owner };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), StaticCall("Pick", owner), method, groupType);
+        var result = new TypeParameter("R", 1, new Scope(null), null);
+        var (call, slot) = LaterCall(group, groupType, slots.Int, firstDeclaration: new FunctionType([array], result));
+        var use = call.Method!;
+        result.DeclaringMethod = use;
+        use.TypeParametersList.Add(result);
+        var receiver = (MethodReferenceExpression)call.Receiver;
+        var target = new MethodReferenceExpression(call.Node, use, [.. receiver.TypeArguments, nothing]);
+        call = new InvocationExpression(call.Node, target, call.Arguments, call.Type, use, call.ParameterTypes);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var statement = Statement(CallStatement(call, valued: false));
+        var expression = Statement(CallStatement(call, valued: true));
+        const string adapted = "(__arg0) => { __e1(__arg0); return Standard.Void.Instance; }";
+        Assert.StartsWith("System.Action<int[]> __e1 = Pick().Load;", statement, StringComparison.Ordinal);
+        Assert.StartsWith("int result = (((System.Action<int[]>)(Pick().Load)) switch", expression, StringComparison.Ordinal);
+        Assert.Contains(adapted, statement, StringComparison.Ordinal);
+        Assert.Contains(adapted, expression, StringComparison.Ordinal);
+        Assert.Equal(2, statement.Split("Pick()", StringSplitOptions.None).Length);
+        Assert.Equal(2, expression.Split("Pick()", StringSplitOptions.None).Length);
+    }
+
+    [Fact]
     public void VoidCallsBindTheCarrierBeforeReturnsLambdasAndHoistedUse()
     {
         var nothing = slots.Refinements.Built.Type("Void");
@@ -346,10 +376,10 @@ public sealed class LaterSlotCallEmissionTests
 
     private (InvocationExpression Call, TypeParameter Slot) LaterCall(
         Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default,
-        Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null)
+        Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null, IMistType? firstDeclaration = null)
     {
         var n = slots.Dependent("N");
-        var parameters = new List<Parameter> { new("first", target, firstModifier), new("array", slots.ArrayOf(n)) };
+        var parameters = new List<Parameter> { new("first", firstDeclaration ?? target, firstModifier), new("array", slots.ArrayOf(n)) };
         if(trailing is not null)
         {
             parameters.Add(new Parameter("trailing", trailing.Type));

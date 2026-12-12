@@ -1,8 +1,10 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -206,6 +208,39 @@ public sealed class OptionalNarrowingTests
     }
 
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(null, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void AConditionalAssignmentEvaluatesItsValueOnlyWhenItsReceiverIsPresent(bool? present, bool clears, bool refused)
+    {
+        var f = new Fixture();
+        var sink = HandBuiltModel.Class("Sink");
+        var optionalSink = f.Types.Built.Interner.GetOrCreateUnionType([sink, f.Types.Built.Type("Void")]);
+        var receiver = HandBuiltRefinements.Local(optionalSink, "sink");
+        var field = new Field("Value", f.Optional, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = sink };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type,
+            isConditional: true, member: new FieldResult(field, sink, []))
+        { BoundReceiverType = sink };
+        var value = f.Store(clears ? f.Absence : f.Types.Literal(7L));
+        var store = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(target, value));
+        var body = clears ? HandBuiltModel.Block(f.Read, store) : HandBuiltModel.Block(f.Read, f.Clear, store);
+        var loop = new WhileStatement(HandBuiltRefinements.Local(f.Types.Bool, "again"), body);
+        var statements = new List<Statement>();
+        if(present is { } hasValue)
+        {
+            Expression initial = hasValue
+                ? new NewExpression(HandBuiltModel.Node(), sink, [], null, [], [])
+                : new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optionalSink);
+            statements.Add(HandBuiltRefinements.Give(receiver, initial));
+        }
+
+        statements.AddRange([f.Declare, f.Fill, loop]);
+        f.Check(refused, [.. statements]);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ALocalFunctionAfterReturnCanBeReachedThroughALambda(bool deadCall)
@@ -294,7 +329,7 @@ public sealed class OptionalNarrowingTests
             }
         }
 
-        private AssignmentExpression Store(Expression value)
+        public AssignmentExpression Store(Expression value)
         {
             return HandBuiltRefinements.Assign(slot, value);
         }

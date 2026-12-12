@@ -25,8 +25,11 @@ internal static class ConditionalLowering
             CoalesceExpression coalesce => location
                 ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly)
                 : EmitCoalesce(coalesce, valued, writer, diagnostics),
+            AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression access } assignment =>
+                EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
-            InvocationExpression call => EmitConditionalCall(call, valued, writer, diagnostics),
+            InvocationExpression { Receiver: MemberAccessExpression access } call =>
+                EmitConditionalReceiver(call, access.Receiver, valued, writer, diagnostics),
             SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
@@ -128,22 +131,21 @@ internal static class ConditionalLowering
         return valued ? target : null;
     }
 
-    private static string? EmitConditionalCall(
-        InvocationExpression call, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string? EmitConditionalReceiver(
+        Expression expression, Expression receiver, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
         var result = valued ? BodyEmitter.TemporaryName() : null;
 
         if(result is not null)
         {
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(call.Type)} {result} = default;");
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = default;");
         }
 
         writer.WriteLine($"if ({BodyEmitter.RenderAt(receiver, BodyEmitter.RelationalPrecedence, diagnostics)} is not null)");
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequenced(call, Assigning(result), writer, diagnostics, branchTaken: true);
+            BodyEmitter.EmitSequenced(expression, Assigning(result), writer, diagnostics, branchTaken: true);
         }
 
         return result;

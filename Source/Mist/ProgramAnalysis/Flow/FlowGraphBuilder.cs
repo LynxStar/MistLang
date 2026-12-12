@@ -570,25 +570,6 @@ internal sealed partial class FlowGraphBuilder
         return current;
     }
 
-    private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
-    {
-        current = TargetParts(assignment.Target, current);
-
-        if(!assignment.IsCoalescing)
-        {
-            current = Expression(assignment.Value, current);
-            current.Steps.Add(Evaluate(assignment));
-            return current;
-        }
-
-        current.Steps.Add(Evaluate(assignment.Target));
-        current.Steps.Add(Run(assignment));
-        var (present, absent) = Assumed(assignment.Target, Split(current), FlowStepKind.AssumePresence);
-        absent = Expression(assignment.Value, absent);
-        absent.Steps.Add(Evaluate(assignment));
-        return Join(present, absent);
-    }
-
     private FlowBlock TargetParts(Expression target, FlowBlock current)
     {
         return target switch

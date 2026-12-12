@@ -31,6 +31,8 @@ public enum UnitHoistingScenario
     CoalescedValue,
     CoalescingAssignment,
     ConditionalReceiver,
+    ConditionalAssignment,
+    ConditionalAssignmentValue,
     SwitchArm,
     ConditionalFactory,
     CoalescingReceiver,
@@ -156,6 +158,17 @@ internal sealed class UnitHoistingFixture
             case UnitHoistingScenario.ConditionalReceiver:
                 var maybe = Declare("maybe", Absent(log));
                 return HandBuiltModel.Block(maybe, Declare("taken", On(Ref("maybe"), "Take", F(), conditional: true)));
+            case UnitHoistingScenario.ConditionalAssignment:
+            case UnitHoistingScenario.ConditionalAssignmentValue:
+                var sink = Declare("sink", Absent(log));
+                var receiver = scenario == UnitHoistingScenario.ConditionalAssignment ? (Expression)Ref("sink") : Call("Maybe");
+                var target = new MemberAccessExpression(Node(), receiver, optional.Name, optional.Type,
+                    isConditional: true, member: new FieldResult(optional, log, []))
+                { BoundReceiverType = log };
+                var assigned = Assign(target, Show());
+                return scenario == UnitHoistingScenario.ConditionalAssignment
+                    ? HandBuiltModel.Block(sink, Run(assigned))
+                    : HandBuiltModel.Block(Declare("stored", assigned));
             case UnitHoistingScenario.SwitchArm:
             case UnitHoistingScenario.SwitchGuard:
                 var one = Declare("one", Literal(Number, 1L));

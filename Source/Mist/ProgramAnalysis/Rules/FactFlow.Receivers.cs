@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,11 +11,13 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
+    private readonly ReadonlyInference readonlyInference = new();
+
     public FactState AtCall(FactState state, InvocationExpression call)
     {
         if(call is not
             {
-                Method: { Modifiers.IsStatic: false, DeclaringBlock: null },
+                Method: { Modifiers.IsStatic: false, DeclaringBlock: null } method,
                 Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } callee
             }
             || state.Results.GetValueOrDefault(receiver) is not { Constant.IsZero: true, Variables: [var before] } evaluated
@@ -24,7 +27,7 @@ internal sealed partial class FactFlow
             return state;
         }
 
-        var current = ReceiverStorage(ref state, receiver);
+        var current = ReceiverStorage(ref state, receiver, method);
         if(current.Equals(evaluated) || current is not { Constant.IsZero: true, Variables: [var owner] } || !current.Multipliers[0].IsOne)
         {
             return state;
@@ -47,18 +50,29 @@ internal sealed partial class FactFlow
             : state;
     }
 
-    private Term ReceiverStorage(ref FactState state, Expression receiver)
+    private Term ReceiverStorage(ref FactState state, Expression receiver, Method method)
     {
-        if(receiver is MemberAccessExpression { Receiver: not ThisExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } } field)
+        if(receiver is not MemberAccessExpression { Receiver: not ThisExpression, Member: FieldResult { Field: { Modifiers.IsStatic: false } member } } field)
         {
-            // Value fields follow their containing storage. A reference on the path was already evaluated to an object.
-            var parent = MayBeStruct(field.Receiver.Type) && StorageLocations.NotALocation(field.Receiver) is null
-                ? ReceiverStorage(ref state, field.Receiver)
-                : state.Results.GetValueOrDefault(field.Receiver);
-            return parent is not null ? reading.FieldOf(ref state, field, parent) : reading.Evaluated(ref state, receiver);
+            return reading.Read(ref state, receiver);
         }
 
-        return reading.Read(ref state, receiver);
+        if(member.Modifiers.IsReadonly && !UsesReadonlyReceiver(method))
+        {
+            // A mutable struct method on readonly storage receives the defensive copy made before the arguments.
+            return reading.Evaluated(ref state, receiver);
+        }
+
+        // Value fields follow their containing storage. A reference on the path was already evaluated to an object.
+        var parent = MayBeStruct(field.Receiver.Type) && StorageLocations.NotALocation(field.Receiver) is null
+            ? ReceiverStorage(ref state, field.Receiver, method)
+            : state.Results.GetValueOrDefault(field.Receiver);
+        return parent is not null ? reading.FieldOf(ref state, field, parent) : reading.Evaluated(ref state, receiver);
+    }
+
+    private bool UsesReadonlyReceiver(Method method)
+    {
+        return method.DeclaringType is StructType owner && (owner.IsReadonly || readonlyInference.IsReadonly(method));
     }
 
     private static bool MayBeStruct(IMistType type)

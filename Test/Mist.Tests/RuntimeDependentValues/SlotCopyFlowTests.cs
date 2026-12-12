@@ -178,28 +178,34 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
-    [InlineData("class", false)]
-    [InlineData("class", true)]
-    [InlineData("struct", false)]
-    [InlineData("struct", true)]
-    public void ArgumentEvaluationRetainsTheObjectThatContainsTheReceiver(string kind, bool readAfterReplacement)
+    [InlineData("class", false, false, false)]
+    [InlineData("class", false, false, true)]
+    [InlineData("struct", false, false, false)]
+    [InlineData("struct", false, false, true)]
+    [InlineData("struct", true, false, false)]
+    [InlineData("struct", true, false, true)]
+    [InlineData("struct", true, true, false)]
+    [InlineData("struct", true, true, true)]
+    public void ArgumentEvaluationUsesTheSlotOfTheFieldReceiver(string kind, bool structContainer, bool readonlyMethod, bool readAfterReplacement)
     {
-        var (type, slot, method) = Receiver(kind);
-        var boxType = HandBuiltModel.Class("Box");
+        var (type, slot, method) = Receiver(kind, readonlyMethod);
+        var boxType = structContainer ? (ConcreteType)HandBuiltModel.Struct("Box") : HandBuiltModel.Class("Box");
         var field = new Field("Value", type, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = boxType };
         var box = new LocalVariable("box", boxType);
+        var saved = new LocalVariable("saved", slots.ZeroOrPositive);
         var receiver = fieldRead();
-        var size = new SlotCapture("field slot", slots.ZeroOrPositive, slots.Int, Slot(fieldRead(), slot), ++position);
+        var length = readAfterReplacement ? (Expression)Slot(fieldRead(), slot) : Read(saved);
+        var size = new SlotCapture("field slot", slots.ZeroOrPositive, slots.Int, length, ++position);
+        method.ParametersList.Insert(0, new Parameter("dummy", slots.Int));
+        var findings = Analyze(Copy(saved, Slot(fieldRead(), slot)), CallTake(receiver, slot, method, Change(Read(box), slots.Int), slots.Create(size)));
 
-        if(readAfterReplacement)
+        if(readAfterReplacement != (structContainer && readonlyMethod))
         {
-            method.ParametersList.Insert(0, new Parameter("dummy", slots.Int));
-            var findings = Analyze(CallTake(receiver, slot, method, Change(Read(box), slots.Int), slots.Create(size)));
             Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
         }
         else
         {
-            Assert.Empty(Analyze(CallTake(receiver, slot, method, Change(Read(box), slots.ArrayOf(size.Value), size))));
+            Assert.Empty(findings);
         }
 
         MemberAccessExpression fieldRead()
@@ -393,7 +399,7 @@ public sealed class SlotCopyFlowTests
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
     }
 
-    private (IMistType Type, TypeParameter Slot, Method Method) Receiver(string kind)
+    private (IMistType Type, TypeParameter Slot, Method Method) Receiver(string kind, bool readonlyMethod = false)
     {
         var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
         var take = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ITake<>", "Probe", new Scope(null), null, null), "N", slots.ZeroOrPositive);
@@ -411,7 +417,8 @@ public sealed class SlotCopyFlowTests
         }
 
         var declaring = kind == "generic-inherited" ? take : owner;
-        var method = new Method("Take", slots.Refinements.Built.Type("Void"), [new Parameter("items", slots.ArrayOf(declaring.TypeParametersList[0]))], new MemberModifiers())
+        var modifiers = new MemberModifiers { IsReadonly = readonlyMethod };
+        var method = new Method("Take", slots.Refinements.Built.Type("Void"), [new Parameter("items", slots.ArrayOf(declaring.TypeParametersList[0]))], modifiers)
         {
             DeclaringType = declaring,
         };

@@ -2484,8 +2484,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            using var held = Subject(null, element.ScrutineeType);
-            EmitPattern(positional, 0, hoisted, writer, diagnostics);
+            EmitListElementPattern(positional, element.ScrutineeType, hoisted, writer, diagnostics);
         }
 
         writer.Append("]");

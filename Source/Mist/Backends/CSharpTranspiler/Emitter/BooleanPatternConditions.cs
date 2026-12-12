@@ -74,7 +74,7 @@ internal static class BooleanPatternConditions
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType)
                 => Refined(typeTest, refinement, BodyEmitter.BooleanPatternReceiver(typeTest, value, subject), structural, expression, tested),
-            PropertyPattern { TypeTest: null } property => match(property, PropertySubject(property, value, subject)),
+            PropertyPattern { TypeTest: null } property => matchProperty(property),
             _ => match(pattern, value),
         };
 
@@ -82,18 +82,31 @@ internal static class BooleanPatternConditions
         {
             return structural(nested, BodyEmitter.BooleanPatternReceiver(nested, receiver, subject));
         }
-    }
 
-    private static string PropertySubject(PropertyPattern property, string value, IMistType? subject)
-    {
-        if(SlotBases.NarrowedSubject(property) is not { } narrowed || ReferenceEquals(narrowed, subject)
-            || (SlotBases.Answered(narrowed) is null && SlotBases.Answered(subject) is null))
+        string matchProperty(PropertyPattern property)
         {
-            return value;
-        }
+            var narrowed = SlotBases.NarrowedSubject(property);
+            var nominal = SlotBases.Answered(narrowed);
+            if(narrowed is null || ReferenceEquals(narrowed, subject)
+                || (nominal is null && SlotBases.Answered(BodyEmitter.OptionalPatternSubject(subject) ?? subject) is null))
+            {
+                return match(property, value);
+            }
 
-        // Separate is expressions cannot carry C# pattern narrowing across the Boolean operator.
-        return $"(({TypeNameEmitter.EmitAsPatternType(narrowed)})(object){value})";
+            var testedType = TypeNameEmitter.EmitAsPatternType(narrowed);
+            var receiver = $"(({testedType})(object){value})";
+            if(nominal is null && TypeNameEmitter.IsValueKind(narrowed) && SlotBases.Answered(subject) is { Definition: StructType })
+            {
+                // C# matches a cast result by value. Retain getter updates to the shared working box even when the test fails.
+                var working = BodyEmitter.TemporaryName();
+                var condition = structural(property, working);
+                var passed = BodyEmitter.TemporaryName();
+                var storage = $"global::System.Runtime.CompilerServices.Unsafe.Unbox<{testedType}>((object){value})";
+                return $"({receiver} is var {working} && {condition} is var {passed} && ({storage} = {working}) is var _ && {passed})";
+            }
+
+            return nominal is null ? structural(property, receiver) : match(property, receiver);
+        }
     }
 
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)

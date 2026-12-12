@@ -114,7 +114,75 @@ internal static partial class BodyEmitter
 
     private static bool IsOptionalBoxedStruct(IMistType? type)
     {
-        return type is not null && IsBoxedStruct(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type))));
+        return IsBoxedStruct(OptionalPatternSubject(type));
+    }
+
+    internal static IMistType? OptionalPatternSubject(IMistType? type)
+    {
+        return type is null ? null : OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type)));
+    }
+
+    private static void EmitListElementPattern(
+        Pattern pattern, IMistType? element, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var held = Subject(null, element);
+        var optional = IsOptionalBoxedStruct(element);
+        if((!optional && !IsBoxedStruct(element)) || !ReadsPatternMembers(pattern)
+            || (optional && BooleanPatternConditions.Requires(pattern, element, null)))
+        {
+            EmitPattern(pattern, 0, hoisted, writer, diagnostics);
+            return;
+        }
+
+        var acceptsAbsence = optional && MatchesAbsentElement(pattern);
+        var copied = pattern;
+        if(optional && pattern is ConjunctionPattern)
+        {
+            var parts = Conjuncts(pattern).ToArray();
+            var detached = parts.Where(part => BindsOptionalSubject(part)
+                || (hoisted is not null && (GuardsOptionalReceiver(part, element, null)
+                    || (acceptsAbsence && BooleanPatternConditions.Requires(part, element, null))))).ToArray();
+            foreach(var part in detached)
+            {
+                EmitPattern(part, ConjunctionPrecedence, hoisted, writer, diagnostics);
+                writer.Append(" and ");
+            }
+
+            if(detached.Length > 0)
+            {
+                var members = parts.Except(detached).ToArray();
+                copied = members.Length switch
+                {
+                    0 => new CatchAllPattern(pattern.Node, pattern.NarrowedType, null),
+                    1 => members[0],
+                    _ => new ConjunctionPattern(pattern.Node, pattern.NarrowedType, members),
+                };
+            }
+        }
+
+        if(!ReadsPatternMembers(copied))
+        {
+            EmitPattern(copied, ConjunctionPrecedence, hoisted, writer, diagnostics);
+            return;
+        }
+
+        // The CLR list match reads a struct element by value. Copy the box at that same read.
+        writer.Append(acceptsAbsence ? $"(null or {{ {SlotBases.Copy}: " : $"{{ {SlotBases.Copy}: ");
+        EmitPattern(copied, 0, hoisted, writer, diagnostics);
+        writer.Append(acceptsAbsence ? " })" : " }");
+    }
+
+    private static bool MatchesAbsentElement(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern test => test.TestsAbsence,
+            CatchAllPattern => true,
+            NegatedPattern negated => !MatchesAbsentElement(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.All(MatchesAbsentElement),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(MatchesAbsentElement),
+            _ => false,
+        };
     }
 
     private static bool RetainsOptionalSubject(Pattern pattern, IMistType subject)
@@ -124,8 +192,13 @@ internal static partial class BodyEmitter
 
     private static bool GuardsOptionalReceiver(Pattern pattern, IMistType subject)
     {
-        return Conjuncts(pattern).Any(operand => IsOptionalBoxedStruct(SlotBases.NarrowedSubject(operand) ?? subject)
-            && BooleanPatternConditions.Requires(operand, subject, subject) && ReadsPatternMembers(operand));
+        return Conjuncts(pattern).Any(operand => GuardsOptionalReceiver(operand, subject, subject));
+    }
+
+    private static bool GuardsOptionalReceiver(Pattern operand, IMistType? subject, IMistType? comparisonSubject)
+    {
+        return IsOptionalBoxedStruct(SlotBases.NarrowedSubject(operand) ?? subject)
+            && BooleanPatternConditions.Requires(operand, subject, comparisonSubject) && ReadsPatternMembers(operand);
     }
 
     private static bool BindsOptionalSubject(Pattern pattern)

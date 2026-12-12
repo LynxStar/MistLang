@@ -2103,6 +2103,17 @@ example in one element of a tuple. Entry names distinguish purity where
 their ordinary names coincide. A union with a single purity variant keeps
 its printed name, and union widening preserves the admission tag.
 
+Closings of a carrier-routed abstract keep one entry each, since each is its
+own C# interface, and a value enters through the closing its static type
+names. An object may implement several of them, so the tag does not answer a
+test (Requirement 11.6): a test against one of them, in `is`, `is not`, `as`
+or a switch arm, admits the tag of every entry that closes the same abstract
+with the same type arguments and asks the payload for the tested interface.
+With `Both : ISized<1>, ISized<2>`, a `Both` that entered `ISized<1> |
+ISized<2>` as `ISized<2>` passes `u is ISized<1>`, as it does on the value
+route, where the two share an entry. Entries of other declarations keep
+their tags.
+
 A function's parameter and return types keep their slot arguments and
 refinements in the entry and carrier layout keys. A delegate carries no slot
 that a test can read without calling it. Thus `func<Ring<5>> | func<Ring<7>>`

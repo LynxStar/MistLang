@@ -221,7 +221,11 @@ internal static class TypeEmitter
                 StaticHolderEmitter.Emit(concrete, flattened, inReadonlyType, writer, diagnostics, ref anyEmitted);
             }
 
-            foreach(var parameter in Parameters(type))
+            var projectedParameters = IsSpecializing(type)
+                ? type.TypeParametersList.Where(parameter => TypeNameEmitter.Closed(parameter) is LiftedType)
+                : Parameters(type);
+
+            foreach(var parameter in projectedParameters)
             {
                 if(!SlotRoutes.IsValueRouted(parameter) && DependentCarrierNames.ValueProperty(parameter) is { } projection)
                 {
@@ -735,7 +739,7 @@ internal static class TypeEmitter
         // it a C# generic of a definite width.
         var declared = Monomorph.InScope() is { } monomorph && monomorph.Owns(type.TypeParametersList)
             ? monomorph.Parameters(type.TypeParametersList)
-            : IsSpecializing(type) ? [] : type.TypeParametersList;
+            : IsSpecializing(type) ? SlotAnchors.Own(type) : type.TypeParametersList;
         var carried = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList();
 
         return lifted.Count == 0 ? carried : [.. carried, .. lifted];

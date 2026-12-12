@@ -62,7 +62,8 @@ internal sealed class SlotAnchors : IDisposable
 
     public static bool DeclaresView(MemberType type)
     {
-        return Viewed(type) && UnionSpecialization.Current() is null && Monomorph.InScope() is null;
+        var instance = UnionSpecialization.Current();
+        return Viewed(type) && (instance is null || ReferenceEquals(instance.Definition, type)) && Monomorph.InScope() is null;
     }
 
     public static string ViewName(MemberType type)

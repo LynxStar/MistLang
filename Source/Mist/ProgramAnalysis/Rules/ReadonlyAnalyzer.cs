@@ -359,25 +359,13 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static string? MutableRead(ListPattern list, PurityInference inference)
     {
-        if(list.Reads is { } reads)
+        return ListPatternCalls.Of(list).Select(accessor => accessor switch
         {
-            if(!inference.IsReadonlyGetter(reads.Count))
-            {
-                return reads.Count.Name;
-            }
-
-            if(!inference.IsReadonlyGetter(reads.Indexer))
-            {
-                return "this[]";
-            }
-        }
-
-        return list.Slice switch
-        {
-            { Indexer: { } indexer } when !inference.IsReadonlyGetter(indexer) => "this[]",
-            { Method: { } method } when !inference.IsReadonly(method) => method.Name,
+            Property count when !inference.IsReadonlyGetter(count) => count.Name,
+            Indexer indexer when !inference.IsReadonlyGetter(indexer) => "this[]",
+            Method method when !inference.IsReadonly(method) => method.Name,
             _ => null,
-        };
+        }).FirstOrDefault(name => name is not null);
     }
 
     private static bool AllocatesReadonly(NewExpression allocation, PurityInference inference)

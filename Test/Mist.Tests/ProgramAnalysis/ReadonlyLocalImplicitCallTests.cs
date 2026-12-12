@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -30,7 +31,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
         var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor() };
         var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
-        var element = new ListPatternElement(new CatchAllPattern(node, f.Int32, null), IsSlice: false, f.Int32);
+        var element = new ListPatternElement(new CatchAllPattern(node, f.Int32, new LocalVariable("item", f.Int32)), IsSlice: false, f.Int32);
         var slice = new Method("Slice", f.Int32, [], default);
         object site = form switch
         {
@@ -45,6 +46,51 @@ public sealed class ReadonlyLocalImplicitCallTests
 
         AssertCall(refusal, member, "readonly local variable 'value'");
         Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(site, receiver, _ => true, _ => true, _ => true));
+    }
+
+    [Theory]
+    [InlineData("bare slice", false, false)]
+    [InlineData("position discard", true, false)]
+    [InlineData("slice discard", true, false)]
+    [InlineData("position binding", true, true)]
+    [InlineData("slice binding", true, true)]
+    public void PatternsOnlyCheckAccessorsTheyInvoke(string form, bool readsCount, bool readsItem)
+    {
+        var node = HandBuiltModel.Node();
+        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
+        var count = new Property("Count", f.Int32, default) { Getter = new PropertyAccessor() };
+        var position = new Indexer(f.Int32, [new Parameter("index", f.Int32)], default) { Getter = new PropertyAccessor() };
+        var slice = new Method("Slice", f.Counter, [], default);
+        var isSlice = form is "bare slice" or "slice discard" or "slice binding";
+        var binding = readsItem ? new LocalVariable("item", f.Int32) : null;
+        var pattern = form == "bare slice" ? null : new CatchAllPattern(node, f.Int32, binding);
+        var list = new ListPattern(node, [new ListPatternElement(pattern, isSlice, pattern?.NarrowedType)], f.Int32)
+        {
+            Count = count,
+            Indexer = position,
+            Slice = pattern is not null && isSlice ? new CountedSlice(count, null, slice) : null,
+        };
+
+        var countCall = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => true, _ => false, _ => true);
+        var itemCall = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => false, _ => true, _ => false);
+
+        if(readsCount)
+        {
+            AssertCall(countCall, "Count", "readonly local variable 'value'");
+        }
+        else
+        {
+            Assert.Null(countCall);
+        }
+
+        if(readsItem)
+        {
+            AssertCall(itemCall, isSlice ? "Slice" : "this[]", "readonly local variable 'value'");
+        }
+        else
+        {
+            Assert.Null(itemCall);
+        }
     }
 
     [Theory]
@@ -152,16 +198,111 @@ public sealed class ReadonlyLocalImplicitCallTests
         }
     }
 
-    [Fact]
-    public void FormattingUsesTheSameReceiverDecision()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void FormattingChecksTheIFormattableImplementation(bool formatterReadonly, bool readonlyReceiver)
     {
+        var (contract, slot) = FormattingFragments.Formattable(HandBuiltModel.Class("String"));
+        var overload = new Method("ToString", slot.ReturnType, [new Parameter("first", f.Int32), new Parameter("second", f.Int32)], slot.Modifiers);
+        var formatter = new Method("ToString", slot.ReturnType, slot.ParametersList, slot.Modifiers);
+        f.Counter.BaseAbstractTypes.Add(contract);
+        f.Counter.MethodsList.AddRange([overload, formatter]);
+        var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = readonlyReceiver });
+        var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
+
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => ReferenceEquals(method, formatter) == formatterReadonly);
+
+        if(readonlyReceiver && !formatterReadonly)
+        {
+            AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
+        }
+        else
+        {
+            Assert.Null(call);
+        }
+    }
+
+    [Theory]
+    [InlineData("interface")]
+    [InlineData("constraint")]
+    [InlineData("inherited constraint")]
+    public void FormattingChecksTheSlotPromisedByTheStaticType(string type)
+    {
+        var (contract, slot) = FormattingFragments.Formattable(HandBuiltModel.Class("String"));
+        var derived = new AbstractType("Derived", "", null, null, null);
+        derived.BaseAbstractTypes.Add(contract);
+        var parameter = new TypeParameter("T", 0, f.Counter.Scope, null);
+        parameter.ConstraintsList.Add(new TypeConstraint(type == "inherited constraint" ? derived : contract));
+        IMistType memberType = type == "interface" ? contract : parameter;
+        var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
+        var receiver = Access(root, Hold(f.Int32, "Counter", memberType));
+
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => !ReferenceEquals(method, slot));
+
+        AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FormattingFollowsTheClassThatImplementsTheSlot(bool reimplements)
+    {
+        var (contract, slot) = FormattingFragments.Formattable(HandBuiltModel.Class("String"));
+        var parent = HandBuiltModel.Class("Parent");
+        parent.BaseAbstractTypes.Add(contract);
+        var inherited = new Method(slot.Name, slot.ReturnType, slot.ParametersList, slot.Modifiers);
+        parent.MethodsList.Add(inherited);
+        f.Counter.BaseType = parent;
+        f.Counter.MethodsList.Add(new Method(slot.Name, slot.ReturnType, slot.ParametersList, slot.Modifiers));
+        if(reimplements)
+        {
+            f.Counter.BaseAbstractTypes.Add(contract);
+        }
+
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
-        var formatter = new Method("ToString", f.Int32, [], default);
 
-        AssertCall(ReadonlyLocalReceivers.MutableFormatter(receiver, formatter, _ => false),
-            "ToString", "'value.Counter', reached through readonly local variable 'value'");
-        Assert.Null(ReadonlyLocalReceivers.MutableFormatter(receiver, formatter, _ => true));
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => !ReferenceEquals(method, inherited));
+
+        if(reimplements)
+        {
+            Assert.Null(call);
+        }
+        else
+        {
+            AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "ToString")]
+    [InlineData(true, "Render")]
+    public void FormattingUsesTheExplicitInterfaceAnswer(bool mapped, string name)
+    {
+        var (contract, slot) = FormattingFragments.Formattable(HandBuiltModel.Class("String"));
+        var ordinary = new Method(slot.Name, slot.ReturnType, slot.ParametersList, slot.Modifiers);
+        var answer = new Method(name, slot.ReturnType, slot.ParametersList, default)
+        {
+            ImplementedClosing = mapped ? null : contract,
+        };
+        f.Counter.MethodsList.AddRange([ordinary, answer]);
+        if(mapped)
+        {
+            f.Counter.ConformancesList.Add(new ConformanceDeclaration(
+                f.Counter, contract, "", [new MethodMapping(answer, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            f.Counter.BaseAbstractTypes.Add(contract);
+        }
+
+        var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
+        var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
+
+        AssertCall(ReadonlyLocalReceivers.MutableFormatter(receiver, method => method == ordinary),
+            name, "'value.Counter', reached through readonly local variable 'value'");
     }
 
     private static void AssertCall(ReadonlyCall? refusal, string member, string receiver)

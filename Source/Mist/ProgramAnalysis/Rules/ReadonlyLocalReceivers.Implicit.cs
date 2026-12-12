@@ -42,9 +42,7 @@ internal static partial class ReadonlyLocalReceivers
         return site switch
         {
             PropertySubpattern { IsMemberFailed: false, Member: PropertyResult property } => check(scrutinee, property.Property),
-            ListPattern list => check(scrutinee, list.Count ?? list.Reads?.Count ?? list.Slice?.Count)
-                ?? check(scrutinee, list.Elements.Any(element => !element.IsSlice) ? list.Indexer ?? list.Reads?.Indexer : null)
-                ?? check(scrutinee, (object?)list.Slice?.Indexer ?? list.Slice?.Method),
+            ListPattern list => ListPatternCalls.Of(list).Select(member => check(scrutinee, member)).FirstOrDefault(call => call.HasValue),
             FunctionReferenceExpression bound => check(bound.Receiver, bound.Method),
             ForEachStatement { GetEnumerator: { } get } loop => check(loop.Collection, get)
                 ?? (get.Modifiers.IsRef ? check(loop.Collection, loop.MoveNext)
@@ -54,8 +52,12 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static ReadonlyCall? MutableFormatter(Expression receiver, Method formatter, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableFormatter(Expression receiver, Func<Method, bool> isReadonly)
     {
-        return MutableMember(receiver, formatter, isReadonly, formatter.Name);
+        return IsReadonlyPath(receiver)
+            ? FormattingCallbacks.DirectFormatters(receiver.Type)
+                .Select(formatter => MutableMember(receiver, formatter, isReadonly, formatter.Name))
+                .FirstOrDefault(call => call.HasValue)
+            : null;
     }
 }

@@ -110,8 +110,7 @@ internal sealed class FormattingCallbacks
     public static IEnumerable<Method> DirectFormatters(IMistType formatted)
     {
         return Leaves(formatted)
-            .Where(leaf => ClrCallbacks.Implements(leaf, "System.IFormattable"))
-            .Select(leaf => ClrCallbacks.Answering(leaf, "ToString", 2))
+            .Select(ClrCallbacks.FormatterOf)
             .OfType<Method>();
     }
 
@@ -173,7 +172,7 @@ internal sealed class FormattingCallbacks
             yield break;
         }
 
-        var toString = ClrCallbacks.Answering(formatted, "ToString", 2);
+        var toString = ClrCallbacks.FormatterOf(formatted);
 
         yield return new FormatStep(null, formatted, toString);
 
@@ -265,7 +264,7 @@ internal sealed class FormattingCallbacks
                         }
                     }
                     else if(ClrCallbacks.Implements(leaf, "System.IFormattable")
-                        && ClrCallbacks.Answering(leaf, "ToString", 2) is { Modifiers.IsReadonly: false } toString)
+                        && ClrCallbacks.FormatterOf(leaf) is { Modifiers.IsReadonly: false } toString)
                     {
                         uses.Add(new FormatUse(toString, toString.Modifiers, toString.DeclaringType, formatted, TypeSubstitution.ForReceiver(Constructed(leaf))));
                     }

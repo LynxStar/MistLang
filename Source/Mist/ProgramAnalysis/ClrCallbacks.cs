@@ -1,6 +1,8 @@
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -13,6 +15,82 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ClrCallbacks
 {
+    public static Method? FormatterOf(IMistType receiver)
+    {
+        receiver = Ancestry.Unwrap(receiver);
+        if(PurityJudge.DefinitionOf(receiver) is not ConcreteType concrete)
+        {
+            return FormatterSlotOf(receiver, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        }
+
+        if(concrete.IsIntrinsic)
+        {
+            return null;
+        }
+
+        Method? slot = null;
+        // A method that hides an inherited implementation only answers the slot if the type reimplements the interface.
+        foreach(var (owner, _, closing) in ConformanceAnalyzer.ReceiverChain(receiver))
+        {
+            slot ??= FormatterSlot(InterfacesOf(owner));
+            if(slot is null)
+            {
+                continue;
+            }
+
+            var mapped = owner.ConformancesList
+                .Where(conformance => !owner.BaseAbstractTypes.Contains(conformance.AbstractType))
+                .SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
+                .FirstOrDefault(mapping => ReferenceEquals(mapping.Target, slot));
+            if(mapped is not null)
+            {
+                return mapped.Source;
+            }
+
+            var candidates = owner.MethodsList.Where(method => method.Name == slot.Name && !method.Modifiers.IsStatic
+                && SlotSignatures.Answers(slot, method, TypeSubstitution.Empty, closing, interner: null));
+            var qualified = candidates.FirstOrDefault(method => method.ImplementedClosing is { } named
+                && ReferenceEquals(PurityJudge.DefinitionOf(named), slot.DeclaringType));
+            if((qualified ?? candidates.FirstOrDefault(method => method.ImplementedClosing is null
+                && method.Modifiers.Accessibility == Accessibility.Public)) is { } answer)
+            {
+                return answer;
+            }
+        }
+
+        return null;
+    }
+
+    private static Method? FormatterSlotOf(IMistType type, HashSet<IMistType> visited)
+    {
+        type = Ancestry.Unwrap(type);
+        if(!visited.Add(type))
+        {
+            return null;
+        }
+
+        return type switch
+        {
+            TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => FormatterSlotOf(constraint.ConstraintType, visited)).FirstOrDefault(slot => slot is not null),
+            _ when PurityJudge.DefinitionOf(type) is ConcreteType => FormatterSlot(
+                ConformanceAnalyzer.ReceiverChain(type).SelectMany(entry => InterfacesOf(entry.Type))),
+            _ => FormatterSlot([type]),
+        };
+    }
+
+    private static IEnumerable<IMistType> InterfacesOf(ConcreteType owner)
+    {
+        return owner.BaseAbstractTypes.Concat(owner.ConformancesList.Select(conformance => conformance.AbstractType));
+    }
+
+    private static Method? FormatterSlot(IEnumerable<IMistType> bounds)
+    {
+        var contract = AbstractInheritance.Reached(bounds, interner: null)
+            .FirstOrDefault(entry => entry.Definition.FullyQualifiedName == "System.IFormattable").Definition;
+        return contract?.MethodsList.Find(method => method.Name == "ToString" && method.ParametersList.Count == 2);
+    }
+
     public static bool Implements(IMistType type, string contract)
     {
         var visited = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);

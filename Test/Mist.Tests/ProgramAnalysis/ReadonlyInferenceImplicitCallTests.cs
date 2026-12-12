@@ -4,7 +4,6 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -46,11 +45,12 @@ public sealed class ReadonlyInferenceImplicitCallTests
     public void FormattingAFormattableValueWhoseToStringTheModelDoesNotAnswerIsAWrite(bool answersReadonlyToString, bool expected)
     {
         var opaque = HandBuiltModel.Class("Opaque");
-        opaque.BaseAbstractTypes.Add(new AbstractType("IFormattable", "System", new Scope(null), null, null));
+        var (contract, slot) = FormattingFragments.Formattable(text);
+        opaque.BaseAbstractTypes.Add(contract);
 
         if(answersReadonlyToString)
         {
-            opaque.MethodsList.Add(new Method("ToString", text, [new Parameter("format", text), new Parameter("provider", text)], new MemberModifiers { IsReadonly = true })
+            opaque.MethodsList.Add(new Method("ToString", text, slot.ParametersList, slot.Modifiers with { IsReadonly = true })
             {
                 Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, "opaque"), text)),
                 DeclaringType = opaque,

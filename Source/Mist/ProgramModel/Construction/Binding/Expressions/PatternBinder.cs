@@ -110,7 +110,11 @@ internal static partial class PatternBinder
             }
         }
 
-        return new ConjunctionPattern(node, narrowed, operands) { IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed) };
+        return new ConjunctionPattern(node, narrowed, operands)
+        {
+            UnionInput = scrutineeType as UnionType,
+            IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed),
+        };
     }
 
     private static Pattern? BindUnary(
@@ -306,7 +310,12 @@ internal static partial class PatternBinder
 
         if(MatchConstituent(union, tested) is { } constituent)
         {
-            return new TypeTestPattern(node, tested, binding, constituent, refinement) { IsFailed = isFailed, MovesScrutinee = movesScrutinee };
+            return new TypeTestPattern(node, tested, binding, constituent, refinement)
+            {
+                UnionInput = union,
+                IsFailed = isFailed,
+                MovesScrutinee = movesScrutinee,
+            };
         }
 
         context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));

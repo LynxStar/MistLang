@@ -121,7 +121,7 @@ internal static class UnionCarrierEmitter
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
-            + $"=> _tag == {tag} ? ({typeName})_value : null;");
+            + $"=> {NarrowingValue(union, constituent, tag)};");
 
         if(StoredLocations.InCarrier(constituent))
         {
@@ -132,7 +132,10 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine("get");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"if (_tag != {tag})");
+                    var unavailable = TestsPayload(union, constituent)
+                        ? $"_value is not {TypeNameEmitter.EmitAsPatternType(constituent)}"
+                        : $"_tag != {tag}";
+                    writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
                     {
                         writer.WriteLine($"throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
@@ -142,6 +145,21 @@ internal static class UnionCarrierEmitter
                 }
             }
         }
+    }
+
+    internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
+    {
+        return TestsPayload(union, constituent)
+            ? $"_value is {TypeNameEmitter.EmitAsPatternType(constituent)} matched ? matched : null"
+            : $"_tag == {tag} ? ({TypeNameEmitter.Emit(constituent)})_value : null";
+    }
+
+    private static bool TestsPayload(UnionType union, IMistType constituent)
+    {
+        return !UnionEntry.SharesSpelling(union, constituent)
+            && TypeNameEmitter.Closed(constituent) is not (RefinedType or IFunctionType { IsPure: true })
+            && ErasedShape.Members(constituent).Count == 0
+            && ErasedShape.UnstatedElements(constituent) is null;
     }
 
     /// <summary>

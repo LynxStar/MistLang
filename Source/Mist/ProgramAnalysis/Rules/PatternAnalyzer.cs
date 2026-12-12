@@ -72,20 +72,21 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Flatten(Pattern pattern, IMistType input, TypeInterner interner)
+    private static IEnumerable<(Pattern Pattern, IMistType Input)> Flatten(
+        Pattern pattern, IMistType input, TypeInterner interner, UnionType? conjunctionInput = null)
     {
-        yield return (pattern, input);
+        yield return (pattern, TestInput(pattern, input, conjunctionInput));
 
         var nested = pattern switch
         {
             TypeTestPattern { Refinement: { } refinement } test
                 when Comparability.Misordered(refinement) is null && Comparability.Mismatched(refinement, interner) is null
                 => Flatten(refinement, test.NarrowedType, interner),
-            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner),
-            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner)),
-            NegatedPattern negated => Flatten(negated.Operand, input, interner),
+            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner, conjunctionInput ?? input as UnionType),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner, conjunctionInput)),
+            NegatedPattern negated => Flatten(negated.Operand, input, interner, conjunctionInput),
             PropertyPattern property
-                => (property.TypeTest is { } typeTest ? Flatten(typeTest, input, interner) : [])
+                => (property.TypeTest is { } typeTest ? Flatten(typeTest, input, interner, conjunctionInput) : [])
                     .Concat(property.Subpatterns.SelectMany(subpattern => Flatten(subpattern.Pattern, subpattern.MemberType, interner))),
             TuplePattern tuple when ElementInputs(tuple, input) is { } elements && elements.Count == tuple.Elements.Count
                 => tuple.Elements.SelectMany((element, i) => Flatten(element, elements[i], interner)),
@@ -101,18 +102,33 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Conjuncts(ConjunctionPattern conjunction, IMistType input, TypeInterner interner)
+    internal static IMistType TestInput(Pattern pattern, IMistType input, UnionType? conjunctionInput)
+    {
+        return conjunctionInput is not null
+            && pattern is TypeTestPattern test
+            && Definition(input) is AbstractType
+            && Definition(test.NarrowedType) is AbstractType
+            && conjunctionInput.Constituents.Any(constituent => ConversionRelation.IsIdentity(constituent, test.NarrowedType))
+            ? conjunctionInput
+            : input;
+    }
+
+    private static IEnumerable<(Pattern Pattern, IMistType Input)> Conjuncts(
+        ConjunctionPattern conjunction, IMistType input, TypeInterner interner, UnionType? conjunctionInput)
     {
         var narrowed = input;
 
         foreach(var operand in conjunction.Operands)
         {
-            foreach(var entry in Flatten(operand, narrowed, interner))
+            foreach(var entry in Flatten(operand, narrowed, interner, conjunctionInput))
             {
                 yield return entry;
             }
 
-            narrowed = operand.NarrowedType;
+            if(ConversionRelation.IsWithin(operand.NarrowedType, narrowed))
+            {
+                narrowed = operand.NarrowedType;
+            }
         }
     }
 

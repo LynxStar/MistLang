@@ -13,6 +13,7 @@ public static class DiagnosticTombstones
         new Tombstone(DiagnosticNumber.Mint("MIST0494"), "Runtime closing test under combinator", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
         new Tombstone(DiagnosticNumber.Mint("MIST0496"), "Zeroed storage of a value-routed struct", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
         new Tombstone(DiagnosticNumber.Mint("MIST0497"), "Overloads coincide in emitted C#", "d0e6f2375ed53ad2e0fc883d73ad90d152f6a3ef"),
+        new Tombstone(DiagnosticNumber.Mint("MIST0501"), "Union constituents coincide in C#", "eb28c4eaebbc7c4bb4dff31bd1d795ae2c9661bb"),
         new Tombstone(DiagnosticNumber.Mint("MIST0503"), "Zeroed storage holds a value-routed struct", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
         new Tombstone(DiagnosticNumber.Mint("MIST0628"), "Value-routed conversion borrows by location", "35d57cc4cbf5d7cac50b2e461e7baa395d3b1ba0"),
     ];

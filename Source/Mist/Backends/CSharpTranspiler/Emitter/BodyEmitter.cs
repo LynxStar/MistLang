@@ -1337,6 +1337,11 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case CastExpression { ParameterType: null } cast when HasErasedUnionEntry(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { ParameterType: null } cast when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
                 break;
@@ -1889,9 +1894,9 @@ internal static partial class BodyEmitter
         return (scratch.ToString(), hoisted);
     }
 
-    private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics)
+    private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
-        var (text, hoisted) = RenderPattern(pattern, diagnostics);
+        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
         return $"({value} is {text}{string.Concat(hoisted.Select(test => $" && {test.Text}"))})";
     }
 
@@ -1928,68 +1933,6 @@ internal static partial class BodyEmitter
     /// expression, a regex is a call.
     /// </param>
     private readonly record struct HoistedTest(string Text);
-
-    /// <summary>
-    /// A union carrier stands in no relation to its own constituents, so a C# type test against one
-    /// answers false for every one of them. The tag check goes into the SCRUTINEE instead, through the
-    /// carrier accessor for the constituent the test picked out, which leaves an ordinary C# pattern to
-    /// test and BIND the accessor's result -- so a narrowed binding is usable in the condition that
-    /// introduced it, where hoisting it into the branch would put it out of reach.
-    /// </summary>
-    private static void EmitUnionNarrowing(
-        IsPatternExpression isPattern, Pattern pattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer,
-        DiagnosticBag diagnostics)
-    {
-        // A catch-all discriminates nothing, so it matches the carrier as it stands.
-        if(pattern is CatchAllPattern)
-        {
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
-            writer.Append(" is ");
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
-        }
-
-        if(PatternConstituent(pattern) is not { } constituent)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, isPattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"/* unsupported: pattern against union {union.Name} */");
-            return;
-        }
-
-        var carrier = PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } ? union : null;
-        var accessor = carrier is null ? $".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union)}" : "";
-
-        if(owned.Count > 0)
-        {
-            writer.Append("(");
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
-            var bound = TemporaryName();
-            writer.Append($" is var {bound}");
-            using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (narrowed, tests) = RenderPattern(pattern, diagnostics, carrier);
-            writer.Append($" && {bound}{accessor} is {narrowed}");
-            EmitHoistedTests(tests, " && ", writer, diagnostics);
-            writer.Append(")");
-            return;
-        }
-
-        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
-
-        if(hoisted.Count > 0)
-        {
-            writer.Append("(");
-        }
-
-        EmitSubExpression(isPattern.Scrutinee, PrefixPrecedence, writer, diagnostics);
-        writer.Append($"{accessor} is {text}");
-
-        if(hoisted.Count > 0)
-        {
-            EmitHoistedTests(hoisted, " && ", writer, diagnostics);
-            writer.Append(")");
-        }
-    }
 
     internal static void EmitScrutinee(Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -2081,56 +2024,6 @@ internal static partial class BodyEmitter
             writer.Append(hoisted.Count > 0 || evaluating is not null ? " && " : guardLead);
             EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
         }
-    }
-
-    /// <summary>
-    /// The arm of a switch over a union, which stays an ARM: the tag check becomes a property pattern on
-    /// the carrier, so one C# scrutinee serves every arm while each still reads its own constituent
-    /// accessor -- <c>int n</c> emits as <c>{ AsInt32OrNull: int n }</c>. The accessor is
-    /// <see cref="EmitUnionNarrowing"/>'s, and discriminates for the reason given there.
-    /// <para>
-    /// A CHAIN OF CONDITIONALS is the other shape, with two defects. C# scopes a pattern variable to the
-    /// whole enclosing statement instead of to the conditional that introduced it, so two arms binding
-    /// one name -- legal Mist, since every arm binds in a scope of its own -- collide on CS0128. And a
-    /// chain has nowhere to bind the scrutinee, so it re-emits it per arm and runs a side-effecting one
-    /// once per test.
-    /// </para>
-    /// <para>
-    /// Staying an arm also leaves first-match ordering, the <c>when</c> guard and the no-match throw to
-    /// C#, each of which a chain would have to rebuild.
-    /// </para>
-    /// </summary>
-    private static void EmitUnionArmPattern(
-        Pattern pattern, UnionType union, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(pattern is CatchAllPattern)
-        {
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
-        }
-
-        if(PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } tupleTest)
-        {
-            EmitTupleSlotAlternatives(tupleTest, pattern as PropertyPattern, union, hoisted, writer, diagnostics);
-            return;
-        }
-
-        if(PatternConstituent(pattern) is not { } constituent)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, pattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"var _ /* unsupported: pattern against union {union.Name} */");
-            return;
-        }
-
-        writer.Append($"{{ {UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union)}: ");
-        EmitPattern(pattern, 0, hoisted, writer, diagnostics);
-        writer.Append(" }");
-    }
-
-    private static IMistType? PatternConstituent(Pattern pattern)
-    {
-        return pattern is TuplePattern tuple ? tuple.Constituent : PatternTypeTest(pattern)?.Constituent;
     }
 
     internal static string Render(Expression expression, DiagnosticBag diagnostics)
@@ -2471,7 +2364,7 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(ErasedShape.UnstatedElements(type) is { } sequence)
+        if(ErasedShape.UnstatedElements(type, SharesUnionEntry(patternSubject, type)) is { } sequence)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(sequence));

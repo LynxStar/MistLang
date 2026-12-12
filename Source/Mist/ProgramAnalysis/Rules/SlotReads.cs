@@ -126,7 +126,7 @@ internal static class SlotReads
             .FirstOrDefault(found => found is not null);
     }
 
-    public static Term? Value(ref FactState state, FactReading reading, IMistType argument, Expression? through, TypeParameter parameter)
+    public static Term? Value(ref FactState state, FactReading reading, IMistType argument, Expression? through, TypeParameter parameter, bool evaluated = false)
     {
         return argument switch
         {
@@ -134,7 +134,7 @@ internal static class SlotReads
             CapturedValue captured when through is not null && Creates(through, captured.Capture)
                 => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             CapturedValue or UnknownType or UnknownValueType when through is not null && parameter.DeclaringType is ClassType or StructType or AbstractType
-                => reading.Read(ref state, Read(through, parameter)),
+                => evaluated ? reading.Own(ref state, through, parameter) : reading.Read(ref state, Read(through, parameter)),
             CapturedValue captured => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             TypeParameter { IsDependent: true } dependent => reading.Symbol(ref state, new SymbolicBound(dependent.Name, ComparisonKind.Equal) { Named = dependent }),
             ParameterValue held => reading.Symbol(ref state, new SymbolicBound(held.Parameter.Name, ComparisonKind.Equal) { Named = held.Parameter }),

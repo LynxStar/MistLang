@@ -466,21 +466,39 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
-    public void AMemberTheDeclarationOwnsIsForwardedAndOneInheritedFromATypeTheClosingFixesIsReachedThere()
+    public void AMemberTheDeclarationOwnsIsForwardedAndOneAClassInheritsFromATypeTheClosingFixesIsReachedThere()
     {
         var parent = HandBuiltModel.Class("Parent");
         var generic = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Gen<>"), "M", slots.Int);
-        var unknown = slots.Closed(tag, UnknownType.Instance);
-        var own = Field("Id", slots.Int, tag);
+        var unknown = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var own = Field("Id", slots.Int, pair);
         var inherited = Field("Count", slots.Int, parent);
         var throughSlot = Field("Kept", slots.Int, generic);
 
         Assert.Null(BaseMembers.Owner(new Reach(own, unknown, [])));
         Assert.Equal(parent.FullyQualifiedName, BaseMembers.Owner(new Reach(inherited, unknown, [new ConstructedType(parent, [])]))?.FullyQualifiedName);
         Assert.Same(parent, BaseMembers.Owner(new Reach(inherited, unknown, null)));
-        Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, [slots.Closed(generic, tag.TypeParametersList[0])])));
+        Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, [slots.Closed(generic, pair.TypeParametersList[0])])));
         Assert.NotNull(BaseMembers.Owner(new Reach(throughSlot, unknown, [slots.Closed(generic, slots.Literal(2))])));
         Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, null)));
+    }
+
+    [Fact]
+    public void AStructForwardsEveryMemberItInheritsSinceItsBoxIsNoAncestorStruct()
+    {
+        var plain = HandBuiltModel.Struct("Plain");
+        var generic = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Gen<>"), "M", slots.Int);
+        var unknown = slots.Closed(tag, UnknownType.Instance);
+        var fixedClosing = slots.Closed(generic, slots.Literal(4));
+        var field = Field("Id", slots.Int, generic);
+        var property = new Property("Held", slots.Int, default) { DeclaringType = generic };
+        var method = new Method("Twice", slots.Int, [], default) { DeclaringType = generic };
+
+        Assert.Null(BaseMembers.Owner(new Reach(field, unknown, [fixedClosing])));
+        Assert.Null(BaseMembers.Owner(new Reach(property, unknown, [fixedClosing])));
+        Assert.Null(BaseMembers.Owner(new Reach(method, unknown, [fixedClosing])));
+        Assert.Null(BaseMembers.Owner(new Reach(Field("Tag", slots.Int, plain), unknown, [new ConstructedType(plain, [])])));
+        Assert.Null(BaseMembers.Owner(new Reach(Field("Tag", slots.Int, plain), unknown, null)));
     }
 
     [Fact]

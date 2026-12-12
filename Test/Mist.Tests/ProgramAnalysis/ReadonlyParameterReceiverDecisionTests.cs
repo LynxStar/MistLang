@@ -76,13 +76,39 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var known = readOnlySpan ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
-        var span = new ConstructedType(new StructType(known.Name, "Standard", null, null, null), [Outer, UnknownType.Instance]);
+        var definition = new StructType(known.Name, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var span = new ConstructedType(definition, [Outer, UnknownType.Instance]);
         var call = ByValueResult(item, span, "GetSpan");
 
         var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(call));
 
         Assert.Same(item, root);
         Assert.True(crossesView);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReturnedRefStructCanCarryAView(bool constructed)
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var wrapper = HandBuiltModel.Struct("Wrapper");
+        wrapper.Modifiers = new MemberModifiers { IsRef = true };
+        var type = constructed ? new ConstructedType(wrapper, [Outer]) : (IMistType)wrapper;
+
+        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(ByValueResult(item, type, "GetItem")));
+
+        Assert.Same(item, root);
+        Assert.True(crossesView);
+    }
+
+    [Fact]
+    public void AnOrdinaryStructReturnedByValueHasNoReadonlyRoot()
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var copy = ByValueResult(item, HandBuiltModel.Struct("Value"), "Copy");
+
+        Assert.Null(ReadonlyParameterReceivers.PathOf(copy));
     }
 
     [Fact]

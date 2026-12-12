@@ -142,6 +142,10 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("returned span", false, "field", FieldAssigned)]
     [InlineData("returned span", false, "call", CallsMutable)]
     [InlineData("returned span", false, "read", null)]
+    [InlineData("returned wrapper", false, "field", FieldAssigned)]
+    [InlineData("returned wrapper", false, "call", CallsMutable)]
+    [InlineData("returned wrapper", false, "read", null)]
+    [InlineData("returned wrapper", false, "readonly call", null)]
     [InlineData("slice", false, "readonly call", null)]
     [InlineData("ref return", false, "read", null)]
     public void WritesAndMutableCallsThroughViewsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
@@ -221,12 +225,14 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("slice", false, true)]
     [InlineData("returned span slice", true, false)]
     [InlineData("returned span slice", false, false)]
+    [InlineData("returned wrapper", true, false)]
+    [InlineData("returned wrapper", false, false)]
     public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly, bool throughResult)
     {
         var view = View(shape, isReadonly);
         var source = shape switch
         {
-            "returned span slice" => FieldOf(view, count),
+            "returned span slice" or "returned wrapper" => FieldOf(view, count),
             _ when throughResult => FieldOf(ByValueResult(view), count),
             _ => view,
         };
@@ -280,12 +286,12 @@ public sealed class ReadonlyParameterReceiverTests
     private Expression View(string shape, bool isReadonly, bool isRef = false)
     {
         var node = HandBuiltModel.Node();
-        var span = new ConstructedType(
-            new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [counter, UnknownType.Instance]);
+        var spanDefinition = new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var span = new ConstructedType(spanDefinition, [counter, UnknownType.Instance]);
         var type = shape switch
         {
             "ref return" => (IMistType)counter,
-            "returned span" or "returned span slice" => new StructType("Wrapper", "Probe", null, null, null),
+            "returned span" or "returned span slice" or "returned wrapper" => HandBuiltModel.Struct("Outer"),
             _ => span,
         };
         var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
@@ -297,6 +303,21 @@ public sealed class ReadonlyParameterReceiverTests
         if(shape == "ref return")
         {
             return Call(root, new Method("At", counter, [], new MemberModifiers { IsRef = true, IsReadonly = true }));
+        }
+
+        if(shape == "returned wrapper")
+        {
+            var wrapper = HandBuiltModel.Struct("Inner");
+            wrapper.Modifiers = new MemberModifiers { IsRef = true };
+            var outer = (StructType)type;
+            outer.Modifiers = new MemberModifiers { IsRef = true };
+            var item = new Field("Item", wrapper, default, default) { DeclaringType = outer };
+            outer.FieldsList.Add(item);
+            var cells = new Field("Cells", span, default, default) { DeclaringType = wrapper };
+            wrapper.FieldsList.Add(cells);
+            var getter = new Method("GetItem", wrapper, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = outer };
+            var data = FieldOf(Call(root, getter), cells);
+            return new IndexExpression(node, data, HandBuiltModel.Literal(integer, 0L), counter);
         }
 
         Expression view = shape is "returned span" or "returned span slice"
@@ -379,9 +400,9 @@ public sealed class ReadonlyParameterReceiverTests
             HandBuiltModel.Node(37), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType), [], method.ReturnType, method, []);
     }
 
-    private MemberAccessExpression FieldOf(Expression receiver, Field field, int offset = 0)
+    private static MemberAccessExpression FieldOf(Expression receiver, Field field, int offset = 0)
     {
-        return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, field.Name, field.Type, member: new FieldResult(field, counter, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
     }
 
     private MemberAccessExpression PropertyOf(Expression receiver, Property property, int offset = 0)

@@ -1,10 +1,7 @@
-using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -55,9 +52,7 @@ internal static class ReadonlyReceiverPath
         {
             IndexExpression or InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } => true,
-            InvocationExpression { Method.Modifiers.IsStatic: false } call
-                when Requirement.Unrefined(call.Type) is ConstructedType { Definition.FullyQualifiedName: var name }
-                => name == WellKnownTypes.Span.FullyQualifiedName || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
+            InvocationExpression { Method.Modifiers.IsStatic: false } call => RefStructs.Is(call.Type),
             _ => false,
         };
     }

@@ -38,10 +38,7 @@ internal sealed partial class FactFlow
         {
             if(!pairs.TryGetValue((before, after), out var value))
             {
-                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node)
-                {
-                    HasUnreadSlotAlternative = before.HasUnreadSlotAlternative || after.HasUnreadSlotAlternative,
-                };
+                value = ReferenceEquals(before, after) ? before : new Value(before.Type, before.DisplayName, before.Node);
                 pairs.Add((before, after), value);
                 if(!ReferenceEquals(before, after))
                 {
@@ -136,10 +133,11 @@ internal sealed partial class FactFlow
                 }
                 else if((first ?? second) is { } observed)
                 {
-                    var carried = new Value(observed.Type, observed.DisplayName, observed.Node) { HasUnreadSlotAlternative = slot };
+                    var carried = new Value(observed.Type, observed.DisplayName, observed.Node);
                     joined = joined with { Bindings = joined.Bindings.Set(holder, carried) };
                     if(slot)
                     {
+                        joined = joined.SetItem(holder, Knowledge.Unknown with { NeedsSlotFactsOnRead = true });
                         // An unread slot has no predecessor value to link on that path.
                         (first is not null ? mine : theirs).Add(new Fact(new Term(carried).Subtract(new Term(observed)), Relation.Equal));
                     }
@@ -272,6 +270,7 @@ internal sealed partial class FactFlow
             left.Real is { } mine && right.Real is { } theirs && mine.Kind == theirs.Kind ? mine.Or(theirs) : null)
         {
             IsAbsent = left.IsAbsent && right.IsAbsent,
+            NeedsSlotFactsOnRead = left.NeedsSlotFactsOnRead || right.NeedsSlotFactsOnRead,
             Matches = left.Matches.Intersect(right.Matches),
             MemberResultSlots = left.MemberResultSlots.Union(right.MemberResultSlots),
             StampedRefinements = left.StampedRefinements.Intersect(right.StampedRefinements),

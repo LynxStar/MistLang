@@ -19,6 +19,8 @@ internal sealed record Knowledge(Admitted Values, ImmutableHashSet<Bound> Bounds
 
     public bool IsAbsent { get; init; }
 
+    public bool NeedsSlotFactsOnRead { get; init; }
+
     public ImmutableHashSet<string> Matches { get; init; } = [];
 
     public ImmutableHashSet<int> MemberResultSlots { get; init; } = [];
@@ -64,6 +66,11 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
         if(Bindings.Get(holder) is not { } value || Unseen.Contains(holder))
         {
             return this;
+        }
+
+        if(Details.GetValueOrDefault(value)?.NeedsSlotFactsOnRead == true)
+        {
+            known = known with { NeedsSlotFactsOnRead = true };
         }
 
         return this with

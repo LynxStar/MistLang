@@ -35,7 +35,7 @@ internal sealed partial class FactFlow
 
             forward[mine] = theirs;
             backward[theirs] = mine;
-            return ReferenceEquals(mine.Type, theirs.Type) && mine.HasUnreadSlotAlternative == theirs.HasUnreadSlotAlternative;
+            return ReferenceEquals(mine.Type, theirs.Type);
         }
 
         bool sameBinding(object holder, object other)
@@ -133,6 +133,7 @@ internal sealed partial class FactFlow
             && !left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
             && forward.All(pair => left.Details.GetValueOrDefault(pair.Key) is var a && right.Details.GetValueOrDefault(pair.Value) is var b
                 && (a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)
+                && (a?.NeedsSlotFactsOnRead ?? false) == (b?.NeedsSlotFactsOnRead ?? false)
                 && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? [])
                 && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? [])
                 && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? []));

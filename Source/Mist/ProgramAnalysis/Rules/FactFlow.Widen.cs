@@ -96,6 +96,7 @@ internal sealed partial class FactFlow
         var owners = summary.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => summary.Bindings.Values[holder]).ToHashSet();
         var entering = entry.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => entry.Bindings.Values[holder]).ToHashSet();
         var bindings = summary.Bindings;
+        var details = summary.Details;
         var retained = new HashSet<Value>();
         var changed = new HashSet<Value>();
         foreach(var member in joined.Bindings.Order.OfType<MemberHolder>())
@@ -128,6 +129,9 @@ internal sealed partial class FactFlow
             {
                 _ = changed.Add(value);
                 bindings = bindings.Set(member, value);
+                // The widened bag starts from loop-entry facts, so a carried slot may need its contract read again.
+                var known = details.GetValueOrDefault(value) ?? Knowledge.Unknown;
+                details = details.SetItem(value, known with { NeedsSlotFactsOnRead = true });
             }
         }
 
@@ -141,6 +145,6 @@ internal sealed partial class FactFlow
             }
         }
 
-        return summary with { Bindings = bindings, Bag = bag };
+        return summary with { Bindings = bindings, Bag = bag, Details = details };
     }
 }

@@ -252,6 +252,32 @@ public sealed class UnknownMemberResultFlowTests
     }
 
     [Theory]
+    [InlineData("abstract closing")]
+    [InlineData("closing")]
+    public void ALoopKeepsTheDeclaredBoundsOfAnObservedReadonlyReceiverSlot(string shape)
+    {
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "SlotRange");
+        var closing = new RefinementArgument(slots.Int, range, slots.ZeroOrPositive);
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false, closing);
+        var holder = HandBuiltModel.Class("Holder");
+        var source = new Field("Source", receiver.Type, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = holder };
+        var current = new LocalVariable("holder", holder);
+        var replacement = new LocalVariable("replacement", holder);
+        var index = new LocalVariable("i", slots.Int);
+        var condition = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.LessThan, slots.Refinements.Literal(5));
+        var next = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.Add, slots.Refinements.Literal(1), slots.Int);
+        var step = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(index), next);
+        var before = Result(ReadField(HandBuiltRefinements.Read(current), source), declaring, shape, closedSlot: closing);
+        var after = Result(ReadField(HandBuiltRefinements.Read(current), source), declaring, shape, closedSlot: closing);
+        var body = HandBuiltModel.Block(Write(current, replacement), HandBuiltSlots.Declare(new LocalVariable("after", after.Type), after));
+        var loop = new ForStatement(new LocalDeclarationStatement(index, slots.Refinements.Literal(0)), condition, step, body);
+        var read = SlotOf(ReadField(HandBuiltRefinements.Read(current), source), declaring.TypeParametersList[0]);
+        var take = HandBuiltRefinements.Evaluate(slots.Refinements.Call(read, range));
+
+        Assert.Empty(Analyze(HandBuiltSlots.Declare(new LocalVariable("before", before.Type), before), loop, take));
+    }
+
+    [Theory]
     [InlineData("abstract closing", false)]
     [InlineData("closing", false)]
     [InlineData("abstract closing", true)]

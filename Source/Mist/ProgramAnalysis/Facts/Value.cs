@@ -13,7 +13,6 @@ internal sealed class Value(IMistType type, string displayName, SyntaxNode node)
     public IMistType Type { get; } = type;
     public string DisplayName { get; } = displayName;
     public SyntaxNode Node { get; } = node;
-    public bool HasUnreadSlotAlternative { get; init; }
     public bool IsReal { get; } = RealRequirement.KindOf(type) is not null;
 
     public override string ToString()

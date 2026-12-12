@@ -164,7 +164,8 @@ internal sealed class FactReading(LiftedReturns lifted)
         };
         if(stable && state.Bindings.Get(holder) is { } existing)
         {
-            if(existing.HasUnreadSlotAlternative && expression is MemberAccessExpression slot && SlotReads.Contract(slot) is { } slotContract
+            if(state.Details.GetValueOrDefault(existing)?.NeedsSlotFactsOnRead == true
+                && expression is MemberAccessExpression slot && SlotReads.Contract(slot) is { } slotContract
                 && learningSlotFacts.Add(existing))
             {
                 try

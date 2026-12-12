@@ -9,13 +9,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A default of an abstract with a dependent slot, called or taken as a function on a value whose class implements
-/// the abstract at several closings and answers the member at none of them itself (abstract-type-unification
-/// Requirement 15.7). The default fills the member once per closing, and the value names no closing, so the call
-/// does not say which of them it takes. Through a closing of the abstract the value holds exactly one, and the
-/// call is that closing's. Rivals finds the same where another abstract the class reaches defaults a member of the
-/// same signature that the class does not answer either, and one of the two has a dependent slot (14.10): the two
-/// defaults are two answers, whichever route either abstract takes.
+/// A call or function reference can reach several answers of an abstract member with a dependent slot
+/// (abstract-type-unification Requirement 15.7). A concrete receiver can supply one member for all its
+/// closings. Through a closing of the declaring abstract the value holds that closing's answer, while
+/// an inheriting abstract can reach the declaration at several distinct closings. Rivals also checks
+/// defaults declared by different abstracts that the concrete receiver reaches (14.10).
 /// </summary>
 internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 {
@@ -42,8 +40,10 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
             if((Ambiguous(method, held) is { Count: > 1 } ambiguous ? ambiguous : Rivals(method, held)) is { Count: > 1 } closings)
             {
                 var definition = (AbstractType)(method.SourceDeclaration ?? method).DeclaringType!;
-                context.Report(
-                    ProgramModelDiagnostics.AbstractClosingAmbiguous, ((Expression)node).Node, [(Expression)node],
+                var expression = (Expression)node;
+                var refused = expression is InvocationExpression call ? call.Receiver : expression;
+                context.Refuse(
+                    refused, ProgramModelDiagnostics.AbstractClosingAmbiguous, [expression],
                     DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(new ConstructedType(definition, definition.TypeParametersList)),
                     new SequenceValue(SlotKind.Type, [.. closings.Select(closing => (SlotValue)DiagnosticSnapshot.Type(closing))], ItemPrefix: "'", ItemSuffix: "'"));
             }
@@ -54,8 +54,17 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
     {
         var member = method.SourceDeclaration ?? method;
 
-        if(member is not { Body: not null, DeclaringType: AbstractType definition } || !definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
-            || Concrete(held) is not { } concrete)
+        if(member.DeclaringType is not AbstractType definition || !Dependent(definition))
+        {
+            return [];
+        }
+
+        if(InheritedClosings(held, definition) is { Count: > 1 } inherited)
+        {
+            return inherited;
+        }
+
+        if(member.Body is null || Concrete(held) is not { } concrete)
         {
             return [];
         }
@@ -68,6 +77,27 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
             || ReferenceEquals(answer.SourceDeclaration ?? answer, member))
             ? closings
             : [];
+    }
+
+    private static IReadOnlyList<ConstructedType> InheritedClosings(IMistType? held, AbstractType definition)
+    {
+        var receiver = held is null ? null : SlotReads.Receiving(held);
+
+        if(receiver is TypeParameter parameter)
+        {
+            return parameter.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => InheritedClosings(constraint.ConstraintType, definition))
+                .FirstOrDefault(closings => closings.Count > 1) ?? [];
+        }
+
+        if(receiver is null || Definition(receiver) is not AbstractType derived || ReferenceEquals(derived, definition))
+        {
+            return [];
+        }
+
+        var closings = ConversionClassifier.ClosingsOf(receiver, definition)
+            .DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+        return closings.Count > 1 ? closings : [];
     }
 
     public static IReadOnlyList<IMistType> Rivals(Method method, IMistType? held)

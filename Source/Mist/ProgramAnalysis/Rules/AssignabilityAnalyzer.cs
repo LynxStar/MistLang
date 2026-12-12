@@ -49,6 +49,9 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(conversion.TargetType),
                         new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
                     break;
+
+                case InvocationExpression call when context.HasFailure(call.Receiver):
+                    continue;
             }
 
             foreach(var target in ValueTargets.Of(node, interner))

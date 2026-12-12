@@ -172,6 +172,46 @@ public sealed class AbstractClosingDecisionTests
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(sized, slots.Literal(1))));
     }
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("Range")]
+    [InlineData("unknown")]
+    public void AnInheritingAbstractNamesBothClosingsUsingTheHeldArguments(string argument)
+    {
+        var size = Default(sized);
+        var middle = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IMiddle<>", "Probe", new Scope(null), null, null), "M", slots.Int);
+        middle.BaseAbstractTypes.Add(slots.Closed(sized, middle.TypeParametersList[0]));
+        var derived = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IDerived<>", "Probe", new Scope(null), null, null), "D", slots.Int);
+        derived.BaseAbstractTypes.Add(slots.Closed(middle, derived.TypeParametersList[0]));
+        derived.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        var value = argument switch
+        {
+            "3" => (IMistType)slots.Literal(3),
+            "Range" => Between(3, 9, "Range"),
+            _ => UnknownType.Instance,
+        };
+
+        Assert.Equal([$"ISized<{argument}>", "ISized<1>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, value))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, slots.Literal(1))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(middle, value)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(Default(derived), slots.Closed(derived, value)));
+    }
+
+    [Fact]
+    public void AnOptionalOrConstraintKeepsTheInheritedAbstractsClosings()
+    {
+        var size = Default(sized);
+        var derived = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([slots.Closed(sized, slots.Literal(1)), slots.Closed(sized, slots.Literal(2))]);
+        var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        holding.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("UnrelatedBase")));
+        holding.ConstraintsList.Add(new TypeConstraint(derived));
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([derived, slots.Refinements.Built.Type("Void")]);
+
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, optional)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+    }
+
     [Fact]
     public void AnotherAbstractsDefaultOfTheSameSignatureRivalsADefaultUnlessNeitherHasADependentSlot()
     {

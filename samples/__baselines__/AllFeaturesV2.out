@@ -3047,7 +3047,11 @@ narrowed optional in async lift: 17, 13
 synchronous lambda beside await: 21, 19
 element capture before array length: slot length (2, 15, 15)
 hoisted unit call capture: slot touch use
-promoted conditional unit captures: slot async use | slot use
+promoted conditional unit captures: slot async use | use
+routed receiver across await: select earlier await (17, 17, 0)
+routed ref argument across await: select await (19, 19, 8)
+routed ref result: earlier carry (17, 20)
+target types in a routed call: carry (27)
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 generic static storage: 5, 6

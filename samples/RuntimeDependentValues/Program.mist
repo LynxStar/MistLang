@@ -300,6 +300,8 @@ public class Program
         ClosingOperations.OwnSlot();
         ClosingAsync.NarrowedOptional();
         ClosingEvaluation.Show();
+        ClosingRoutedCalls.Locations(15);
+        ClosingRoutedCalls.Result(15);
         ClosingOperations.DefaultsAndWitnesses(15);
         ClosingDefaults.InheritedDefaults();
         ClosingDefaults.StructDefaults(15);

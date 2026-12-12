@@ -1,0 +1,100 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+type RoutedIndex = int >= 0 and <= 1;
+
+public struct RoutedCell
+{
+    public int Value;
+
+    public int Write<N:ZeroOrPositiveInt>(int before, int[N] data)
+    {
+        Value = before + N;
+        return Value;
+    }
+}
+
+public class RoutedCallSource
+{
+    public string Trace = "";
+    public RoutedIndex Index = 0;
+    public int Value;
+
+    public RoutedIndex Select()
+    {
+        Trace = Trace + " select";
+        return Index;
+    }
+
+    public int Earlier()
+    {
+        Trace = Trace + " earlier";
+        return Index + 2;
+    }
+
+    public async int[] Later(int[] data)
+    {
+        await Task.Delay(1);
+        Trace = Trace + " await";
+        Index = 1;
+        return data;
+    }
+
+    public int[] Carry(int[] data)
+    {
+        Trace = Trace + " carry";
+        return data;
+    }
+
+    public ref int Refer<N:ZeroOrPositiveInt>(int before, int[N] data)
+    {
+        Value = before + N;
+        return ref Value;
+    }
+}
+
+public class ClosingRoutedCalls
+{
+    public static async void Locations(Range n)
+    {
+        var source = new RoutedCallSource();
+        var cells = new RoutedCell[2];
+        var data = new int[n];
+        int written = cells[source.Select()].Write(source.Earlier(), await source.Later(data));
+        Console.WriteLine($"routed receiver across await:{source.Trace} ({written}, {cells[0].Value}, {cells[1].Value})");
+
+        source.Index = 0;
+        source.Trace = "";
+        int[2] values = [4, 8];
+        int changed = Change(ref values[source.Select()], await source.Later(data));
+        Console.WriteLine($"routed ref argument across await:{source.Trace} ({changed}, {values[0]}, {values[1]})");
+    }
+
+    private static int Change<N:ZeroOrPositiveInt>(ref int target, int[N] data)
+    {
+        target += N;
+        return target;
+    }
+
+    public static void Result(Range n)
+    {
+        var source = new RoutedCallSource();
+        var data = new int[n];
+        ref int place = source.Refer(source.Earlier(), source.Carry(data));
+        var before = place;
+        place += 3;
+        Console.WriteLine($"routed ref result:{source.Trace} ({before}, {source.Value})");
+
+        source.Trace = "";
+        var contextual = Contextual(7, (2, void), () => 3, source.Carry(data));
+        Console.WriteLine($"target types in a routed call:{source.Trace} ({contextual})");
+    }
+
+    private static int Contextual<N:ZeroOrPositiveInt>(byte first, (int, string?) pair, func<int> read, int[N] data)
+    {
+        if (pair.Item2 is void) { return first + pair.Item1 + read() + N; }
+        return -1;
+    }
+}

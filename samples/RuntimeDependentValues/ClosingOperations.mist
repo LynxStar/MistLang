@@ -51,6 +51,32 @@ public class TypeWitness<T>
 {
     public bool Is(unknown value) { return value is T; }
     public static U Build<U>() where U : new() { return new U(); }
+
+    public class Node { }
+    public class Count { public static int Hits; }
+}
+
+public class NestedOwner<N:ZeroOrPositiveInt>
+{
+    public class Node
+    {
+        public static int Hits;
+        public int Read() { return N; }
+
+        public class Leaf
+        {
+            public int Read() { return N; }
+        }
+
+        public Leaf Grow() { return new Leaf(); }
+    }
+
+    public Node Make() { return new Node(); }
+}
+
+public class NestedWitness<T>
+{
+    public bool Is(unknown value) { return value is TypeWitness<T>.Node; }
 }
 
 public class PerClosing<T>
@@ -171,5 +197,31 @@ public class ClosingOperations
         PerClosing<Ring<15>>.Hits = 5;
         PerClosing<Ring<16>>.Hits = 6;
         Console.WriteLine($"generic static storage: {PerClosing<Ring<15>>.Hits}, {PerClosing<Ring<16>>.Hits}");
+    }
+
+    public static void NestedWitnesses(Range n)
+    {
+        NestedOwner<n>.Node carried = new();
+        NestedOwner<16>.Node other = new();
+        var outer = new TypeWitness<NestedOwner<15>.Node>();
+        Console.WriteLine($"nested closing witness: {outer.Is(carried)}, {outer.Is(other)}");
+        var fromOwner = new NestedOwner<n>().Make();
+        Console.WriteLine($"enclosing slot through nested instances: {fromOwner.Read()}, {other.Read()}, {fromOwner.Grow().Read()}");
+
+        TypeWitness<Ring<n>>.Node nested = new();
+        var same = new NestedWitness<Ring<15>>();
+        var different = new NestedWitness<Ring<16>>();
+        Console.WriteLine($"enclosing generic witness: {same.Is(nested)}, {different.Is(nested)}");
+
+        WriteNestedStatics<n>();
+        NestedOwner<16>.Node.Hits = 4;
+        TypeWitness<Ring<16>>.Count.Hits = 6;
+        Console.WriteLine($"nested static storage: {NestedOwner<15>.Node.Hits}, {NestedOwner<16>.Node.Hits}, {TypeWitness<Ring<15>>.Count.Hits}, {TypeWitness<Ring<16>>.Count.Hits}");
+    }
+
+    private static void WriteNestedStatics<N:ZeroOrPositiveInt>()
+    {
+        NestedOwner<N>.Node.Hits = 3;
+        TypeWitness<Ring<N>>.Count.Hits = 5;
     }
 }

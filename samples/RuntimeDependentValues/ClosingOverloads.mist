@@ -1,0 +1,153 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class ClosingChoice<N:ZeroOrPositiveInt>
+{
+    public string Take(Ring<N> value) { return $"ring {value.Size()}"; }
+    public string Take(Object value) { return "object"; }
+    public string Read(Ring<N> value) { return $"ring {value.Size()}"; }
+    public string Read(string value) { return $"text {value}"; }
+    public string Fit(int[N] values) { return $"length {values.Length}"; }
+    public string Fit(Object value) { return "object"; }
+
+    public string this[Ring<N> value] { get { return $"ring key {value.Size()}"; } }
+    public string this[string value] { get { return $"text key {value}"; } }
+}
+
+public class ChoiceHolder<N:ZeroOrPositiveInt>
+{
+    public ClosingChoice<N> Choice = new ClosingChoice<N>();
+    public Ring<N> Ring = new Ring<N>();
+
+    public string Read() { return Choice.Read(Ring); }
+}
+
+public class ChoiceBox<N:ZeroOrPositiveInt>
+{
+    public string Answer;
+    public ChoiceBox(Ring<N> value) { Answer = $"ring {value.Size()}"; }
+    public ChoiceBox(Object value) { Answer = "object"; }
+}
+
+<N:ZeroOrPositiveInt> extension(ClosingChoice<N> self)
+{
+    public string ReadExtension(Ring<N> value) { return $"ring {value.Size()}"; }
+    public string ReadExtension(string value) { return $"text {value}"; }
+}
+
+public class SizedChoice
+{
+    public string Answer;
+    public SizedChoice(Object value, int[3] array) { Answer = "object three"; }
+    public SizedChoice(string value, int[4] array) { Answer = "string four"; }
+
+    public SizedChoice(int[3] array) : this("chain", array) { }
+
+    public int Three = 3;
+    public int Other = 4;
+    public int this[int[3] array] { get { return Three; } set { Three = value; } }
+    public int this[Object key] { get { return Other; } set { Other = value; } }
+}
+
+public class GenericChoice<T>
+{
+    public string Put(T value, int[3] array) { return "T three"; }
+    public string Put(int value, int[4] array) { return "int four"; }
+}
+
+public class OperatorChoice
+{
+    public static int operator +(OperatorChoice left, Ring<3> right) { return 30 + right.Size(); }
+    public static int operator +(OperatorChoice left, Ring<4> right) { return 40 + right.Size(); }
+}
+
+public class SizedReceiver
+{
+    public string Pick(Object value, int[3] array) { return "object three"; }
+    public string Pick(string value, int[4] array) { return "string four"; }
+
+    public string ImplicitReceiver() { return Pick("text", new int[3]); }
+}
+
+public abstract ISizedOverloads
+{
+    string Pick(Object value, int[3] array);
+    string Pick(string value, int[4] array);
+}
+
+public class SizedOverloadAnswer : ISizedOverloads
+{
+    public string Pick(Object value, int[3] array) { return "interface object three"; }
+    public string Pick(string value, int[4] array) { return "interface string four"; }
+}
+
+extension(SizedReceiver self)
+{
+    public string Select(Object value, int[3] array) { return self.Pick(value, array); }
+    public string Select(string value, int[4] array) { return self.Pick(value, array); }
+}
+
+public class ClosingOverloads
+{
+    public static void ReceiverChoices(Range n)
+    {
+        var choice = new ClosingChoice<n>();
+        var ring = new Ring<n>();
+        var literal = new ClosingChoice<3>();
+        Console.WriteLine($"receiver overloads: {choice.Take(ring)}, {literal.Take(new Ring<4>())}, {literal.Take(new Ring<3>())}, {choice.Read(ring)}, {choice.Fit(new int[n])}");
+        var holder = new ChoiceHolder<n>();
+        Console.WriteLine($"dependent overload entry points: {holder.Read()}, {Pair(ring, new Ring<n>())}, {new ChoiceBox<n>(ring).Answer}, {choice[ring]}, {choice.ReadExtension(ring)}");
+        Console.WriteLine($"type and value arguments beside each other: {Argument<Ring<n>>(ring)}, {Argument<n>(3)}");
+    }
+
+    public static void SizedChoices(ZeroOrPositiveInt n)
+    {
+        int[3] three = [1, 2, 3];
+        int[4] four = [1, 2, 3, 4];
+        Console.WriteLine($"array overloads: {Put("text", three)}, {Put("text", four)}, {Only(three)}, {Only(four)}, {Unsized(three, "text")}");
+        var generic = new GenericChoice<int>();
+        Console.WriteLine($"generic and params overloads: {generic.Put(1, three)}, {generic.Put(1, four)}, {Extras(three)}, {Extras(four)}, {Many("text", four)}, {Many("text", three)}");
+        Console.WriteLine($"method slots and erased class overloads: {Make(5)}, {Make<n>()}, {Nominal("text", new Ring<3>())}, {Nominal("text", new Ring<4>())}, {SameName(new Ring<3>())}, {SameName(new Ring<4>())}");
+
+        var index = new SizedChoice(three);
+        var exact = index[three];
+        index[four] = 8;
+        index[four] += 2;
+        Console.WriteLine($"constructor and indexer overloads: {index.Answer}, {new SizedChoice("text", four).Answer}, {exact}, {index.Three}, {index.Other}");
+
+        var receiver = new SizedReceiver();
+        SizedReceiver? optional = receiver;
+        func<Object, int[3], string> selected = receiver.Pick;
+        var op = new OperatorChoice();
+        Console.WriteLine($"method group, extension and operator overloads: {selected("text", three)}, {receiver.Select("text", three)}, {optional?.Pick("text", three)}, {receiver.ImplicitReceiver()}, {op + new Ring<3>()}, {op + new Ring<4>()}");
+
+        var conformer = new SizedOverloadAnswer();
+        ISizedOverloads throughAbstract = conformer;
+        Console.WriteLine($"abstract and nested overloads: {throughAbstract.Pick("text", three)}, {conformer.Pick("text", four)}, {TupleChoice("text", (three, 7))}, {TupleChoice("text", (four, 7))}");
+    }
+
+    private static string Pair<N:ZeroOrPositiveInt>(Ring<N> first, Ring<N> second) { return $"pair {first.Size() + second.Size()}"; }
+    private static string Pair(Object first, Object second) { return "objects"; }
+    private static string Argument<T>(T value) { return "type argument"; }
+    private static string Argument<N:ZeroOrPositiveInt>(int value) { return $"value argument {N + value}"; }
+    private static string Put(Object value, int[3] array) { return "object three"; }
+    private static string Put(string value, int[4] array) { return "string four"; }
+    private static string Only(int[3] array) { return "three"; }
+    private static string Only(int[4] array) { return "four"; }
+    private static string Unsized(int[3] array, Object value) { return "three object"; }
+    private static string Unsized(int[] array, string value) { return "unsized string"; }
+    private static string Extras(int[3] array, params int[] extras) { return $"params three {extras.Length}"; }
+    private static string Extras(int[4] array) { return "four"; }
+    private static string Many(params Object[] values) { return $"objects {values.Length}"; }
+    private static string Many(string value, int[3] array) { return "string three"; }
+    private static string Make<N:ZeroOrPositiveInt>() { return $"make value {N}"; }
+    private static string Make(long value) { return $"make long {value}"; }
+    private static string Nominal(Object value, Ring<3> ring) { return "object three"; }
+    private static string Nominal(string value, Ring<4> ring) { return "string four"; }
+    private static string SameName(Ring<3> value) { return "ring three"; }
+    private static string SameName(Ring<4> value) { return "ring four"; }
+    private static string TupleChoice(Object value, (int[3], int) row) { return $"tuple three {row.Item2}"; }
+    private static string TupleChoice(string value, (int[4], int) row) { return $"tuple four {row.Item2}"; }
+}

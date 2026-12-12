@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Standard;
 
 namespace RuntimeDependentValues;
@@ -73,6 +74,22 @@ public class ClosingEntries
         BaseTag<unknown>? missing = void;
         var fallback = missing ?? derived;
         Console.WriteLine($"ancestor coalesce fallback: {fallback.Size()}, {fallback.Value}");
+    }
+
+    public static void StoredAncestors(ExtraTag<unknown, 3> derived)
+    {
+        var entries = new List<BaseTag<unknown>>();
+        entries.Add(derived);
+        BaseTag<unknown>[] array = [derived];
+        var indexed = new List<BaseTag<unknown>>();
+        indexed.Add(new BaseTag<1>());
+        indexed[0] = derived;
+        var lookup = new Dictionary<int, BaseTag<unknown>>();
+        lookup[1] = derived;
+        func<BaseTag<unknown>> make = () => derived;
+        (ExtraTag<unknown, 3>, int) pair = (derived, 7);
+        (BaseTag<unknown>, int) converted = pair;
+        Console.WriteLine($"stored ancestor values: {entries[0].Size()}, {array[0].Size()}, {indexed[0].Size()}, {lookup[1].Value}, {make().Size()}, {converted.Item1.Size()}, {converted.Item2}");
     }
 
     private static int ReadEntries(params BaseTag<unknown>[] entries)

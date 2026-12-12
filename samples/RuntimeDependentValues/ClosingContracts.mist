@@ -50,6 +50,12 @@ public class SlotDerived<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : SlotBase<N>
     public int Other() { return M; }
 }
 
+public class OwnerLimit<N:int> where N >= 0
+{
+    public int Use<M:int>(int[M] source) where M >= 0 and <= N { return N - source.Length; }
+    public static int Read<M:int>() where M >= 0 and <= N { return N - M; }
+}
+
 public abstract SlotReader<N:ZeroOrPositiveInt>
 {
     int[N] Items();
@@ -206,5 +212,49 @@ public class ClosingContracts
         {
             Console.WriteLine($"abstract closing through a union: {unique.Size()}");
         }
+    }
+
+    public static void LengthTests(Range n, ZeroOrPositiveInt length)
+    {
+        unknown array = new int[length];
+        var capture = array is int[n];
+        var refined = array switch { int[Range] found => found.Length, _ => -1 };
+        Span<int> span = stackalloc int[length];
+        var spanSize = span switch { Span<int, n> found => found.Length, _ => -1 };
+        Console.WriteLine($"runtime length tests: {capture}, {refined}, {spanSize}, {ExactLength<15>(array)}, {ExactLength<16>(array)}");
+    }
+
+    private static bool ExactLength<N:ZeroOrPositiveInt>(unknown array)
+    {
+        return array is int[N];
+    }
+
+    public static void OwnerContracts(Range limit, ZeroOrPositiveInt length)
+    {
+        var owner = new OwnerLimit<limit>();
+        if (length <= limit)
+        {
+            var source = new int[length];
+            Console.WriteLine($"method slots bounded by the owner: {owner.Use(source)}, {OwnerLimit<limit>.Read<length>()}, {new OwnerLimit<5>().Use<3>(new int[3])}");
+        }
+    }
+
+    public static void UnknownPatterns(unknown value)
+    {
+        var ring = value switch { Ring<unknown> item => item.Size(), _ => -1 };
+        var cell = value switch { Cell<unknown> item => item.Size(), _ => -1 };
+        var sized = value switch { GridSized<unknown> item => item.N, _ => -1 };
+        // Requirement 9.7: a boxed new ExtraTag<6, 3>() currently misses ExtraTag<unknown, 3>.
+        var derived = value switch { SlotDerived<unknown, 3> item => item.Other() + item.N, _ => -1 };
+        Console.WriteLine($"unknown slot patterns: {ring}, {cell}, {sized}, {derived}");
+    }
+
+    public static void WholeDomainInContainers(ZeroOrPositiveInt n)
+    {
+        int[ZeroOrPositiveInt] sized = new int[n];
+        var known = new List<int[ZeroOrPositiveInt]>();
+        known.Add(sized);
+        List<int[]> erased = known;
+        Console.WriteLine($"nested whole-domain length: {erased[0].Length}");
     }
 }

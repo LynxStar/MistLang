@@ -1,0 +1,57 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class CaptureSource
+{
+    public string Trace = "";
+
+    public ZeroOrPositiveInt Size
+    {
+        get { Trace = Trace + " slot"; return 15; }
+    }
+
+    public ZeroOrPositiveInt Length
+    {
+        get { Trace = Trace + " length"; return 2; }
+    }
+
+    public void Touch<T>() { Trace = Trace + " touch"; }
+
+    public void TouchAfterDelay<T>()
+    {
+        Task.Delay(1);
+        Trace = Trace + " async";
+    }
+
+    public string Finish(void result)
+    {
+        return Trace + " use";
+    }
+}
+
+public class ClosingEvaluation
+{
+    public static void Show()
+    {
+        var source = new CaptureSource();
+        var stamped = new GridCell<source.Size>[source.Length];
+        Console.WriteLine($"element capture before array length:{source.Trace} ({stamped.Length}, {stamped[0].Size()}, {stamped[1].Size()})");
+
+        source.Trace = "";
+        var ordered = source.Finish(source.Touch<Ring<source.Size>>());
+        Console.WriteLine($"hoisted unit call capture:{ordered}");
+
+        source.Trace = "";
+        var used = UseConditional(source, source);
+        source.Trace = "";
+        var skipped = UseConditional(source, void);
+        Console.WriteLine($"promoted conditional unit captures:{used} |{skipped}");
+    }
+
+    private static string UseConditional(CaptureSource source, CaptureSource? receiver)
+    {
+        return source.Finish(receiver?.TouchAfterDelay<Ring<source.Size>>());
+    }
+}

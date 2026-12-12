@@ -95,6 +95,12 @@ public class ShiftedDerived<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : ShiftedB
     public static int CountOther() { return M; }
 }
 
+public struct AnchoredTag<N:Range>
+{
+    public BaseTag<N> Field = new BaseTag<N>();
+    public BaseTag<N> Property { get; } = new BaseTag<N>();
+}
+
 public class ClosingComposition
 {
     public static void Shapes(Range n)
@@ -117,6 +123,9 @@ public class ClosingComposition
         Console.WriteLine($"inherited static storage: {ShiftedDerived<n, 5>.Count()}, {ShiftedBase<n>.Count()}, {ShiftedDerived<n, 5>.CountOther()}");
         var constructed = new TagDefault<n>(n);
         Console.WriteLine($"initialized refinement fields: {constructed.Tag.Size()}, {constructed.Property.Size()}, {TagDefault<n>.Stored.Size()}");
+
+        AnchoredTag<Range> stored = new AnchoredTag<16>();
+        Console.WriteLine($"widened struct field and auto-property: {stored.Field.Size()}, {stored.Property.Size()}");
     }
 
     public static void Ancestors(Range n)
@@ -144,11 +153,19 @@ public class ClosingComposition
         Console.WriteLine($"unknown generic field and inherited slots: {bundle.Item.Size()}, {broader.Size()}, {tag.Other}");
         var pattern = tag switch { BaseTag<unknown> matched => matched.Size() };
         Console.WriteLine($"ancestor switch: {pattern}, {tag is BaseTag<unknown>}");
+        Console.WriteLine($"ancestor switch without a binding: {AncestorLabel(widened)}, {AncestorLabel(new ExtraTag<16, 3>())}");
+        Console.WriteLine($"inferred ancestor slot: {ReadBase(widened)}, {ReadBase(new ExtraTag<16, 3>())}");
         var asAncestor = widened as BaseTag<unknown>;
         if (asAncestor is BaseTag<unknown> selected)
         {
             Console.WriteLine($"ancestor as: {selected.Size()}");
         }
+
+        BaseTag<unknown> | string castUnion = (BaseTag<unknown> | string)widened;
+        var asUnion = widened as (BaseTag<unknown> | string);
+        var castSize = castUnion switch { BaseTag<unknown> item => item.Size(), _ => -1 };
+        var asSize = asUnion switch { BaseTag<unknown> item => item.Size(), _ => -1 };
+        Console.WriteLine($"explicit ancestor union entries: {castSize}, {asSize}");
 
         BaseTag<unknown>? changed = void;
         changed ??= ancestor;
@@ -156,9 +173,18 @@ public class ClosingComposition
         Console.WriteLine($"write through narrowed optional: {changed.Value}, {ancestor.Value}");
 
         ClosingEntries.AncestorEntries(widened);
+        ClosingEntries.StoredAncestors(widened);
         DerivedClassTag<unknown> derivedClass = new DerivedClassTag<n>();
         ClosingEntries.ClassAncestorEntries(derivedClass);
     }
+
+    private static string AncestorLabel(ExtraTag<unknown, 3> input)
+    {
+        // A boxed derived struct currently misses the unrefined ancestor pattern under Requirement 9.2.
+        return input switch { BaseTag<15> => "fifteen", _ => "other" };
+    }
+
+    private static int ReadBase<N:ZeroOrPositiveInt>(BaseTag<N> input) { return input.Size(); }
 
     public static void ForeachCopies()
     {
@@ -191,6 +217,11 @@ public class ClosingComposition
         LoopTag<unknown> copy = optional;
         copy.SetValue(21);
         Console.WriteLine($"copy from narrowed optional: {copy.Value}, {optional.Value}");
+
+        var tuple = (optional, 4);
+        (LoopTag<unknown>, int) copied = tuple;
+        copied.Item1.SetValue(17);
+        Console.WriteLine($"copy from a tuple with a boxed closing: {copied.Item1.Value}, {tuple.Item1.Value}, {copied.Item2}");
     }
 
     public static void Tuples(Range n)

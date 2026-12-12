@@ -262,6 +262,19 @@ public class Program
         ClosingContracts.Members(15);
         ClosingContracts.Signatures(15, 20);
         ClosingContracts.Tests(15);
+        ClosingContracts.LengthTests(15, 16);
+        ClosingContracts.LengthTests(15, 5);
+        ClosingContracts.OwnerContracts(15, 6);
+        ClosingContracts.WholeDomainInContainers(6);
+        ClosingContracts.UnknownPatterns(new Ring<4>());
+        ClosingContracts.UnknownPatterns(new Cell<5>());
+        GridSized<2> sized = new GridFixed<2>();
+        ClosingContracts.UnknownPatterns(sized);
+        ClosingContracts.UnknownPatterns(new SlotDerived<6, 3>());
+        ClosingContracts.UnknownPatterns(new SlotDerived<6, 4>());
+        ClosingContracts.UnknownPatterns("text");
+        ClosingOverloads.ReceiverChoices(15);
+        ClosingOverloads.SizedChoices(6);
 
         Console.WriteLine("--- 15. Closings through inheritance, tuples and storage ---");
         ClosingComposition.Shapes(15);
@@ -283,14 +296,21 @@ public class Program
         ClosingOperations.Receivers(15, false);
         ClosingOperations.OwnSlot();
         ClosingAsync.NarrowedOptional();
+        ClosingEvaluation.Show();
         ClosingOperations.DefaultsAndWitnesses(15);
         ClosingDefaults.InheritedDefaults();
+        ClosingDefaults.StructDefaults(15);
+        ClosingOperations.NestedWitnesses(15);
+        ClosingConversions.ByValue(15);
+        ClosingConversions.RestatedDefaults(15);
 
         Console.WriteLine("--- 17. Closings in unions ---");
         ClosingUnions.Delegates();
         ClosingUnions.WidenedPurity();
         ClosingUnions.SharedEntries(15);
-        ClosingUnions.Specialization(15);
+        ClosingUnions.CoveredWidening(true);
+        ClosingUnions.CoveredWidening(false);
+        ClosingUnions.Specialization(16);
     }
 
     private static void GridValuesFromCapture(Range x)

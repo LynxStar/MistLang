@@ -9,8 +9,12 @@ type LargeFactory = func<Ring<LargeSlot>>;
 type PureSmallFactory = pure func<Ring<SmallSlot>>;
 type PureReading = pure func<int>;
 type Reading = func<int>;
-type LeftSized = ISized<1>;
-type RightSized = ISized<2>;
+type LeftSized = ISiblingSlot<1>;
+type RightSized = ISiblingSlot<2>;
+
+public abstract ISiblingSlot<N:int> { }
+public class BothSiblings : ISiblingSlot<1>, ISiblingSlot<2> { }
+public class LeftSibling : ISiblingSlot<1> { }
 
 public struct CopiedSlot<T, N:int> where N >= 0
 {
@@ -32,6 +36,12 @@ public struct CopiedSlot<T, N:int> where N >= 0
     public CopiedSlot<T, N> | string InUnion()
     {
         return this;
+    }
+
+    public static int StaticSize()
+    {
+        int Read() { return N; }
+        return Read();
     }
 }
 
@@ -94,6 +104,15 @@ public class ClosingUnions
         {
             Console.WriteLine($"specialized closing: {literal.Size()}, {literal.SlotSize}, {read.Size()}, {read.SlotSize}");
         }
+
+        CopiedSlot<int, 5> | CopiedSlot<int, 7> | string first = new CopiedSlot<int, 5>();
+        CopiedSlot<int, 5> | CopiedSlot<int, 7> | string second = new CopiedSlot<int, 7>();
+        if (first is CopiedSlot<int, 5> five && second is CopiedSlot<int, 7> seven)
+        {
+            Console.WriteLine($"specialized union closings: {five.Size()}, {seven.SlotSize}, {first is CopiedSlot<int, 7>}, {second is CopiedSlot<int, 5>}");
+        }
+
+        Console.WriteLine($"specialized static local function: {CopiedSlot<int, 5>.StaticSize()}, {CopiedSlot<int, n>.StaticSize()}");
     }
 
     public static void SharedEntries(Range n)
@@ -113,11 +132,40 @@ public class ClosingUnions
             Console.WriteLine($"shared union switch and as: {hit}, {exact.Size()}");
         }
 
-        LeftSized left = new Both();
+        LeftSized left = new BothSiblings();
         LeftSized | RightSized | string union = left;
         if (union is RightSized right && union is LeftSized original)
         {
             Console.WriteLine($"abstract union sibling: {right.N}, {original.N}");
         }
+
+        SiblingPatterns(union);
+        LeftSized leftOnly = new LeftSibling();
+        SiblingPatterns(leftOnly);
+        SiblingPatterns("text");
+    }
+
+    public static void CoveredWidening(bool first)
+    {
+        Ring<5> | Ring<7> | string source = "text";
+        if (first)
+        {
+            source = (Ring<5> | Ring<7> | string)new Ring<5>();
+        }
+        else
+        {
+            source = (Ring<5> | Ring<7> | string)new Ring<7>();
+        }
+
+        Ring<unknown> | string widened = source;
+        var size = widened switch { Ring<unknown> found => found.Size(), _ => -1 };
+        Console.WriteLine($"shared union entry widened to the entire domain: {size}, {widened is Ring<5>}, {widened is Ring<7>}");
+    }
+
+    private static void SiblingPatterns(LeftSized | RightSized | string union)
+    {
+        var cast = union as RightSized;
+        var size = union switch { RightSized right => right.N, _ => -1 };
+        Console.WriteLine($"abstract union sibling patterns: {union is not RightSized}, {cast is RightSized}, {size}");
     }
 }

@@ -2929,17 +2929,40 @@ later closing: 20
 cast and as: 15, True
 distinct abstract closings: 1, 2, True, True
 abstract closing through a union: 15
+runtime length tests: True, 16, 16, False, True
+runtime length tests: False, -1, -1, False, False
+method slots bounded by the owner: 9, 9, 2
+nested whole-domain length: 6
+unknown slot patterns: 4, -1, -1, -1
+unknown slot patterns: -1, 5, -1, -1
+unknown slot patterns: -1, -1, 2, -1
+unknown slot patterns: -1, -1, -1, 9
+unknown slot patterns: -1, -1, -1, -1
+unknown slot patterns: -1, -1, -1, -1
+receiver overloads: ring 15, object, ring 3, ring 15, length 15
+dependent overload entry points: ring 15, pair 30, ring 15, ring key 15, ring 15
+type and value arguments beside each other: type argument, value argument 18
+array overloads: object three, string four, three, four, three object
+generic and params overloads: T three, int four, params three 0, four, objects 2, string three
+method slots and erased class overloads: make long 5, make value 6, object three, string four, ring three, ring four
+constructor and indexer overloads: object three, string four, 3, 3, 10
+method group, extension and operator overloads: object three, object three, object three, object three, 33, 44
+abstract and nested overloads: interface object three, interface string four, tuple three 7, tuple four 7
 --- 15. Closings through inheritance, tuples and storage ---
 dependent extension properties: 15, 15
 literal inherited and cloned slots: 15, 15, 15
 later slot in a contract: 20
 inherited static storage: 16, 17, 5
 initialized refinement fields: 15, 15, 15
+widened struct field and auto-property: 16, 16
 ancestor conversions: 15, 15, 15, 15
 allocated derived value: 15
 unknown generic field and inherited slots: 15, 15, 3
 ancestor switch: 15, True
+ancestor switch without a binding: fifteen, other
+inferred ancestor slot: 15, 16
 ancestor as: 15
+explicit ancestor union entries: 15, 15
 write through narrowed optional: 8, 15
 ancestor cast and deconstruction: 15, 15, 3
 ancestor initializers and index key: 15, 15, 30
@@ -2947,6 +2970,7 @@ ancestor extension method and property: 30, 15
 ancestor params element: 30
 ancestor for initializer: 15, 15
 ancestor coalesce fallback: 15, 15
+stored ancestor values: 15, 15, 15, 15, 15, 15, 7
 class ancestor cast and deconstruction: 15, 15, 3
 class ancestor initializers and index key: 15, 15, 30
 class ancestor extension method and property: 30, 15
@@ -2957,6 +2981,7 @@ foreach boxed tuple copy: 9, 1
 foreach source value: 15
 foreach unfilled tuple slot: 0, 0
 copy from narrowed optional: 21, 15
+copy from a tuple with a boxed closing: 17, 15, 4
 tuple pattern: 15, 3
 nested tuple literal: 15, 4, 5
 active tuple alternative: 16
@@ -3005,12 +3030,26 @@ narrowed optional in async lambda: 11, 5
 narrowed optional in synchronous lambda: 13, 13
 narrowed optional in async lift: 17, 13
 synchronous lambda beside await: 21, 19
+element capture before array length: slot length (2, 15, 15)
+hoisted unit call capture: slot touch use
+promoted conditional unit captures: slot async use | slot use
 abstract defaults by closing: 15, 15, 20
 closing witness: True, False, 15
 generic static storage: 5, 6
 same default through diamond and constraint: 7, 8
 from-end index through one inherited closing: 3
 one inherited answer for two closings: 14
+distinct literal abstract defaults: 2, 3
+struct default on concrete storage: 2, 2
+struct default keeps receiver mutation: 10, 12, 12, 10
+struct abstract ToString: slot 15, slot 15, slot 15
+nested closing witness: True, False
+enclosing slot through nested instances: 15, 16, 15
+enclosing generic witness: True, False
+nested static storage: 3, 4, 5, 6
+dependent user conversion: 5, 9, 14, 15, 4, 119
+dependent conversion borrows its operand: 15, 17, 17
+restated defaults with closed method bounds: first, 5, second
 --- 17. Closings in unions ---
 delegate union keeps its result refinement: 5, 15, False, False
 union widens a pure delegate: False, 7
@@ -3018,5 +3057,12 @@ union widens a tuple with a pure delegate: False, 7, 3
 widened shared union member: 15, True
 shared union switch and as: 15, 15
 abstract union sibling: 2, 1
+abstract union sibling patterns: False, True, 2
+abstract union sibling patterns: True, False, -1
+abstract union sibling patterns: True, False, -1
+shared union entry widened to the entire domain: 5, True, False
+shared union entry widened to the entire domain: 7, False, True
 specialized method with a dependent parameter: 15
-specialized closing: 15, 15, 15, 15
+specialized closing: 15, 15, 16, 16
+specialized union closings: 5, 7, False, False
+specialized static local function: 5, 16

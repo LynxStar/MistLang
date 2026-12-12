@@ -147,6 +147,7 @@ internal sealed partial class CSharpEmitterV2
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var anchors = SlotAnchors.Enter([]);
+        using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
@@ -330,17 +331,13 @@ internal sealed partial class CSharpEmitterV2
     /// </summary>
     private void EmitUnionCarriers(string outputDir, List<string> emittedFiles)
     {
-        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
         var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
 
         // A union over a type parameter is never a runtime type: only its closed substitutions are,
         // and each of those is interned and carried on its own.
-        foreach(var union in interner.UnionTypes)
+        foreach(var union in ClosedUnions())
         {
-            if(!OptionalUnion.IsOptional(union) && !IsOpen(union))
-            {
-                carriers[UnionCarrierNames.CarrierName(union)] = union;
-            }
+            carriers[UnionCarrierNames.CarrierName(union)] = union;
         }
 
         if(carriers.Count == 0)
@@ -365,6 +362,12 @@ internal sealed partial class CSharpEmitterV2
         var path = Path.Combine(outputDir, "__Unions.g.cs");
         File.WriteAllText(path, writer.ToString());
         emittedFiles.Add(path);
+    }
+
+    private IEnumerable<UnionType> ClosedUnions()
+    {
+        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union));
     }
 
     /// <summary>

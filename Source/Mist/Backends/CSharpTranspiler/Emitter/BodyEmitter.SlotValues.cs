@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -63,23 +62,6 @@ internal static partial class BodyEmitter
             patternSubject = previous;
             matchedSubject = previousMatched;
         }
-    }
-
-    internal static bool Compared(IMistType tested)
-    {
-        return Compared(tested, patternSubject);
-    }
-
-    internal static bool Compared(IMistType tested, IMistType? subject)
-    {
-        return (RuntimeSlots(tested).Count > 0 || WitnessAsked(tested) || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
-                || AbstractClosingEmitter.Closing(tested) is not null)
-            && (!SlotSensitivity.AdmitsOnly(subject, tested) || CrossedBack(subject, tested));
-    }
-
-    private static bool CrossedBack(IMistType? subject, IMistType tested)
-    {
-        return subject is UnionType union && OptionalUnion.ContainsVoid(union) && RunTimeClosings.Qualifies(tested);
     }
 
     internal static IDisposable? Within(MemberType type)
@@ -187,49 +169,6 @@ internal static partial class BodyEmitter
         return SlotRoutes.ValueRouted(type) is [var routed, ..] ? routed : null;
     }
 
-    internal static List<(TypeParameter Slot, IMistType Argument)> RuntimeSlots(IMistType tested)
-    {
-        var slots = new List<(TypeParameter, IMistType)>();
-
-        if(SlotBases.Answered(tested) is { } based)
-        {
-            if(based.Definition is AbstractType)
-            {
-                return slots;
-            }
-
-            slots.AddRange(SlotBases.Getters((MemberType)based.Definition)
-                .Where(slot => TypeNameEmitter.Closed(based.TypeArguments[slot.Ordinal]) is TypeParameter)
-                .Select(slot => (slot, based.TypeArguments[slot.Ordinal])));
-            return slots;
-        }
-
-        if(Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType sized && LengthErasure.IsLengthIndexed(sized))
-        {
-            if(LengthErasure.RuntimeLength(sized) is { } length)
-            {
-                slots.Add(length);
-            }
-
-            return slots;
-        }
-
-        if(SlotRoutes.Closing(Unaliased(TypeNameEmitter.Closed(tested))) is not { } constructed || AbstractClosingEmitter.Closing(constructed) is not null)
-        {
-            return slots;
-        }
-
-        foreach(var slot in SlotRoutes.ValueRouted(constructed.Definition))
-        {
-            if(SlotRoutes.Argument(constructed, slot) is { } argument && (argument is CapturedValue or TypeParameter || SlotPredicates.Refines(slot, argument)))
-            {
-                slots.Add((slot, argument));
-            }
-        }
-
-        return slots;
-    }
-
     internal static IMistType Unaliased(IMistType type)
     {
         return type switch
@@ -238,41 +177,6 @@ internal static partial class BodyEmitter
             RefinedType refined => Unaliased(refined.BaseType),
             _ => type,
         };
-    }
-
-    private static List<string> RuntimeComparisons(IMistType tested, string bound, DiagnosticBag diagnostics)
-    {
-        var comparisons = new List<string>();
-        var based = SlotBases.Answered(tested);
-
-        foreach(var (slot, argument) in RuntimeSlots(tested))
-        {
-            var member = based is not null ? SlotBases.Getter(slot) : LengthErasure.IsLengthSlot(slot) ? "Length" : SlotRoutes.Hidden(slot);
-            var read = $"{bound}.{member}";
-
-            if(!SlotPredicates.Refines(slot, argument))
-            {
-                comparisons.Add($"{read} == {SlotValue(argument, diagnostics)}");
-            }
-            else if(SlotPredicates.Condition(read, slot, argument) is { } condition)
-            {
-                comparisons.Add(condition);
-            }
-        }
-
-        if(AbstractClosingEmitter.Closing(tested) is { } held)
-        {
-            comparisons.Add(AbstractClosingEmitter.Test(held, bound, diagnostics));
-        }
-
-        comparisons.AddRange(WitnessComparisons(tested, bound, diagnostics));
-
-        if(based is not null && SlotBases.Counts(based))
-        {
-            comparisons.Add(SlotBaseEmitter.Counted(based, bound, argument => SlotValue(argument, diagnostics)));
-        }
-
-        return comparisons;
     }
 
     private static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(

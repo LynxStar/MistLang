@@ -82,9 +82,11 @@ internal static partial class BodyEmitter
 
         // Each arm tests the active tuple in its erased representation before the result supplies one binding in the tested type.
         result.Append($"({carrier} switch {{ ");
-        foreach(var constituent in typeTest.TupleSlotConstituents)
+        var alternatives = typeTest.TupleSlotConstituents
+            .Select(constituent => (Constituent: constituent, Accessor: UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)))
+            .DistinctBy(alternative => alternative.Accessor, StringComparer.Ordinal);
+        foreach(var (constituent, accessor) in alternatives)
         {
-            var accessor = UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union);
             var held = TemporaryName();
             var tests = new List<HoistedTest>();
             var rebound = TestTupleElements(tuple, constituent, held, typeTest.Node, needsValue, tests, diagnostics);

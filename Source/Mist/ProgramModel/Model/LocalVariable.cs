@@ -26,6 +26,8 @@ internal sealed class LocalVariable(string name, IMistType type)
 
     public bool IsReceiver { get; init; }
 
+    public bool IsIterationVariable { get; init; }
+
     /// <summary>
     /// The tier the binding was declared at. Every tier erases at emission, but <c>owned</c> is read
     /// before that: it is what obliges an incoming value to be independent, and so decides whether a

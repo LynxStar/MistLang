@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -125,6 +126,97 @@ public sealed class ReadonlyParameterReceiverTests
         var finding = Assert.Single(Analyze("c.Inner.Bump()", ParameterKind.Readonly, readonlyMember: true));
 
         Assert.Equal("MIST0257", finding.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("element", false, "field", FieldAssigned)]
+    [InlineData("element", false, "replace", FieldAssigned)]
+    [InlineData("element", false, "call", CallsMutable)]
+    [InlineData("slice", false, "setter", FieldAssigned)]
+    [InlineData("slice", false, "call", CallsMutable)]
+    [InlineData("slice", true, "call", CallsMutable)]
+    [InlineData("slice method", false, "field", FieldAssigned)]
+    [InlineData("ref return", false, "field", FieldAssigned)]
+    [InlineData("ref return", false, "replace", FieldAssigned)]
+    [InlineData("ref return", false, "call", CallsMutable)]
+    [InlineData("slice", false, "readonly call", null)]
+    [InlineData("ref return", false, "read", null)]
+    public void WritesAndMutableCallsThroughViewsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
+    {
+        var view = View(shape, isReadonly: true, isRef);
+        var expression = operation switch
+        {
+            "field" => Write(FieldOf(view, count)),
+            "replace" => new AssignmentExpression(view.Node, view, new DefaultExpression(view.Node, view.Type), view.Type),
+            "setter" => Write(PropertyOf(view, level)),
+            "call" => Call(view, bump),
+            "readonly call" => Call(view, peek),
+            "read" => (Expression)FieldOf(view, count),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+        var body = HandBuiltModel.Block(new ExpressionStatement(expression));
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body);
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(diagnostic, finding.Number.Value);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", true)]
+    [InlineData("slice", true)]
+    [InlineData("ref return", true)]
+    [InlineData("element", false)]
+    [InlineData("ref return", false)]
+    public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly)
+    {
+        var view = View(shape, isReadonly);
+        var alias = new LocalVariable("alias", view.Type) { IsRef = true, Referent = view };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, view));
+        var findings = model.Analyze(new PositionAnalyzer(), body);
+
+        if(isReadonly)
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(FieldAssigned, finding.Number.Value);
+            Assert.Contains("readonly parameter 'p'", finding.Message);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    private Expression View(string shape, bool isReadonly, bool isRef = false)
+    {
+        var node = HandBuiltModel.Node();
+        var span = new ConstructedType(
+            new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null), [counter, UnknownType.Instance]);
+        var type = shape == "ref return" ? (IMistType)counter : span;
+        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
+        var root = new LocalReferenceExpression(node, new LocalVariable("p", type)
+        {
+            IsRef = isRef,
+            Parameter = new Parameter("p", type, modifier),
+        });
+        if(shape == "ref return")
+        {
+            return Call(root, new Method("At", counter, [], new MemberModifiers { IsRef = true, IsReadonly = true }));
+        }
+
+        Expression receiver = shape switch
+        {
+            "slice" => new IndexExpression(node, root, HandBuiltModel.Literal(model.Type("Range")), span),
+            "slice method" => Call(root, new Method("Slice", span, [], new MemberModifiers { IsReadonly = true })),
+            _ => root,
+        };
+        return new IndexExpression(node, receiver, HandBuiltModel.Literal(integer, 0L), counter);
     }
 
     private enum ParameterKind

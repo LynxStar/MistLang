@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -25,15 +26,15 @@ internal static partial class ReadonlyLocalReceivers
 
     public static ReadonlyCall? MutableImplicitCall(
         object site, Expression? scrutinee, Func<Method, bool> methodIsReadonly,
-        Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+        Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly, bool includeParameterViews = false)
     {
         ReadonlyCall? check(Expression? receiver, object? member)
         {
             return member switch
             {
-                Method { Modifiers.IsStatic: false } method => MutableMember(receiver, method, methodIsReadonly, method.Name),
-                Property { Getter: not null } property => MutableMember(receiver, property, propertyIsReadonly, property.Name),
-                Indexer { Getter: not null } indexer => MutableMember(receiver, indexer, indexerIsReadonly, "this[]"),
+                Method { Modifiers.IsStatic: false } method => MutableMember(receiver, method, methodIsReadonly, method.Name, includeParameterViews),
+                Property { Getter: not null } property => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeParameterViews),
+                Indexer { Getter: not null } indexer => MutableMember(receiver, indexer, indexerIsReadonly, "this[]", includeParameterViews),
                 _ => null,
             };
         }
@@ -52,12 +53,11 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     public static ReadonlyCall? MutableFormatter(
-        Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
+        Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly, bool includeParameterViews = false)
     {
-        return IsReadonlyPath(receiver)
-            ? callbacks.DirectFormatters(receiver.Type)
-                .Select(formatter => MutableMember(receiver, formatter, isReadonly, formatter.Name))
-                .FirstOrDefault(call => call.HasValue)
+        return DescribeReceiver(receiver, includeParameterViews) is { } description
+            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !isReadonly(formatter)) is { } mutable
+            ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, description)
             : null;
     }
 }

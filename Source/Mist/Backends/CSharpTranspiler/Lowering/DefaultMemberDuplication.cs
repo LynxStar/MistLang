@@ -37,6 +37,7 @@ internal static class DefaultMemberDuplication
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
     {
         var restated = new List<RestatedDefault>();
+        var splitDefaultIndex = 0;
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var inheritedMethods = type is ClassType
@@ -62,6 +63,7 @@ internal static class DefaultMemberDuplication
             }
 
             seen.Add(closing);
+            var split = QualifiedAnswers.Splits(type, abstractType);
 
             foreach(var method in abstractType.MethodsList)
             {
@@ -74,9 +76,16 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
+                // The generated name preserves each interface's own dispatch and keeps direct struct calls unboxed.
+                if(type is StructType && split)
+                {
+                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: $"__mistDefault{splitDefaultIndex++}"));
+                    continue;
+                }
+
                 // A cast to the closing would box a struct and lose mutations of its receiver.
                 var selectedClosing = type is StructType ? closing : null;
-                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
+                if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
                     if(includeExplicit)
                     {
@@ -108,7 +117,7 @@ internal static class DefaultMemberDuplication
     private static bool ClaimsRestatement(
         ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared, List<RestatedDefault> restated)
     {
-        var publicDefaults = restated.Where(entry => !entry.Explicit);
+        var publicDefaults = restated.Where(entry => !entry.Explicit && entry.GeneratedName is null);
         if(type is StructType)
         {
             return declared.Any(candidate => candidate.ImplementedClosing is null
@@ -148,4 +157,5 @@ internal static class DefaultMemberDuplication
 /// the substitution its signature and body are spelled under, since the abstract's own parameters
 /// are not in scope in the conformer and its arguments are.
 /// </summary>
-internal sealed record RestatedDefault(Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing, bool Explicit = false);
+internal sealed record RestatedDefault(
+    Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing, bool Explicit = false, string? GeneratedName = null);

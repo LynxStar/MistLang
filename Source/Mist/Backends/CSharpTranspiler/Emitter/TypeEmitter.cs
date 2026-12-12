@@ -367,7 +367,8 @@ internal static class TypeEmitter
                 using var through = Substituting(inherited.Path);
                 using var closing = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 SeparateMember(writer, ref anyEmitted);
-                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type, explicitClosing: inherited.Explicit ? inherited.Closing : null);
+                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                    explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
             }
 
             if(concrete is not null)
@@ -384,7 +385,8 @@ internal static class TypeEmitter
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit).Select(entry => entry.Method)], writer, ref anyEmitted);
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && entry.GeneratedName is null).Select(entry => entry.Method)],
+                    writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
@@ -476,7 +478,8 @@ internal static class TypeEmitter
     }
 
     internal static void EmitRestatedDefault(
-        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, IMistType? explicitClosing = null)
+        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
+        IMistType? explicitClosing = null, string? generatedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
@@ -488,8 +491,19 @@ internal static class TypeEmitter
         var accessibility = explicitClosing is null ? "public " : "";
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
             (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
-        var name = interfaceName is null ? null : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
+        var name = interfaceName is null ? generatedName : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
         writer.WriteLine($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
+        if(generatedName is not null)
+        {
+            writer.Indent();
+            foreach(var constraint in MethodEmitter.ConstraintLines(method))
+            {
+                writer.WriteLine(constraint);
+            }
+
+            writer.Dedent();
+        }
+
         using(writer.Block())
         {
             using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);

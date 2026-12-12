@@ -57,6 +57,25 @@ public sealed class InheritedSlotLookupTests
         Assert.Equal([signed, unsigned], DefaultOverloads.TiedClosings(choice.Ambiguous));
     }
 
+    [Fact]
+    public void OverloadResolutionRetainsEveryClosingThatSharesATiedSignature()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new("value", shape.Fragment.Built.Type("Int16")));
+        var other = shape.Fragment.Abstract("IH");
+        var unsigned = QualifiedFixture.Default(other, "Pick", shape.Integer);
+        unsigned.ParametersList.Add(new("value", shape.Fragment.Built.Type("UInt16")));
+        shape.Concrete.BaseAbstractTypes.Add(other);
+        var group = Assert.IsType<MethodGroupResult>(
+            TypeMemberLookup.Find(shape.Concrete, LookupRequest.Member("Pick", MemberVisibility.InstanceOnly, null)));
+        var value = HandBuiltModel.Literal(shape.Fragment.Built.Type("Byte"));
+
+        var choice = OverloadResolution.Select(group.Methods, [value], null, null, shape.Interner, paths: group.Paths);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal([shape.OfInt, shape.OfText, other], DefaultOverloads.TiedClosings(choice.Ambiguous));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

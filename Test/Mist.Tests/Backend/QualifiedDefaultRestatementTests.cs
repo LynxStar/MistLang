@@ -72,7 +72,7 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Fact]
-    public void TheSelectedQualifiedOverloadUsesItsStructMemberWithoutBoxing()
+    public void SplitStructOverloadsUseTheirSelectedBodiesWithoutBoxing()
     {
         var shape = new QualifiedFixture(withDefault: true);
         shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
@@ -81,10 +81,18 @@ public sealed class QualifiedDefaultRestatementTests
         var qualified = QualifiedFixture.Qualified(structure, shape.OfInt, "Pick", shape.Integer);
         qualified.ParametersList.Add(new Parameter("value", shape.Integer));
 
+        var restated = Assert.Single(DefaultMemberDuplication.For(structure, structure.MethodsList));
+        Assert.Same(shape.OfText, restated.Closing);
+        Assert.NotNull(restated.GeneratedName);
+        Assert.False(restated.Explicit);
         Assert.Equal(QualifiedCall.HiddenName(qualified), QualifiedCall.Name(structure, shape.Slot, shape.OfInt));
         Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfInt));
-        Assert.Null(QualifiedCall.Name(structure, shape.Slot, shape.OfText));
-        Assert.Same(shape.OfText, QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfText));
+        Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot, shape.OfText));
+        Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfText));
+
+        using var closing = QualifiedCall.Restating(structure, restated.Method, restated.Path);
+        Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot));
+        Assert.Null(QualifiedCall.Through(structure, shape.Slot));
     }
 
     [Fact]

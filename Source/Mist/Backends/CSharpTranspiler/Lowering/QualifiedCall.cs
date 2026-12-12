@@ -41,7 +41,8 @@ internal static class QualifiedCall
     {
         if(selectedClosing is not null)
         {
-            return SelectedQualified(receiver, selected, selectedClosing);
+            return SelectedQualified(receiver, selected, selectedClosing)
+                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName;
         }
 
         if(Within(receiver, selected) is { } within)
@@ -51,7 +52,7 @@ internal static class QualifiedCall
                 { Qualified: true } => HiddenName(within.Member),
                 { Member: Method { DeclaringType: not AbstractType } mapped } => mapped.Name,
                 { Member: Property { DeclaringType: not AbstractType } mapped } => mapped.Name,
-                _ => null,
+                _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
             };
         }
 
@@ -61,7 +62,8 @@ internal static class QualifiedCall
     public static IMistType? Through(IMistType? receiver, Method? selected)
     {
         return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within
-            && restating is { } scope ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
+            && restating is { } scope && StructRestatement(receiver, within.Member, within.Closing) is null
+            ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
     }
 
     public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing)
@@ -71,24 +73,27 @@ internal static class QualifiedCall
             return closing;
         }
 
-        if(SelectedQualified(receiver, method, closing) is not null)
+        return SelectedQualified(receiver, method, closing) is not null || StructRestatement(receiver, method, closing) is not null
+            ? null : closing;
+    }
+
+    private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)
+    {
+        if(receiver is null || selected is not Method method)
         {
             return null;
         }
 
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
         var construction = concrete as ConstructedType;
-        if((construction?.Definition ?? concrete) is StructType structure)
+        if((construction?.Definition ?? concrete) is not StructType structure)
         {
-            var substitution = TypeSubstitution.ForReceiver(construction);
-            if(DefaultMemberDuplication.For(structure, structure.MethodsList).Exists(entry =>
-                ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing)))
-            {
-                return null;
-            }
+            return null;
         }
 
-        return closing;
+        var substitution = TypeSubstitution.ForReceiver(construction);
+        return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
+            ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing)

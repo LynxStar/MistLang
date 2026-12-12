@@ -143,8 +143,8 @@ internal sealed class CandidateSet
     /// </summary>
     private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods(IMistType? receiver)
     {
-        var standing = new Dictionary<string, (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var standing = new Dictionary<(string Signature, int? Closing), (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>();
+        var order = new List<(string Signature, int? Closing)>();
         var unresolved = 0;
 
         var methods = Ordered(CandidateKind.Method).SelectMany(candidate =>
@@ -164,11 +164,12 @@ internal sealed class CandidateSet
                 continue;
             }
 
-            var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
-            if(defaults is not null && defaults.TryGetValue(candidate, out var closing))
+            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+            (string Signature, int? Closing) key = (signature, null);
+            if(defaults is not null && defaults.TryGetValue(candidate, out var origin))
             {
-                key += $"@{ClosedSignature(candidate, receiver)}";
-                method = method.AtDefaultClosing(closing);
+                key.Closing = origin.Index;
+                method = method.AtDefaultClosing(origin.Closing);
             }
 
             if(!standing.TryGetValue(key, out var kept))
@@ -202,7 +203,7 @@ internal sealed class CandidateSet
         return (merged, paths.Count == 0 ? null : paths);
     }
 
-    private static Dictionary<MethodCandidate, IMistType>? DefaultOverloadClosings(
+    private static Dictionary<MethodCandidate, (IMistType Closing, int Index)>? DefaultOverloadClosings(
         IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
     {
         if(methods.Count < 2 || receiver is null
@@ -211,7 +212,7 @@ internal sealed class CandidateSet
             return null;
         }
 
-        var result = new Dictionary<MethodCandidate, IMistType>();
+        var result = new Dictionary<MethodCandidate, (IMistType Closing, int Index)>();
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         var closings = new List<IMistType>();
         foreach(var candidate in methods)
@@ -226,12 +227,15 @@ internal sealed class CandidateSet
             var closing = candidate.Path is { Count: > 0 } path && ReferenceEquals(path[^1].Definition, method.DeclaringType)
                 ? TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null).Apply(path[^1], interner: null)
                 : method.DeclaringType!;
-            result[candidate] = closing;
             _ = signatures.Add(signature);
-            if(!closings.Exists(other => ContextKeys.Same(other, closing)))
+            var index = closings.FindIndex(other => ContextKeys.Same(other, closing));
+            if(index < 0)
             {
+                index = closings.Count;
                 closings.Add(closing);
             }
+
+            result[candidate] = (closing, index);
         }
 
         return closings.Count > 1 && signatures.Count > 1 ? result : null;

@@ -13,7 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// the members <see cref="AbstractClosingEmitter"/> declares and answers, while a witness it carries is a getter
 /// an implementing type answers for each abstract it names explicitly, so a type implementing two abstracts whose slots
 /// share a name answers each on its own. A struct answers each absorbed ancestor's slot as a property
-/// over its own, since flattening leaves it no base to inherit the field from. The field is public
+/// over its own, since flattening leaves it no base to inherit the field from; <see cref="InheritedSlots"/> names
+/// them. The field is public
 /// because a test or a read reaches it through any receiver, and readonly because an object's type is
 /// fixed when it is created. Two overloads coincide when the parameter lists C# sees are the same, spelled
 /// here in the order <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them: the
@@ -22,7 +23,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ValueRouteEmitter
 {
-    public static bool EmitMembers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static bool EmitMembers(MemberType type, IReadOnlyList<InheritedSlot> inherited, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var written = false;
 
@@ -44,19 +45,10 @@ internal static class ValueRouteEmitter
             written = true;
         }
 
-        foreach(var (ancestor, _) in type is StructType flattened ? DefaultSynthesis.FlattenedAncestors(flattened) : [])
+        foreach(var slot in inherited.Where(slot => slot.Written))
         {
-            var closing = SlotRoutes.ClosingFrom(type, ancestor);
-
-            foreach(var slot in SlotRoutes.ValueRouted(ancestor))
-            {
-                var argument = closing is not null && slot.Ordinal < closing.TypeArguments.Count ? closing.TypeArguments[slot.Ordinal] : null;
-                var value = argument is null ? null : BodyEmitter.SlotValue(argument, diagnostics);
-
-                writer.WriteLine($"public {SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} => "
-                    + $"{value ?? EmissionDiagnostics.Fallback("slot value", $"{TypeEmitter.DeclaredName(type)}.{slot.Name}", "default")};");
-                written = true;
-            }
+            writer.WriteLine($"public {SlotRoutes.Keyword(slot.Slot)} {slot.Name} => {slot.Value};");
+            written = true;
         }
 
         written |= EmitReencoding(type, writer, diagnostics);

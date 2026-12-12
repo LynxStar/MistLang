@@ -19,6 +19,8 @@ internal sealed partial class ScopeResolver
 
     internal Action<TypeAlias>? AliasCompleter { get; set; }
 
+    internal Action<TypeParameter>? DomainCompleter { get; set; }
+
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
     /// <summary>

@@ -1,0 +1,147 @@
+using Mist.Generated;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+/// <summary>
+/// The fourth kind of domain, a readonly stampable type whose value is its identity (runtime-dependent-values
+/// Requirement 6), decided by <see cref="DependentDomains"/> over hand-built types.
+/// </summary>
+[Trait("Tier", "1")]
+public sealed class ReadonlyStampableDomainDecisionTests
+{
+    private readonly StructType int32 = Primitive("Int32");
+    private readonly StructType point;
+
+    public ReadonlyStampableDomainDecisionTests()
+    {
+        point = Struct("Point", isReadonly: true, ("X", int32), ("Y", int32));
+    }
+
+    [Fact]
+    public void AReadonlyStructOfIntegralFieldsIsTheFourthKind()
+    {
+        Assert.Equal(DependentKind.ReadonlyStampable, DependentDomains.KindOf(point));
+        Assert.Same(point, DependentDomains.Primitive(point));
+    }
+
+    [Fact]
+    public void AReadonlyStructNestingAnotherOfIntegralFieldsIsAdmitted()
+    {
+        var segment = Struct("Segment", isReadonly: true, ("From", point), ("To", point), ("Closed", Primitive("Boolean")), ("Tag", Primitive("Char")));
+
+        Assert.Equal(DependentKind.ReadonlyStampable, DependentDomains.KindOf(segment));
+    }
+
+    [Fact]
+    public void ARefinementOrAnAliasOfOneIsAdmittedThroughTheTypeItNames()
+    {
+        var right = HandBuiltModel.Refined(point, "Right");
+        var spot = Alias("Spot", point);
+        var rightSpot = Alias("RightSpot", right);
+
+        Assert.Same(point, DependentDomains.Primitive(right));
+        Assert.Same(point, DependentDomains.Primitive(spot));
+        Assert.Same(point, DependentDomains.Primitive(rightSpot));
+    }
+
+    [Theory]
+    [InlineData("a class")]
+    [InlineData("a mutable stampable struct")]
+    [InlineData("a readonly struct holding a reference")]
+    [InlineData("Single")]
+    [InlineData("Double")]
+    [InlineData("Decimal")]
+    [InlineData("an enum")]
+    [InlineData("a newtype")]
+    [InlineData("a newtype's clone of a readonly stampable struct")]
+    [InlineData("a readonly struct holding a double")]
+    [InlineData("a readonly struct nesting a float")]
+    [InlineData("a readonly struct nesting a decimal through a mutable struct")]
+    [InlineData("an alias of a readonly struct holding a double")]
+    [InlineData("a refinement of a readonly struct holding a double")]
+    public void ATypeWhoseValueIsNotItsIdentityIsNoDomain(string shape)
+    {
+        Assert.Null(DependentDomains.Primitive(Refused(shape)));
+    }
+
+    [Fact]
+    public void AParameterForwardsOnlyIntoTheSameReadonlyStampableType()
+    {
+        var twin = Struct("Twin", isReadonly: true, ("X", int32), ("Y", int32));
+
+        Assert.True(DependentDomains.Forwards(point, point));
+        Assert.True(DependentDomains.Forwards(HandBuiltModel.Refined(point, "Right"), point));
+        Assert.True(DependentDomains.Forwards(Alias("Spot", point), point));
+        Assert.False(DependentDomains.Forwards(twin, point));
+        Assert.False(DependentDomains.Forwards(int32, point));
+        Assert.False(DependentDomains.Forwards(point, int32));
+    }
+
+    [Fact]
+    public void NoLiteralFillsASlotOfTheFourthKind()
+    {
+        var slot = new TypeParameter("P", 0, new Scope(null), null) { IsDependent = true, Domain = point };
+
+        Assert.False(DependentDomains.Holds(point, 5L));
+        Assert.Equal("MIST0280", RefinementAnalyzer.DomainFinding(slot, new LiftedType(int32, 5L))?.Number.Value);
+    }
+
+    private IMistType Refused(string shape)
+    {
+        var doubled = Struct("Real", isReadonly: true, ("V", Primitive("Double")));
+
+        return shape switch
+        {
+            "a class" => HandBuiltModel.Class("Box"),
+            "a mutable stampable struct" => Struct("Mut", isReadonly: false, ("X", int32)),
+            "a readonly struct holding a reference" => Struct("Wrap", isReadonly: true, ("B", HandBuiltModel.Class("Box"))),
+            "Single" or "Double" or "Decimal" => Primitive(shape),
+            "an enum" => HandBuiltModel.Enum("Color", int32),
+            "a newtype" => HandBuiltModel.Newtype("Meters", int32),
+            "a newtype's clone of a readonly stampable struct" => Clone("Place", point),
+            "a readonly struct holding a double" => doubled,
+            "a readonly struct nesting a float" => Struct("Outer", isReadonly: true, ("A", int32), ("I", Struct("Inner", isReadonly: true, ("F", Primitive("Single"))))),
+            "a readonly struct nesting a decimal through a mutable struct" => Struct("Purse", isReadonly: true, ("M", Struct("Coins", isReadonly: false, ("D", Primitive("Decimal"))))),
+            "an alias of a readonly struct holding a double" => Alias("Measure", doubled),
+            "a refinement of a readonly struct holding a double" => HandBuiltModel.Refined(doubled, "Positive"),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+    }
+
+    private static StructType Primitive(string name)
+    {
+        return new StructType(name, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true } };
+    }
+
+    private static StructType Struct(string name, bool isReadonly, params (string Name, IMistType Type)[] fields)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = isReadonly } };
+
+        foreach(var (fieldName, fieldType) in fields)
+        {
+            type.FieldsList.Add(new Field(fieldName, fieldType, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = isReadonly }) { DeclaringType = type });
+        }
+
+        return type;
+    }
+
+    private StructType Clone(string name, StructType source)
+    {
+        var clone = Struct(name, isReadonly: true, ("X", int32), ("Y", int32));
+        clone.CloneSource = source;
+        return clone;
+    }
+
+    private static TypeAlias Alias(string name, IMistType target)
+    {
+        return new TypeAlias(name, "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = target };
+    }
+}

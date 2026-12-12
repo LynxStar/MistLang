@@ -412,7 +412,7 @@ internal static partial class BodyEmitter
 
         var closing = receiver switch
         {
-            TypeReferenceExpression reference => Unaliased(reference.ReferencedType) as ConstructedType,
+            TypeReferenceExpression reference => WrittenClosing(owner, reference) as ConstructedType,
             null => SlotRoutes.ClosingFrom(EnclosingType, owner),
             _ => null,
         };

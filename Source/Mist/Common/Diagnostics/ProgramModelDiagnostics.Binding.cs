@@ -366,8 +366,8 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic DisallowedDependentDomain = new(
         DiagnosticNumber.Mint("MIST0407"),
         Title: "Disallowed dependent domain",
-        Template: "Type '{type}' cannot be used as a dependent type parameter. Only primitive integral types, bool, and char are allowed.",
-        Description: "A dependent type parameter is declared over a type whose values cannot carry type identity. A construction is identified by its argument, so the domain's equality must be total and exact, which excludes the floating-point types however convenient they look; use a primitive integral type, bool or char.",
+        Template: "Type '{type}' cannot be the domain of a dependent type parameter. A domain must be readonly and stampable, so that its value is its identity: an integral type, bool, char or a readonly stampable struct, or a refinement or alias of one.",
+        Description: "A dependent type parameter is declared over a type whose value is not its identity. An object's type never changes, so a type is closed only with an immutable value: the domain must be readonly and stampable. The integral types, bool, char and a readonly stampable struct qualify, and so does a refinement or alias of one. A class, a mutable struct, a struct that is not stampable, an enum and a newtype do not, and neither do float, double and decimal, whose equality is not identity.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

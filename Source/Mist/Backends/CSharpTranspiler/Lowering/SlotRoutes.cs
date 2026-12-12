@@ -1,12 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -15,7 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which dependent parameters leave the C# type parameter list and carry their value in the instance or
 /// the call, decided once over the whole program (runtime-dependent-values design, <em>Two routes</em>). A
-/// parameter is value-routed when, to a fixed point, some closing fills it with a capture, a value-routed
+/// parameter is value-routed when its domain is a readonly stampable type, which no literal names and no
+/// C# type argument carries, or when, to a fixed point, some closing fills it with a capture, a value-routed
 /// parameter is forwarded into it, its slot is read through <c>unknown</c> where <see cref="SlotBases"/>
 /// cannot answer the read, or another dependent
 /// parameter of its declaration is value-routed. Whole-program rather than per declaration because a
@@ -29,7 +30,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// is read back or the inference refused. Array and the spans are left
 /// out: <see cref="LengthErasure"/> drops their slot and the CLR object holds the value already.
 /// </summary>
-internal sealed class SlotRoutes : IDisposable
+internal sealed partial class SlotRoutes : IDisposable
 {
     [ThreadStatic]
     private static SlotRoutes? current;
@@ -429,6 +430,7 @@ internal sealed class SlotRoutes : IDisposable
         {
             InvocationExpression invocation => invocation.Method,
             FunctionReferenceExpression reference => reference.Method,
+            ExtensionPropertyAccessExpression access => ExtensionPropertyCalls.Getter(access)?.Method,
             _ => null,
         });
     }
@@ -489,100 +491,6 @@ internal sealed class SlotRoutes : IDisposable
         return null;
     }
 
-    public static TypeParameter? ReadThroughUnknown(MemberAccessExpression access)
-    {
-        return InstanceSlotReads.Through(access) is var (closing, slot)
-            && slot.Ordinal < closing.TypeArguments.Count
-            && closing.TypeArguments.Any(HoldsUnknown)
-            && SlotBases.Asked(closing) is null
-                ? slot
-                : null;
-    }
-
-    // A closing that holds `unknown` is `dynamic` on the carrier route, which a creation and a type value cannot spell, nor a test SlotBases cannot answer.
-    public static IEnumerable<TypeParameter> Unspelled(object node)
-    {
-        var named = node switch
-        {
-            TypeTestPattern test when SlotBases.Asked(test.NarrowedType) is null => test.NarrowedType,
-            AsExpression cast when SlotBases.Asked(cast.TargetType) is null => cast.TargetType,
-            NewExpression creation => creation.Type,
-            TypeLiteralExpression literal => literal.ReferencedType,
-            TypeReferenceExpression reference => reference.ReferencedType,
-            _ => null,
-        };
-
-        return named is null ? [] : Holding(named);
-    }
-
-    /// <summary>
-    /// A closing holding an unknown value stands as its <see cref="SlotBases"/> base only where it stands alone. Nested in
-    /// an expression's type, as an array's element, a type argument, a tuple's element or a function's parameter or
-    /// result, the CLR holds its carrier type, which no static C# type converts to one naming the base. Such a closing
-    /// value-routes its declaration, so it has one C# type.
-    /// </summary>
-    public static IEnumerable<TypeParameter> Nested(object node)
-    {
-        return node is Expression { Type: { } type } ? Nested(type, nested: false) : [];
-    }
-
-    private static IEnumerable<TypeParameter> Nested(IMistType type, bool nested)
-    {
-        switch(TypeNameEmitter.Closed(type))
-        {
-            case RefinedType refined:
-                return Nested(refined.BaseType, nested);
-
-            case TypeAlias { AliasedType: { } aliased }:
-                return Nested(aliased, nested);
-
-            case UnionType union:
-                return union.Constituents.SelectMany(constituent => Nested(constituent, nested: true));
-
-            case ITupleType tuple:
-                return tuple.ElementTypes.SelectMany(element => Nested(element, nested: true));
-
-            case FunctionType function:
-                return function.ParameterTypes.Append(function.ReturnType).SelectMany(each => Nested(each, nested: true));
-
-            case ConstructedType constructed:
-                var inner = constructed.TypeArguments.SelectMany(argument => Nested(argument, nested: true));
-
-                return nested && constructed.Definition is ClassType or AbstractType or StructType && constructed.Definition is IHasTypeParameters declared
-                    && constructed.TypeArguments.Where((_, ordinal) => ordinal < declared.TypeParametersList.Count && declared.TypeParametersList[ordinal].IsDependent).Any(argument => argument is UnknownValueType)
-                        ? inner.Concat(declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
-                        : inner;
-
-            default:
-                return [];
-        }
-    }
-
-    private static IEnumerable<TypeParameter> Holding(IMistType type)
-    {
-        switch(TypeNameEmitter.Closed(type))
-        {
-            case UnionType union:
-                return union.Constituents.SelectMany(Holding);
-
-            case ConstructedType constructed:
-                var nested = constructed.TypeArguments.SelectMany(Holding);
-
-                return constructed is { Definition: ClassType or StructType, Definition: IHasTypeParameters declared } && constructed.TypeArguments.Any(HoldsUnknown)
-                    ? nested.Concat(declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
-                    : nested;
-
-            default:
-                return [];
-        }
-    }
-
-    private static bool HoldsUnknown(IMistType argument)
-    {
-        return argument is UnknownType or UnknownValueType
-            || (TypeNameEmitter.Closed(argument) is ConstructedType constructed && constructed.TypeArguments.Any(HoldsUnknown));
-    }
-
     public static HashSet<TypeParameter> Discover(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<TypeParameter> readThroughUnknown,
@@ -605,6 +513,19 @@ internal sealed class SlotRoutes : IDisposable
             for(var i = 0; i < arguments.Count; i++)
             {
                 if(arguments[i] is CapturedValue or RefinementArgument)
+                {
+                    _ = route(definition, i);
+                }
+            }
+        }
+
+        foreach(var definition in siblings)
+        {
+            for(var i = 0; i < definition.TypeParametersList.Count; i++)
+            {
+                if(definition.TypeParametersList[i].Domain is { } domain
+                    && DependentDomains.Primitive(domain) is { } primitive
+                    && DependentDomains.KindOf(primitive) == DependentKind.ReadonlyStampable)
                 {
                     _ = route(definition, i);
                 }

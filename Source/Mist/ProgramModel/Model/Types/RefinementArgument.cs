@@ -10,10 +10,11 @@ namespace Mist.ProgramModel.Model.Types;
 /// so the backend keeps the value in the object as it does for <c>unknown</c>, and Stage 5 alone reads the
 /// refinement.
 /// </summary>
-internal sealed class RefinementArgument(IMistType domain, IMistType refinement, IMistType? contract)
+internal sealed class RefinementArgument(IMistType domain, IMistType refinement, IMistType? contract, TypeParameter? slot = null)
     : UnknownValueType(TypeDisplay.Mist(refinement), domain)
 {
     public IMistType Refinement { get; } = refinement;
 
-    public IMistType? Contract { get; } = contract;
+    // A written closing can be resolved before the slot's where clause is bound.
+    public IMistType? Contract => slot is null ? contract : slot.ValueContract;
 }

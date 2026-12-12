@@ -236,7 +236,7 @@ internal static class Indexability
         return paths.Count == 0 ? null : paths;
     }
 
-    public static PropertyResult? Count(IMistType receiverType, Scope? scope = null)
+    public static PropertyResult? Count(IMistType receiverType, Scope? scope)
     {
         var receiver = Unwrapped(receiverType);
         var (owner, assembly) = scope is null ? default : AccessSite(scope);

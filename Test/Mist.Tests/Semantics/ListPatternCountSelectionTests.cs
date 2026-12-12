@@ -84,6 +84,20 @@ public sealed class ListPatternCountSelectionTests
         Assert.Same(length, selected?.Property);
     }
 
+    [Fact]
+    public void InaccessibleLengthAndCountLeaveNoCountGetter()
+    {
+        var built = new HandBuiltModel();
+        var receiver = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Derived", receiver);
+        _ = Declare(receiver, built, "Length", Accessibility.Protected);
+        _ = Declare(receiver, built, "Count", getterAccess: Accessibility.Protected);
+
+        var selected = Indexability.Count(receiver, new TypeScope(null, owner));
+
+        Assert.Null(selected);
+    }
+
     private static Property Declare(
         ClassType owner, HandBuiltModel built, string name,
         Accessibility propertyAccess = Accessibility.Public, Accessibility getterAccess = Accessibility.Public)

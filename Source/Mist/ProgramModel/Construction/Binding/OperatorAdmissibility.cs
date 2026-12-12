@@ -10,9 +10,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// One home for the binder, which types the expression by it, and the operator rule, which reports by
 /// it, so the two cannot disagree about what the language allows. An intrinsic or projected type takes
 /// equality against itself because its equality is the CLR's to define and Roslyn's to judge, where a
-/// Mist class has none unless it declares one. An indeterminate operand admits anything, since nothing
-/// can be said of it here. Unknown admits NOTHING, which is the unknown-type spec's rule, and a union
-/// admits nothing either, its constituents being what an operator would have to agree on.
+/// Mist class has none unless it declares one. An indeterminate operand defers the decision, except
+/// that equality on a type parameter requires an applicable operator. Unknown admits NOTHING, which
+/// is the unknown-type spec's rule, and a union admits nothing either, its constituents being what an
+/// operator would have to agree on.
 /// </summary>
 internal static class OperatorAdmissibility
 {
@@ -26,7 +27,8 @@ internal static class OperatorAdmissibility
         BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown,
         IReadOnlyList<Int128?>? constants = null, TypeInterner? interner = null)
     {
-        if(IsIndeterminate(left) || IsIndeterminate(right))
+        var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
+        if(IsIndeterminate(left, allowTypeParameter: !equality) || IsIndeterminate(right, allowTypeParameter: !equality))
         {
             return OperatorChoice.Typed(left);
         }
@@ -186,9 +188,9 @@ internal static class OperatorAdmissibility
             && leftEnum.FullyQualifiedName == rightEnum.FullyQualifiedName;
     }
 
-    private static bool IsIndeterminate(IMistType type)
+    private static bool IsIndeterminate(IMistType type, bool allowTypeParameter = true)
     {
-        return type is TypeParameter or ErrorType or NotProjectedType or MethodGroupType;
+        return type is ErrorType or NotProjectedType or MethodGroupType || (allowTypeParameter && type is TypeParameter);
     }
 
     private static readonly WellKnownType[] NumericPromotionOrder =

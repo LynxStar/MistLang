@@ -47,11 +47,7 @@ public sealed class MistParser : IParser
         if(root is not null)
         {
             AssignOrigin(root, new ParsedOrigin(tokens.Source));
-            ValidateAccessModifierCombinations(root, diagnostics);
-        }
-
-        if(root is not null)
-        {
+            var recovery = new TypeArgumentRecovery(stormTokenStream, tokens.Source, diagnostics);
             // The CompilationUnit rule leaves the EOF sentinel unconsumed, so it is not counted.
             var lastPos = Generated.MistParser.LastPosition;
             var defaultTokens = tokens.DefaultChannelTokens;
@@ -62,12 +58,16 @@ public sealed class MistParser : IParser
 
             if(lastPos < contentTokenCount)
             {
-                var unconsumedToken = defaultTokens[Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1)];
-
-                var described = unconsumedToken.Kind == (int)Generated.TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
-
-                diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
+                var farthest = Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1);
+                if(!recovery.ReportIncomplete(farthest))
+                {
+                    var unconsumedToken = defaultTokens[farthest];
+                    var described = unconsumedToken.Kind == (int)Generated.TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
+                    diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
+                }
             }
+
+            ValidateSyntax(root, diagnostics, recovery);
         }
 
         return new ParseResult(
@@ -77,20 +77,26 @@ public sealed class MistParser : IParser
             Diagnostics: ImmutableArray<Diagnostic>.Empty);
     }
 
-    private static void ValidateAccessModifierCombinations(
+    private static void ValidateSyntax(
         Storm.Runtime.SyntaxNode root,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        TypeArgumentRecovery recovery)
     {
         if(root is Generated.IHasModifiersNode hasModifiers)
         {
             CheckModifiers(hasModifiers, diagnostics);
         }
 
+        if(root is Generated.RelationalComparisonRelationalNode comparison)
+        {
+            recovery.CheckComparison(comparison);
+        }
+
         foreach(var child in root.Children())
         {
             if(child is not null)
             {
-                ValidateAccessModifierCombinations(child, diagnostics);
+                ValidateSyntax(child, diagnostics, recovery);
             }
         }
     }

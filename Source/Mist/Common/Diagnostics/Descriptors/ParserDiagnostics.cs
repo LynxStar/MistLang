@@ -17,7 +17,7 @@ public static class ParserDiagnostics
         DiagnosticNumber.Mint("MIST0122"),
         Title: "Parse error",
         Template: "{message}",
-        Description: "The Storm parser runtime rejected the token sequence at this position and the message is the runtime's own. Correct the syntax it names; later analysis runs only on what parsed.",
+        Description: "The parser rejected the syntax at this position. Follow the message to correct the source before later analysis can run.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

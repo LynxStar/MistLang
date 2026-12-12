@@ -83,6 +83,21 @@ rule TypeArgument
     | type:TypeReference              as TypeReferenceTypeArgument
     ;
 
+rule RecoveringTypeArgumentList = LESS_THAN RecoveringTypeArgument (COMMA RecoveringTypeArgument)* GREATER_THAN;
+rule RecoveringTypeArgument
+    = TypeArgument &TypeArgumentEnd          as ValidTypeArgument
+    | InvalidSlotExpression &TypeArgumentEnd as ExpressionTypeArgument
+    ;
+
+rule TypeArgumentEnd = COMMA | GREATER_THAN;
+
+// Keep the closing angle available to the argument list. Inside parentheses the regular expression grammar applies.
+rule InvalidSlotExpression = LambdaExpression | Additive (SlotExpressionOperator Additive)*;
+rule SlotExpressionOperator = LESS_THAN | LESS_THAN_OR_EQUAL | GREATER_THAN_OR_EQUAL
+    | EQUAL_EQUAL | NOT_EQUAL | LOGICAL_AND | LOGICAL_OR | QUESTION_QUESTION | PIPE
+    | EQUAL | EQUAL_COLON | QUESTION_QUESTION_EQUAL | PLUS_EQUAL | MINUS_EQUAL
+    | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL;
+
 rule BracketedPackList = TypeReference (COMMA TypeReference)*;
 
 // ─── Parser Rules — Constraint Clauses ───────────────────────────────────────

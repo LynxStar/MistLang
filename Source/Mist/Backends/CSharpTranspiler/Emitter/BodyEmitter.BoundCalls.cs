@@ -7,11 +7,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private readonly record struct CallBinding(Expression Part, ByRefDirection Direction = ByRefDirection.None)
+    private readonly record struct CallBinding(Expression Part, ByRefDirection Direction, bool IsArgumentValue)
     {
         public bool ByLocation => Direction != ByRefDirection.None;
 
         public bool ReadOnly => Direction == ByRefDirection.In;
+
+        // The call still applies its parameter conversion, so the temporary has the operand's bound type.
+        public string LocalType => Part switch
+        {
+            FunctionReferenceExpression => TypeNameEmitter.Emit(Part.Type),
+            _ when IsArgumentValue => TypeNameEmitter.EmitInferable(Part.Type),
+            _ => "var",
+        };
     }
 
     internal static bool BindsCallOperands(InvocationExpression call)
@@ -98,7 +106,7 @@ internal static partial class BodyEmitter
             var ahead = BoundAhead(current, byReference ? Reading.Reference : Reading.Value, includeReads: true);
             foreach(var part in ahead.SelectMany(BindableArgumentParts))
             {
-                add(part);
+                add(part, isArgumentValue: !byReference);
             }
         }
 
@@ -113,12 +121,12 @@ internal static partial class BodyEmitter
 
         return bindings.Exists(binding => binding.ByLocation || !IsPlainRead(binding.Part)) ? bindings : [];
 
-        void add(Expression part, ByRefDirection direction = ByRefDirection.None)
+        void add(Expression part, ByRefDirection direction = ByRefDirection.None, bool isArgumentValue = false)
         {
             if(!bindings.Exists(binding => ReferenceEquals(binding.Part, part))
                 && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true)
             {
-                bindings.Add(new CallBinding(part, direction));
+                bindings.Add(new CallBinding(part, direction, isArgumentValue));
             }
         }
     }
@@ -140,11 +148,12 @@ internal static partial class BodyEmitter
             || ConstantConversion.IntegerConstant(part) is not null;
     }
 
-    private static string RenderBoundPart(Expression part, int precedence, DiagnosticBag diagnostics)
+    private static string RenderBoundSwitchOperand(CallBinding binding, DiagnosticBag diagnostics)
     {
-        return part is FunctionReferenceExpression
-            ? $"(({TypeNameEmitter.Emit(part.Type)})({Render(part, diagnostics)}))"
-            : RenderAt(part, precedence, diagnostics);
+        var localType = binding.LocalType;
+        return localType == "var"
+            ? RenderAt(binding.Part, SwitchPrecedence + 1, diagnostics)
+            : $"(({localType})({Render(binding.Part, diagnostics)}))";
     }
 
     private static BoundCallScope? BindAtStatement(Expression value, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -157,13 +166,14 @@ internal static partial class BodyEmitter
         var parts = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         foreach(var binding in bindings)
         {
+            var localType = binding.LocalType;
             var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
-                : RenderBoundPart(binding.Part, AssignmentPrecedence, diagnostics);
+                : RenderAt(binding.Part, AssignmentPrecedence, diagnostics);
             var name = TemporaryName();
             parts.Add(binding.Part, name);
             var modifier = RefKeywords.For(binding.ByLocation, binding.ReadOnly);
             var initializer = binding.ByLocation ? $"ref {rendered}" : rendered;
-            writer.WriteLine($"{modifier}var {name} = {initializer};");
+            writer.WriteLine($"{modifier}{localType} {name} = {initializer};");
         }
 
         return new BoundCallScope(parts);
@@ -197,7 +207,8 @@ internal static partial class BodyEmitter
         foreach(var binding in bindings)
         {
             var part = binding.Part;
-            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics) : RenderBoundPart(part, SwitchPrecedence + 1, diagnostics);
+            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
+                : RenderBoundSwitchOperand(binding, diagnostics);
             var name = TemporaryName();
             if(binding.ByLocation)
             {

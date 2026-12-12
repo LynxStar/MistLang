@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -40,8 +41,8 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(constant, target, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal($"((new int[m]) switch {{ var __e1 => Use(__e1.Length, {spelling}, __e1) }})", Render(call));
-        Assert.Equal($"var __e1 = (new int[m]);\nUse(__e1.Length, {spelling}, __e1);", Statement(new ExpressionStatement(call)));
+        Assert.Equal($"(((int[])(new int[m])) switch {{ var __e1 => Use(__e1.Length, {spelling}, __e1) }})", Render(call));
+        Assert.Equal($"int[] __e1 = (new int[m]);\nUse(__e1.Length, {spelling}, __e1);", Statement(new ExpressionStatement(call)));
     }
 
     [Fact]
@@ -62,6 +63,65 @@ public sealed class LaterSlotCallEmissionTests
         Assert.Contains("Use(__e1.Length, null, __e1);", Statement(new ExpressionStatement(nullCall)), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void OptionalDefaultKeepsItsTypeBeforeTheCarrier()
+    {
+        var model = slots.Refinements.Built;
+        var optional = model.Interner.GetOrCreateUnionType([model.Type("String"), model.Type("Void")]);
+        var (call, slot) = LaterCall(new DefaultExpression(HandBuiltModel.Node(), optional), optional, slots.Int,
+            wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.StartsWith("string? __e1 = null;\nint[] __e2 = Carry(new int[m]);\n", Statement(CallStatement(call, valued: false)), StringComparison.Ordinal);
+        Assert.StartsWith("int result = (((string?)(null)) switch { var __e1 => (((int[])(Carry(new int[m]))) switch", Statement(CallStatement(call, valued: true)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("absence", "string?", "null")]
+    [InlineData("tuple", "(int, (string?, int))", "(First(), (null, Second()))")]
+    [InlineData("lambda", "System.Func<int>", "() => 2")]
+    public void SwitchRetainsItsBoundTypeAndRunsBeforeTheCarrier(string shape, string target, string arm)
+    {
+        var model = slots.Refinements.Built;
+        var optional = model.Interner.GetOrCreateUnionType([model.Type("String"), model.Type("Void")]);
+        var node = HandBuiltModel.Node();
+        Expression value = shape switch
+        {
+            "absence" => new VoidLiteralExpression(node, VoidReading.Absence, optional),
+            "tuple" => ContextualTuple(StaticCall("First", slots.Int), StaticCall("Second", slots.Int)),
+            _ => new LambdaExpression(node, [], HandBuiltModel.Literal(slots.Int, 2L), null, false, new FunctionType([], slots.Int)),
+        };
+        var selection = new SwitchExpression(node, StaticCall("Select", slots.Int),
+            [new SwitchArm(node, new CatchAllPattern(node, slots.Int, null), null, value)], value.Type);
+        var (call, slot) = LaterCall(selection, value.Type, slots.Int,
+            wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var expression = $"Select() switch {{ var _ => {arm} }}";
+        Assert.StartsWith($"{target} __e1 = {expression};\nint[] __e2 = Carry(new int[m]);\n", Statement(CallStatement(call, valued: false)), StringComparison.Ordinal);
+        Assert.StartsWith($"int result = ((({target})({expression})) switch {{ var __e1 => (((int[])(Carry(new int[m]))) switch",
+            Statement(CallStatement(call, valued: true)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BoundUnionKeepsTheRepresentationUsedByTheParameterConversion()
+    {
+        var model = slots.Refinements.Built;
+        var union = model.Interner.GetOrCreateUnionType([slots.Int, model.Type("String")]);
+        var (call, slot) = LaterCall(StaticCall("ReadUnion", union), UnknownType.Instance, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var declaration = $"{TypeNameEmitter.Emit(union)} __e1 = ReadUnion();";
+        var bound = $"(({TypeNameEmitter.Emit(union)})(ReadUnion()))";
+        const string invoke = "Use(__e2.Length, (__e1).Payload, __e2)";
+        var statement = Statement(CallStatement(call, valued: false));
+        var expression = Statement(CallStatement(call, valued: true));
+        Assert.StartsWith(declaration, statement, StringComparison.Ordinal);
+        Assert.StartsWith($"int result = ({bound} switch", expression, StringComparison.Ordinal);
+        Assert.Contains(invoke, statement, StringComparison.Ordinal);
+        Assert.Contains(invoke, expression, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -73,9 +133,9 @@ public sealed class LaterSlotCallEmissionTests
 
         var text = Statement(CallStatement(call, valued));
         Assert.Equal(valued
-            ? "int result = (First() switch { var __e1 => (Second() switch { var __e2 => (Carry(new int[m]) switch"
+            ? "int result = (((int)(First())) switch { var __e1 => (((int)(Second())) switch { var __e2 => (((int[])(Carry(new int[m]))) switch"
                 + " { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) }) });"
-            : "var __e1 = First();\nvar __e2 = Second();\nvar __e3 = Carry(new int[m]);\nUse(__e3.Length, (__e1, (null, __e2)), __e3);",
+            : "int __e1 = First();\nint __e2 = Second();\nint[] __e3 = Carry(new int[m]);\nUse(__e3.Length, (__e1, (null, __e2)), __e3);",
             text);
     }
 
@@ -106,8 +166,8 @@ public sealed class LaterSlotCallEmissionTests
         using var routes = SlotRoutes.Enter([slot]);
 
         var text = Statement(CallStatement(call, valued: true));
-        Assert.Equal("int __e1 = prior;\nChange();\nint result = (Second(Standard.Void.Instance) switch"
-            + " { var __e2 => ((new int[m]) switch { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) });", text);
+        Assert.Equal("int __e1 = prior;\nChange();\nint result = (((int)(Second(Standard.Void.Instance))) switch"
+            + " { var __e2 => (((int[])(new int[m])) switch { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) });", text);
     }
 
     [Fact]
@@ -121,9 +181,9 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(group, groupType, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal("(((System.Func<int[], int>)(reader.Read)) switch { var __e1 => ((new int[m]) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })",
+        Assert.Equal("(((System.Func<int[], int>)(reader.Read)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })",
             Render(call));
-        Assert.Equal("var __e1 = ((System.Func<int[], int>)(reader.Read));\nvar __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
+        Assert.Equal("System.Func<int[], int> __e1 = reader.Read;\nint[] __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
             Statement(new ExpressionStatement(call)));
     }
 
@@ -134,7 +194,7 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(HandBuiltModel.Literal(slots.Int, 1L), slots.Int, nothing);
         using var routes = SlotRoutes.Enter([slot]);
 
-        const string calls = "var __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);";
+        const string calls = "int[] __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);";
         Assert.Equal(calls + "\nreturn;", Statement(new ReturnStatement(call, nothing)));
         Assert.Contains(calls, Render(new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, new FunctionType([], nothing))), StringComparison.Ordinal);
         Assert.Equal(calls + "\nVoid unit = Standard.Void.Instance;", Statement(new LocalDeclarationStatement(new LocalVariable("unit", nothing), call)));
@@ -149,8 +209,8 @@ public sealed class LaterSlotCallEmissionTests
         using var routes = SlotRoutes.Enter([startSlot, stepSlot]);
 
         var text = Statement(loop);
-        Assert.Contains("var __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);\nwhile (true)", text, StringComparison.Ordinal);
-        Assert.Contains("var __e2 = (new int[m]);\nUse(__e2.Length, 2, __e2);", text, StringComparison.Ordinal);
+        Assert.Contains("int[] __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);\nwhile (true)", text, StringComparison.Ordinal);
+        Assert.Contains("int[] __e2 = (new int[m]);\nUse(__e2.Length, 2, __e2);", text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -195,7 +255,7 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(HandBuiltRefinements.Local(span, "buffer"), span, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal("(buffer switch { var __e1 => ((new int[m]) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })", Render(call));
+        Assert.Equal("(((System.Span<int>)(buffer)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })", Render(call));
     }
 
     [Theory]

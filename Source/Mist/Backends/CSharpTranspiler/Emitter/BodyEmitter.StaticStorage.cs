@@ -24,13 +24,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     [ThreadStatic]
-    private static AbsorbedStaticConstructor? absorbedStaticConstructor;
+    private static StaticCopy? staticCopy;
 
-    internal static IDisposable CopyingStaticConstructor(StructType owner, AbsorbedAncestor ancestor)
+    internal static IDisposable? CopyingStatics(MemberType owner, MemberType? declaring)
     {
-        var closing = Unaliased(TypeNameEmitter.Closed(ancestor.Reference));
-        var scope = new AbsorbedStaticConstructor(owner, ancestor.Definition, closing, absorbedStaticConstructor);
-        absorbedStaticConstructor = scope;
+        if(owner is not StructType receiving || declaring is not StructType source || ReferenceEquals(receiving, source))
+        {
+            return null;
+        }
+
+        var scope = new StaticCopy(receiving, source, staticCopy);
+        staticCopy = scope;
         return scope;
     }
 
@@ -48,41 +52,45 @@ internal static partial class BodyEmitter
 
     private static string? HeldStorage(Field field, Expression? receiver, DiagnosticBag diagnostics)
     {
-        return HeldOwner(field, receiver) is { } owner ? $"{Holder(owner, receiver, diagnostics)}.{IdentifierSpelling.Of(field.Name)}" : null;
+        return HeldTarget(field, receiver) is { } target ? $"{Holder(target, receiver, diagnostics)}.{IdentifierSpelling.Of(field.Name)}" : null;
     }
 
     private static string? HeldStorage(Property property, Expression? receiver, DiagnosticBag diagnostics)
     {
-        return HeldOwner(property, receiver) is { } owner ? $"{Holder(owner, receiver, diagnostics)}.{IdentifierSpelling.Of(property.Name)}" : null;
+        return HeldTarget(property, receiver) is { } target ? $"{Holder(target, receiver, diagnostics)}.{IdentifierSpelling.Of(property.Name)}" : null;
     }
 
-    private static MemberType? HeldOwner(MemberAccessExpression access)
+    private static StorageTarget? HeldTarget(MemberAccessExpression access)
     {
         return access.Member switch
         {
-            FieldResult { Field: var field } => HeldOwner(field, access.Receiver),
-            PropertyResult { Property: var property } => HeldOwner(property, access.Receiver),
+            FieldResult { Field: var field } => HeldTarget(field, access.Receiver),
+            PropertyResult { Property: var property } => HeldTarget(property, access.Receiver),
             _ => null,
         };
     }
 
-    private static MemberType? HeldOwner(Field field, Expression? receiver)
+    private static StorageTarget? HeldTarget(Field field, Expression? receiver)
     {
-        return (field.DeclaringType ?? field.StorageSource?.DeclaringType) is { } declaring && StorageOwner(declaring, receiver) is var owner && StaticHolders.IsHeld(field, owner)
-            ? owner
+        return (field.DeclaringType ?? field.StorageSource?.DeclaringType) is { } declaring
+            && StaticTarget(declaring, receiver) is var target && StaticHolders.IsHeld(field, target.Owner)
+            ? target
             : null;
     }
 
-    private static MemberType? HeldOwner(Property property, Expression? receiver)
+    private static StorageTarget? HeldTarget(Property property, Expression? receiver)
     {
-        return property.DeclaringType is { } declaring && StorageOwner(declaring, receiver) is var owner && StaticHolders.IsHeld(property, owner) ? owner : null;
+        return property.DeclaringType is { } declaring
+            && StaticTarget(declaring, receiver) is var target && StaticHolders.IsHeld(property, target.Owner)
+            ? target
+            : null;
     }
 
-    private static MemberType StorageOwner(MemberType declaring, Expression? receiver)
+    private static StorageTarget StaticTarget(MemberType declaring, Expression? receiver)
     {
-        if(CopiedStorageOwner(declaring, receiver) is { } owner)
+        if(CopiedStaticOwner(declaring, receiver) is { } owner)
         {
-            return owner;
+            return new StorageTarget(owner, IsCopy: true);
         }
 
         var through = receiver is TypeReferenceExpression reference
@@ -93,43 +101,47 @@ internal static partial class BodyEmitter
             }
             : FieldReceiver.Emitting;
 
-        return through is StructType copier && !ReferenceEquals(copier, declaring) && UnsafeReach.DerivesFrom(copier, declaring) ? copier : declaring;
+        var holder = through is StructType copier && !ReferenceEquals(copier, declaring) && UnsafeReach.DerivesFrom(copier, declaring) ? copier : declaring;
+        return new StorageTarget(holder, IsCopy: false);
     }
 
-    private static StructType? CopiedStorageOwner(MemberType? declaring, Expression? receiver)
+    private static StructType? CopiedStaticOwner(MemberType? declaring, Expression? receiver)
     {
-        return absorbedStaticConstructor is { } copy && declaring is not null && copy.Qualifies(receiver)
-            && UnsafeReach.DerivesFrom(copy.Declaring, declaring)
-            ? copy.Owner
+        return staticCopy is { } copy && declaring is not null && receiver is TypeReferenceExpression reference
+            ? StaticHolders.CopiedOwner(copy.Owner, copy.Declaring, declaring, Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)))
+            : null;
+    }
+
+    internal static IMistType? CopiedStaticReceiver(Method? method, Expression? receiver)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: { } declaring } && CopiedStaticOwner(declaring, receiver) is { } owner
+            ? new ConstructedType(owner, owner.TypeParametersList)
             : null;
     }
 
     private static string? CopiedNativeStorage(MemberType? declaring, Expression? receiver, string name)
     {
-        return CopiedStorageOwner(declaring, receiver) is { } owner && !StaticHolders.Keeps(owner)
+        return CopiedStaticOwner(declaring, receiver) is { } owner && !StaticHolders.Keeps(owner)
             ? $"{TypeNameEmitter.Emit(new ConstructedType(owner, owner.TypeParametersList))}.{IdentifierSpelling.Of(name)}"
             : null;
     }
 
     private static string? HeldReceiver(Expression target, Expression part, DiagnosticBag diagnostics)
     {
-        return target is MemberAccessExpression access && ReferenceEquals(access.Receiver, part) && HeldOwner(access) is { } owner
-            ? Holder(owner, part, diagnostics)
+        return target is MemberAccessExpression access && ReferenceEquals(access.Receiver, part) && HeldTarget(access) is { } held
+            ? Holder(held, part, diagnostics)
             : null;
     }
 
-    private static string Holder(MemberType owner, Expression? receiver, DiagnosticBag diagnostics)
+    private static string Holder(StorageTarget target, Expression? receiver, DiagnosticBag diagnostics)
     {
         if(receiver is not null && boundParts?.GetValueOrDefault(receiver) is { } bound)
         {
             return bound;
         }
 
-        if(StaticHolders.IsBuilding(owner) && absorbedStaticConstructor is { } copy && ReferenceEquals(owner, copy.Owner) && copy.Qualifies(receiver))
-        {
-            return "this";
-        }
-
+        var owner = target.Owner;
+        receiver = target.IsCopy ? null : receiver;
         var closing = receiver is TypeReferenceExpression reference
             ? WrittenClosing(owner, reference) as ConstructedType
             : SlotRoutes.ClosingFrom(EnclosingType ?? FieldReceiver.Emitting, owner);
@@ -164,7 +176,7 @@ internal static partial class BodyEmitter
     private static bool ConsumedByHolder(MemberAccessExpression access, SlotCapture capture)
     {
         return access.Receiver is TypeReferenceExpression reference
-            && HeldOwner(access) is { } owner
+            && HeldTarget(access) is { IsCopy: false, Owner: var owner }
             && WrittenClosing(owner, reference) is var closed
             && (ConsumedByClosing(closed, capture) || ConsumedByWitness(closed, capture));
     }
@@ -190,21 +202,17 @@ internal static partial class BodyEmitter
         return TypeParameterReach.Collect(type).Any(parameter => SlotRoutes.IsValueRouted(parameter) || ClosingWitnesses.IsWitnessed(parameter));
     }
 
-    private sealed class AbsorbedStaticConstructor(StructType owner, StructType declaring, IMistType closing, AbsorbedStaticConstructor? outer) : IDisposable
+    private readonly record struct StorageTarget(MemberType Owner, bool IsCopy);
+
+    private sealed class StaticCopy(StructType owner, StructType declaring, StaticCopy? outer) : IDisposable
     {
         public StructType Owner { get; } = owner;
 
         public StructType Declaring { get; } = declaring;
 
-        public bool Qualifies(Expression? receiver)
-        {
-            return receiver is TypeReferenceExpression reference
-                && StaticHolders.SameClosing(Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)), closing);
-        }
-
         public void Dispose()
         {
-            absorbedStaticConstructor = outer;
+            staticCopy = outer;
         }
     }
 }

@@ -128,7 +128,8 @@ internal static partial class BodyEmitter
 
                 break;
 
-            case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held when HeldOwner(held) is { } holderOwner:
+            case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held
+                when HeldTarget(held) is { IsCopy: false, Owner: var holderOwner }:
                 foreach(var capture in ReadTwice(WrittenClosing(holderOwner, heldThrough)))
                 {
                     yield return capture;

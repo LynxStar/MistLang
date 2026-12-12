@@ -106,7 +106,25 @@ internal static class StaticHolders
         return absorbing ?? (owner is null || ReferenceEquals(owner, method.DeclaringType) ? method.DeclaringType : null);
     }
 
-    public static bool SameClosing(IMistType? left, IMistType? right)
+    public static StructType? CopiedOwner(StructType owner, StructType source, MemberType member, IMistType written)
+    {
+        var definition = written is ConstructedType constructed ? constructed.Definition : written;
+        if(definition is not StructType through || !UnsafeReach.DerivesFrom(source, through) || !UnsafeReach.DerivesFrom(through, member))
+        {
+            return null;
+        }
+
+        var ancestor = StructFlattener.CollectAncestors(owner).FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, through));
+        if(ancestor is null)
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForPath(receiver: null, ancestor.Path, interner: null).Apply(ancestor.Reference, interner: null);
+        return SameClosing(written, TypeNameEmitter.Closed(closing)) ? owner : null;
+    }
+
+    private static bool SameClosing(IMistType? left, IMistType? right)
     {
         return (left, right) switch
         {

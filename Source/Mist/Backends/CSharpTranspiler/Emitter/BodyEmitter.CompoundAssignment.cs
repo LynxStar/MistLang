@@ -154,7 +154,8 @@ internal static partial class BodyEmitter
             yield return receiver;
         }
 
-        if(receiver is TypeReferenceExpression && compound.Target is MemberAccessExpression held && HeldOwner(held) is { } owner && !StaticHolders.IsBuilding(owner))
+        if(receiver is TypeReferenceExpression && compound.Target is MemberAccessExpression held
+            && HeldTarget(held) is { Owner: var owner } && !StaticHolders.IsBuilding(owner))
         {
             yield return receiver;
         }

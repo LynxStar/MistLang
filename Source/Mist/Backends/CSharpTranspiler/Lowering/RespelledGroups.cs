@@ -54,6 +54,7 @@ internal static class RespelledGroups
         var captured = receiver is null ? null : Bound;
         var packed = PackArguments(reference, arguments);
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
+        var copied = BodyEmitter.CopiedStaticReceiver(method, reference.Receiver);
         var slots = SlotRoutes.Carried(absorbing);
         var boundSlots = absorbing is null ? null : slots.Select(_ => BodyEmitter.TemporaryName()).ToArray();
         var callArguments = BodyEmitter.GroupSlotArguments(reference, packed, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, boundSlots)
@@ -66,7 +67,11 @@ internal static class RespelledGroups
                 : null
             : ReceiverSpelling.This);
 
-        if(absorbing is not null)
+        if(copied is not null)
+        {
+            target = TypeNameEmitter.Emit(copied);
+        }
+        else if(absorbing is not null)
         {
             target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
         }
@@ -98,8 +103,9 @@ internal static class RespelledGroups
 
         if(absorbing is not null)
         {
-            var values = BodyEmitter.StaticOwnerValues(absorbing, reference.Receiver, diagnostics).ToList();
-            var closing = reference.Receiver is TypeReferenceExpression written ? BodyEmitter.WrittenClosing(absorbing, written) as ConstructedType : null;
+            var qualified = copied is null ? reference.Receiver : null;
+            var values = BodyEmitter.StaticOwnerValues(absorbing, qualified, diagnostics).ToList();
+            var closing = qualified is TypeReferenceExpression written ? BodyEmitter.WrittenClosing(absorbing, written) as ConstructedType : null;
             var boundLambda = $"(({function})({lambda}))";
 
             for(var i = slots.Count - 1; i >= 0; i--)

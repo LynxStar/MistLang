@@ -1569,7 +1569,11 @@ internal static partial class BodyEmitter
                 break;
 
             case FunctionReferenceExpression functionRef:
-                if(functionRef.Receiver is { } functionTarget
+                if(CopiedStaticReceiver(functionRef.Method, functionRef.Receiver) is { } copiedReceiver)
+                {
+                    writer.Append(TypeNameEmitter.Emit(copiedReceiver) + ".");
+                }
+                else if(functionRef.Receiver is { } functionTarget
                     && NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method) is { } nativeTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(nativeTarget)})");
@@ -1737,7 +1741,13 @@ internal static partial class BodyEmitter
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
         // spelled by its carrier rather than by its domain.
-        if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
+        if(invocation.Receiver is MemberAccessExpression copied
+            && CopiedStaticReceiver(invocation.Method, copied.Receiver) is { } copiedReceiver)
+        {
+            EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
+                writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
+        }
+        else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
         }
@@ -3187,7 +3197,8 @@ internal static partial class BodyEmitter
     internal static string FunctionName(FunctionReferenceExpression reference)
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
-        var name = CollidingName(reference.Method, reference.Receiver?.Type, reference.Receiver);
+        var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
+        var name = CollidingName(reference.Method, receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }
 

@@ -325,6 +325,11 @@ internal static partial class BodyEmitter
         }
 
         var absorbing = AbsorbingStaticHolder(method, receiver);
+        if(absorbing is not null && ReferenceEquals(CopiedStaticOwner(declaring, receiver), absorbing))
+        {
+            receiver = null;
+        }
+
         var owner = absorbing ?? declaring;
         if(SlotRoutes.Carried(owner).Count == 0)
         {
@@ -361,6 +366,11 @@ internal static partial class BodyEmitter
 
     internal static StructType? AbsorbingStaticHolder(Method method, Expression? receiver)
     {
+        if(method is { Modifiers.IsStatic: true, DeclaringType: { } declaring } && CopiedStaticOwner(declaring, receiver) is { } copy)
+        {
+            return StaticHolders.AbsorbingHolder(method, copy);
+        }
+
         var through = receiver switch
         {
             TypeReferenceExpression reference => Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)),

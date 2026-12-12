@@ -40,6 +40,7 @@ internal static class MethodEmitter
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         using(writer.Block())
         {
+            using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
             StaticHolderEmitter.Touch(StaticHolders.MethodEntryHolder(method, owner, absorbing), writer, absorbing);
 
             if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))

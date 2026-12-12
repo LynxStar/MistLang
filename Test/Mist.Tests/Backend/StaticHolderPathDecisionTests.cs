@@ -52,19 +52,34 @@ public sealed class StaticHolderPathDecisionTests
     }
 
     [Fact]
-    public void AQualifiedConstructorAccessDistinguishesTheAbsorbedClosing()
+    public void AQualifiedAccessInACopyDistinguishesTheAbsorbedClosing()
     {
         var ancestor = Struct("Base<>", "N");
         var outer = Struct("Outer<>", "N");
         var other = Struct("Other<>", "N");
         var five = slots.Closed(ancestor, slots.Literal(5));
-        var forwarded = slots.Closed(ancestor, outer.TypeParametersList[0]);
+        outer.BaseType = five;
 
-        Assert.True(StaticHolders.SameClosing(five, new ConstructedType(ancestor, [new LiftedType(slots.Int, 5L)])));
-        Assert.False(StaticHolders.SameClosing(five, slots.Closed(ancestor, slots.Literal(6))));
-        Assert.False(StaticHolders.SameClosing(five, slots.Closed(other, slots.Literal(5))));
-        Assert.True(StaticHolders.SameClosing(forwarded, new ConstructedType(ancestor, [outer.TypeParametersList[0]])));
-        Assert.False(StaticHolders.SameClosing(forwarded, slots.Closed(ancestor, other.TypeParametersList[0])));
+        Assert.Same(outer, StaticHolders.CopiedOwner(outer, ancestor, ancestor, new ConstructedType(ancestor, [new LiftedType(slots.Int, 5L)])));
+        Assert.Null(StaticHolders.CopiedOwner(outer, ancestor, ancestor, slots.Closed(ancestor, slots.Literal(6))));
+        Assert.Null(StaticHolders.CopiedOwner(outer, ancestor, ancestor, slots.Closed(other, slots.Literal(5))));
+    }
+
+    [Fact]
+    public void AQualifiedAccessThroughAForwardingAncestorUsesTheReceivingStruct()
+    {
+        var root = Struct("Root<>", "N");
+        var middle = Struct("Middle<>", "N");
+        var outer = Struct("Outer<>", "N");
+        var outerSlot = outer.TypeParametersList[0];
+        var middleSlot = middle.TypeParametersList[0];
+        middle.BaseType = slots.Closed(root, middleSlot);
+        outer.BaseType = slots.Closed(middle, outerSlot);
+
+        Assert.Same(outer, StaticHolders.CopiedOwner(outer, middle, root, slots.Closed(root, outerSlot)));
+        Assert.Same(outer, StaticHolders.CopiedOwner(outer, middle, root, outer.BaseType));
+        Assert.Null(StaticHolders.CopiedOwner(outer, middle, root, slots.Closed(root, middleSlot)));
+        Assert.Null(StaticHolders.CopiedOwner(outer, root, root, outer.BaseType));
     }
 
     [Fact]

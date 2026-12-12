@@ -13,6 +13,29 @@ namespace Mist.Tests.Backend;
 public sealed class StaticHolderInheritedEmissionTests
 {
     [Theory]
+    [InlineData(5, "Probe.Outer<TM>.Bump(__holderǀ__M)")]
+    [InlineData(6, "Probe.Base<Const_6>.Bump(6)")]
+    public void AQualifiedCallInACopyUsesSlotsFromTheTypeItTargets(int value, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Base<>"), "N", slots.Int);
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "M", slots.Int);
+        outer.BaseType = slots.Closed(ancestor, slots.Literal(5));
+        var method = new Method("Bump", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(ancestor, slots.Literal(value)));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.Int);
+        var invocation = new InvocationExpression(HandBuiltModel.Node(), access, [], slots.Int, method, null);
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0], outer.TypeParametersList[0]]);
+        using var enclosing = BodyEmitter.Within(outer);
+        using var copying = BodyEmitter.CopyingStatics(outer, ancestor);
+        using var holder = SlotReach.OfAbsorbingHolder(outer);
+        var diagnostics = new DiagnosticBag();
+
+        Assert.Equal(expected, BodyEmitter.Render(invocation, diagnostics));
+        Assert.False(diagnostics.HasErrors);
+    }
+
+    [Theory]
     [InlineData("N", false, false)]
     [InlineData("M", false, false)]
     [InlineData("N", true, false)]

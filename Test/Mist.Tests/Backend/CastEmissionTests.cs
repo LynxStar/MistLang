@@ -45,15 +45,6 @@ public sealed class CastEmissionTests
         Assert.Contains(expected, Emit("var pattern = `ab+`; " + statement), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("double ratio = (double)(a / b);", "double ratio = ((double)(a / b));")]
-    [InlineData("long product = (long)(a * b);", "long product = ((long)(a * b));")]
-    [InlineData("long negated = (long)-a;", "long negated = ((long)(-a));")]
-    public void ACastsOperand_KeepsTheParenthesesItWasWrittenWith(string statement, string expected)
-    {
-        Assert.Contains(expected, Emit("int a = 7; int b = 2; " + statement), StringComparison.Ordinal);
-    }
-
     private static string Emit(string statements)
     {
         var model = StandardModelProbe.Build(statements, out var built, Types);

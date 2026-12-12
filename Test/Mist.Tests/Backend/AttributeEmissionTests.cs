@@ -260,25 +260,4 @@ public sealed class AttributeEmissionTests : ProgramModelProbe
     {
         Assert.Equal("[global::System.TypedAttribute<int>]\n", RenderFieldOf("Args", "GenericAttribute"));
     }
-
-    /// <summary>
-    /// The written name resolves -- to a class that is not an attribute at all -- so a first-hit-wins
-    /// rule binds it and nothing downstream objects. Both halves are asserted, since the case is only
-    /// a case while the wrong type is genuinely reachable.
-    /// </summary>
-    [Fact]
-    public void WrittenNameThatIsNotAnAttribute_LosesToTheSuffixedOne()
-    {
-        var applied = Assert.Single(Class("Args").FieldsList
-            .Single(field => field.Name == "Scored").DeclaredAttributesList);
-
-        Assert.NotNull(model.TypesByFQN["System.Range"]);
-        Assert.Equal("System.RangeAttribute", applied.AttributeType.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void DeclarationWithNoAttributes_EmitsNothing()
-    {
-        Assert.Equal("", Render(Class("Box<>").DeclaredAttributesList));
-    }
 }

@@ -59,6 +59,7 @@ public sealed class ResourceTransferEmissionTests
                 {
                     global::MistOwnership.Handed(t, ref __e1).Drop();
                 }
+                Sink.Risky();
             }
             finally
             {
@@ -68,7 +69,7 @@ public sealed class ResourceTransferEmissionTests
                 }
             }
             """.ReplaceLineEndings("\n"),
-            EmittedMethod(f.Function("Use", HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(DropOf(Ref(t)))))), t)));
+            EmittedMethod(f.Function("Use", HandBuiltModel.Block(f.If(HandBuiltModel.Block(Run(DropOf(Ref(t))))), Run(f.Call(f.Risky))), t)));
     }
 
     [Fact]
@@ -113,6 +114,41 @@ public sealed class ResourceTransferEmissionTests
     }
 
     [Fact]
+    public void AFieldReleasedByTheDropBodyIsSkippedWhenALaterOperationThrows()
+    {
+        var drop = f.HolderDrop(HandBuiltModel.Block(
+            f.If(HandBuiltModel.Block(Run(DropOf(Ref(f.First))))), Run(f.Call(f.Risky))));
+
+        Assert.Equal(
+            """
+            var __e1 = true;
+            try
+            {
+                try
+                {
+                    if (flag)
+                    {
+                        global::MistOwnership.Handed(this.First, ref __e1).Drop();
+                    }
+                    Sink.Risky();
+                }
+                finally
+                {
+                    if (__e1)
+                    {
+                        this.First.Drop();
+                    }
+                }
+            }
+            finally
+            {
+                this.Second.Drop();
+            }
+            """.ReplaceLineEndings("\n"),
+            EmittedMethod(drop, f.Holder));
+    }
+
+    [Fact]
     public void AForInitializerIsReleasedOnceTheLoopIsLeft()
     {
         var t = f.Local("t");
@@ -125,6 +161,7 @@ public sealed class ResourceTransferEmissionTests
                 {
                     for (; flag; )
                     {
+                        Sink.Risky();
                         break;
                     }
                 }
@@ -134,7 +171,7 @@ public sealed class ResourceTransferEmissionTests
                 }
             }
             """.ReplaceLineEndings("\n"),
-            Emitted(HandBuiltModel.Block(f.For(Declare(t, f.New(1)), HandBuiltModel.Block(new BreakStatement())))));
+            Emitted(HandBuiltModel.Block(f.For(Declare(t, f.New(1)), HandBuiltModel.Block(Run(f.Call(f.Risky)), new BreakStatement())))));
     }
 
     [Fact]
@@ -150,6 +187,7 @@ public sealed class ResourceTransferEmissionTests
                 global::MistContext.Push<Token>(__e1);
                 try
                 {
+                    Sink.Risky();
                 }
                 finally
                 {
@@ -158,7 +196,7 @@ public sealed class ResourceTransferEmissionTests
                 }
             }
             """.ReplaceLineEndings("\n"),
-            Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), With(Ref(t), HandBuiltModel.Block()))));
+            Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), With(Ref(t), HandBuiltModel.Block(Run(f.Call(f.Risky)))))));
     }
 
     [Fact]
@@ -284,6 +322,111 @@ public sealed class ResourceTransferEmissionTests
     }
 
     [Fact]
+    public void AConditionalCallHandsOffOnlyWhenTheReceiverIsPresent()
+    {
+        var t = f.Local("t");
+        var receiver = new LocalVariable("b", f.Box);
+
+        Assert.Equal(
+            """
+            Token t = new Token(1);
+            var __e1 = true;
+            try
+            {
+                b?.Use(global::MistOwnership.Handed(t, ref __e1));
+            }
+            finally
+            {
+                if (__e1)
+                {
+                    t.Drop();
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.CallOn(Ref(receiver), conditional: true, Ref(t))))));
+    }
+
+    [Fact]
+    public void AHandOffWaitsForALaterArrayArgumentToFinish()
+    {
+        var t = f.Local("t");
+        var arrayType = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Int32]);
+        var array = new ArrayLiteralExpression(HandBuiltModel.Node(), f.Int32, [f.Call(f.Risky)], arrayType);
+        var pair = new Method("Pair", f.Void,
+            [new Parameter("t", f.Token), new Parameter("items", arrayType)],
+            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        Assert.Equal(
+            """
+            Token t = new Token(1);
+            var __e1 = true;
+            try
+            {
+                Sink.Pair(t, global::MistOwnership.Handed(new int[] { Sink.Risky() }, ref __e1));
+            }
+            finally
+            {
+                if (__e1)
+                {
+                    t.Drop();
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(pair, Ref(t), array)))));
+    }
+
+    [Fact]
+    public void AThrowAfterCalleeEntryStillReleasesTheOwnedParameter()
+    {
+        var t = Owned("t", f.Token);
+
+        Assert.Equal(
+            """
+            try
+            {
+                Sink.Risky();
+            }
+            finally
+            {
+                t.Drop();
+            }
+            """.ReplaceLineEndings("\n"),
+            EmittedMethod(f.Function("Take", HandBuiltModel.Block(Run(f.Call(f.Risky))), t)));
+    }
+
+    [Fact]
+    public void ARefStructDroppedOnOneBranchIsReleasedUnderItsFlag()
+    {
+        var lease = f.Local("l", f.Lease);
+        var constructor = new Constructor("Lease", f.Lease, [new Parameter("id", f.Int32)], default) { DeclaringType = f.Lease };
+        f.Lease.ConstructorsList.Add(constructor);
+        var created = new NewExpression(HandBuiltModel.Node(), f.Lease, [HandBuiltModel.Literal(f.Int32, 8)], constructor, [], [f.Int32]);
+        var block = HandBuiltModel.Block(Declare(lease, created), f.If(HandBuiltModel.Block(Run(DropOf(Ref(lease))))), Run(f.Call(f.Risky)));
+
+        Assert.Equal(
+            """
+            Lease l = new Lease(8);
+            var __e1 = true;
+            try
+            {
+                if (flag)
+                {
+                    global::MistOwnership.Handed(l, ref __e1).Drop();
+                }
+                Sink.Risky();
+            }
+            finally
+            {
+                if (__e1)
+                {
+                    l.Drop();
+                }
+            }
+            """.ReplaceLineEndings("\n"),
+            Emitted(block));
+    }
+
+    [Fact]
     public void ADeconstructedFreshElementIsReleasedByItsTarget()
     {
         var a = f.Local("a");
@@ -313,6 +456,28 @@ public sealed class ResourceTransferEmissionTests
 
         Assert.Contains("public static T Handed<T>(T value, scoped ref bool owned) where T : allows ref struct", helpers, StringComparison.Ordinal);
         Assert.Contains("public static T Taken<T>(T value, scoped ref bool owned) where T : allows ref struct", helpers, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHandOffHelperClearsOwnershipOnlyWithAPresentReceiver()
+    {
+        var writer = new CSharpWriter();
+
+        LifetimeLowering.Emit(writer);
+
+        Assert.Contains(
+            """
+                public static T HandedTo<TReceiver, T>(TReceiver receiver, T value, scoped ref bool owned) where T : allows ref struct
+                {
+                    if (receiver is not null)
+                    {
+                        owned = false;
+                    }
+                    return value;
+                }
+            """.ReplaceLineEndings("\n"),
+            writer.ToString().ReplaceLineEndings("\n"),
+            StringComparison.Ordinal);
     }
 
     private InvocationExpression Looks(Expression lent)

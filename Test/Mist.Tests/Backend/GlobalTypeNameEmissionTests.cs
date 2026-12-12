@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
@@ -40,5 +41,14 @@ public sealed class GlobalTypeNameEmissionTests
         var type = new ClassType("Console", "System", null, null, null) { Assembly = MistAssembly.Ambient };
 
         Assert.Equal("global::System.Console", TypeNameEmitter.Emit(type));
+    }
+
+    [Fact]
+    public void AConstructionWithNoUnknownKeepsItsArguments()
+    {
+        var definition = new ClassType("MyList<>", "Probe", null, null, null) { Assembly = Source };
+        var type = new ConstructedType(definition, [new HandBuiltModel().Type("Int32")]);
+
+        Assert.Equal("global::Probe.MyList<int>", TypeNameEmitter.Emit(type));
     }
 }

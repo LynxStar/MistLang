@@ -289,6 +289,28 @@ internal sealed partial class RefinementAnalyzer
                 value => details.GetValueOrDefault(value)?.Matches ?? [], matchLimit) ? new Proven() : null;
         }
 
+        private Proof? ProveRefinement(FactState state, Expression expression, IMistType target, Reading reading, Expression? measured)
+        {
+            if(ProvesStampedRefinement(state, expression, target))
+            {
+                return new Proven();
+            }
+
+            var contract = RealRequirement.KindOf(expression.Type) is null ? Requirement.OfType(target) : Requirement.OfReal(target);
+            return contract is not null ? Proves(state, expression, contract, reading, measured, target) : ProvesMatch(state, expression, target);
+        }
+
+        private bool ProvesStampedRefinement(FactState state, Expression expression, IMistType target)
+        {
+            if(Requirement.Unrefined(target) is not StructType structure || !ReferenceEquals(structure, Requirement.Unrefined(expression.Type)))
+            {
+                return false;
+            }
+
+            var term = factReading.Read(ref state, expression);
+            return SlotReads.ProvesStamped(state, term, target);
+        }
+
         // A member bound through a local rebases only through the callee's extension receiver or parameter;
         // a captured receiver is a different instance. Sibling bounds read the corresponding call argument.
         private sealed class Reading(

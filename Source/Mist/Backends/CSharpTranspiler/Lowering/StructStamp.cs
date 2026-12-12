@@ -17,6 +17,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class StructStamp
 {
+    public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
+    {
+        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics);
+    }
+
     public static string? Of(IMistType element, DiagnosticBag diagnostics)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));

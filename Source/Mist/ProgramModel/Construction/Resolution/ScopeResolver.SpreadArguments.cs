@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
@@ -62,7 +61,7 @@ internal sealed partial class ScopeResolver
 
             ResolveTypeArgument(nodes[i], scope, arguments);
 
-            if(slot is not null && RefinementClosings.Argument(arguments[^1], slot, context.ProgramModel.TypeInterner) is { } refinement)
+            if(slot is not null && RefinementArgumentFor(arguments[^1], slot) is { } refinement)
             {
                 arguments[^1] = refinement;
             }

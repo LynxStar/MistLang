@@ -113,7 +113,8 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                     state = CarrySlots(state, term, expression, tuple, expression.Type);
                 }
 
-                return SlotReads.Created(state, expression, term) with { Results = state.Results.SetItem(expression, term) };
+                var created = SlotReads.Created(state, expression, term, reading);
+                return created with { Results = created.Results.SetItem(expression, term) };
 
             default:
                 return state;
@@ -155,7 +156,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
     private FactState Give(FactState state, LocalVariable local, Expression? expression, bool matched = false)
     {
         var term = expression is not null ? reading.Read(ref state, expression) : null;
-        var known = expression is not null ? KnowledgeOf(state, expression, local.Type) : Knowledge.Unknown;
+        var known = expression is not null ? KnowledgeOf(state, expression, local.Type, term) : Knowledge.Unknown;
         var trusted = matched || term is null || AssignmentHolds(ref state, local.Type, term);
         var supplied = expression is null && local.Parameter is { } parameter ? state.Bindings.Get(parameter) : null;
         var shared = Shared(local.Type, expression, term) ?? Held(local, expression, term);
@@ -189,7 +190,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
         }
 
         var term = reading.Read(ref state, assignment.Value);
-        var known = KnowledgeOf(state, assignment.Value, assignment.Target.Type);
+        var known = KnowledgeOf(state, assignment.Value, assignment.Target.Type, assignment.IsCoalescing ? null : term);
         if(reading.Holder(ref state, assignment.Target) is not { } holder)
         {
             return state;
@@ -349,7 +350,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             ? term.Variables[0] : null;
     }
 
-    private Knowledge KnowledgeOf(FactState state, Expression expression, IMistType target)
+    private Knowledge KnowledgeOf(FactState state, Expression expression, IMistType target, Term? term)
     {
         var copied = Holder(expression) is { } holder && state.TryGetValue(holder, out var held) ? held : Knowledge.Unknown;
         var real = RealKnowledge.Assigned(state, expression, target);
@@ -363,6 +364,10 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             Slice = Range(state, expression, lifted),
             IndexValue = RangeBound.IsIndex(target) ? RangeKnowledge.Index(state, expression, lifted) : null,
             RefusedSlice = Refused(state, expression, lifted),
+            StampedRefinements = term is { Constant.IsZero: true, Variables: [var value] } && term.Multipliers[0].IsOne
+                && ReferenceEquals(Requirement.Unrefined(value.Type), Requirement.Unrefined(target))
+                ? state.Details.GetValueOrDefault(value)?.StampedRefinements ?? []
+                : [],
         };
     }
 
@@ -616,9 +621,9 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             var term = reading.Read(ref state, boolean);
             state = state with { Bag = state.Bag.Add(new Fact(term.Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
         }
-        else if(condition is IsPatternExpression { Pattern: TypeTestPattern tested } closingTest && holds)
+        else if(condition is IsPatternExpression patternTest)
         {
-            state = SlotReads.Tested(state, reading, closingTest.Scrutinee, tested.NarrowedType);
+            state = SlotReads.LearnPattern(state, reading, patternTest, holds);
         }
 
         return LearnSide(state, condition, holds);

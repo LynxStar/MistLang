@@ -34,6 +34,8 @@ Dependent parameters support all integral types, `bool`, and `char`. These are t
 - `bool`
 - `char`
 
+A slot's value is its identity, so a domain must be readonly and stampable. A readonly stampable struct of integral fields qualifies too, when the value is known only at run time (see [A readonly stampable struct as a domain](#a-readonly-stampable-struct-as-a-domain)). A class, a mutable struct, an enum, a newtype, and `float`, `double` and `decimal` (at any depth) are refused with MIST0407.
+
 {{#tabs }}
 {{#tab name="Mist" }}
 ```mist
@@ -331,7 +333,7 @@ With `n` a `Range`, `new int[n]` is an `Array<int, Range>`, and the facts record
 {{#endtab }}
 {{#endtabs }}
 
-The value still owes the slot's own contract where the type is written. `Length` is a `ZeroOrPositiveInt`, so a `Range` proves it, and a plain `int` does not:
+The value still owes the slot's own contract where the type is written. `Length` is a `ZeroOrPositiveInt`, so a `Range` proves it, and a plain `int` does not. In `Plain`, `k` is an `int`, and `new int[k]` is accepted inside `if (k >= 0)`, where the facts prove the contract. Without that test it is refused:
 
 ```text
 error MIST0272: Cannot assign 'int' to 'ZeroOrPositiveInt' without proving its refinement '>= 0' (fails when k <= -1): narrow the value with a pattern first.
@@ -488,10 +490,16 @@ A class may implement one abstract at several values. A value held as the abstra
 {{#endtab }}
 {{#endtabs }}
 
-A conversion that two closings fit is refused, and an abstract's slot never widens: with `b` an `ISized<Above1>`, `ISized<ZeroOrPositiveInt> a = b;` is refused too.
+A conversion that two closings fit is refused. `ISized<ZeroOrPositiveInt> a = new Both();` does not compile:
 
 ```text
 error MIST0631: 'Both' converts to 'ISized<ZeroOrPositiveInt>' through more than one of its closings: 'ISized<1>', 'ISized<2>'.
+```
+
+An abstract's slot never widens either. With `b` the `ISized<Above1>` above, `ISized<ZeroOrPositiveInt> a = b;` is refused, though `b` holds one closing:
+
+```text
+error MIST0633: A value held as 'ISized<Above1>' cannot widen to 'ISized<ZeroOrPositiveInt>'. Write the method over the slot, as 'void Use<N:ZeroOrPositiveInt>(ISized<N> s)'.
 ```
 
 ### Closings in containers
@@ -507,6 +515,23 @@ A closing written with a value known at run time is an ordinary type argument. A
 {{#tab name="Emitted C#" }}
 ```csharp
 {{#include ../../snippets/type-system/dependent-types/runtime-containers.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+### A readonly stampable struct as a domain
+
+A domain may be a readonly stampable struct, or a refinement or alias of one. Such a slot is always closed with a value known at run time, since no literal spells a struct, and its name stands for the types it was written with. A written closing admits any closing whose type is within those types, so `Marker<p> other = new Marker<r>()` is accepted. Where one parameter binds two closings, as `Combine` does, the two must read one value: two closings over the same unchanged `p` do, while closings over two variables, or over one variable across a reassignment, are refused with MIST0626. Static storage is keyed by the struct's value, so `PointCounter<p>` and `PointCounter<q>` share their statics when `p` and `q` are equal.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/type-system/dependent-types/runtime-domains.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/type-system/dependent-types/runtime-domains.cs}}
 ```
 {{#endtab }}
 {{#endtabs }}

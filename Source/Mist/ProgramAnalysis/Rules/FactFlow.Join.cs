@@ -155,6 +155,7 @@ internal sealed partial class FactFlow
             left.Real is { } mine && right.Real is { } theirs && mine.Kind == theirs.Kind ? mine.Or(theirs) : null)
         {
             Matches = left.Matches.Intersect(right.Matches),
+            StampedRefinements = left.StampedRefinements.Intersect(right.StampedRefinements),
         };
     }
 

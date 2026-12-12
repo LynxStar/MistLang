@@ -2804,3 +2804,9 @@ is ISized<ZeroOrPositiveInt>: False
 cell from a List: 15
 ring from a List: 15
 stamped: 15
+--- 10. Domains: a readonly stampable struct as a slot's domain ---
+m.Sum() = 3, m.P.X = 1
+Combine(m, n) = 6
+other.Sum() = 7
+PointCounter<q>.hits = 5
+PointCounter<r>.hits = 0

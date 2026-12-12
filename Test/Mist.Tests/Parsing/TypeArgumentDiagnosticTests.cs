@@ -117,6 +117,40 @@ public sealed class TypeArgumentDiagnosticTests
     }
 
     [Theory]
+    [InlineData(false, false, "16 + 1")]
+    [InlineData(true, false, "16 + 1 > bound")]
+    [InlineData(true, true, "16 + 1 > bound")]
+    public void ASecondMalformedParameterDoesNotExtendTheFirstSlot(bool hasComparison, bool hasSecondSlot, string expression)
+    {
+        (TokenKind Kind, string Text)[] comparison = hasComparison
+            ? [(TokenKind.GREATER_THAN, ">"), (TokenKind.IDENTIFIER, "bound")]
+            : [];
+        (TokenKind Kind, string Text)[] secondSlot = hasSecondSlot
+            ? [(TokenKind.COMMA, ","), (TokenKind.INTEGER_LITERAL, "16")]
+            : [];
+        var stream = ClassBody([
+            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Other"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.IDENTIFIER, "Ring"), (TokenKind.LESS_THAN, "<"), (TokenKind.INTEGER_LITERAL, "16"),
+            (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"), .. comparison, .. secondSlot, (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.IDENTIFIER, "first"), (TokenKind.COMMA, ","),
+            (TokenKind.IDENTIFIER, "Ring"), (TokenKind.LESS_THAN, "<"), (TokenKind.INTEGER_LITERAL, "16"),
+            (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "2"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.IDENTIFIER, "second"), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+        var diagnostics = new DiagnosticBag();
+
+        _ = new MistParser().Parse(stream, diagnostics);
+
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, finding.Descriptor);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, finding.Message);
+        var location = Assert.IsType<SourceRange>(finding.Location);
+        Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, location.Offset);
+        Assert.Equal(expression, stream.Source.Contents.Substring(location.Offset, location.Length));
+    }
+
+    [Theory]
     [InlineData("Use", "2", TokenKind.INTEGER_LITERAL, true)]
     [InlineData("a", "bound", TokenKind.IDENTIFIER, false)]
     public void ComparisonKeepsItsOperatorsAndRecordsThePossibleSlot(

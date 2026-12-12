@@ -67,6 +67,28 @@ public sealed class TypeArgumentDiagnosticTests
         Assert.Equal(string.Join(" ", expression.Select(token => token.Text)), stream.Source.Contents.Substring(location.Offset, location.Length));
     }
 
+    [Fact]
+    public void ASecondMalformedConstructionDoesNotHideTheFirstSlot()
+    {
+        (TokenKind Kind, string Text)[] construction = [
+            (TokenKind.NEW, "new"), (TokenKind.IDENTIFIER, "Ring"),
+            (TokenKind.LESS_THAN, "<"), (TokenKind.IDENTIFIER, "n"), (TokenKind.PLUS, "+"),
+            (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.SEMICOLON, ";"),
+        ];
+        var stream = MethodBody([.. construction, .. construction]);
+        var diagnostics = new DiagnosticBag();
+
+        _ = new MistParser().Parse(stream, diagnostics);
+
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, finding.Descriptor);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, finding.Message);
+        var location = Assert.IsType<SourceRange>(finding.Location);
+        Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, location.Offset);
+        Assert.Equal("n + 1", stream.Source.Contents.Substring(location.Offset, location.Length));
+    }
+
     [Theory]
     [InlineData("Use", "2", TokenKind.INTEGER_LITERAL, true)]
     [InlineData("a", "bound", TokenKind.IDENTIFIER, false)]
@@ -94,6 +116,33 @@ public sealed class TypeArgumentDiagnosticTests
         var slot = Assert.Single(origin.AmbiguousTypeArgumentSpans);
         Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, slot.Start);
         Assert.Equal("n + 1", stream.Source.Contents.Substring(slot.Start, slot.Length));
+    }
+
+    [Theory]
+    [InlineData(TokenKind.EQUAL_EQUAL, "==")]
+    [InlineData(TokenKind.LOGICAL_OR, "||")]
+    [InlineData(TokenKind.LOGICAL_AND, "&&")]
+    [InlineData(TokenKind.QUESTION_QUESTION, "??")]
+    public void ComparisonsSplitByAnOperatorStillRecordThePossibleSlot(TokenKind kind, string op)
+    {
+        var stream = MethodBody([
+            (TokenKind.IDENTIFIER, "Print"), (TokenKind.LEFT_PARENTHESIS, "("),
+            (TokenKind.IDENTIFIER, "Use"), (TokenKind.LESS_THAN, "<"), (TokenKind.IDENTIFIER, "left"),
+            (kind, op), (TokenKind.IDENTIFIER, "right"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.LEFT_PARENTHESIS, "("), (TokenKind.INTEGER_LITERAL, "2"), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.RIGHT_PARENTHESIS, ")"), (TokenKind.SEMICOLON, ";"),
+        ]);
+        var diagnostics = new DiagnosticBag();
+
+        var result = new MistParser().Parse(stream, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        var comparison = Assert.Single(Comparisons(result.Root!),
+            node => node.Group0 is [{ Operator.Kind: (int)TokenKind.LESS_THAN }]);
+        var origin = Assert.IsType<ParsedOrigin>(comparison.Left.Origin);
+        var slot = Assert.Single(origin.AmbiguousTypeArgumentSpans);
+        Assert.Equal(stream.Source.Contents.IndexOf('<') + 2, slot.Start);
+        Assert.Equal($"left {op} right", stream.Source.Contents.Substring(slot.Start, slot.Length));
     }
 
     [Fact]

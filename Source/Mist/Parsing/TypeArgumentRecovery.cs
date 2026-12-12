@@ -36,35 +36,63 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     }
 
     public IEnumerable<(AdditiveNode Operand, ImmutableArray<SourceSpan> Arguments)> FindAmbiguousTypeArguments(
-        RelationalComparisonRelationalNode comparison)
+        VoidCoalescingNode expression)
     {
-        for(var i = 0; i + 1 < comparison.Group0.Length; i++)
+        var angles = new List<(Token Operator, AdditiveNode Left)>();
+        CollectComparisonAngles(expression, angles);
+        for(var i = 0; i + 1 < angles.Count; i++)
         {
-            if(comparison.Group0[i].Operator.Kind != (int)TokenKind.LESS_THAN)
+            var (op, left) = angles[i];
+            if(op.Kind != (int)TokenKind.LESS_THAN)
             {
                 continue;
             }
 
-            var start = tokens.IndexOf(comparison.Group0[i].Operator);
-            var arguments = FindComparisonList(start, comparison.Group0.AsSpan()[(i + 1)..]);
+            var start = tokens.IndexOf(op);
+            var arguments = FindComparisonList(start, angles, i + 1);
             if(!arguments.IsEmpty)
             {
-                yield return (i == 0 ? comparison.Left : comparison.Group0[i - 1].Right, arguments);
+                yield return (left, arguments);
+            }
+        }
+    }
+
+    private static void CollectComparisonAngles(SyntaxNode node, List<(Token Operator, AdditiveNode Left)> angles)
+    {
+        if(node is RelationalComparisonRelationalNode comparison)
+        {
+            var left = comparison.Left;
+            foreach(var group in comparison.Group0)
+            {
+                if((TokenKind)group.Operator.Kind is TokenKind.LESS_THAN or TokenKind.GREATER_THAN)
+                {
+                    angles.Add((group.Operator, left));
+                }
+
+                left = group.Right;
+            }
+        }
+        else if(node is VoidCoalescingNode or LogicalOrNode or LogicalAndNode or EqualityNode)
+        {
+            foreach(var child in node.Children().OfType<SyntaxNode>())
+            {
+                CollectComparisonAngles(child, angles);
             }
         }
     }
 
     private ImmutableArray<SourceSpan> FindComparisonList(
-        int start, ReadOnlySpan<RelationalComparisonRelationalNodeGroup0> operators)
+        int start, List<(Token Operator, AdditiveNode Left)> angles, int first)
     {
-        foreach(var group in operators)
+        for(var i = first; i < angles.Count; i++)
         {
-            if(group.Operator.Kind != (int)TokenKind.GREATER_THAN)
+            var op = angles[i].Operator;
+            if(op.Kind != (int)TokenKind.GREATER_THAN)
             {
                 continue;
             }
 
-            var close = tokens.IndexOf(group.Operator, start + 1);
+            var close = tokens.IndexOf(op, start + 1);
             if(close < 0 || (TokenKind)tokens[close + 1].Kind is not (TokenKind.LEFT_PARENTHESIS or TokenKind.IDENTIFIER))
             {
                 continue;
@@ -82,6 +110,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
     private bool TryReportIncompleteList(int start)
     {
+        var construction = FindConstructionStart(start);
         var depth = 0;
         for(var close = start + 1; close < tokens.Length; close++)
         {
@@ -89,7 +118,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             {
                 case TokenKind.GREATER_THAN when depth == 0:
                     var expressions = ReadExpressions(start, close);
-                    if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions))
+                    if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, construction))
                     {
                         break;
                     }
@@ -125,6 +154,18 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return false;
     }
 
+    private int? FindConstructionStart(int angle)
+    {
+        var first = angle - 1;
+        while(first >= 2 && tokens[first - 1].Kind == (int)TokenKind.DOT
+            && tokens[first - 2].Kind == (int)TokenKind.IDENTIFIER)
+        {
+            first -= 2;
+        }
+
+        return first > 0 && tokens[first - 1].Kind == (int)TokenKind.NEW ? first - 1 : null;
+    }
+
     private ImmutableArray<SourceSpan> ReadExpressions(int start, int close)
     {
         // Mark exactly one candidate delimiter so the ordinary expression grammar can consume any earlier greater-than operators.
@@ -143,10 +184,10 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             .Select(argument => argument.Span)];
     }
 
-    private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions)
+    private bool CanReadAsTypeArgumentList(int start, int close, ImmutableArray<SourceSpan> expressions, int? construction = null)
     {
         var repaired = ImmutableArray.CreateBuilder<Token>();
-        repaired.AddRange(tokens.AsSpan()[..start]);
+        repaired.AddRange(tokens.AsSpan()[(construction ?? 0)..start]);
         var index = start;
         foreach(var expression in expressions)
         {
@@ -166,7 +207,11 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         }
 
         repaired.AddRange(tokens.AsSpan()[index..]);
-        var root = Generated.MistParser.ParseCompilationUnit(new TokenStream(stream.Source, repaired.ToImmutable()), new Storm.Runtime.DiagnosticBag());
+        var trial = new TokenStream(stream.Source, repaired.ToImmutable());
+        var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
+        SyntaxNode? root = construction.HasValue
+            ? Generated.MistParser.ParsePrimary(trial, trialDiagnostics)
+            : Generated.MistParser.ParseCompilationUnit(trial, trialDiagnostics);
         var open = tokens[start].Span.Start;
         var end = tokens[close].Span.End;
         return root is not null && ContainsList(root, open, end);

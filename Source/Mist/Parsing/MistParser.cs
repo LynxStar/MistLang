@@ -88,9 +88,9 @@ public sealed class MistParser : IParser
             CheckModifiers(hasModifiers, diagnostics);
         }
 
-        if(root is Generated.RelationalComparisonRelationalNode comparison)
+        if(root is Generated.VoidCoalescingNode expression)
         {
-            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(comparison))
+            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(expression))
             {
                 operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments };
             }

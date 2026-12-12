@@ -74,6 +74,77 @@ public sealed class AmbiguousDependentArgumentBindingTests
         Assert.Equal(5, location.Length);
     }
 
+    [Theory]
+    [InlineData("==")]
+    [InlineData("||")]
+    [InlineData("&&")]
+    [InlineData("??")]
+    public void ARejectedSlotStopsBindingAcrossTheSplitComparison(string op)
+    {
+        var fragments = new BindingFragments();
+        fragments.Diagnostics.Stage = PipelineStage.SemanticModelConstruction;
+        var integer = fragments.Built.Type("Int32");
+        var boolean = fragments.Built.Type("Boolean");
+        var method = fragments.Function("Use", boolean, integer);
+        method.TypeParametersList.Add(new TypeParameter("N", 0, fragments.Scope, null)
+        {
+            IsDependent = true,
+            Domain = boolean,
+        });
+        fragments.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), method, fragments.Diagnostics);
+
+        var slotText = $"1 {op} 2";
+        var source = new SourceText("slot.mist", $"Use<{slotText}>(2)");
+        var origin = new ParsedOrigin(source);
+        var callee = new IdentifierExpressionPrimaryNode
+        {
+            Name = BindingFragments.Token("Use"),
+            Span = new SourceSpan(0, 3),
+            Origin = origin,
+        };
+        var expression = Assert.IsType<AssignmentFormExpressionNode>(BindingFragments.Expression(callee));
+        var coalescing = expression.Assignment.Target;
+        var logicalOr = coalescing.Left;
+        var logicalAnd = logicalOr.Left;
+        var equality = logicalAnd.Left;
+        var left = Assert.IsType<RelationalComparisonRelationalNode>(equality.Left);
+        left.Left.Span = callee.Span;
+        left.Left.Origin = origin with { AmbiguousTypeArgumentSpans = [new SourceSpan(4, slotText.Length)] };
+        left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = Operand("1") }];
+        var right = new RelationalComparisonRelationalNode
+        {
+            Left = Operand("2"),
+            Group0 = [new() { Operator = BindingFragments.Token(">"), Right = Operand("2") }],
+        };
+        var rightEquality = new EqualityNode { Left = right };
+        var rightLogicalAnd = new LogicalAndNode { Left = rightEquality };
+        switch(op)
+        {
+            case "==":
+                equality.Group0 = [new() { Operator = BindingFragments.Token(op), Right = right }];
+                break;
+            case "||":
+                logicalOr.LogicalAnds = [rightLogicalAnd];
+                break;
+            case "&&":
+                logicalAnd.Equalitys = [rightEquality];
+                break;
+            case "??":
+                coalescing.LogicalOrs = [new LogicalOrNode { Left = rightLogicalAnd }];
+                break;
+        }
+
+        _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(expression, fragments.Binding, fragments.Builder));
+
+        var diagnostic = Assert.Single(fragments.Diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, diagnostic.Descriptor);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, diagnostic.Message);
+        Assert.Equal(PipelineStage.SemanticModelConstruction, diagnostic.Stage);
+        var location = Assert.IsType<SourceRange>(diagnostic.Location);
+        Assert.Same(source, location.File.Text);
+        Assert.Equal(slotText, source.Contents.Substring(location.Offset, location.Length));
+    }
+
     private static AdditiveNode Operand(string value)
     {
         return new AdditiveNode

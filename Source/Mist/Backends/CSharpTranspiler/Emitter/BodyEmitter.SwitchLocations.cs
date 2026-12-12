@@ -8,8 +8,17 @@ internal static partial class BodyEmitter
 {
     private static void EmitSwitchLocation(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
-        var subject = TemporaryName();
-        var narrowed = NarrowedUnion(selection);
+        LifetimeLowering.RequireRuntime();
+        EmitLocationSelection(selection, writer, diagnostics, byRef: true,
+            arm => EmitLocation(arm.Result, writer, diagnostics, readOnly));
+    }
+
+    private static void EmitLocationSelection(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics,
+        bool byRef, Action<SwitchArm> emitResult)
+    {
+        var storage = SwitchPatternStorage(selection, diagnostics);
+        var live = storage?.Selection is not null || RetestsLocation(selection, storage);
+        var subject = live ? storage!.Location : TemporaryName();
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
 
         for(var i = 0; i < arms.Length; i++)
@@ -17,21 +26,26 @@ internal static partial class BodyEmitter
             var arm = arms[i];
             using var names = LocalNames.RenamePattern(arm.Pattern);
             writer.Append("(");
-            if(i == 0)
+            if(i == 0 && storage?.Selection is { } select)
+            {
+                writer.Append($"{select} && ");
+            }
+            else if(i == 0 && !live)
             {
                 EmitScrutinee(selection.Scrutinee, RelationalPrecedence + 1, writer, diagnostics);
                 writer.Append($" is var {subject} && ");
             }
 
             writer.Append($"{subject} is ");
-            EmitArmHead(arm, narrowed, writer, diagnostics, guardLead: " && ");
-            writer.Append(" ? ref ");
-            EmitLocation(arm.Result, writer, diagnostics, readOnly);
-            writer.Append(" : ref ");
+            EmitArmTest(arm, selection, storage, writer, diagnostics, guardLead: " && ");
+            writer.Append(byRef ? " ? ref " : " ? ");
+            emitResult(arm);
+            writer.Append(byRef ? " : ref " : " : ");
         }
 
-        LifetimeLowering.RequireRuntime();
-        writer.Append($"MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()");
+        writer.Append(byRef
+            ? $"MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()"
+            : "throw new System.Runtime.CompilerServices.SwitchExpressionException()");
         writer.Append(new string(')', arms.Length));
     }
 }

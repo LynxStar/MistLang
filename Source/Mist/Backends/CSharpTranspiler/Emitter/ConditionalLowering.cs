@@ -152,7 +152,6 @@ internal static class ConditionalLowering
     private static string? EmitSwitch(
         SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly)
     {
-        var narrowed = BodyEmitter.NarrowedUnion(switchExpression);
         string? result = null;
 
         if(location)
@@ -172,7 +171,7 @@ internal static class ConditionalLowering
         }
 
         writer.Write("switch (");
-        BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics);
+        var storage = BodyEmitter.EmitSwitchSubject(switchExpression, 0, writer, diagnostics, out var live);
         writer.Append(")");
         writer.AppendLine();
 
@@ -181,7 +180,7 @@ internal static class ConditionalLowering
             foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
             {
                 writer.Write("case ");
-                BodyEmitter.EmitArmHead(arm, narrowed, writer, diagnostics);
+                BodyEmitter.EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
                 writer.Append(":");
                 writer.AppendLine();
 

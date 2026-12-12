@@ -29,6 +29,8 @@ internal sealed class Property(
 
     public NativeSlotKind SlotKind { get; init; }
 
+    public IMistType? ImplementedClosing { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

@@ -29,12 +29,13 @@ internal static partial class BodyEmitter
 
     internal static SlotBindingKind StatementReceiverBinding(InvocationExpression call, Expression receiver)
     {
-        if(receiver is ThisExpression && !CopiesExtensionReceiver(call))
+        var reading = CallReceiverReading(call, receiver);
+        if(reading == Reading.Reference || (receiver is ThisExpression && !CopiesExtensionReceiver(call)))
         {
             return SlotBindingKind.None;
         }
 
-        var kind = StatementSlotBinding(receiver, CallReceiverReading(call, receiver) == Reading.Receiver, readOnly: false);
+        var kind = StatementSlotBinding(receiver, reading == Reading.Receiver, readOnly: false);
         return kind == SlotBindingKind.Location && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is not null
             ? SlotBindingKind.ReadonlyLocation
             : kind;

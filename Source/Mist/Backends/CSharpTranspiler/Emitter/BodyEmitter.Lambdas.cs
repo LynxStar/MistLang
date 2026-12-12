@@ -32,7 +32,7 @@ internal static partial class BodyEmitter
                 writer.Append($"({TypeNameEmitter.Emit(arm)})(");
             }
 
-            EmitLambdaBody(lambda, writer, diagnostics);
+            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics));
 
             if(lambda.UnionCarrierDelegateType is not null)
             {
@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var parameters = lambda.Parameters.Select(
-            parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Binding(parameter)}");
+            parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Identifier(parameter)}");
 
         writer.Append(lambda.IsAsync ? "async " : "");
         writer.Append(lambda.IsStatic && !ReadsHiddenValues(lambda) ? "static (" : "(");
@@ -125,7 +125,7 @@ internal static partial class BodyEmitter
     {
         foreach(var parameter in lambda.Parameters)
         {
-            CapturedReceivers.EmitBinding(parameter, LocalNames.Binding(parameter), writer);
+            CapturedReceivers.EmitBinding(parameter, LocalNames.Identifier(parameter), writer);
         }
     }
 }

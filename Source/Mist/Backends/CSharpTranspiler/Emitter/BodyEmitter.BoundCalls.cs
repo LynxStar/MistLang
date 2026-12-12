@@ -105,7 +105,8 @@ internal static partial class BodyEmitter
         var arguments = invocation.Arguments.ToList();
         last = arguments.FindLastIndex(carriers.Contains);
 
-        if(held is not (null or TypeReferenceExpression))
+        if(held is not (null or TypeReferenceExpression)
+            && CallReceiverReading(invocation, held) is var reading && reading != Reading.Reference)
         {
             var carriesSlot = carriers.Contains(held);
             var location = RoutedReceiverLocation(invocation, held);
@@ -115,7 +116,6 @@ internal static partial class BodyEmitter
             }
             else
             {
-                var reading = CallReceiverReading(invocation, held);
                 var ahead = carriesSlot && RunsInPlace(held)
                     ? [held]
                     : BoundAhead(held, reading, includeReads: last >= 0 && reading == Reading.Value);
@@ -188,6 +188,11 @@ internal static partial class BodyEmitter
 
     private static Reading CallReceiverReading(InvocationExpression call, Expression receiver)
     {
+        if(AsyncStructReceiver.NeedsCell(call.Method))
+        {
+            return AsyncReceiverStorage.Location(receiver) is null ? Reading.Value : Reading.Reference;
+        }
+
         return CopiesExtensionReceiver(call) || TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(receiver.Type))
             ? Reading.Value
             : Held(receiver);

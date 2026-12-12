@@ -26,10 +26,10 @@ public sealed class UsesTableAssignmentValueTests
     [InlineData("compound", "argument")]
     [InlineData("compound", "scrutinee")]
     [InlineData("compound", "return")]
-    [InlineData("deconstructing", "initializer")]
-    [InlineData("deconstructing", "argument")]
-    [InlineData("deconstructing", "scrutinee")]
-    [InlineData("deconstructing", "return")]
+    [InlineData("tuple", "initializer")]
+    [InlineData("tuple", "argument")]
+    [InlineData("tuple", "scrutinee")]
+    [InlineData("tuple", "return")]
     public void AUsedOwnedResultIsRefusedAtItsAssignment(string kind, string use)
     {
         var assignment = Assignment(kind, f.Engine);
@@ -52,7 +52,7 @@ public sealed class UsesTableAssignmentValueTests
     [Theory]
     [InlineData("plain")]
     [InlineData("compound")]
-    [InlineData("deconstructing")]
+    [InlineData("tuple")]
     public void ADiscardedOwnedResultDoesNotRefuseTheStore(string kind)
     {
         var assignment = Assignment(kind, f.Engine);
@@ -63,7 +63,7 @@ public sealed class UsesTableAssignmentValueTests
     [Theory]
     [InlineData("plain")]
     [InlineData("compound")]
-    [InlineData("deconstructing")]
+    [InlineData("tuple")]
     public void AUsedOrdinaryResultIsAdmitted(string kind)
     {
         var assignment = Assignment(kind, f.Int32);
@@ -78,7 +78,7 @@ public sealed class UsesTableAssignmentValueTests
     public void AUsedResultContainingADisciplinedElementIsRefused(SubstructuralDiscipline discipline)
     {
         var element = Class("Token", new MemberModifiers { Discipline = discipline });
-        var assignment = Assignment("deconstructing", new UnionType([element, f.Void]));
+        var assignment = Assignment("tuple", new UnionType([element, f.Void]));
 
         var refusal = Assert.Single(Refusals(assignment, View(assignment, new ReturnStatement(assignment, assignment.Type))));
 
@@ -89,7 +89,7 @@ public sealed class UsesTableAssignmentValueTests
     [Theory]
     [InlineData("plain")]
     [InlineData("compound")]
-    [InlineData("deconstructing")]
+    [InlineData("tuple")]
     public void AUsedRelevantResultIsAdmitted(string kind)
     {
         var task = Class("Task<>", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
@@ -101,7 +101,7 @@ public sealed class UsesTableAssignmentValueTests
     [Theory]
     [InlineData("plain")]
     [InlineData("compound")]
-    [InlineData("deconstructing")]
+    [InlineData("tuple")]
     public void AUsedResultWithAnUnusedDisciplinedTypeArgumentIsRefused(string kind)
     {
         var marker = Class("Marker<>", default);
@@ -138,14 +138,13 @@ public sealed class UsesTableAssignmentValueTests
     {
         var target = Ref(Local("a", type));
         var value = Ref(Local("b", type));
-        var number = Ref(Local("n", f.Int32));
         var one = HandBuiltModel.Literal(f.Int32, 1L);
 
         return kind switch
         {
             "plain" => Assign(target, value),
             "compound" => StoreFragments.Compound(target, value, ReferenceEquals(type, f.Int32) ? null : Plus(type)),
-            "deconstructing" => Assign(Literal(Tuple(type, f.Int32), target, number), Literal(Tuple(type, f.Int32), value, one)),
+            "tuple" => Assign(Ref(Local("pair", Tuple(type, f.Int32))), Literal(Tuple(type, f.Int32), value, one)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
     }

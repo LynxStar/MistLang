@@ -10,7 +10,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The MIST0626 message where a call's own value meets a slot written with a name for its refinement, nested in
+/// The MIST0640 message where a call's own value meets a slot written with a name for its refinement, nested in
 /// an array's element or a type argument (runtime-dependent-values Requirements 1.1, 1.7, 2.3 and 2.5): both sides
 /// spell the slot alike, so the message says what each side holds, that a nested slot must match exactly because
 /// its container is shared, and what the program can write instead, for the call's result and for its argument. The

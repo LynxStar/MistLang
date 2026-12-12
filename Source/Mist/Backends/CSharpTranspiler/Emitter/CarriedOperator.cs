@@ -90,6 +90,11 @@ internal static class CarriedOperator
 
         var name = arguments.Length > 0 ? UnionSpecialization.Name(op, arguments) : op.Name;
         var declaring = op.DeclaringType!;
+        if(declaring is ConcreteType { IsIntrinsic: true })
+        {
+            CarriedOperatorUses.Record(op, arguments);
+        }
+
         var owner = declaring is ConcreteType { IsIntrinsic: true }
             ? "MistIntrinsics." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
@@ -98,6 +103,11 @@ internal static class CarriedOperator
 
     public static void Emit(Operator op, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncOperatorEmitter.Emit(op, writer, diagnostics))
+        {
+            return;
+        }
+
         using var reach = SlotReach.OfOperator(op);
         writer.WriteLine($"public static {MethodEmitter.EmitSignature(op, diagnostics, Name(op))}");
         using(writer.Block())

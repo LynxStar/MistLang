@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 using Storm.Runtime;
 
@@ -27,6 +28,13 @@ internal sealed class FlowGraph(
     public IReadOnlyList<FlowLoop> Loops { get; } = loops;
 
     public IReadOnlyDictionary<object, FlowGraph> Nested { get; } = nested;
+
+    public IReadOnlySet<SwitchArm> FallibleGuards { get; init; } = new HashSet<SwitchArm>(ReferenceEqualityComparer.Instance);
+
+    public bool GuardCanFail(SwitchArm arm)
+    {
+        return FallibleGuards.Contains(arm) || Nested.Values.Any(graph => graph.GuardCanFail(arm));
+    }
 
     public IReadOnlyDictionary<SyntaxNode, FlowSite> SyntaxSites { get; } = syntaxSites
         ?? new Dictionary<SyntaxNode, FlowSite>();

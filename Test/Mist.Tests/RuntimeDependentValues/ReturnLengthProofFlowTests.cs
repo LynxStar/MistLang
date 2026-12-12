@@ -73,7 +73,7 @@ public sealed class ReturnLengthProofFlowTests
 
         var refused = Assert.Single(AnalyzeIn(sized, new ReturnStatement(slots.Refinements.Array(3), sized.ReturnType)));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains("'int[3]' is not proven to be 'int[n]': '3' and 'n' are not proven identical (fails when n <= 2)", refused.Message, StringComparison.Ordinal);
     }
 
@@ -163,7 +163,7 @@ public sealed class ReturnLengthProofFlowTests
 
         var refused = Assert.Single(slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(a, c, same(c))));
 
-        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Equal("MIST0641", refused.Number.Value);
         Assert.Contains("'int[other]' is not proven to be 'int[count]': 'other' is not proven to lie in 'int >= 0 and <= 19'", refused.Message, StringComparison.Ordinal);
     }
 }

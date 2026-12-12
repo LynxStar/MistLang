@@ -709,7 +709,8 @@ public sealed class ValueRouteEmissionTests
         Assert.Equal(2, lines.Count(line => line == "return this.Measure();"));
         Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", lines);
         Assert.Contains($"return ((Probe.ISized)this).Twice{Mark}Default(__N);", lines);
-        Assert.DoesNotContain(lines, line => line.Contains("=> this.Measure()", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.StartsWith("int Probe.ISized.", StringComparison.Ordinal)
+            && line.Contains("=> this.Measure()", StringComparison.Ordinal));
     }
 
     [Fact]

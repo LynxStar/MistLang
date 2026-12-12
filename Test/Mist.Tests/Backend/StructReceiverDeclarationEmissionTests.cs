@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -40,10 +41,8 @@ public sealed class StructReceiverDeclarationEmissionTests
         Assert.Contains($"Tick(this {passing}{TypeNameEmitter.Emit(type)} self)", writer.ToString(), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void APromotedMemberLentALocationIsRefusedRatherThanEmittedAsync(bool receiver)
+    [Fact]
+    public void APromotedExtensionCannotCarryItsImplicitStructReceiver()
     {
         var built = new HandBuiltModel();
         var type = HandBuiltModel.OwnedStruct("Gauge");
@@ -53,35 +52,41 @@ public sealed class StructReceiverDeclarationEmissionTests
             ResolvedReceiverType = type,
             Receiver = new LocalVariable("self", type) { IsReceiver = true },
         };
-        var ticket = LendingConventionTests.Type("linear struct");
-        var method = receiver
-            ? new Method("Touch", built.Type("Int32"), [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() }
-            : new Method("Touch", built.Type("Int32"), [LendingConventionTests.Declared(ticket, "borrowed")], new MemberModifiers { IsStatic = true })
-            {
-                DeclaringType = HandBuiltModel.Class("Probe"),
-                Body = HandBuiltModel.Block(),
-            };
-        if(receiver)
-        {
-            block.MethodsList.Add(method);
-        }
-
+        var method = new Method("Touch", built.Type("Int32"), [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        block.MethodsList.Add(method);
         built.Model.TaskDrops.RecordDrop(method);
         var diagnostics = new DiagnosticBag();
         var any = false;
         using var signatures = StructReceivers.Enter(For(method, ThisTier.Borrowed));
         using var promotion = AsyncPromotion.Enter(built.Model);
 
-        if(receiver)
-        {
-            ExtensionBlockEmitter.Emit(block, new CSharpWriter(), diagnostics, ref any);
-        }
-        else
-        {
-            MethodEmitter.Emit(method, emitReadonly: false, new CSharpWriter(), diagnostics);
-        }
+        ExtensionBlockEmitter.Emit(block, new CSharpWriter(), diagnostics, ref any);
 
-        Assert.Equal(BackendDiagnostics.EmissionFallback.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+        Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Fact]
+    public void AnAsyncLocalFunctionCannotCarryItsStructReceiver()
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var integer = new HandBuiltModel().Type("Int32");
+        var field = OwnedSlotFragments.Hold(type, "N", integer);
+        var access = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), type), field);
+        var step = new Method("Step", integer, [], new MemberModifiers { IsAsync = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(access, integer)),
+        };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(step, []));
+        var method = new Method("Run", integer, [], default) { DeclaringType = type, Body = body };
+        var diagnostics = new DiagnosticBag();
+        using var signatures = StructReceivers.Enter(For(step, ThisTier.Borrowed));
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        BodyEmitter.EmitMethodBody(method, body, new CSharpWriter(), diagnostics, owner: type);
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
+        Assert.Equal(new EnumValue("its implicit struct receiver is passed by reference"), diagnostic.Arguments[1]);
     }
 
     [Theory]

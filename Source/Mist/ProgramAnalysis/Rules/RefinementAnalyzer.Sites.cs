@@ -76,23 +76,23 @@ internal sealed partial class RefinementAnalyzer
 
         private void NeedIndex(FactState state, IndexExpression index)
         {
-            if(FactFlow.Refused(state, index.Receiver, lifted))
+            if(FactFlow.Refused(state, index.Receiver, lifted, factReading))
             {
                 return;
             }
 
             var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
 
+            if(Lengths.IsRangeSlice(index))
+            {
+                NeedRange(state, index);
+                return;
+            }
+
             if((receiverType is ConstructedType { Definition: var definition, TypeArguments.Count: 2 } && Lengths.IsIndexable(definition))
                 || (receiverType.FullyQualifiedName == "Standard.String" && RangeBound.IsIndex(index.Index.Type)))
             {
                 var length = FactFlow.Length(state, index.Receiver, lifted);
-
-                if(Lengths.IsRangeSlice(index))
-                {
-                    NeedRange(state, index, length);
-                    return;
-                }
 
                 var known = Reaching(state, index, length);
 
@@ -109,12 +109,6 @@ internal sealed partial class RefinementAnalyzer
                     Need(known, index.Index, Lengths.Exact(length) is null ? symbolic : required, onIndex: index.Receiver, alsoSatisfies: required, proof);
                 }
 
-                return;
-            }
-
-            if(Lengths.IsRangeSlice(index))
-            {
-                NeedRange(state, index, FactFlow.Length(state, index.Receiver, lifted));
                 return;
             }
 

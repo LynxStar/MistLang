@@ -17,6 +17,5 @@ public static class DiagnosticTombstones
         new Tombstone(DiagnosticNumber.Mint("MIST0498"), "Inferred slot nested in an argument", "ccf7b5416f3d44fec8a250dd4f811cc1b3f69238"),
         new Tombstone(DiagnosticNumber.Mint("MIST0501"), "Union constituents coincide in C#", "eb28c4eaebbc7c4bb4dff31bd1d795ae2c9661bb"),
         new Tombstone(DiagnosticNumber.Mint("MIST0503"), "Zeroed storage holds a value-routed struct", "ad262e7e9262669d197fedc6e8d0a3b076f7ec63"),
-        new Tombstone(DiagnosticNumber.Mint("MIST0628"), "Value-routed conversion borrows by location", "35d57cc4cbf5d7cac50b2e461e7baa395d3b1ba0"),
     ];
 }

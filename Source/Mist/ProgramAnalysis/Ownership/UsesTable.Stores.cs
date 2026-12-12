@@ -40,7 +40,7 @@ internal static partial class UsesTable
                 (node, _, view) => Testing(view, node.Left)),
             Row.For<SwitchExpression>((node, view) => Either(node.Arms.Select(arm => Chosen(arm, view))), (_, _, _) => []),
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
-            Row.For<TupleLiteralExpression>(TupleResult, GatheringTuple),
+            Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
             Row.For<ArrayLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an array")),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),
@@ -77,6 +77,16 @@ internal static partial class UsesTable
     private static bool Shares(Stands value, Expression from, IMistType? destination, BodyView view)
     {
         return HandsOwned(value, from, view) && destination is not (null or ErrorType) && !OwnedTypes.IsOwnedType(destination, view.Clones);
+    }
+
+    private static ImmutableArray<Call> GatheringTuple(TupleLiteralExpression node, FlowStep _, BodyView view)
+    {
+        if(InRefusedAssignment(node, view))
+        {
+            return Gathering(node.Elements, _ => null, UseAction.Read, YieldedBy(node, view), view);
+        }
+
+        return Gathering(node.Elements, index => SharedElement(node, index, view) is { } element ? (RowReason.Shared, element) : null, UseAction.Move, YieldedBy(node, view), view, "in a tuple");
     }
 
     private static IMistType? SharedElement(TupleLiteralExpression node, int index, BodyView view)
@@ -116,16 +126,32 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Assigning(AssignmentExpression node, FlowStep step, BodyView view)
     {
+        if(StorageLocations.NotAssignable(node.Target) is not null)
+        {
+            var read = Operand(node.Value, view);
+
+            return step.Kind == FlowStepKind.Run ? [] : Takes.After([read], new Call { Uses = Takes.By(read, UseAction.Read, node.Value, view) });
+        }
+
         if(step.Kind == FlowStepKind.Run)
         {
             return Made(Takes.By(Operand(node.Target, view), UseAction.Read, node.Target, view));
         }
 
-        var stores = node.IsCoalescing
-            ? Storing(node.Target, Operand(node.Value, view), node.Value, node, again: true, view)
-            : StoreParts(node.Target, node.Value, node, view);
+        var stores = Storing(node.Target, Operand(node.Value, view), node.Value, node, again: node.IsCoalescing, view);
 
         return [.. stores, .. RefuseAssignmentValue(node, view)];
+    }
+
+    // An assignment whose target Stage 5 refuses only reads its sides, so that refusal is its one complaint: a tuple literal on either side reads its parts.
+    private static bool InRefusedAssignment(Expression node, BodyView view)
+    {
+        return view.Taker(node) switch
+        {
+            (TupleLiteralExpression or ImplicitConversionExpression { Operator: null }) and Expression whole => InRefusedAssignment(whole, view),
+            AssignmentExpression assignment => StorageLocations.NotAssignable(assignment.Target) is not null,
+            _ => false,
+        };
     }
 
     private static ImmutableArray<Call> Compounding(CompoundAssignmentExpression node, FlowStep step, BodyView view)

@@ -13,7 +13,7 @@ internal static class ParameterEmitter
     /// renamed with it. A method's parameters are spelled as written.
     /// </param>
     public static string Emit(
-        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null)
+        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, Method? method = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -26,7 +26,13 @@ internal static class ParameterEmitter
         {
             var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
-            if(LendingConvention.ByLocation(parameter))
+            if(AsyncLentLocations.TakesCell(method, parameter))
+            {
+                AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
+                type = AsyncLentLocations.CellType(type);
+                passing = "";
+            }
+            else if(LendingConvention.ByLocation(parameter))
             {
                 passing = "scoped ref ";
             }

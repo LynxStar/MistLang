@@ -51,7 +51,7 @@ public sealed class RefinementThroughValueFlowTests
     private static void Refused(IReadOnlyList<Diagnostic> diagnostics, string message)
     {
         var refused = Assert.Single(diagnostics);
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
     }
 

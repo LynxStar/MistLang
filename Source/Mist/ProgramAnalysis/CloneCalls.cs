@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,6 +34,13 @@ internal static class CloneCalls
         return declared.IsDerivedClone || IsSlot(declared)
             || (declared is { Body: not null } && (declared.DeclaringType ?? declared.DeclaringBlock?.ResolvedReceiverType) is { } declaring
                 && declaring is ConcreteType or ConstructedType { Definition: ConcreteType } && !OwnedDeclarations.IsOwned(declaring));
+    }
+
+    public static bool IsVerified(Method method, Signatures? published)
+    {
+        var declared = method.SourceDeclaration ?? method;
+
+        return IsTrusted(declared) && (declared.IsDerivedClone || (!IsSlot(declared) && published?.Of(declared).ReturnsFresh == true));
     }
 
     public static bool YieldsOwned(InvocationExpression call)

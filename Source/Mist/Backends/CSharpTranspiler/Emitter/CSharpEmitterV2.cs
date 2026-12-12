@@ -134,19 +134,30 @@ internal sealed partial class CSharpEmitterV2
         ExchangeLowering.Reset();
         CapturedReceivers.Reset();
         BodyEmitter.ResetTemporaries();
-        var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
+        var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var predicates = SlotPredicates.Enter(refinements);
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
+        {
+            return null;
+        }
+
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
+        if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
+        {
+            return null;
+        }
+
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var carriedOperators = CarriedOperatorUses.Enter();
         using var anchors = SlotAnchors.Enter([]);
         using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -166,7 +177,6 @@ internal sealed partial class CSharpEmitterV2
             EmitDependentCarriers(outputDir, emittedFiles);
             EmitMonomorphs(outputDir, emittedFiles, closures);
             EmitVoidStandIn(outputDir, emittedFiles);
-            IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, emittedFiles, diagnostics);
         }
 
         var usings = UsingSelection.Of(programModel);
@@ -195,6 +205,7 @@ internal sealed partial class CSharpEmitterV2
             }
         }
 
+        IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, emittedFiles, diagnostics);
         SlotAnchors.Emit(outputDir, emittedFiles);
         OverloadNames.Emit(outputDir, emittedFiles);
         RuntimeFiles.Emit(outputDir, emittedFiles);
@@ -623,7 +634,7 @@ internal sealed partial class CSharpEmitterV2
 
         if(unit.TopLevelMethod?.Body is not null)
         {
-            BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics);
+            BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics));
         }
     }
 

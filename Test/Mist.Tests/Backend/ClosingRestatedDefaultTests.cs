@@ -134,7 +134,9 @@ public sealed class ClosingRestatedDefaultTests
         Assert.Contains($"int Probe.ISized<Const_2>.Size() => this.Size{Mark}Restated{Mark}Probe_ISized_Const_2();", lines);
         Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized_Const_2()", lines);
         Assert.Contains("public int Twice()", lines);
-        Assert.Contains($"return Size{Mark}Restated{Mark}Probe_ISized_Const_2();", lines);
+        var call = structure ? $"return Size{Mark}Restated{Mark}Probe_ISized_Const_2();"
+            : "return ((Probe.ISized<Const_2>)this).Size();";
+        Assert.Contains(call, lines);
         Assert.DoesNotContain("public int Size()", lines);
     }
 
@@ -521,7 +523,7 @@ public sealed class ClosingRestatedDefaultTests
 
     private static List<(string Name, string? Closing)> Restated(ConcreteType type)
     {
-        return DefaultMemberDuplication.For(type, type.MethodsList).ConvertAll(entry => (entry.Method.Name, entry.Closing is null ? null : TypeDisplay.Mist(entry.Closing)));
+        return DefaultMemberDuplication.For(type, type.MethodsList).ConvertAll(entry => (entry.Method.Name, entry.RoutedClosing ? TypeDisplay.Mist(entry.Closing) : null));
     }
 
     private List<string> TypeBody(MemberType type)

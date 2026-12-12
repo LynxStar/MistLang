@@ -96,7 +96,7 @@ public sealed class ReadonlyStampableClosingFlowTests
 
         var refused = Assert.Single(Analyze(declaredA, declaredB, Combine(a, b)));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.EndsWith("'q' and 'a.P' are not proven identical.", refused.Message, StringComparison.Ordinal);
     }
 
@@ -109,7 +109,7 @@ public sealed class ReadonlyStampableClosingFlowTests
 
         var refused = Assert.Single(Analyze(declaredA, reassigned, declaredB, Combine(a, b)));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ReadonlyStampableClosingFlowTests
 
         Assert.Empty(Analyze(declare(p, q)));
         Assert.Empty(Analyze(declare(p, right)));
-        Assert.Equal("MIST0626", Assert.Single(Analyze(declare(right, p))).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(declare(right, p))).Number.Value);
     }
 
     [Theory]
@@ -146,7 +146,7 @@ public sealed class ReadonlyStampableClosingFlowTests
         }
         else
         {
-            Assert.Equal("MIST0627", Assert.Single(diagnostics).Number.Value);
+            Assert.Equal("MIST0641", Assert.Single(diagnostics).Number.Value);
         }
     }
 
@@ -173,7 +173,7 @@ public sealed class ReadonlyStampableClosingFlowTests
             new LocalDeclarationStatement(new LocalVariable("unrelated", upper), read)))).Number.Value);
         Assert.Equal("MIST0272", Assert.Single(Analyze(HandBuiltRefinements.If(test),
             new LocalDeclarationStatement(new LocalVariable("outside", right), original))).Number.Value);
-        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(test),
+        Assert.Equal("MIST0641", Assert.Single(Analyze(HandBuiltRefinements.If(test),
             new LocalDeclarationStatement(new LocalVariable("outside", bound.Type), HandBuiltRefinements.Read(subject)))).Number.Value);
     }
 
@@ -216,7 +216,7 @@ public sealed class ReadonlyStampableClosingFlowTests
         var test = TestsRight(HandBuiltRefinements.Read(saved), right);
 
         var diagnostic = Assert.Single(Analyze(copied, overwrite, HandBuiltRefinements.If(test, Narrow(cell, right))));
-        Assert.Equal("MIST0627", diagnostic.Number.Value);
+        Assert.Equal("MIST0641", diagnostic.Number.Value);
     }
 
     [Fact]
@@ -253,7 +253,7 @@ public sealed class ReadonlyStampableClosingFlowTests
 
         Assert.Empty(Analyze(HandBuiltRefinements.If(test, Narrow(cell, right), Narrow(cell, upper))));
         var failed = HandBuiltRefinements.If(slots.Refinements.Not(test), Narrow(cell, right));
-        Assert.Equal("MIST0627", Assert.Single(Analyze(failed)).Number.Value);
+        Assert.Equal("MIST0641", Assert.Single(Analyze(failed)).Number.Value);
     }
 
     [Theory]
@@ -276,7 +276,7 @@ public sealed class ReadonlyStampableClosingFlowTests
         }
         else
         {
-            Assert.Equal("MIST0627", Assert.Single(diagnostics).Number.Value);
+            Assert.Equal("MIST0641", Assert.Single(diagnostics).Number.Value);
         }
     }
 
@@ -301,8 +301,8 @@ public sealed class ReadonlyStampableClosingFlowTests
         var correctSlot = TestsRight(SlotReads.Read(HandBuiltRefinements.Read(cell), slot), right);
         var replace = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(cell), HandBuiltRefinements.Read(other)));
 
-        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(wrongSlot, Narrow(cell, right)))).Number.Value);
-        Assert.Equal("MIST0627", Assert.Single(Analyze(HandBuiltRefinements.If(correctSlot, replace, Narrow(cell, right)))).Number.Value);
+        Assert.Equal("MIST0641", Assert.Single(Analyze(HandBuiltRefinements.If(wrongSlot, Narrow(cell, right)))).Number.Value);
+        Assert.Equal("MIST0641", Assert.Single(Analyze(HandBuiltRefinements.If(correctSlot, replace, Narrow(cell, right)))).Number.Value);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed class ReadonlyStampableClosingFlowTests
         var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
 
         var diagnostic = Assert.Single(Analyze(HandBuiltRefinements.If(TestsRight(read, right)), Narrow(cell, right)));
-        Assert.Equal("MIST0627", diagnostic.Number.Value);
+        Assert.Equal("MIST0641", diagnostic.Number.Value);
     }
 
     [Fact]
@@ -383,8 +383,8 @@ public sealed class ReadonlyStampableClosingFlowTests
 
     [Theory]
     [InlineData(true, false, null)]
-    [InlineData(false, false, "MIST0627")]
-    [InlineData(true, true, "MIST0626")]
+    [InlineData(false, false, "MIST0641")]
+    [InlineData(true, true, "MIST0640")]
     public void AForwardedSlotUsesItsDomainForDirectRefinementConversions(bool proven, bool nested, string? diagnostic)
     {
         var right = HandBuiltModel.Refined(point, "Right");

@@ -9,11 +9,18 @@ internal static partial class BodyEmitter
 {
     private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var located = AsyncStructReceiver.NeedsCell(loop.GetEnumerator) ? loop.GetEnumerator : loop.MoveNext;
+        if(AsyncStructReceiver.NeedsCell(located))
+        {
+            AsyncLentLocations.Refuse(located!, loop.Collection.Node, "foreach cannot supply a storage cell to its implicit member call", diagnostics);
+            return;
+        }
+
         var conversion = loop.ElementConversion;
         var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
         var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
         var copy = conversion is null && based is null && BoxedTuples.CopiesBinding(loop.Variable);
-        var name = LocalNames.Binding(loop.Variable);
+        var name = LocalNames.Identifier(loop.Variable);
         var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is not null ? TemporaryName() : name;
         if(copy)
         {

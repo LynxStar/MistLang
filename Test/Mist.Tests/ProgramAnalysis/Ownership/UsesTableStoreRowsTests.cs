@@ -106,18 +106,13 @@ public sealed class UsesTableStoreRowsTests
         Assert.Equal([["l:LiveView", "+tmp"], ["g:Borrow", "!Shared"]], f.Told(cloned));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ASetterRefusesAnOwnedArgumentAtItsOperand(bool deconstruct)
+    [Fact]
+    public void ASetterRefusesAnOwnedArgumentAtItsOperand()
     {
         var motor = f.Property(u.Gauge, "Motor", u.F.Engine, ThisTier.ReadonlyRef);
         var target = UsesFragments.Get(UsesFragments.Ref(g), motor);
         var source = UsesFragments.New(u.F.Engine, null, []);
-        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32);
-        var stored = deconstruct
-            ? Assign(OwnedSlotFragments.Literal(pair, target, UsesFragments.Ref(u.Local("n", u.F.Int32))), OwnedSlotFragments.Literal(pair, source, f.One()))
-            : Assign(target, source);
+        var stored = Assign(target, source);
         var step = new FlowStep(FlowStepKind.Evaluate, stored);
         var view = f.View(stored);
         var walk = new OwnershipWalk(at => UsesTable.Of(at, view));
@@ -126,7 +121,7 @@ public sealed class UsesTableStoreRowsTests
         var row = Assert.Single(refused.Rows);
         var finding = Assert.Single(OwnershipReports.Of(step, refused, view));
 
-        Assert.Same(stored.Value, deconstruct ? Assert.IsType<ElementReadExpression>(row.At).OwnershipSource : row.At);
+        Assert.Same(stored.Value, row.At);
         Assert.Same(source.Node, finding.At);
         Assert.Equal("MIST0621", finding.Descriptor.Number.Value);
     }
@@ -281,6 +276,37 @@ public sealed class UsesTableStoreRowsTests
 
         Assert.Equal([UseAction.Move, UseAction.Replace, UseAction.Freeze], made.Uses.Select(use => use.Action));
         Assert.Equal((new Place(read), UseRole.Installed), (made.Uses[^1].Place, made.Uses[^1].Role));
+    }
+
+    [Fact]
+    public void ARefusedTupleTargetOnlyReadsItsValueSoNoNameOnEitherSideChanges()
+    {
+        var pair = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Engine);
+        var t = u.Local("t", pair);
+        var swapped = Tuple(UsesFragments.Ref(b), UsesFragments.Ref(a));
+        var literal = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), swapped);
+        var named = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), UsesFragments.Ref(t));
+        var made = Assign(Tuple(UsesFragments.Ref(a), UsesFragments.Ref(b)), UsesFragments.Call(u.Static("MakePair", pair), null));
+
+        Assert.Equal([["b:Read", "a:Read", "+tmp"]], f.Told(swapped, literal));
+        Assert.Equal([["tmp:Read"]], f.Told(literal));
+        Assert.Equal([["t:Read"]], f.Told(named));
+        Assert.True(WalkRefused(literal).IsClean);
+        Assert.True(WalkRefused(named, StatementUsesFragments.Declare(t, Tuple(UsesFragments.New(u.F.Engine, null, []), UsesFragments.New(u.F.Engine, null, [])))).IsClean);
+        Assert.True(WalkRefused(made).IsClean);
+    }
+
+    private StatementUsesFragments.Walked WalkRefused(AssignmentExpression refused, params Statement[] before)
+    {
+        return f.Walk(HandBuiltModel.Block(
+        [
+            StatementUsesFragments.Declare(a, UsesFragments.New(u.F.Engine, null, [])),
+            StatementUsesFragments.Declare(b, UsesFragments.New(u.F.Engine, null, [])),
+            .. before,
+            StatementUsesFragments.Run(refused),
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(a))),
+            StatementUsesFragments.Run(UsesFragments.Call(f.S.Sink("frozen"), null, UsesFragments.Ref(b))),
+        ]));
     }
 
     [Fact]

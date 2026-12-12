@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
@@ -10,6 +11,17 @@ internal sealed partial class LifetimePlan
     private readonly Dictionary<object, List<PatternHandoff>> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, PatternHandoff> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<PatternHandoff> failing = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<SwitchExpression> heldSwitches = new(ReferenceEqualityComparer.Instance);
+
+    public bool HoldsScrutinee(SwitchExpression choice)
+    {
+        return heldSwitches.Contains(choice);
+    }
+
+    internal void HoldSwitch(SwitchExpression choice)
+    {
+        _ = heldSwitches.Add(choice);
+    }
 
     public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites);
 

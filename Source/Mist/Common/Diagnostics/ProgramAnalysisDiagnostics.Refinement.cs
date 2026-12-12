@@ -193,7 +193,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("predicate", SlotKind.Name), new Slot("value", SlotKind.Name)]);
 
     public static readonly MistDiagnostic ClosingNotProven = new(
-        DiagnosticNumber.Mint("MIST0626"),
+        DiagnosticNumber.Mint("MIST0640"),
         Title: "Closing not proven",
         Template: "'{source}' is not proven to be '{target}': '{left}' and '{right}' are not proven identical{case}{holding}.",
         Description: "The value's type and the type it meets differ only in the values of dependent slots, and nothing on this path proves the two values identical. A slot nested in an array's element or a type argument must match exactly, because the container is shared, so a call's own value, which is exactly the value its dependent parameter had at the call, never fits a slot written with a name that stands for every value of its refinement. Close both types with the same value, or declare the variable with the type that admits every value of the slot. Where a call's result initializes a local, declare the local with 'var'; where it is assigned, keep it in a new local declared with 'var'; where it is returned from a method or passed to a parameter of the program's own method written with the refinement, write that type with a dependent parameter of the method, as the called method does.",
@@ -203,7 +203,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("right", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name), new Slot("holding", SlotKind.Optional, SlotKind.Name)]);
 
     public static readonly MistDiagnostic ClosingRefinementNotProven = new(
-        DiagnosticNumber.Mint("MIST0627"),
+        DiagnosticNumber.Mint("MIST0641"),
         Title: "Closing refinement not proven",
         Template: "'{source}' is not proven to be '{target}': '{left}' is not proven to lie in '{refinement}'{case}.",
         Description: "The value's type and the type it meets differ only in dependent slots, and nothing on this path proves that what the value's slot holds lies inside the refinement the expected type's slot stands for. Test the value against the narrower closing with 'is', or declare the variable with a type whose slot admits every value it may hold.",

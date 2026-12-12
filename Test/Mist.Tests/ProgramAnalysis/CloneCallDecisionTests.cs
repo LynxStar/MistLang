@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -83,6 +84,37 @@ public sealed class CloneCallDecisionTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(null, false)]
+    public void AWrittenCloneIsVerifiedExactlyWhereItsPublishedSignatureSaysEveryReturnIsFresh(bool? returnsFresh, bool verified)
+    {
+        var cache = Class("Cache");
+        var clone = Clone(cache, Return(New(cache)));
+
+        Assert.Equal(verified, CloneCalls.IsVerified(clone, returnsFresh is { } fresh ? Published(clone, fresh) : null));
+    }
+
+    [Fact]
+    public void ADerivedCloneIsVerifiedWithNothingPublished()
+    {
+        var point = Class("Point");
+        var derived = new Method("Clone", point, [], Public) { DeclaringType = point, IsDerivedClone = true };
+
+        Assert.True(CloneCalls.IsVerified(derived, null));
+    }
+
+    [Fact]
+    public void NeitherTheIClonableSlotNorAnOwnedTypesCloneIsVerifiedByAFreshSignature()
+    {
+        var engine = Class("Engine", owned: true);
+        var owned = Method(engine, "Clone", engine, HandBuiltModel.Block(Return(New(engine))), Public with { IsOwned = true });
+
+        Assert.False(CloneCalls.IsVerified(f.Slot, Published(f.Slot, true)));
+        Assert.False(CloneCalls.IsVerified(owned, Published(owned, true)));
+    }
+
+    [Theory]
     [InlineData(TypeParameterConstraintKind.Owned, true)]
     [InlineData(TypeParameterConstraintKind.Linear, true)]
     [InlineData(TypeParameterConstraintKind.Affine, true)]
@@ -110,6 +142,14 @@ public sealed class CloneCallDecisionTests
 
         Assert.False(CloneCalls.YieldsOwned(Call(f.Slot, Ref(new LocalVariable("engine", engine)), 0)));
         Assert.False(CloneCalls.YieldsOwned(Call(own, Ref(new LocalVariable("source", t)), 0)));
+    }
+
+    private static Signatures Published(Method member, bool returnsFresh)
+    {
+        return new Signatures(
+            new Dictionary<object, MemberSignature> { [member] = MemberSignature.Nothing with { ReturnsFresh = returnsFresh } },
+            new Dictionary<object, MemberSignature>(),
+            new Dictionary<object, MemberSignature>());
     }
 
     private static Method ExtensionClone(ClassType? receiver, Block body)

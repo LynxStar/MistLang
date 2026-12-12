@@ -1711,7 +1711,7 @@ backend sees none of them:
   `Ring<n>.Node.Twice()`, and an enum member, `Ring<n>.Mode.On`, are MIST0487.
   The static member works through a literal or a dependent parameter.
 - A conversion from a closing of the same declaration into a runtime closing,
-  `(Ring<n>)one` with `one` a `Ring<1>`, is MIST0626. The binder judges it as
+  `(Ring<n>)one` with `one` a `Ring<1>`, is MIST0640. The binder judges it as
   a conversion between closings, which needs a proof. With a literal target it
   works.
 - A cast, or an implicit conversion, into a nullable target `Ring<n>?` is
@@ -1795,9 +1795,10 @@ value: conversions and nested types* makes a conversion of a value-routed type
 whose operand does not carry the slot a static method that takes the slot
 values as hidden leading parameters, and each use passes the values of the
 closing it converts to. Before this delivery the by-location method was given
-no values, so its body read an instance field from a static method. MIST0628
-refused it at the operator's declaration, which refused every such
-conversion in a program once one closing anywhere was known only at run time.
+no values, so its body read an instance field from a static method. The
+diagnostic for conversions that borrow by location refused it at the operator's
+declaration, which refused every such conversion in a program once one closing
+anywhere was known only at run time.
 
 **The declaration.** A conversion that borrows by location
 (`CastLowering.ByLocation`) and that `OperatorMethods` makes a method of a
@@ -2038,7 +2039,7 @@ prove applies, and is then ranked as any applicable candidate is. A closing
 that only erases a value, a sized array for an unsized one, owes no proof and
 is judged as before. So the binder chooses `Take(Ring<N>)`, and a second
 overload no longer changes which member a call reaches; where the proof fails,
-the call is refused with MIST0626, as it is with `Take(Ring<N>)` alone (A
+the call is refused with MIST0640, as it is with `Take(Ring<N>)` alone (A
 closing fits by refinement above).
 
 | Program, `Take(Ring<N>)` beside the other member | At e4487b15 | After |
@@ -2052,9 +2053,9 @@ closing fits by refinement above).
 | A constructor `Box<N>(Ring<N>)` beside `Box(Object)`, `new Box<x>(r)` | `ring`, by C# | `ring` |
 | An indexer `this[Ring<N>]` beside `this[string]`, `r[new Ring<x>()]` | MIST0390 | `ring key` |
 | An extension block's `Take(Ring<N>)` beside `Take(string)` on `Ring<x>` | MIST0390 | `ext ring` |
-| `r.Take(new Ring<y>())` for another value `y`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as with `Take(Ring<N>)` alone |
-| `new Ring<5>().Take(new Ring<x>())` beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
-| `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0626, as alone |
+| `r.Take(new Ring<y>())` for another value `y`, beside `Take(Object)` | `same ring`, by C# | MIST0640, as with `Take(Ring<N>)` alone |
+| `new Ring<5>().Take(new Ring<x>())` beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
+| `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 
 ### Identity by value: a union of two closings of one type
@@ -2212,9 +2213,10 @@ cannot be answered:
   on.
 - A value-routed parameter written as a type, MIST0500: `x is N`, `List<N>`.
 
-Merging main's ownership v3 (MIST-2239) added MIST0628, a conversion of a
-value-routed type that borrows a `linear` or `affine` struct by location. It is
-retired by *Identity by value: a conversion that borrows by location*.
+Merging main's ownership v3 (MIST-2239) introduced a diagnostic for a
+conversion of a value-routed type that borrows a `linear` or `affine` struct
+by location. The diagnostic was retired by *Identity by value: a conversion
+that borrows by location*.
 
 ### A closing as a type argument
 
@@ -2276,8 +2278,8 @@ Two things this leaves:
 
 ## Diagnostics
 
-New, numbered from MIST0486 in the order they land. Main had also issued MIST0486,
-so merging it re-minted `ClosingNotProven` as MIST0626:
+The first RDV diagnostics were numbered from MIST0486. `ClosingNotProven` now
+uses MIST0640 after resolving a collision with main.
 
 - `ClosingNotProven`, Stage 5: "'{source}' is not proven to be '{target}':
   '{left}' and '{right}' are not proven identical{case}{holding}." `{holding}`
@@ -2309,11 +2311,11 @@ so merging it re-minted `ClosingNotProven` as MIST0626:
   "'{parameter}' is named in the return type, so it must be declared as a
   readonly value parameter."
 - The backend refusals of *Where the C# backend falls short*, MIST0491 to
-  MIST0501 and MIST0628, now retired, and one more for *A closing as a type
-  argument*.
+  MIST0501, plus the diagnostic for conversions that borrow by location, now
+  retired, and one more for *A closing as a type argument*.
 
-Stage 8 adds, numbered from the next free one when each lands (MIST0505 is
-main's, and so was MIST0506, which merging main re-minted as MIST0627):
+Stage 8 adds the refinement form, which now uses MIST0641 after resolving a
+collision with main.
 
 - `ClosingNotProven` gains its refinement form: "'{source}' is not proven to be
   '{target}': '{left}' is not proven to lie in '{refinement}'{case}." The

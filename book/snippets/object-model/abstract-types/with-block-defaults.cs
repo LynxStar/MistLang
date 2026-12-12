@@ -29,6 +29,8 @@ public class Widget : Snippet.ITaggable
     }
 
     string Snippet.ITaggable.Tag() => this.GetWidgetTag();
+
+    protected string __conformance_536e69707065742e576964676574_0_0() => this.GetWidgetTag();
 }
 
 public class Program

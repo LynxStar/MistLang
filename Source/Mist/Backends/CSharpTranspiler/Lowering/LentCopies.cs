@@ -19,6 +19,11 @@ internal static class LentCopies
             && !Fresh(operand, clones, skipped);
     }
 
+    public static bool ClonesArgument(Parameter parameter, Expression operand, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
+    {
+        return LendingConvention.ClonesStructCopy(parameter, operand.Type, clones) && !Fresh(operand, clones, skipped);
+    }
+
     public static OwnedCopy? Lease(StructLease lease, LocalDeclarationStatement declaration, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
     {
         return lease == StructLease.Clone && declaration.Initializer is { } value && !Fresh(value, clones, skipped)

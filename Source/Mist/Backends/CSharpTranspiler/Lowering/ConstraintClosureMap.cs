@@ -1,8 +1,10 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -42,7 +44,14 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, Declared(definition, closure.TypeArgument, closure.Closed)));
+            var selected = Selected(definition, closure.TypeArgument, closure.Closed);
+            if(AsyncConstruction.Applies(selected))
+            {
+                AsyncMemberPosition.Refuse(closure.Node, "a synchronous constructor constraint", diagnostics);
+                continue;
+            }
+
+            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed));
         }
 
         return map;
@@ -80,7 +89,7 @@ internal sealed class ConstraintClosureMap
     /// parameters. Selected as the constraint rule admits one, by identity once the closure substitutes
     /// them; the closed signature where no constructor is written.
     /// </summary>
-    private static IReadOnlyList<IMistType> Declared(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
+    private static Constructor? Selected(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
     {
         var substitution = TypeSubstitution.ForReceiver(typeArgument as ConstructedType);
 
@@ -89,8 +98,7 @@ internal sealed class ConstraintClosureMap
             && constructor.Modifiers.Accessibility == Accessibility.Public
             && constructor.ParametersList.Count == closed.Count
             && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same))
-            ?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closed;
+                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same));
     }
 
     /// <summary>

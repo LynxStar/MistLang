@@ -49,7 +49,7 @@ public sealed class UnknownReceiverSlotFlowTests
     private static void Refused(IReadOnlyList<Diagnostic> diagnostics, string message)
     {
         var refused = Assert.Single(diagnostics);
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains(message, refused.Message, StringComparison.Ordinal);
     }
 
@@ -365,8 +365,8 @@ public sealed class UnknownReceiverSlotFlowTests
         var swapped = HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), Reached(h, kept), HandBuiltRefinements.Read(x), Void));
 
         Assert.Collection(Analyze(OfM(h, owner), HandBuiltSlots.Declare(x, Ring(m)), swapped).Select(refused => (refused.Number.Value, refused.Message)),
-            refused => Assert.Equal(("MIST0626", "'Ring<unknown>' is not proven to be 'Ring<h.K>': 'x.Capacity' and 'h.K' are not proven identical."), refused),
-            refused => Assert.Equal(("MIST0626", "'Ring<h.K>' is not proven to be 'Ring<unknown>': 'h.K' and 'unknown' are not proven identical."), refused));
+            refused => Assert.Equal(("MIST0640", "'Ring<unknown>' is not proven to be 'Ring<h.K>': 'x.Capacity' and 'h.K' are not proven identical."), refused),
+            refused => Assert.Equal(("MIST0640", "'Ring<h.K>' is not proven to be 'Ring<unknown>': 'h.K' and 'unknown' are not proven identical."), refused));
         Assert.Empty(Analyze(OfM(h, owner), HandBuiltRefinements.Evaluate(new SwapExpression(HandBuiltModel.Node(), Reached(h, kept), Reached(h, other), Void))));
     }
 

@@ -27,6 +27,12 @@ internal static partial class BodyEmitter
     internal static void EmitConditionalBranch(
         InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics, string? lead = null, IMistType? slot = null)
     {
+        if(AsyncStructReceiver.NeedsCell(call.Method))
+        {
+            AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
+            return;
+        }
+
         var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
         using var hoisted = EmitHoisted(receiver, writer, diagnostics);
         var (present, test) = PresentCall(call, diagnostics);
@@ -39,6 +45,12 @@ internal static partial class BodyEmitter
 
     private static void EmitConditionalValue(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncStructReceiver.NeedsCell(call.Method))
+        {
+            AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
+            return;
+        }
+
         var (present, test) = PresentCall(call, diagnostics);
         writer.Append($"({test} ? ");
         EmitExpression(present, writer, diagnostics);

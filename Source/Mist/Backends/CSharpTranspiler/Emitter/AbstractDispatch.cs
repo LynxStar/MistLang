@@ -238,6 +238,8 @@ internal static class AbstractDispatch
         {
             var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
             var members = definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
+                .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
+                    concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
                 .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
                     member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete)?.Member)), concrete, valueRouted))
                 .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
@@ -711,7 +713,7 @@ internal static class AbstractDispatch
                         bases.Push(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(reached)));
                     }
 
-                    declared.AddRange(each.MethodsList.Where(other => other is { Modifiers.IsStatic: false } && other.Name == name && DistinctName(other) is null)
+                    declared.AddRange(each.MethodsList.Where(other => other is { Modifiers.IsStatic: false, ImplementedClosing: null } && other.Name == name && DistinctName(other) is null)
                         .Select(other => (other, ValueRouteEmitter.Spelled(other))));
                 }
             }

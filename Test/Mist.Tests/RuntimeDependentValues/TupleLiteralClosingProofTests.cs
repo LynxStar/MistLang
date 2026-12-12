@@ -68,7 +68,7 @@ public sealed class TupleLiteralClosingProofTests
     {
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), Nested(n, m)));
 
-        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Equal("MIST0641", refused.Number.Value);
         Assert.Contains("'Ring<n>' is not proven to be 'Ring<m>'", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze(new RefinementAnalyzer(), Nested(m, m)));
         Assert.Empty(Analyze(new AssignabilityAnalyzer(), Nested(n, m)));
@@ -80,7 +80,7 @@ public sealed class TupleLiteralClosingProofTests
     {
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), Declared(n, m, inUnion)));
 
-        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Equal("MIST0641", refused.Number.Value);
         Assert.Contains("'Ring<n>' is not proven to be 'Ring<m>': 'n' is not proven to lie in 'int >= 11 and <= 19' (fails when n >= 20)", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze(new RefinementAnalyzer(), Declared(m, m, inUnion)));
         Assert.Empty(Analyze(new RefinementAnalyzer(), HandBuiltRefinements.If(slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, HandBuiltRefinements.Read(m)), Declared(n, m, inUnion))));
@@ -233,7 +233,7 @@ public sealed class TupleLiteralClosingProofTests
         var diagnostics = Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(replace));
         if(changesDestination)
         {
-            Assert.Equal("MIST0626", Assert.Single(diagnostics).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(diagnostics).Number.Value);
         }
         else
         {
@@ -279,7 +279,7 @@ public sealed class TupleLiteralClosingProofTests
         var control = Assert.Single(Analyze(new RefinementAnalyzer(), scalar));
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), literal));
 
-        Assert.Equal("MIST0626", control.Number.Value);
+        Assert.Equal("MIST0640", control.Number.Value);
         Assert.Equal(control.Number, refused.Number);
         Assert.Equal(control.Message, refused.Message);
     }

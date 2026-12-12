@@ -90,9 +90,25 @@ internal sealed class CloneDemand
         var lendsCopies = false;
         foreach(var root in SourceBodies.Of(model))
         {
+            if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
+                && root.Root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is var index
+                && index >= 0 && CallArguments.ParameterAt(chained.ParametersList, index) is { } parameter)
+            {
+                NeedLentArgument(parameter, argument);
+            }
+
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                lendsCopies = lendsCopies || CallArguments.Of(node, clones)?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
+                var arguments = CallArguments.Of(node, clones);
+                lendsCopies = lendsCopies || arguments?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
+                if(node is InvocationExpression or NewExpression && arguments is not null)
+                {
+                    foreach(var pair in arguments)
+                    {
+                        NeedLentArgument(pair.Parameter, pair.Argument);
+                    }
+                }
+
                 switch(node)
                 {
                     case LocalDeclarationStatement declaration:
@@ -163,6 +179,14 @@ internal sealed class CloneDemand
         while(pending.TryDequeue(out var type))
         {
             Reach(type);
+        }
+    }
+
+    private void NeedLentArgument(Parameter parameter, Expression operand)
+    {
+        if(LentCopies.ClonesArgument(parameter, operand, clones, copy => runsClone(copy) == false))
+        {
+            Need(operand.Type);
         }
     }
 

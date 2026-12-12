@@ -124,6 +124,12 @@ internal static partial class DropInsertion
             return receiver;
         }
 
+        if(StructDrop(type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
+        {
+            EmissionDiagnostics.RefuseImplicitDrop(drop);
+            return receiver;
+        }
+
         var call = absentable ? $"{receiver}?.{action}()" : $"{receiver}.{action}()";
         var returned = DropReturns(type);
 
@@ -154,6 +160,21 @@ internal static partial class DropInsertion
     }
 
     private const int ChainLimit = 8;
+
+    internal static Method? StructDrop(IMistType type)
+    {
+        for(var definition = Definition(type) as StructType; definition is not null;)
+        {
+            if(definition.MethodsList.Find(OwnedTypes.IsDrop) is { } drop)
+            {
+                return drop;
+            }
+
+            definition = definition.BaseType is { } parent ? Definition(parent) as StructType : null;
+        }
+
+        return null;
+    }
 
     private static IMistType? DropReturns(IMistType type)
     {

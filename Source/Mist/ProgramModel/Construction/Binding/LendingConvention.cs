@@ -50,6 +50,15 @@ internal static class LendingConvention
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
+    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
+    {
+        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
+            && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
+            && !ByLocation(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsOwnedType(type, clones) && Of(type, clones) == LendForm.Clone
+            && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
+    }
+
     public static LendForm Of(IMistType closed, CloneDerivation clones)
     {
         var type = Requirement.Unrefined(closed);
@@ -64,6 +73,55 @@ internal static class LendingConvention
         }
 
         return OwnedStructCopies.Of(type, clones).Required ? LendForm.Clone : LendForm.Copy;
+    }
+
+    private static bool CallableClone(IMistType type, CloneDerivation clones, HashSet<ConcreteType> visiting)
+    {
+        return CloneDerivation.Copied(type).All(leaf => CallableLeaf(leaf, clones, visiting));
+    }
+
+    private static bool CallableLeaf(IMistType type, CloneDerivation clones, HashSet<ConcreteType> visiting)
+    {
+        var verdict = clones.Judge(type);
+        if(verdict.Kind == CloneKind.Unchangeable)
+        {
+            return true;
+        }
+
+        if(!verdict.IsClonable)
+        {
+            return false;
+        }
+
+        var definition = (type as ConstructedType)?.Definition ?? type;
+        if(definition is not ConcreteType concrete)
+        {
+            return true;
+        }
+
+        var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+        if(verdict.Kind == CloneKind.Declared)
+        {
+            return concrete.MethodsList.Any(method => CloneCalls.IsClone(method)
+                && method.Modifiers is { Accessibility: Accessibility.Public or Accessibility.Internal, IsAsync: false, IsRef: false }
+                && method.TypeParametersList.Count == 0 && method.ContextBindingsList.Count == 0
+                && Requirement.Unrefined(substitution.Apply(method.ReturnType, interner: null)).FullyQualifiedName == type.FullyQualifiedName);
+        }
+
+        if(!visiting.Add(concrete))
+        {
+            return true;
+        }
+
+        try
+        {
+            return InstanceStorage.Of(concrete).All(slot => CallableClone(substitution.Apply(slot.Type, interner: null), clones, visiting))
+                && (concrete.BaseType is null || CallableClone(substitution.Apply(concrete.BaseType, interner: null), clones, visiting));
+        }
+        finally
+        {
+            _ = visiting.Remove(concrete);
+        }
     }
 
     private static bool Constrained(TypeParameter parameter)

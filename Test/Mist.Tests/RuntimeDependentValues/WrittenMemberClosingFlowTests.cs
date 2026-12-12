@@ -69,7 +69,7 @@ public sealed class WrittenMemberClosingFlowTests
             refusal => Assert.Equal("MIST0279", refusal.Number.Value),
             fit =>
             {
-                Assert.Equal("MIST0626", fit.Number.Value);
+                Assert.Equal("MIST0640", fit.Number.Value);
                 Assert.Contains("'T' and '4'", fit.Message, StringComparison.Ordinal);
             });
     }
@@ -92,7 +92,7 @@ public sealed class WrittenMemberClosingFlowTests
 
         var fit = Assert.Single(Write(site, owner, target, slots.Closed(ring, slots.Literal(3))));
 
-        Assert.Equal("MIST0626", fit.Number.Value);
+        Assert.Equal("MIST0640", fit.Number.Value);
         Assert.Contains("'3' and 'N'", fit.Message, StringComparison.Ordinal);
     }
 
@@ -121,7 +121,7 @@ public sealed class WrittenMemberClosingFlowTests
 
         var findings = slots.Refinements.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(statement), owner: owner);
 
-        string[] expected = otherSlotDiffers ? ["MIST0279", "MIST0626"] : ["MIST0279"];
+        string[] expected = otherSlotDiffers ? ["MIST0279", "MIST0640"] : ["MIST0279"];
         Assert.Equal(expected, findings.Select(d => d.Number.Value));
         if(otherSlotDiffers)
         {

@@ -361,7 +361,7 @@ public sealed class UnknownMemberResultFlowTests
     {
         if(refused)
         {
-            Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(found).Number.Value);
         }
         else
         {
@@ -392,7 +392,7 @@ public sealed class UnknownMemberResultFlowTests
         }
         else
         {
-            Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(found).Number.Value);
         }
     }
 
@@ -409,7 +409,7 @@ public sealed class UnknownMemberResultFlowTests
 
         var found = Analyze(declaration, Write(receiver, other), Guard(receiver, Pair(local, shape)));
 
-        Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(found).Number.Value);
     }
 
     [Theory]
@@ -432,7 +432,7 @@ public sealed class UnknownMemberResultFlowTests
         var save = HandBuiltSlots.Declare(before, result);
         if(replaced)
         {
-            Assert.Equal("MIST0626", Assert.Single(Analyze(declaration, save, Write(receiver, other), assignment)).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(Analyze(declaration, save, Write(receiver, other), assignment)).Number.Value);
         }
         else
         {
@@ -481,7 +481,7 @@ public sealed class UnknownMemberResultFlowTests
 
         body.Add(change == "unguarded" ? verify : Guard(receiver, verify));
 
-        Assert.Equal("MIST0626", Assert.Single(Analyze([.. body])).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze([.. body])).Number.Value);
     }
 
     [Theory]
@@ -524,7 +524,7 @@ public sealed class UnknownMemberResultFlowTests
         }
         else
         {
-            Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(found).Number.Value);
         }
     }
 

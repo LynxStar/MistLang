@@ -78,7 +78,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         {
             var constraints = new CSharpWriter();
             ConstraintEmitter.Emit(method.TypeParametersList, constraints, liftSlots: true);
-            var parameters = method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics);
+            var parameters = method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
 
             string[] lines =
             [

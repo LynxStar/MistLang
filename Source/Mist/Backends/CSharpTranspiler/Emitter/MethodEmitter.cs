@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -28,16 +29,38 @@ internal static class MethodEmitter
 
         var fills = NativeSlotFills.Fills(method);
         var drop = OwnDrop(method, owner);
-        var modifiers = MemberModifierEmitter.Emit(StaticCopyReach.Modifiers(method, owner), emitReadonly, fills)
-            + (!fills && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
-            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
+        var self = owner ?? method.DeclaringType;
+        if(AsyncStructReceiver.DeclarationRefusal(method, self) is { } reason)
+        {
+            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node, reason, diagnostics);
+            return;
+        }
+
+        var receiver = AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
+        if(receiver is not null && self is StructType structure && AsyncPromotion.Interner is { } interner
+            && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
+        {
+            EmitSlotReceiver(method, receiver, writer, diagnostics);
+        }
+
+        var closing = method.ImplementedClosing;
+        var hidden = closing is null ? null : QualifiedCall.HiddenName(method);
+        var declared = StaticCopyReach.Modifiers(method, owner);
+        if(closing is not null)
+        {
+            declared = declared with { Accessibility = Accessibility.Public };
+        }
+
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
+            + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
+            + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
-        RefuseAsyncLocation(method, enclosing: null, diagnostics);
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         var absorbing = StaticHolders.AbsorbingHolder(method, owner);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, absorbing: absorbing)}");
+        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, hidden, absorbing: absorbing, receiver: receiver)}");
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
+        using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
         using(writer.Block())
         {
             using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
@@ -62,6 +85,30 @@ internal static class MethodEmitter
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+
+        if(closing is not null)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine(EmitSignature(method, diagnostics, ExplicitName(closing, method.Name))
+                + $" => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(method)}({ForwardingArguments(method)});");
+        }
+    }
+
+    private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        // The slot preserves the receiver copy that a C# async struct method captures on entry.
+        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
+        ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
+        var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
+        var arguments = ForwardingArguments(method);
+        var tail = arguments.Length == 0 ? "" : ", " + arguments;
+        writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
+        writer.WriteBlankLine();
+    }
+
+    internal static string? ExplicitName(IMistType? closing, string name)
+    {
+        return closing is null ? null : $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(name)}";
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)
@@ -89,7 +136,7 @@ internal static class MethodEmitter
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {
-        if(method.Modifiers.IsRef && method.Modifiers.IsReadonly && locationNode is not null)
+        if(method.Modifiers is { IsRef: true, IsReadonly: true, ReturnsReadonlyRef: false } && locationNode is not null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.ReadonlyRefReturn, locationNode, null, DiagnosticSnapshot.Symbol(method, method.Name));
@@ -103,7 +150,14 @@ internal static class MethodEmitter
     /// </summary>
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
+    {
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver);
+    }
+
+    private static string EmitSignature(
+        Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -147,7 +201,12 @@ internal static class MethodEmitter
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+
+        if(receiver is not null)
+        {
+            parts.Insert(0, $"{AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))} {ReceiverSpelling.Carrier}");
+        }
 
         if(parameters.Length > 0)
         {
@@ -164,6 +223,7 @@ internal static class MethodEmitter
             parts.Insert(0, leadingParameter);
         }
 
+        callName = name + typeParams;
         return $"{returnType} {qualifiedName ?? name}{typeParams}({string.Join(", ", parts)})";
     }
 
@@ -247,7 +307,7 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => spell?.Invoke(parameter) ?? $"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}"));
+        arguments.AddRange(slot.ParametersList.Select(parameter => spell?.Invoke(parameter) ?? $"{ArgumentKeywords.For(parameter, slot)}{IdentifierSpelling.Of(parameter.Name)}"));
         return string.Join(", ", arguments);
     }
 
@@ -257,24 +317,9 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// A return type is where Void takes the native C# form rather than Standard.Void, and the
-    /// call-site lowering in BodyEmitter reconstructs the unit value wherever a caller
-    /// consumes it -- exact, because the type has one inhabitant. Only the bare ref, never
-    /// <c>ref readonly</c>: on a method <c>readonly</c> is ALREADY the struct modifier that
-    /// MemberModifierEmitter writes, so the pair has two readings and ReadonlyRefReturn refuses it
-    /// rather than either being picked here. A promoted method's emitted return type is a task the MODEL
-    /// never mentions: Mist declared it sync, and this is only how C# is made to wait. See
-    /// <see cref="AsyncPromotion"/>. Shared with the local function path, which spells its return the
-    /// same way for the same reasons.
+    /// Void takes the native C# form rather than Standard.Void, and a promoted method's emitted
+    /// return type is a task the model never mentions: see <see cref="AsyncPromotion"/>.
     /// </summary>
-    internal static void RefuseAsyncLocation(Method method, IMistType? enclosing, DiagnosticBag diagnostics)
-    {
-        if(AsyncPromotion.EmitsAsync(method) && StructReceivers.TakesLocation(method, enclosing))
-        {
-            EmissionDiagnostics.Report(diagnostics, "async member lent by location", method.Name, method.DeclarationNode);
-        }
-    }
-
     internal static string EmitReturnType(Method method)
     {
         var emitted = AsyncPromotion.IsPromoted(method)
@@ -284,6 +329,6 @@ internal static class MethodEmitter
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"
-            : $"{RefKeywords.For(method.Modifiers.IsRef, isReadonly: false)}{TypeNameEmitter.Emit(emitted)}";
+            : $"{RefKeywords.For(method.Modifiers.IsRef, method.Modifiers.ReturnsReadonlyRef)}{TypeNameEmitter.Emit(emitted)}";
     }
 }

@@ -16,6 +16,11 @@ internal static class CastOperatorEmitter
 {
     public static void Emit(CastOperator castOperator, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncOperatorEmitter.Emit(castOperator, writer, diagnostics))
+        {
+            return;
+        }
+
         if(castOperator.ClonesThrough is not null)
         {
             CloneConversionEmitter.Emit(castOperator, writer, diagnostics);

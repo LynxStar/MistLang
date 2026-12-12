@@ -72,7 +72,7 @@ public sealed class SlotCopyFlowTests
         }
         else
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
     }
 
@@ -117,7 +117,7 @@ public sealed class SlotCopyFlowTests
 
         if(differentSource)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -154,7 +154,7 @@ public sealed class SlotCopyFlowTests
 
         if(differentSource)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -185,7 +185,7 @@ public sealed class SlotCopyFlowTests
         var refused = Analyze(Copy(copy, Read(source)), Write(Read(writeCopy ? copy : source), Read(other)),
             Take(Read(copy), slot, method, Slot(Read(source), slot)));
 
-        Assert.Equal("MIST0626", Assert.Single(refused).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(refused).Number.Value);
     }
 
     [Theory]
@@ -233,7 +233,7 @@ public sealed class SlotCopyFlowTests
         }
         else
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
 
         Expression original()
@@ -263,7 +263,7 @@ public sealed class SlotCopyFlowTests
 
         if(refuses)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -295,7 +295,7 @@ public sealed class SlotCopyFlowTests
 
         if(readAfterReplacement != (structContainer && readonlyMethod))
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -326,7 +326,7 @@ public sealed class SlotCopyFlowTests
 
         if(refuses)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -366,7 +366,7 @@ public sealed class SlotCopyFlowTests
 
         if(refuses)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -396,7 +396,7 @@ public sealed class SlotCopyFlowTests
 
         if(refuses)
         {
-            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0640", Assert.Single(findings).Number.Value);
         }
         else
         {
@@ -419,9 +419,9 @@ public sealed class SlotCopyFlowTests
         var take = Take(Read(copy), slot, method, Slot(Element(pair, named: true), slot));
 
         Assert.Empty(Analyze(copied, take));
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(pair), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(alias), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(pair.Type, Read(other))), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Element(pair), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(alias), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(pair.Type, Read(other))), take)).Number.Value);
 
         var receiver = new LocalVariable("self", tuple) { IsReceiver = true };
         Assert.Empty(Analyze(Copy(copy, Element(receiver)),
@@ -461,7 +461,7 @@ public sealed class SlotCopyFlowTests
         var take = Take(Read(copy), slot, method, Slot(Read(source), slot));
 
         Assert.Empty(Analyze(declared, copied, take));
-        Assert.Equal("MIST0626", Assert.Single(Analyze(declared, Write(Read(source), Read(other)), copied, take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(declared, Write(Read(source), Read(other)), copied, take)).Number.Value);
     }
 
     [Theory]
@@ -488,9 +488,9 @@ public sealed class SlotCopyFlowTests
             [Read(source), HandBuiltRefinements.Assign(Read(source), Read(other))], [null, null], PairType(type, type));
 
         Assert.Empty(Analyze(copied, take));
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(source), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(Copy(copy, Element(effectful)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Read(source), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(Copy(copy, Element(effectful)), take)).Number.Value);
         Assert.Empty(Analyze(Copy(previous, Read(source)), Copy(copy, Element(effectful)),
             Take(Read(copy), slot, method, Slot(Read(previous), slot))));
     }
@@ -516,11 +516,11 @@ public sealed class SlotCopyFlowTests
         Assert.Empty(Analyze(copied, Write(Element(Element(Read(separate))), Read(other)), take));
         Assert.Empty(Analyze(Write(Read(pair), Tuple(tuple, Tuple(inner, Read(source)))), copied,
             Take(Read(copy), slot, method, Slot(Read(source), slot))));
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(Element(Read(pair))), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(pair), Tuple(inner, Read(other))), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(tuple, Tuple(inner, Read(other)))), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(Element(Read(alias))), Read(other)), take)).Number.Value);
-        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Element(Element(Read(pair))), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Element(pair), Tuple(inner, Read(other))), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(tuple, Tuple(inner, Read(other)))), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(Element(Read(alias))), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0640", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
     }
 
     private (IMistType Type, TypeParameter Slot, Method Method) Receiver(string kind, bool readonlyMethod = false)

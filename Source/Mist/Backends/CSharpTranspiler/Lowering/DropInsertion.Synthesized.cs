@@ -96,7 +96,7 @@ internal static partial class DropInsertion
 
     public static string StorageDrop(InstanceStorage slot)
     {
-        return slot.Field is { } field ? FieldDrop(field) : SlotDrop($"this.{BackingStorage.Slot(slot)}", slot.Type);
+        return slot.Field is { } field ? FieldDrop(field) : SlotDrop($"{ReceiverSpelling.This}.{BackingStorage.Slot(slot)}", slot.Type);
     }
 
     private static bool Droppable(IMistType type)
@@ -118,7 +118,7 @@ internal static partial class DropInsertion
 
     public static string FieldDrop(Field field)
     {
-        return SlotDrop($"this.{IdentifierSpelling.Of(field.Name)}", field.Type);
+        return SlotDrop($"{ReceiverSpelling.This}.{IdentifierSpelling.Of(field.Name)}", field.Type);
     }
 
     private static string SlotDrop(string held, IMistType type)

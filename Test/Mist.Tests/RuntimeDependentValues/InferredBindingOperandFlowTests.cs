@@ -70,7 +70,7 @@ public sealed class InferredBindingOperandFlowTests
     {
         var refused = Assert.Single(diagnostics);
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains("'int[m]' is not proven to be 'int[a.Length]': 'm' and 'a.Length' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 

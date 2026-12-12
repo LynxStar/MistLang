@@ -1,0 +1,248 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class ReplacementLifetimePlanTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AssignmentEndsTheValueHeldByALocal(bool relevant)
+    {
+        var type = relevant ? f.Shared : f.Token;
+        var local = f.Local("slot", type);
+        var assignment = Assign(local, f.New(2, type));
+        var declaration = Declare(local, f.New(1, type));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, Run(assignment)));
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(local, owner);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
+    }
+
+    [Theory]
+    [InlineData("move")]
+    [InlineData("drop")]
+    [InlineData("empty")]
+    public void AnAssignmentToAnEmptyOwnerDoesNotEndItsOldValue(string shape)
+    {
+        var local = f.Local("slot");
+        var assignment = Assign(local, f.New(2));
+        var declaration = Declare(local, shape == "empty" ? null : f.New(1));
+        var statements = new List<Statement> { declaration };
+        if(shape == "move")
+        {
+            statements.Add(Declare(f.Local("other"), Ref(local)));
+        }
+        else if(shape == "drop")
+        {
+            statements.Add(Run(Drop(local)));
+        }
+
+        statements.Add(Run(assignment));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+
+        Assert.False(plan.Replaces(assignment, out _));
+    }
+
+    [Fact]
+    public void AJoinOfLiveAndMovedPathsGuardsTheReplacement()
+    {
+        var local = f.Local("slot");
+        var assignment = Assign(local, f.New(2));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+            Declare(local, f.New(1)), f.If(HandBuiltModel.Block(Run(Drop(local)))), Run(assignment)));
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(local, owner);
+        Assert.True(plan.NeedsFlag(local));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFieldOverwriteEndsItsValueUnlessItIsTheFirstConstructionStore(bool constructor)
+    {
+        var first = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.New(1), f.Token);
+        var next = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), f.First), f.New(2), f.Token);
+        var body = HandBuiltModel.Block(Run(first), Run(next));
+        var method = constructor ? new Constructor("Holder", f.Holder, [], default) { Body = body }
+            : new Method("Update", f.Void, [], default) { Body = body };
+        var plan = LocalLifetimes.Plan(body, method, f.Holder);
+
+        Assert.Equal(!constructor, plan.Replaces(first, out _));
+        Assert.True(plan.Replaces(next, out _));
+    }
+
+    [Fact]
+    public void TheFirstStaticConstructionStoreDoesNotEndAValue()
+    {
+        var field = new Field("Held", f.Shared, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Holder };
+        f.Holder.FieldsList.Add(field);
+        var first = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), f.New(1, f.Shared), f.Shared);
+        var next = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), f.New(2, f.Shared), f.Shared);
+        var body = HandBuiltModel.Block(Run(first), Run(next));
+        var constructor = new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body };
+        var plan = LocalLifetimes.Plan(body, constructor, f.Holder);
+
+        Assert.False(plan.Replaces(first, out _));
+        Assert.True(plan.Replaces(next, out _));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AStoreToAStaticStructFieldWithoutAnInitializerEndsNothing(bool constructor, bool qualified)
+    {
+        var (type, field) = StaticStruct(initialized: false);
+        var first = StoreInto(field, type, qualified);
+        var next = StoreInto(field, type, qualified);
+        var plan = PlanOf(HandBuiltModel.Block(Run(first), Run(next)), constructor);
+
+        Assert.False(plan.Replaces(first, out _));
+        Assert.False(plan.Replaces(next, out _));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AStoreToAStaticStructFieldWithAnInitializerEndsItsOldValueOnce(bool constructor, bool qualified)
+    {
+        var (type, field) = StaticStruct(initialized: true);
+        var store = StoreInto(field, type, qualified);
+        var plan = PlanOf(HandBuiltModel.Block(Run(store)), constructor);
+
+        Assert.True(plan.Replaces(store, out var owner));
+        Assert.Same(constructor ? field : null, owner);
+        Assert.False(owner is not null && plan.NeedsFlag(owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALocalTakeEndsTheOldReceiverNotTheValueTakenFromTheSource(bool relevant)
+    {
+        var type = relevant ? f.Shared : f.Token;
+        var ownership = relevant ? OwnershipKind.Unrestricted : OwnershipKind.Owned;
+        var a = f.Local("a", f.Optional(type), ownership);
+        var b = f.Local("b", a.Type, ownership);
+        var taken = new ReplaceExpression(HandBuiltModel.Node(), Ref(b), new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, b.Type), b.Type, isTake: true);
+        var assignment = Assign(a, taken);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(a, f.New(1, type)), Declare(b, f.New(2, type)), Run(assignment)));
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(a, owner);
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(b));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ForgettableDisciplinesDoNotEndWithAnImplicitDrop(bool affine)
+    {
+        var type = affine ? f.Once : f.Plain;
+        var a = f.Local("a", type);
+        var assignment = Assign(a, f.New(2, type));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(a, f.New(1, type)), Run(assignment)));
+
+        Assert.False(plan.Replaces(assignment, out _));
+    }
+
+    [Fact]
+    public void ARelevantReturnKeepsTheLocalRelease()
+    {
+        var local = f.Local("shared", f.Shared);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, f.New(1, f.Shared)), Return(Ref(local))));
+
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(local));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitTemporaryPatternOwnsTheMatchedValue(bool switched)
+    {
+        var source = f.New(1);
+        var binding = f.Local("bound");
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(f.Int32, 1));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), source, pattern, f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(), null);
+        var root = switched ? HandBuiltModel.Block(Return(new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32))) : HandBuiltModel.Block(branch);
+
+        var plan = LocalLifetimes.Plan(root);
+
+        var handoff = Assert.Single(plan.Bound(switched ? arm : branch));
+        Assert.True(handoff.Temporary);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
+    }
+
+    [Fact]
+    public void ATemporarySwitchWithoutAnOwningArmStillHoldsTheScrutinee()
+    {
+        var source = f.New(1);
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), source, [arm], f.Int32);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+
+        Assert.True(plan.HoldsScrutinee(choice));
+        Assert.Empty(plan.Bound(arm));
+    }
+
+    [Fact]
+    public void ATemporaryWithAnUnownedPatternBindingIsHeldByTheStatement()
+    {
+        var source = f.New(1);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), source, new TypeTestPattern(HandBuiltModel.Node(), f.Int32, f.Local("other", f.Int32)), f.Boolean);
+        var branch = new IfStatement(test, HandBuiltModel.Block(), null);
+
+        Assert.Same(source, Assert.Single(LentValues.Once(branch)));
+    }
+
+    private (StructType Type, Field Field) StaticStruct(bool initialized)
+    {
+        var type = HandBuiltModel.Struct("Counted");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var field = new Field("Held", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Holder };
+        if(initialized)
+        {
+            field.Initializer = new NewExpression(HandBuiltModel.Node(), type, [], null, [], []);
+        }
+
+        f.Holder.FieldsList.Add(field);
+        return (type, field);
+    }
+
+    private AssignmentExpression StoreInto(Field field, StructType type, bool qualified)
+    {
+        Expression target = qualified
+            ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), f.Holder), field.Name, type, member: new FieldResult(field, f.Holder, []))
+            : new FieldReferenceExpression(HandBuiltModel.Node(), field);
+
+        return new AssignmentExpression(HandBuiltModel.Node(), target, new NewExpression(HandBuiltModel.Node(), type, [], null, [], []), type);
+    }
+
+    private LifetimePlan PlanOf(Block body, bool constructor)
+    {
+        return constructor
+            ? LocalLifetimes.Plan(body, new Constructor("Holder", f.Holder, [], new MemberModifiers { IsStatic = true }) { Body = body }, f.Holder)
+            : LocalLifetimes.Plan(body);
+    }
+}

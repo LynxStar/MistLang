@@ -66,7 +66,7 @@ public sealed class OperandSlotFlowTests
     {
         var refused = Assert.Single(Returned(slots.Create(slots.Capture(n)), slots.Create(slots.Capture(m))));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains("'int[m]' is not proven to be 'int[n]': 'm' and 'n' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 }

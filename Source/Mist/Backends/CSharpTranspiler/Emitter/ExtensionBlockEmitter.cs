@@ -74,7 +74,10 @@ internal static class ExtensionBlockEmitter
 
         var returnType = MethodEmitter.EmitReturnType(method);
         var asyncModifier = AsyncPromotion.EmitsAsync(method) ? "async " : "";
-        MethodEmitter.RefuseAsyncLocation(method, enclosing: null, diagnostics);
+        if(AsyncLentLocations.AsyncBody(method) is not null && StructReceivers.ByLocation(method))
+        {
+            AsyncLentLocations.RefuseReceiver(method, diagnostics);
+        }
 
         var declared = Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
         var typeParameters = block.TypeParametersList.Concat(declared).ToList();
@@ -85,7 +88,7 @@ internal static class ExtensionBlockEmitter
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
-        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics));
+        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
 
         writer.WriteLine(
             $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
@@ -115,6 +118,12 @@ internal static class ExtensionBlockEmitter
         DiagnosticBag diagnostics,
         ref bool first)
     {
+        if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
+        {
+            AsyncMemberPosition.Refuse(property.DeclarationNode!, "an extension accessor", diagnostics);
+            return;
+        }
+
         if(property.Getter is not { } getter)
         {
             return;

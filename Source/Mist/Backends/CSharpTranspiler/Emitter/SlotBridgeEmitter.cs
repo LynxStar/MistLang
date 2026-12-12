@@ -55,13 +55,11 @@ internal static class SlotBridgeEmitter
                 var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
                 var source = fillers.FirstOrDefault(filler => filler.Method is { } own && own.Name == method.Name
                     && SlotSignatures.Answers(method, own, substitution, filler.Substitution, interner: null))?.Method;
-                var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine(
-                    $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))}"
-                    + $" {interfaceName}.{OverloadNames.Spelled(method)}({Parameters(method, substitution)})"
-                    + $" => this.{OverloadNames.Spelled(source ?? method)}({Arguments(method)}){completion};");
+                var signature = $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))}"
+                    + $" {interfaceName}.{OverloadNames.Spelled(method)}({Parameters(method, substitution)})";
+                SlotBridgeBody.Emit(type, source, writer, signature, OverloadNames.Spelled(source ?? method), Arguments(method));
             }
         }
     }

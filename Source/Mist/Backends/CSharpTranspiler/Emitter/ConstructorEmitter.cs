@@ -36,6 +36,12 @@ internal static class ConstructorEmitter
             return;
         }
 
+        if(AsyncConstruction.Applies(constructor))
+        {
+            AsyncConstructorEmitter.Emit(constructor, (ConcreteType)declaringType, writer, diagnostics);
+            return;
+        }
+
         using var constructionScope = constructor.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
         var modifiers = ResolveModifiers(constructor, declaringType);
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics);

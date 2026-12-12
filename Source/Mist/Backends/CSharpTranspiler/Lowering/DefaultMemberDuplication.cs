@@ -22,29 +22,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Rust does it rather than inherited.
 /// </para>
 /// <para>
-/// SUPPRESSED ONLY BY THE CONFORMER'S OWN MEMBERS, matched on name and parameter count. A member
-/// reached through a concrete BASE does not suppress it, so the restatement hides that base member.
-/// That reads wrong and is deliberate: it is what the classic pipeline does, and it is what Mist
-/// means, since conformance is the conformer's own claim and the default is the abstract's answer
-/// for anyone who does not answer for themselves. <c>declared</c> is passed in rather than read off
-/// the type for the same reason a duplicate member would otherwise reach C#: a struct emits a
-/// FLATTENED set, so only what is actually being emitted can decide what is already answered.
-/// A default of a value-routed abstract is the exception: it is restated under a name no Mist member can take
-/// (see <see cref="AbstractDispatch.RestatedName"/>), so it hides nothing and nothing hides it, and it is
-/// suppressed only where a member of the conformer answers its slot. Another abstract's default of the same
-/// name never suppresses it, since that default does not fill its slot.
-/// </para>
-/// <para>
-/// The walk is seeded from the type's OWN base list and proceeds breadth-first, so where two
-/// abstracts default one name the nearest wins and exactly one member is emitted -- which is also
-/// what keeps C# from seeing the name declared twice. Where a call on the type could not say which default it
-/// takes (<see cref="AbstractDefaultCallAnalyzer"/>), because the abstract has a dependent slot and the type
-/// reaches it at several closings or reaches another abstract's default of the same signature, no default is
-/// restated under its own name: each is restated once per closing under a name no Mist member can take, with
-/// <see cref="RestatedDefault.Closing"/> set, and answers only that closing's slot. A restated default calling
-/// one of them on <c>this</c> reaches the copy for the closing it is itself written for. A default with a method
-/// constraint C# refuses at its closing (<see cref="ConstraintEmitter.Refused"/>) is restated the same way, since only
-/// an explicit implementation can inherit that constraint and a public member could not implement its slot.
+/// A public restatement exposes one default on the concrete type. When the type reaches competing
+/// defaults, interface dispatch ordinarily uses each interface body directly. A public restatement
+/// inherited from a base class would implicitly implement a newly listed C# interface, so that
+/// closing needs an explicit body to protect its own default.
 /// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
@@ -54,22 +35,54 @@ internal static class DefaultMemberDuplication
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
-        var restated = new List<RestatedDefault>();
+        return Select(type, declared, includeExplicit: type is ClassType);
+    }
 
-        foreach(var (abstractType, path, first) in Conformances(type))
+    private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
+    {
+        var restated = new List<RestatedDefault>();
+        List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
+        var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        var seen = new List<IMistType>();
+        var reached = AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null)
+            .Select(entry => (entry, ThroughWith: false));
+        var seenDefinitions = new HashSet<AbstractType>();
+        var mappings = type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
+
+        if(includeExplicit)
         {
+            reached = reached.Concat(AbstractInheritance.ReachedWithPath(
+                type.ConformancesList.Select(conformance => conformance.AbstractType), interner: null)
+                .Select(entry => (entry, ThroughWith: true)));
+        }
+
+        foreach(var ((closing, abstractType, substitution, path), throughWith) in reached)
+        {
+            if(seen.Exists(other => ContextKeys.Same(other, closing)))
+            {
+                continue;
+            }
+
+            seen.Add(closing);
+            var first = seenDefinitions.Add(abstractType);
+
             foreach(var method in abstractType.MethodsList)
             {
-                if(method.Body is null || (AbstractDispatch.Dispatched(method) && (ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Count() > 1 || Filled(type, abstractType, method))))
+                if(method is not { Body: not null, Modifiers.IsStatic: false }
+                    || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
+                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
+                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null
+                    || mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
+                        && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
                     continue;
                 }
 
-                if(!AbstractDispatch.Dispatched(method) && (Contested(type, method) || (first && Releases(method, path))))
+                if(AbstractDispatch.Dispatched(method))
                 {
-                    var closing = ClosingOf(abstractType, path);
-
-                    if(Defaults(type, method, closing) && !restated.Exists(entry => ReferenceEquals(entry.Method, method) && entry.Closing?.FullyQualifiedName == closing.FullyQualifiedName))
+                    if(first && !throughWith && !QualifiedAnswers.Splits(type, abstractType)
+                        && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1
+                        && !Filled(type, abstractType, method))
                     {
                         restated.Add(new RestatedDefault(method, path, closing));
                     }
@@ -77,18 +90,36 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!first)
+                if(!throughWith && !QualifiedAnswers.Splits(type, abstractType)
+                    && (Contested(type, method) || (first && Releases(method, path))))
                 {
+                    restated.Add(new RestatedDefault(method, path, closing, RoutedClosing: true));
                     continue;
                 }
 
-                var written = ValuePack.Expand(method.ParametersList, TypeSubstitution.ForPath(receiver: null, path, interner: null), interner: null);
-
-                if(AbstractDispatch.Dispatched(method)
-                    || (!Claims(declared, method.Name, written.Count)
-                        && !Claims(restated.FindAll(entry => entry.Closing is null && !AbstractDispatch.Dispatched(entry.Method)).ConvertAll(entry => entry.Method), method.Name, method.ParametersList.Count)))
+                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method).Count > 1)
                 {
-                    restated.Add(new RestatedDefault(method, path));
+                    if(includeExplicit)
+                    {
+                        inherited ??= InheritedDefaults(type);
+
+                        if(inherited.Exists(each => !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
+                            && each.Default.Method.Name == method.Name
+                            && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null)))
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
+                        }
+                    }
+
+                    continue;
+                }
+
+                var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
+
+                if(!Claims(declared, method.Name, written.Count)
+                    && !Claims(restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry => entry.Method), method.Name, method.ParametersList.Count))
+                {
+                    restated.Add(new RestatedDefault(method, path, closing));
                 }
             }
         }
@@ -109,7 +140,7 @@ internal static class DefaultMemberDuplication
         {
             for(var type = Definition(bound) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
             {
-                var copies = For(type, Emitted(type)).FindAll(entry => entry.Closing is not null && ReferenceEquals(entry.Method, member));
+                var copies = For(type, Emitted(type)).FindAll(entry => entry.RoutedClosing && ReferenceEquals(entry.Method, member));
 
                 if(copies.Count == 0)
                 {
@@ -117,9 +148,9 @@ internal static class DefaultMemberDuplication
                 }
 
                 var wanted = writing is { } current ? Reaching(current, definition)?.FullyQualifiedName : null;
-                var copy = copies.Find(entry => entry.Closing!.FullyQualifiedName == wanted) ?? (copies.Count == 1 ? copies[0] : null);
+                var copy = copies.Find(entry => entry.Closing.FullyQualifiedName == wanted) ?? (copies.Count == 1 ? copies[0] : null);
 
-                return copy is null ? null : AbstractDispatch.ClosingRestatedName(member, copy.Closing!);
+                return copy is null ? null : AbstractDispatch.ClosingRestatedName(member, copy.Closing);
             }
         }
 
@@ -167,12 +198,6 @@ internal static class DefaultMemberDuplication
             constraint => ConstraintEmitter.Refused(constraint.ConstraintType, closing.Apply(constraint.ConstraintType, interner: null))));
     }
 
-    private static bool Defaults(ConcreteType type, Method method, IMistType closing)
-    {
-        return ConformanceAnswers.Method(method, TypeSubstitution.ForReceiver(closing as ConstructedType), [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type)?.Member is not { } answer
-            || ReferenceEquals(answer.SourceDeclaration ?? answer, method);
-    }
-
     private static IMistType ClosingOf(AbstractType abstractType, IReadOnlyList<ConstructedType> path)
     {
         return abstractType.TypeParametersList.Count == 0
@@ -215,11 +240,11 @@ internal static class DefaultMemberDuplication
         return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
-    private static bool Claims(IReadOnlyList<Method> methods, string name, int parameterCount)
+    private static bool Claims(IEnumerable<Method> methods, string name, int parameterCount)
     {
         foreach(var candidate in methods)
         {
-            if(candidate.Name == name && candidate.ParametersList.Count == parameterCount)
+            if(candidate.ImplementedClosing is null && candidate.Name == name && candidate.ParametersList.Count == parameterCount)
             {
                 return true;
             }
@@ -228,41 +253,12 @@ internal static class DefaultMemberDuplication
         return false;
     }
 
-    private static List<(AbstractType Type, IReadOnlyList<ConstructedType> Path, bool First)> Conformances(ConcreteType type)
+    private static List<(RestatedDefault, TypeSubstitution)> InheritedDefaults(ConcreteType type)
     {
-        var found = new List<(AbstractType, IReadOnlyList<ConstructedType>, bool)>();
-        var seen = new HashSet<AbstractType>();
-        var closings = new HashSet<string>(StringComparer.Ordinal);
-        var queue = new Queue<(MistType Type, IReadOnlyList<ConstructedType> Path)>();
-
-        foreach(var declared in type.BaseAbstractTypes)
-        {
-            queue.Enqueue((declared, []));
-        }
-
-        while(queue.Count > 0)
-        {
-            var (current, path) = queue.Dequeue();
-            var constructed = current as ConstructedType;
-            var definition = constructed?.Definition ?? current;
-            var reached = constructed is null ? path : [.. path, constructed];
-
-            if(definition is not AbstractType abstractType || !closings.Add(ClosingOf(abstractType, reached).FullyQualifiedName))
-            {
-                continue;
-            }
-
-            found.Add((abstractType, reached, seen.Add(abstractType)));
-
-            foreach(var inherited in abstractType.BaseAbstractTypes)
-            {
-                queue.Enqueue((inherited, reached));
-            }
-        }
-
-        return found;
+        return ConformanceAnalyzer.ReceiverChain(type).Skip(1).SelectMany(link =>
+            Select(link.Type, link.Type.MethodsList, includeExplicit: false).Where(entry => !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry =>
+                (entry, link.Substitution.ThroughPath(entry.Path, interner: null)))).ToList();
     }
-
     private sealed class WritingScope(RestatedDefault? outer) : IDisposable
     {
         public void Dispose()
@@ -277,4 +273,4 @@ internal static class DefaultMemberDuplication
 /// the substitution its signature and body are spelled under, since the abstract's own parameters
 /// are not in scope in the conformer and its arguments are.
 /// </summary>
-internal sealed record RestatedDefault(Method Method, IReadOnlyList<ConstructedType> Path, IMistType? Closing = null);
+internal sealed record RestatedDefault(Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing, bool Explicit = false, bool RoutedClosing = false);

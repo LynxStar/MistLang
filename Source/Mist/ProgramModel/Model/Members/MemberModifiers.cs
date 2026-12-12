@@ -37,8 +37,8 @@ public record struct MemberModifiers
 
     /// <summary>
     /// Set with <see cref="IsRef"/> where the result is a reference its caller may read but not write
-    /// through, which only a CLR <c>ref readonly</c> return gives. Kept apart from <see cref="IsReadonly"/>,
-    /// which on a method says its receiver is not mutated: CLR metadata records the two independently.
+    /// through. Kept apart from <see cref="IsReadonly"/>, which on a method says its receiver is not
+    /// mutated: the reference and the receiver are independent restrictions.
     /// </summary>
     public bool ReturnsReadonlyRef { get; init; }
 

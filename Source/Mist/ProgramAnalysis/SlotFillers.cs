@@ -93,11 +93,11 @@ internal sealed class SlotFillers
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
-        foreach(var (abstractType, substitution, mappings) in Conformances(type))
+        foreach(var (closing, abstractType, substitution, mappings) in Conformances(type))
         {
             foreach(var slot in abstractType.MethodsList.Where(IsSlot))
             {
-                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner: null, type)?.Member is { } filler)
+                if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner: null, type, closing)?.Member is { } filler)
                 {
                     yield return (slot, filler);
                 }
@@ -105,7 +105,7 @@ internal sealed class SlotFillers
         }
     }
 
-    private static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings)> Conformances(ConcreteType type)
+    private static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Mappings)> Conformances(ConcreteType type)
     {
         var inherited = new List<IMistType>();
 
@@ -123,7 +123,7 @@ internal sealed class SlotFillers
                 if(!inherited.Exists(other => ContextKeys.Same(other, closed)))
                 {
                     named.Add(closed);
-                    yield return (abstractType, substitution, mappings);
+                    yield return (closed, abstractType, substitution, mappings);
                 }
             }
 

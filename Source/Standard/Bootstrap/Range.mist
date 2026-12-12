@@ -1,3 +1,14 @@
 namespace Standard;
 
-intrinsic public pure struct Range { }
+intrinsic public pure struct Range
+{
+    intrinsic public pure Range(Index start, Index end);
+
+    intrinsic public pure Index Start { get; }
+    intrinsic public pure Index End { get; }
+    intrinsic public pure static Range All { get; }
+
+    intrinsic public pure static Range StartAt(Index start);
+    intrinsic public pure static Range EndAt(Index end);
+    intrinsic public pure (int Offset, int Length) GetOffsetAndLength(int length);
+}

@@ -66,6 +66,38 @@ public sealed class ReferenceLocationSiteTests
         Assert.Empty(model.Analyze(new PositionAnalyzer(), root));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOwnedTemporaryCanBeLentToAReadonlyRefParameter(bool construct)
+    {
+        var owned = HandBuiltModel.OwnedClass("Session");
+        owned.FieldsList.Add(new Field("Id", Integer, OwnershipKind.Unrestricted, default) { DeclaringType = owned });
+        Expression temporary = construct
+            ? new NewExpression(HandBuiltModel.Node(), owned, [], null, [], null)
+            : new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(Integer), [], owned,
+                new Method("Make", owned, [], new MemberModifiers { IsOwned = true }), null);
+        var parameter = new Parameter("session", owned, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var call = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(Integer), [temporary], Integer,
+            new Method("Read", Integer, [parameter], default), null);
+
+        Assert.Empty(model.Analyze(new PositionAnalyzer(), call));
+    }
+
+    [Fact]
+    public void AnOwnedPropertyIsNotAnAdmittedReadonlyRefTemporary()
+    {
+        var owned = HandBuiltModel.OwnedClass("Session");
+        owned.FieldsList.Add(new Field("Id", Integer, OwnershipKind.Unrestricted, default) { DeclaringType = owned });
+        var value = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Current", owned, default));
+        var parameter = new Parameter("session", owned, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var call = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(Integer), [value], Integer,
+            new Method("Read", Integer, [parameter], default), null);
+
+        var refusal = Assert.Single(model.Analyze(new PositionAnalyzer(), call));
+        Assert.Equal("MIST0209", refusal.Number.Value);
+    }
+
     private IMistType Integer => model.Type("Int32");
 
     private InvocationExpression Abs(int offset = 0)

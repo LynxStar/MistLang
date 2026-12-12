@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
@@ -114,12 +115,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
-                    JudgeArguments(context, call.Arguments, parameters, level);
+                    JudgeArguments(context, call.Arguments, parameters, call.Method, level);
                     JudgeReceiver(context, call, level);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, level);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, level);
                     break;
 
                 case LambdaExpression { IsStatic: true } lambda:
@@ -190,10 +191,15 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Func<Method, ThisTier> level)
+    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Func<Method, ThisTier> level)
     {
         for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
         {
+            if(LentValues.ReadonlyTemporary(arguments[i], parameters[i], callee, context.Model.Clones))
+            {
+                continue;
+            }
+
             if(PositionDecision.ByReferenceArgument(parameters[i].Modifier) is { } position)
             {
                 JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null, level);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,7 +11,10 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args);
+internal sealed record Finding(MistDiagnostic Descriptor, SyntaxNode At, IReadOnlyList<Expression> About, SlotValue[] Args)
+{
+    public ImmutableArray<RelatedLocation> Related { get; init; } = [];
+}
 
 internal readonly record struct ScopeDescription(string Text)
 {

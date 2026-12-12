@@ -38,6 +38,7 @@ internal static class ProgramAnalysisRunner
         new StaticThroughRefinementAnalyzer(),
         new ConformanceAnalyzer(),
         new NativeSlotAnalyzer(),
+        new QualifiedMemberAnalyzer(),
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),

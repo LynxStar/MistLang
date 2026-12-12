@@ -24,6 +24,8 @@ internal class Method(
 
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 
+    public bool IsProjectedRangeSlice { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>
@@ -33,6 +35,13 @@ internal class Method(
     public bool IsDerivedClone { get; init; }
 
     public bool IsSynthesizedDrop { get; init; }
+
+    /// <summary>
+    /// The closing a qualified member such as <c>int ISized.Size()</c> implements. Such a member stays in
+    /// the type's member lists, so every rule over bodies still sees it, but name lookup never finds it:
+    /// it answers only through that closing (explicit-closing-implementations Requirement 5).
+    /// </summary>
+    public IMistType? ImplementedClosing { get; init; }
 
     public List<AttributeData> AttributesList { get; } = [];
 

@@ -20,7 +20,8 @@ internal static class RespelledGroups
 
     public static bool Applies(FunctionReferenceExpression reference)
     {
-        return reference.Method.ParametersList.Any(parameter => ValuePack.PackParameterOf(parameter) is not null)
+        return AsyncLentLocations.NeedsLocationArgument(reference.Method)
+            || reference.Method.ParametersList.Any(parameter => ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
@@ -35,6 +36,13 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
+        if(AsyncLentLocations.NeedsLocationArgument(reference.Method))
+        {
+            AsyncLentLocations.Refuse(reference.Method, reference.Node, "the function value cannot supply the member's storage cell", diagnostics);
+            return "default!";
+        }
+
+
         if(BodyEmitter.StaticGroupDispatch(reference, () => Lambda(reference, receiver, diagnostics, unitFunction), diagnostics) is { } dispatched)
         {
             return dispatched;
@@ -181,7 +189,7 @@ internal static class RespelledGroups
             : OpenOwner(declaring);
     }
 
-    private static IMistType OpenOwner(MemberType owner)
+    internal static IMistType OpenOwner(MemberType owner)
     {
         var enclosing = owner.DeclaringType is MemberType parent ? OpenOwner(parent) as ConstructedType : null;
         return owner.TypeParametersList.Count == 0 && enclosing is null

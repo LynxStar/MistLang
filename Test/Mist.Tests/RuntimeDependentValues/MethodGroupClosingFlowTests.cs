@@ -55,7 +55,7 @@ public sealed class MethodGroupClosingFlowTests
         else
         {
             var refused = Assert.Single(findings);
-            Assert.Equal("MIST0626", refused.Number.Value);
+            Assert.Equal("MIST0640", refused.Number.Value);
             Assert.Contains(compareResult ? "'n' and 'm'" : "'m' and 'n'", refused.Message, StringComparison.Ordinal);
         }
     }

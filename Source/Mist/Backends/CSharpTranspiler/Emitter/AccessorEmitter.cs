@@ -21,17 +21,23 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null,
-        string? narrowed = null)
+        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false, string? narrowed = null)
     {
-        var header = Header(accessor, isSetter, isReadonly, narrowed);
+        var header = Header(accessor, isSetter, isReadonly, sole, narrowed);
+
+        var structure = owner switch
+        {
+            Property { Modifiers.IsStatic: false, DeclaringType: StructType type } => self ?? type,
+            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType type } => type,
+            _ => null,
+        };
         var declaring = owner switch
         {
             Property { Modifiers.IsStatic: false } property => property.DeclaringType,
             Indexer { Modifiers.IsStatic: false } indexer => indexer.DeclaringType,
             _ => null,
         };
-        var receiving = declaring is StructType source ? FieldReceiver.Emitting as StructType ?? source : null;
+        var receiving = structure is null ? null : FieldReceiver.Emitting as StructType ?? structure;
 
         if(accessor.Body is { } body)
         {
@@ -40,7 +46,7 @@ internal static class AccessorEmitter
             {
                 using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
                 using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
-                BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
+                BodyEmitter.EmitAccessorBlock(body, structure, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
             return;
@@ -48,6 +54,12 @@ internal static class AccessorEmitter
 
         if(accessor.ExpressionBody is { } expression)
         {
+            using var reach = LocalReceiverReach.Enter(expression, structure);
+            if(structure is not null && AccessorLocalReceiverLimits.Refuse(expression, structure, diagnostics))
+            {
+                return;
+            }
+
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
             var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
@@ -77,12 +89,12 @@ internal static class AccessorEmitter
 
     public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null)
     {
-        return $"{Header(accessor, isSetter, isReadonly: false, narrowed)};";
+        return $"{Header(accessor, isSetter, isReadonly: false, narrowed: narrowed)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string? narrowed = null)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false, string? narrowed = null)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, narrowed)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole, narrowed)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -90,14 +102,14 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    private static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string? narrowed)
+    private static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null)
     {
         var keyword = isSetter
             ? accessor.IsInit ? "init" : "set"
             : "get";
 
         // Public on an accessor means "whatever the member said", so only a narrowing is spelled.
-        var accessibility = accessor.Accessibility == Accessibility.Private ? narrowed ?? "private " : "";
+        var accessibility = !sole && accessor.Accessibility == Accessibility.Private ? narrowed ?? "private " : "";
 
         return $"{accessibility}{(isReadonly ? "readonly " : "")}{keyword}";
     }

@@ -102,8 +102,8 @@ public sealed class WrittenClosingFlowTests
     [Theory]
     [InlineData(-1, false, false, false, "MIST0279")]
     [InlineData(-1, true, false, false, "MIST0279")]
-    [InlineData(0, false, false, false, "MIST0626")]
-    [InlineData(0, true, false, false, "MIST0626")]
+    [InlineData(0, false, false, false, "MIST0640")]
+    [InlineData(0, true, false, false, "MIST0640")]
     [InlineData(0, true, false, true, null)]
     [InlineData(0, true, true, true, null)]
     public void AHoistedCallChecksFitAfterTheWrittenSignature(int floor, bool returnsBeforeDeclaration, bool useRelation, bool matchingArgument, string? diagnostic)
@@ -188,7 +188,7 @@ public sealed class WrittenClosingFlowTests
                 refusal => Assert.Equal("MIST0279", refusal.Number.Value),
                 fit =>
                 {
-                    Assert.Equal("MIST0626", fit.Number.Value);
+                    Assert.Equal("MIST0640", fit.Number.Value);
                     Assert.Contains("'M' and '0'", fit.Message, StringComparison.Ordinal);
                 });
         }
@@ -242,7 +242,7 @@ public sealed class WrittenClosingFlowTests
                 refusal => Assert.Equal("MIST0279", refusal.Number.Value),
                 fit =>
                 {
-                    Assert.Equal("MIST0626", fit.Number.Value);
+                    Assert.Equal("MIST0640", fit.Number.Value);
                     Assert.Contains("'1' and 'M'", fit.Message, StringComparison.Ordinal);
                 });
         }
@@ -283,7 +283,7 @@ public sealed class WrittenClosingFlowTests
         var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(0));
         var body = HandBuiltModel.Block(refused, new IfStatement(guard, HandBuiltModel.Block(proven), null));
 
-        Assert.Equal(new[] { "MIST0279", "MIST0626" }, Analyze(body).Select(finding => finding.Number.Value));
+        Assert.Equal(new[] { "MIST0279", "MIST0640" }, Analyze(body).Select(finding => finding.Number.Value));
 
         LocalDeclarationStatement declaration(string name, int offset)
         {
@@ -316,7 +316,7 @@ public sealed class WrittenClosingFlowTests
             refusal => Assert.Equal("MIST0279", refusal.Number.Value),
             fit =>
             {
-                Assert.Equal("MIST0626", fit.Number.Value);
+                Assert.Equal("MIST0640", fit.Number.Value);
                 Assert.Contains("'0' and 'M'", fit.Message, StringComparison.Ordinal);
             });
     }

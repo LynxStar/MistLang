@@ -97,6 +97,19 @@ public sealed class ResourceTransferDecisionTests
         Assert.Empty(LentValues.Of(f.Call(f.Lend, f.New(3))));
     }
 
+    [Fact]
+    public void ALinearTemporaryLentReadonlyIsHeldByTheCaller()
+    {
+        var read = new Method("Read", f.Void, [new Parameter("token", f.Token,
+            new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In))], default);
+        var fresh = f.New(1);
+        var returned = f.Call(f.Make);
+
+        Assert.Equal([fresh], LentValues.Of(f.Call(read, fresh)).Select(lent => lent.Value));
+        Assert.Equal([returned], LentValues.Of(f.Call(read, returned)).Select(lent => lent.Value));
+        Assert.Empty(LentValues.Of(f.Call(read, Ref(f.Local("t")))));
+    }
+
     [Theory]
     [InlineData("switch")]
     [InlineData("coalesce")]

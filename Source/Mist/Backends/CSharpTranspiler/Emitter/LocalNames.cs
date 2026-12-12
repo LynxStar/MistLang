@@ -28,23 +28,43 @@ internal static class LocalNames
     [ThreadStatic]
     private static Dictionary<Method, string>? activeFunctions;
 
-    public static Body? Enter(Block body, IEnumerable<string> parameterNames)
+    [ThreadStatic]
+    private static AsyncLentLocations? locations;
+
+    public static void RefusedAlias(LocalVariable local)
+    {
+        _ = locations?.RefusedAliases.Add(local);
+    }
+
+    public static bool AliasWasRefused(LocalVariable local)
+    {
+        return locations?.RefusedAliases.Contains(local) == true;
+    }
+
+    public static bool HasCell(LocalVariable local)
+    {
+        return locations?.Contains(local) == true;
+    }
+
+    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null)
     {
         if(active is not null)
         {
             return null;
         }
 
+        locations = AsyncLentLocations.In(body, method);
         (active, activeFunctions) = Build(body, parameterNames);
         return new Body();
     }
 
     public static string Of(LocalVariable local)
     {
-        return CapturedReceivers.Read(local) ?? Binding(local);
+        var name = Identifier(local);
+        return HasCell(local) ? $"{name}.Value" : CapturedReceivers.Read(local) ?? name;
     }
 
-    public static string Binding(LocalVariable local)
+    public static string Identifier(LocalVariable local)
     {
         if(active is { } map && map.TryGetValue(local, out var name))
         {
@@ -54,6 +74,11 @@ internal static class LocalNames
         return local.IsDiscard
             ? Discards.GetValue(local, _ => $"__discard_{Interlocked.Increment(ref nextDiscard)}")
             : IdentifierSpelling.Of(local.Name);
+    }
+
+    public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
+    {
+        active![lease] = Of(lender);
     }
 
     public static IDisposable RenamePattern(Pattern pattern)
@@ -97,6 +122,7 @@ internal static class LocalNames
         {
             active = null;
             activeFunctions = null;
+            locations = null;
         }
     }
 

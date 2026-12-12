@@ -263,12 +263,12 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic UnboundedSpecialization = new(
         DiagnosticNumber.Mint("MIST0027"),
         Title: "Unbounded union specialization",
-        Template: "'{declaration}' writes a union over its own type parameters, so it is emitted once per instantiation, and its instantiations keep producing new ones past {limit}: an instantiation that needs a larger one of itself never finishes.",
-        Description: "A declaration whose union ranges over its own type parameters is specialized per instantiation, and each instantiation demanded a larger instantiation of itself, so the chain never closes and the emitter stopped at its ceiling. Restructure the type so the union does not grow with each instantiation, for example by introducing a non-generic base case; the limit is the backend's, not the language's.",
+        Template: "The use '{use}' reaches an endlessly growing family of instantiations of '{declaration}'. The C# backend emits a union once per instantiation and this family has no end.",
+        Description: "A specialization cycle nests a type argument inside a larger type at the same parameter position, producing an endless family of union instantiations. The C# backend emits unions per instantiation and cannot list that family. Break the cycle of growing type arguments; the limit is the backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("limit", SlotKind.Quantity)]);
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name)]);
 
     public static readonly MistDiagnostic DelegateCeilingExceeded = new(
         DiagnosticNumber.Mint("MIST0028"),
@@ -294,11 +294,41 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0581"),
         Title: "Location lent in async code",
         Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
-        Description: "A struct lease local can name its lender's storage location. The C# backend cannot preserve that location across an await. End the local's scope before the await or declare the lease after the await. A read in the statement that holds the await, or anywhere in a loop that awaits, counts as a read after it. The limit is this backend's, not the language's.",
+        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Other lender locations (including leases, fields, elements, parameters, ref aliases and computed selections) are not supported across an await. A read in a suspending expression, in a loop that awaits, or in a nested callable or async lift can still be refused, as can a use that cannot preserve readonly storage semantics. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncLenderUnavailable = new(
+        DiagnosticNumber.Mint("MIST0626"),
+        Title: "Location unavailable to an async member",
+        Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed linear or affine struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A computed receiver can use a private cell only when copying it preserves ownership and cleanup. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AsyncMemberPosition = new(
+        DiagnosticNumber.Mint("MIST0627"),
+        Title: "Await unavailable in this position",
+        Template: "The C# backend cannot carry this asynchronous operation through {position}.",
+        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("position", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
+        DiagnosticNumber.Mint("MIST0628"),
+        Title: "Struct accessor local receiver unavailable",
+        Template: "Cannot carry the struct receiver into a local function here: {reason}. The limit is this backend's, not the language's.",
+        Description: "A struct accessor local function needs the receiver's own storage location, but C# cannot retain a reference to that location in a delegate or across a suspension. Call a synchronous local function directly from the accessor instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),

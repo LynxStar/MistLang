@@ -1,0 +1,79 @@
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis.Ownership;
+
+[Trait("Tier", "2")]
+public sealed class UsesTableDeclarationDecisionTests
+{
+    private readonly StatementUsesFragments s = new();
+    private readonly UsesFragments u;
+    private readonly LocalVariable e;
+
+    public UsesTableDeclarationDecisionTests()
+    {
+        u = s.U;
+        e = u.Local("e", u.F.Engine);
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear)]
+    [InlineData(SubstructuralDiscipline.Affine)]
+    public void ABorrowedNameOfALinearOrAffineStructIsLentItsSourceInPlaceAndHoldsNoCopy(SubstructuralDiscipline discipline)
+    {
+        var token = UsesFragments.Struct("Token", new MemberModifiers { Discipline = discipline });
+        _ = OwnedSlotFragments.Hold(token, "Core", u.F.Engine);
+        var b = u.Local("b", token, Holder.Borrowed);
+
+        var made = Assert.Single(s.Declared(StatementUsesFragments.Declare(b, UsesFragments.Ref(u.Local("k", token)))));
+
+        Assert.Equal(["k:Borrow", "+b"], StatementUsesFragments.Told(made));
+        Assert.Same(b, Assert.Single(made.Uses).Until);
+    }
+
+    [Fact]
+    public void ALoopVariableOfAnOrdinaryTypeIsRefusedTheOwnedItemAtTheCollectionAndTheItemEnds()
+    {
+        var o = u.Local("o", u.Top);
+        var collection = UsesFragments.Ref(u.Local("g", u.Gauge));
+        var loop = s.Loop(o, collection, HandBuiltModel.Block());
+
+        var round = s.At(FlowStepKind.Introduce, loop, variable: o);
+        var refused = Assert.Single(round.SelectMany(call => call.Refused));
+
+        Assert.Equal([["enumerator:Borrow"], ["enumerator:LiveView", "+item"], ["+o", "!Shared"], ["item:End"]], StatementUsesFragments.Told(round));
+        Assert.Equal((RowReason.Shared, collection, o), (refused.Reason, refused.At, refused.Subject));
+        Assert.Equal((u.F.Engine, u.Top), (refused.ValueType, refused.TargetType));
+        Assert.Equal("the enumerated value", refused.ValueRole);
+        Assert.Null(refused.ValueName);
+    }
+
+    [Fact]
+    public void AnOwnedValueDeclaredOrReturnedIntoAnErrorTypeIsNotRefusedAsShared()
+    {
+        var declared = s.Declared(StatementUsesFragments.Declare(u.Local("x", ErrorType.Instance), UsesFragments.Ref(e)));
+        var returned = s.At(FlowStepKind.Evaluate, new ReturnStatement(UsesFragments.Ref(e), ErrorType.Instance));
+
+        Assert.Empty(UsesFragments.Refused(declared));
+        Assert.Empty(UsesFragments.Refused(returned));
+    }
+
+    [Fact]
+    public void ALeaseDeclaredFromAnAssignmentsRefusedValueIsNotRefusedAgain()
+    {
+        var f = u.Local("f", u.F.Engine, Holder.Frozen);
+        var assignment = OwnedSlotFragments.Assign(UsesFragments.Ref(u.Local("a", u.F.Engine)), UsesFragments.Ref(u.Local("b", u.F.Engine)));
+        var declared = StatementUsesFragments.Declare(f, assignment);
+
+        var walked = s.Walk(HandBuiltModel.Block(declared));
+
+        Assert.Equal([["+f"]], StatementUsesFragments.Told(s.Declared(declared)));
+        Assert.Equal((RowReason.AssignmentValueUsed, assignment), Assert.Single(walked.Rows.Select(row => (row.Reason, row.At))));
+    }
+}

@@ -86,7 +86,7 @@ public sealed class TupleValueClosingProofTests
         var made = Held(m, nested, out var held);
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, Entering(held, n, nested)));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains("'Ring<m>' is not proven to be 'Ring<n>': 'm' and 'n' are not proven identical", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze(new AssignabilityAnalyzer(), made, Entering(held, n, nested)));
     }
@@ -98,7 +98,7 @@ public sealed class TupleValueClosingProofTests
         var wide = Held(n, nested, out var ofRange);
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), wide, Entering(ofRange, m, nested)));
 
-        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Equal("MIST0641", refused.Number.Value);
         Assert.Contains("'Ring<n>' is not proven to be 'Ring<m>': 'n' is not proven to lie in 'int >= 11 and <= 19'", refused.Message, StringComparison.Ordinal);
         Assert.Empty(Analyze(new AssignabilityAnalyzer(), wide, Entering(ofRange, m, nested)));
     }
@@ -111,7 +111,7 @@ public sealed class TupleValueClosingProofTests
         var reassigned = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(n), slots.Refinements.Literal(15L)));
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, reassigned, Entering(held, n, nested)));
 
-        Assert.Equal("MIST0627", refused.Number.Value);
+        Assert.Equal("MIST0641", refused.Number.Value);
         Assert.Contains("'Ring<n>' is not proven to be 'Ring<15>': 'n' is not proven to lie in 'int == 15'", refused.Message, StringComparison.Ordinal);
     }
 
@@ -127,7 +127,7 @@ public sealed class TupleValueClosingProofTests
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [HandBuiltRefinements.Read(held)], method.ReturnType, method, [taken]) { Captures = [stated] };
         var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, HandBuiltRefinements.Evaluate(call)));
 
-        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Equal("MIST0640", refused.Number.Value);
         Assert.Contains("'Ring<m>' is not proven to be 'Ring<m>': 'm' and 'm' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
@@ -166,7 +166,7 @@ public sealed class TupleValueClosingProofTests
 
         var diagnostics = Analyze(new RefinementAnalyzer(), new LocalDeclarationStatement(source, null), store);
 
-        string[] expected = independentFit ? ["MIST0279", "MIST0626"] : ["MIST0279"];
+        string[] expected = independentFit ? ["MIST0279", "MIST0640"] : ["MIST0279"];
         Assert.Equal(expected, diagnostics.Select(each => each.Number.Value).Order());
     }
 }

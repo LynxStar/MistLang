@@ -361,7 +361,7 @@ A value of one closing is used as another where what is provable about each slot
 Outside that test, `Cell<15> x = cell;` is refused, with a value the proof fails for. Nothing is checked when the program runs except a test the program writes:
 
 ```text
-error MIST0626: 'Cell<n>' is not proven to be 'Cell<15>': 'n' and '15' are not proven identical (fails when n <= 14).
+error MIST0640: 'Cell<n>' is not proven to be 'Cell<15>': 'n' and '15' are not proven identical (fails when n <= 14).
 ```
 
 A type argument never widens. A `List<Cell<15>>` is not a `List<Cell<Range>>`, or adding a `Cell<20>` through the wider list would put a 20 where a `Cell<15>` is read. A `ref` or `out` argument and a `ref` local meet the same way. In the emitted C#, a struct closed with a refinement is one C# type for that refinement, `Cell<Anchor_Integral_11_29>`, and becomes the literal closing through a conversion where the proof holds.
@@ -405,7 +405,7 @@ Every type answers its dependent parameters through an instance. `ring.Capacity`
 Through a value, a member's signature reads that value's own slot. With `t` a `Taker<Range>`, a method `void Take(int[N] a)` takes an `int[t.N]`, not any `int[Range]`, so an array of one length cannot reach an object closed with another. `t.Take(new int[n])` is refused unless the facts prove `n == t.N`:
 
 ```text
-error MIST0626: 'int[n]' is not proven to be 'int[t.N]': 'n' and 't.N' are not proven identical (fails when n <= t.N - 1 and t.N >= 11 and t.N <= 29).
+error MIST0640: 'int[n]' is not proven to be 'int[t.N]': 'n' and 't.N' are not proven identical (fails when n <= t.N - 1 and t.N >= 11 and t.N <= 29).
 ```
 
 ### A relation through a signature
@@ -428,7 +428,7 @@ A method's dependent parameter takes a value known at run time: `Zeroes<count>()
 A shared refinement is not enough. Two `Array<int, ZeroOrPositiveInt>` values fit each other but may hold different lengths, so `Blit(p, q)` with `p = Zeroes<count>()` and `q = Zeroes<other>()` is refused:
 
 ```text
-error MIST0626: 'int[other]' is not proven to be 'int[p.Length]': 'other' and 'p.Length' are not proven identical (fails when count <= other - 1).
+error MIST0640: 'int[other]' is not proven to be 'int[p.Length]': 'other' and 'p.Length' are not proven identical (fails when count <= other - 1).
 ```
 
 ### Testing a value against a closing
@@ -521,7 +521,7 @@ A closing written with a value known at run time is an ordinary type argument. A
 
 ### A readonly stampable struct as a domain
 
-A domain may be a readonly stampable struct, or a refinement or alias of one. Such a slot is always closed with a value known at run time, since no literal spells a struct, and its name stands for the types it was written with. A written closing admits any closing whose type is within those types, so `Marker<p> other = new Marker<r>()` is accepted. Where one parameter binds two closings, as `Combine` does, the two must read one value: two closings over the same unchanged `p` do, while closings over two variables, or over one variable across a reassignment, are refused with MIST0626. Static storage is keyed by the struct's value, so `PointCounter<p>` and `PointCounter<q>` share their statics when `p` and `q` are equal.
+A domain may be a readonly stampable struct, or a refinement or alias of one. Such a slot is always closed with a value known at run time, since no literal spells a struct, and its name stands for the types it was written with. A written closing admits any closing whose type is within those types, so `Marker<p> other = new Marker<r>()` is accepted. Where one parameter binds two closings, as `Combine` does, the two must read one value: two closings over the same unchanged `p` do, while closings over two variables, or over one variable across a reassignment, are refused with MIST0640. Static storage is keyed by the struct's value, so `PointCounter<p>` and `PointCounter<q>` share their statics when `p` and `q` are equal.
 
 {{#tabs }}
 {{#tab name="Mist" }}

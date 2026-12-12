@@ -79,6 +79,14 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
+    internal static bool IsRelevant(IMistType type)
+    {
+        return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
+            ? payloads.Any(IsRelevant)
+            : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
+                && PurityJudge.Drops(type, awaitable: false).Any());
+    }
+
     public static bool IsScoped(IMistType type)
     {
         if(Members(type) is { Count: > 0 } payloads)
@@ -99,13 +107,17 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null)
     {
         var held = tiers ?? LocalTiers.Current;
-        var owners = LifetimeOwners.Of(root, method, holder, held);
+        var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(node);
+            if(node is SwitchExpression choice && owners.Bindings.HoldsScrutinee(choice))
+            {
+                plan.HoldSwitch(choice);
+            }
         }
 
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
@@ -121,10 +133,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             plan.Bind(handoff);
         }
 
-        if(owners.Count > 0)
+        if(owners.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<AssignmentExpression>().Any(ReplacementLifetimes.Applies))
         {
             var lifetimes = new LocalLifetimes(owners, root, plan);
             var entry = owners.Entered.Aggregate(Nothing, (state, owner) => state.SetItem(owner, Holding.Owned));
+            foreach(var field in owners.ConstructionFields)
+            {
+                entry = entry.SetItem(field, field.Initializer is not null || method is Constructor { ChainKind: ConstructorChainKind.This }
+                    ? Holding.Owned : Holding.Unowned);
+            }
+
             lifetimes.Solve(graph ?? FlowGraphs.Shared.GraphOf(root), plan, entry);
             plan.Settle();
         }
@@ -168,6 +186,13 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return state.SetItem(handoff.Holder, Holding.Unowned).SetItem(handoff.Site.Binding, held);
         }
 
+        if(step is { Kind: FlowStepKind.End, Node: SwitchArm skipped, Holds: false }
+            && plan.Taken(skipped) is { Site.ResumesOnFailure: true } resumed
+            && state.TryGetValue(resumed.Site.Binding, out var remaining))
+        {
+            state = state.SetItem(resumed.Holder, state.GetValueOrDefault(resumed.Holder) | remaining);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
@@ -208,7 +233,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         foreach(var owner in owners.All)
         {
-            plan.Cover(owner, LifetimeOwners.AutomaticallyDrops(owner));
+            plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
         Settle(graph, plan, entry);
@@ -231,6 +256,16 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private void Record(Holdings state, FlowStep step, LifetimePlan plan)
     {
+        if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && ReplacementLifetimes.Applies(assignment))
+        {
+            var target = owners.TargetOf(assignment.Target);
+            var holding = target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
+            if(target is null || !ReferenceEquals(Source(assignment.Value, state), target))
+            {
+                plan.Replace(assignment, target, holding);
+            }
+        }
+
         var ending = EndsAt(step);
         var atExit = state;
         foreach(var (owner, owned, at) in Changes(state, step))
@@ -507,7 +542,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private object? Source(Expression expression, Holdings state)
     {
-        return owners.OwnerOf(expression) is { } owner && state.ContainsKey(owner) ? owner : null;
+        return owners.OwnerOf(expression) is { } owner && state.ContainsKey(owner) && !LifetimeOwners.RelevantOwner(owner) ? owner : null;
     }
 
     private bool MayThrow(FlowStep step)

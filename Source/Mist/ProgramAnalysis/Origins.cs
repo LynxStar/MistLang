@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -356,12 +357,12 @@ internal sealed partial class Origins
         return method.Modifiers.IsOwned || method.ReturnOwnership == OwnershipKind.Owned;
     }
 
-    // A verified Fresh Clone() result is the scope's own, as a construction is (ownership-v3 Requirement 6.4). Only a
-    // derived Clone() is verified here: an ordinary type's written one is trusted by CloneCalls on the strength of the
-    // freshness rule of Requirement 6.2, which nothing reports yet (MIST0543).
+    // A verified Fresh Clone() result is the scope's own, as a construction is (ownership-v3 Requirement 6.4). A written
+    // one is verified by the ownership check's own walk of that Clone() body, read here from the signature it publishes;
+    // while the check is being made it has published nothing, so to the purity it asks for then no written Clone() is.
     private static bool IsVerifiedClone(Method method)
     {
-        return CloneCalls.IsTrusted(method) && (method.SourceDeclaration ?? method).IsDerivedClone;
+        return CloneCalls.IsVerified(method, FlowGraphs.Shared.Check()?.Signatures);
     }
 
     private Origin OfOwnedReturn(InvocationExpression call)

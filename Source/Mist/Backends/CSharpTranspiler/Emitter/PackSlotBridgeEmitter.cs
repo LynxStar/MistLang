@@ -52,8 +52,7 @@ internal static class PackSlotBridgeEmitter
                 if(bridged.Add(head))
                 {
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
-                    writer.WriteLine($"{head} => this.{OverloadNames.Spelled(source)}{typeParameters}({arguments}){completion};");
+                    SlotBridgeBody.Emit(type, source, writer, head, $"{OverloadNames.Spelled(source)}{typeParameters}", arguments);
                 }
             }
         }

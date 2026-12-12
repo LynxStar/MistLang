@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -11,7 +12,7 @@ internal static partial class BodyEmitter
     private static void RefuseConditionalLocation(InvocationExpression call, DiagnosticBag diagnostics)
     {
         if(call is { Receiver: MemberAccessExpression { IsConditional: true }, Method: { } method }
-            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method))
+            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method) && AsyncLentLocations.AsyncBody(method) is null)
         {
             EmissionDiagnostics.Report(diagnostics, "conditional call lending its receiver by location", method.Name, call.Node);
         }
@@ -45,6 +46,73 @@ internal static partial class BodyEmitter
         EmitWitnesses(call, writer, diagnostics, afterReceiver: !call.Method.Modifiers.IsStatic, callee.Receiver.Type, declaredParameters);
         EmitArguments(call.Arguments, declaredParameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");
+    }
+
+    private static void EmitAsyncStructCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call.Receiver is MemberAccessExpression { IsConditional: true })
+        {
+            AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
+            return;
+        }
+
+        if(SlotBindings(call) is { Count: > 0 } bindings)
+        {
+            EmitBoundCall(call, bindings, () => EmitAsyncStructCellCall(call, writer, diagnostics), writer, diagnostics);
+            return;
+        }
+
+        EmitAsyncStructCellCall(call, writer, diagnostics);
+    }
+
+    private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var method = call.Method!;
+        var receiver = Operands.ReceiverOf(call);
+        var type = receiver is null or ThisExpression
+            ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(method.DeclaringType!)
+            : receiver.Type;
+        var typeArguments = call.Receiver switch
+        {
+            MemberAccessExpression access => access.TypeArguments,
+            MethodReferenceExpression reference => reference.TypeArguments,
+            _ => [],
+        };
+        var name = QualifiedCall.Name(type, method) ?? CollidingName(method, type, receiver) ?? method.Name;
+        writer.Append($"{TypeNameEmitter.StaticOwner(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
+        receiver ??= new ThisExpression(call.Node, type);
+        if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
+        {
+            if(!RefStructs.Is(type))
+            {
+                AsyncLentLocations.Refuse(method, call.Node, reason, diagnostics);
+            }
+
+            writer.Append("default!)");
+            return;
+        }
+
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: true, carrierReceiver: type);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, method);
+        writer.Append(")");
+    }
+
+    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(AsyncReceiverStorage.Location(receiver) is { } location)
+        {
+            return AsyncLentLocations.EmitCell(location, type, writer);
+        }
+
+        if(AsyncReceiverStorage.CopyRefusal(receiver) is { } reason)
+        {
+            return reason;
+        }
+
+        writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+        EmitExpression(receiver, writer, diagnostics);
+        writer.Append(")");
+        return null;
     }
 
     private static bool IsBlockSibling(InvocationExpression call)

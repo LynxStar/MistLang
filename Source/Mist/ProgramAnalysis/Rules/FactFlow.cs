@@ -117,11 +117,12 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 }
 
                 var created = SlotReads.Created(state, expression, term, reading);
-                return created with
+                state = created with
                 {
                     Bindings = expression is SwitchExpression && created.Bindings.Get(expression) is not null ? created.Bindings.Remove([expression]) : created.Bindings,
                     Results = created.Results.SetItem(expression, term),
                 };
+                return RangeProof.AfterEvaluation(state, expression, reading);
 
             default:
                 return state;
@@ -383,7 +384,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             Length = Length(state, expression, lifted),
             Slice = Range(state, expression, lifted),
             IndexValue = RangeBound.IsIndex(target) ? RangeKnowledge.Index(state, expression, lifted) : null,
-            RefusedSlice = Refused(state, expression, lifted),
+            RefusedSlice = Refused(state, expression, lifted, reading),
             MemberResultSlots = SlotReads.MemberResultSlots(state, expression, target),
             StampedRefinements = term is { Constant.IsZero: true, Variables: [var value] } && term.Multipliers[0].IsOne
                 && ReferenceEquals(Requirement.Unrefined(value.Type), Requirement.Unrefined(target))

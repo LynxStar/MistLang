@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "source": "145ebc6f58e9cda49c879d18ea6b5bdf0f0b79f2",
+  "checks": [
+    {
+      "command": [
+        "git",
+        "diff",
+        "--exit-code",
+        "--",
+        "Source",
+        "Test",
+        "samples"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "git",
+        "-C",
+        "Source/Storm.SourceGenerator",
+        "diff",
+        "--exit-code"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "source-hash-compare-to-Git",
+        "145ebc6f58e9cda49c879d18ea6b5bdf0f0b79f2"
+      ],
+      "exit": 0,
+      "files": 763
+    },
+    {
+      "command": [
+        "dotnet",
+        "format",
+        "Mist.slnx",
+        "--verify-no-changes"
+      ],
+      "exit": 0,
+      "raw": {
+        "path": "TestResults/survey2509/setup/format.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "observed": "Native command session 54516 completed with exit 0; output is empty."
+    },
+    {
+      "command": [
+        "python3",
+        "tools/test-ledger/results/145ebc6f-c020d8a2/audit.py",
+        "check"
+      ],
+      "exit": 0,
+      "observed": "All normalized rows, identities/order/lifetime, fresh diagnostics, controls, graphs and source identities verified."
+    }
+  ],
+  "tooling_observations": [
+    {
+      "kind": "setup-warning",
+      "raw": {
+        "path": "TestResults/survey2509/setup/initial-build.log",
+        "bytes": 2328,
+        "sha256": "3b16c29746f34dc7947ff53d089fb48ab2fddf82d14ee1f28f5b4140defe4d75"
+      },
+      "diagnostic": "tools/test-ledger/results/145ebc6f-c020d8a2/probe/Observe.cs(46,23): warning CA1822: Member 'Diagnostics' does not access instance data and can be marked as static (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1822) [tools/test-ledger/results/145ebc6f-c020d8a2/probe/SurveyProbe.csproj]",
+      "observed": "1 Warning(s), 0 Error(s)",
+      "fix": "Make Observe.Diagnostics static; all subsequent recorded solution/tool builds report 0 warnings and 0 errors. No suppression."
+    },
+    {
+      "kind": "snapshot-tool-refinement",
+      "first": "decisive-1",
+      "final": "decisive-final",
+      "reason": "Inline value structs instead of boxed reference IDs; add graph owner/disposal controls and actual Task-result unwrapping input. Preserve both captures and initial source hashes."
+    },
+    {
+      "kind": "manifest-script-correction",
+      "observed": "FileNotFoundError: global.json",
+      "fix": "Record absent global.json explicitly; final manifest/source checks pass. No measurement was dropped or rerun for this script correction."
+    }
+  ],
+  "full_suite": "Not rerun: evidence-only tool; production/test contents unchanged. Exact accepted evidence reused within its recorded population only.",
+  "flake_sightings": []
+}

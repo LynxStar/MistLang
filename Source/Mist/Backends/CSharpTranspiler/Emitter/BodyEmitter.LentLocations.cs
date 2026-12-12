@@ -7,14 +7,72 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static bool awaitsCleanup;
+
+    private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
+        IEnumerable<Statement>? following = null)
+    {
+        using var emitting = Emitting(declaration);
+        DeclareKeptLocals(declaration, writer);
+        using var patterns = EnterStatementPatterns(declaration, writer);
+        var local = declaration.Local;
+        if(!LocalNames.HasCell(local))
+        {
+            EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
+            return;
+        }
+
+        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
+        if(declaration.Initializer is { } value)
+        {
+            EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+        }
+    }
+
+    internal static void WithCleanupAwaits(bool asynchronous, Action emit)
+    {
+        var outer = awaitsCleanup;
+        awaitsCleanup = asynchronous;
+        try
+        {
+            emit();
+        }
+        finally
+        {
+            awaitsCleanup = outer;
+        }
+    }
+
+    private static string ReleaseLocal(LocalVariable local)
+    {
+        if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
+        {
+            var call = $"{TypeNameEmitter.StaticOwner(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
+            var result = AsyncPromotion.IsPromoted(drop) ? drop.ReturnType : TaskResult.Of(drop.ReturnType);
+            if(result is not null && DropInsertion.Releases(result))
+            {
+                return $"{DropInsertion.ScopeExitChain($"(await {call})", result)};";
+            }
+
+            return $"await {call};";
+        }
+
+        return Released(LocalSlot(local), local.Type);
+    }
+
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
     {
         if(StructReceivers.LocalPassing(callee, EnclosingType) is { } pass)
@@ -74,7 +132,7 @@ internal static partial class BodyEmitter
             || PlanLocation(coalesce.Right, result).MayHoldSource;
     }
 
-    private static bool SameLocationType(IMistType left, IMistType right)
+    internal static bool SameLocationType(IMistType left, IMistType right)
     {
         return ReferenceEquals(left, right) || TypeNameEmitter.Emit(left) == TypeNameEmitter.Emit(right);
     }
@@ -281,7 +339,15 @@ internal static partial class BodyEmitter
 
     private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, FlowGraphs.Shared.Clones))
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(parameter is not null && LentCopies.ClonesArgument(parameter, argument, clones))
+        {
+            writer.Append(RenderAt(argument, PostfixPrecedence, diagnostics));
+            writer.Append(".Clone()");
+            return true;
+        }
+
+        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, clones))
         {
             return false;
         }

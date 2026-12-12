@@ -36,6 +36,7 @@ internal static class DistinctAnswerEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic || mapped.Exists(target => ReferenceEquals(target, slot))
+                    || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
                     || SlotLift.Erased(slot.ReturnType) is not null || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                     || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
                     || ReferenceEquals(source.SourceDeclaration ?? source, slot)

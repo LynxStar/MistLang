@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -104,6 +105,77 @@ public sealed class PatternOwnerEmissionTests
         var owned = Regex.Match(emitted, @"case Token first:\s*\{\s*" + available + @" = false;\s*" + sourceFlag + @" = false;\s*var (?<flag>__e\d+) = true;");
         Assert.True(owned.Success, emitted);
         InOrder(emitted, "case Token first:", $"if ({owned.Groups["flag"].Value})", "first.Drop();");
+    }
+
+    [Theory]
+    [InlineData("class", "call", false)]
+    [InlineData("struct", "call", true)]
+    [InlineData("struct", "switch", false)]
+    [InlineData("struct", "coalesce", true)]
+    public void AFailedPlainArmReturnsItsLiveTemporaryBeforeTheNextArmsTest(string shape, string selection, bool laterOwned)
+    {
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var make = new Method("Make", type, [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        var maybe = new Method("Maybe", f.Optional(type), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        var receiver = selection switch
+        {
+            "coalesce" => new CoalesceExpression(HandBuiltModel.Node(), f.Call(maybe), f.Call(make), type),
+            "switch" => f.Selected(selection, f.Call(make), f.Call(make)),
+            _ => f.Call(make),
+        };
+        var first = f.Local("first", type, OwnershipKind.Owned);
+        var second = f.Local("second", type, OwnershipKind.Owned);
+        var firstPattern = new TypeTestPattern(HandBuiltModel.Node(), type, first);
+        var secondPattern = new TypeTestPattern(HandBuiltModel.Node(), type, second) { MovesScrutinee = laterOwned };
+        var mutate = new Method("Bump", f.Boolean, [], default) { DeclaringType = (ConcreteType)type };
+        var guard = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Ref(first), mutate.Name, f.Boolean), [], f.Boolean, mutate, []);
+        var arm = new SwitchArm(HandBuiltModel.Node(), firstPattern, guard, HandBuiltModel.Literal(f.Int32, 1));
+        var next = new SwitchArm(HandBuiltModel.Node(), secondPattern, null, HandBuiltModel.Literal(f.Int32, 2));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, next], f.Int32);
+        var plan = Plan(Declare(source, Fresh(type)),
+            new PatternHandoff(new MovingPatternSite(firstPattern, first, receiver, arm, arm) { ResumesOnFailure = true }, receiver, Temporary: true),
+            new PatternHandoff(new MovingPatternSite(secondPattern, second, receiver, next, next), receiver, Temporary: true));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+        var gates = Regex.Match(emitted, @"if \((?<source>__e\d+) && (?<available>__e\d+)\)");
+        Assert.True(gates.Success, emitted);
+        var sourceFlag = gates.Groups["source"].Value;
+        var available = gates.Groups["available"].Value;
+        var binding = Regex.Match(emitted, @"case Value first:\s*\{\s*" + available + @" = false;\s*" + sourceFlag + @" = false;\s*var (?<flag>__e\d+) = true;");
+        Assert.True(binding.Success, emitted);
+        var flag = binding.Groups["flag"].Value;
+        var stored = Regex.Match(emitted, @"Value (?<stored>__e\d+) = default!;").Groups["stored"].Value;
+        var scrutinee = Regex.Match(emitted, @"var (?<scrutinee>__e\d+) = MistOwnership\.Taken\(").Groups["scrutinee"].Value;
+        Assert.NotEmpty(stored);
+        Assert.NotEmpty(scrutinee);
+
+        InOrder(emitted, "case Value first:", "if (!(first.Bump()))", $"if ({flag})", $"{scrutinee} = {stored} = (Value)first;",
+            $"{sourceFlag} = true;", $"{available} = true;", $"{flag} = false;", "break;", "finally", $"if ({flag})", "first.Drop();",
+            $"if ({sourceFlag} && {available})", "case Value second:", $"{sourceFlag} = false;", "second.Drop();", $"if ({sourceFlag})", $"{stored}.Drop();");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADiscardAfterAGuardedOwningArmDoesNotReadTheScrutinee(bool temporary)
+    {
+        var source = f.Local("source", f.Optional(f.Token), OwnershipKind.Owned);
+        var first = f.Local("first", f.Token, OwnershipKind.Owned);
+        Expression receiver = temporary ? f.New(1) : Ref(source);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Token, first) { MovesScrutinee = true };
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
+        var declaration = Declare(source, f.New(1));
+        var plan = Plan(declaration, new PatternHandoff(new MovingPatternSite(pattern, first, receiver, arm, arm), temporary ? receiver : source, temporary));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(temporary ? HandBuiltModel.Block(Return(choice)) : HandBuiltModel.Block(declaration, Return(choice)));
+
+        InOrder(emitted, "case Token first:", "break;", "finally", "first.Drop();", "switch (true)", "case var _:");
+        _ = Assert.Single(Regex.Matches(emitted, @"switch \(__e\d+\)"));
     }
 
     [Fact]

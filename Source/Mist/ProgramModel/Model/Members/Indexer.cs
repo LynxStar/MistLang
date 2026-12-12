@@ -24,6 +24,8 @@ internal sealed class Indexer(
 
     public NativeSlotKind SlotKind { get; init; }
 
+    public CountedSlice? ProjectedSlice { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

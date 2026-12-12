@@ -54,7 +54,19 @@ internal static partial class UsesTable
     {
         var matched = Scrutinee(pattern, view);
 
-        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, matched.At, view));
+        var at = ArmOf(pattern, view) is { Guard: not null } arm ? arm : matched.At;
+
+        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, at, view));
+    }
+
+    private static SwitchArm? ArmOf(Pattern pattern, BodyView view)
+    {
+        return view.Taker(pattern) switch
+        {
+            SwitchArm arm => arm,
+            Pattern outer when outer is ConjunctionPattern or DisjunctionPattern or NegatedPattern => ArmOf(outer, view),
+            _ => null,
+        };
     }
 
     private static ImmutableArray<Call> Binding(Pattern pattern, LocalVariable name, BodyView view)
@@ -73,7 +85,12 @@ internal static partial class UsesTable
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
-        return [new Call { Uses = uses, Starts = [named] }];
+        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && ArmOf(pattern, view) is { Guard: not null } arm
+            && view.Taker(arm) is SwitchExpression choice
+            ? new ArmHandoff(choice, named)
+            : null;
+
+        return [new Call { Uses = uses, Starts = [named], Handoff = handoff }];
     }
 
     private static UseAction LentAs(Holder tier)

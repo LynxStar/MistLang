@@ -26,6 +26,7 @@ public class Shelf
     {
         get
         {
+            range.GetOffsetAndLength(this.books.Length);
             return this.books[range];
         }
     }
@@ -50,9 +51,13 @@ public class Tape
         }
     }
 
-    public string Slice(int start, int length)
+    public string this[System.Range range]
     {
-        return System.FormattableString.Invariant($"start={start} length={length}");
+        get
+        {
+            (int Offset, int Length) offsets = range.GetOffsetAndLength(Length);
+            return System.FormattableString.Invariant($"start={offsets.Offset} length={offsets.Length}");
+        }
     }
 
     public Tape()

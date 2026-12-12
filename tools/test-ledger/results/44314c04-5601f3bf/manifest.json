@@ -1,0 +1,635 @@
+{
+  "schema": 1,
+  "task": "MIST-2497",
+  "mode": "reference-inputs-v1",
+  "nativeScope": "opportunity-direct-roslyn-seams-tests",
+  "run": "5601f3bf-0fcd-4184-962e-5944990417e1",
+  "session": "238e31ee-62fe-47eb-a253-2e21f1b20602",
+  "base": "44314c04628c6b68864c4110b6f78a50319fc22d",
+  "capturedOriginMain": "44314c04628c6b68864c4110b6f78a50319fc22d",
+  "storm": "b71f605438263e820b6271123f1eb703af458563",
+  "candidate": null,
+  "optimizationReverted": null,
+  "retainedBehaviorChanges": false,
+  "environment": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpus": 18,
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 68719476736,
+    "dotnet": "/Users/lynxstar/.dotnet/dotnet",
+    "sdk": "10.0.113",
+    "runtime": "10.0.13",
+    "configuration": "default Debug",
+    "GCAndTiering": "inherited defaults, no task overrides",
+    "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+    "MSBUILDDISABLENODEREUSE": "1",
+    "globalJson": "absent",
+    "claim": "identity/count/outcome; no timings or overhead estimates"
+  },
+  "currentSourceDelta": [
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/AnalysisCauseReservationTests.cs",
+      "bytes": 3013,
+      "sha256": "e34c929973eaf50ec302b0d2ede6d5bf935cbd0b1a0f1a3bb2a869fe5b5aa6f5"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/AnalysisDeclarationBoundaryTests.cs",
+      "bytes": 3221,
+      "sha256": "0ea378bb5ccf9b3a8a5af7a15109fb5f4a8f34c3139955a908b32e1f085e7dce"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/FormattingCompoundSiteTests.cs",
+      "bytes": 3064,
+      "sha256": "e73928d860e6e12936a3005c84103861040aa8f5e6b6dacfa8d6a94e3507fdee"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/ResultExchangeProvenanceTests.cs",
+      "bytes": 4203,
+      "sha256": "9015f8e34d0a6af49dea3a5f086464872a7ef51d66f63320fe506ade2e3c1d7b"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/SlotBorrowDeclaredLocationAdmissionTests.cs",
+      "bytes": 2355,
+      "sha256": "18b5750e842a01be928430d634547bd5b972c437c4816667803506708fc85183"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/SlotFillerPreferenceDecisionTests.cs",
+      "bytes": 3885,
+      "sha256": "1883bf09866eb1d10689165283312cda88277e4b968b4c31d85511d22af903d2"
+    },
+    {
+      "path": "Test/Mist.Tests/ProgramAnalysis/ThisEscapesCaptureTests.cs",
+      "bytes": 3897,
+      "sha256": "a093023787c0da406db7983fd450f60a627b7f95c92feb6efd401401899a4e17"
+    },
+    {
+      "path": "Test/Mist.Tests/Semantics/EnumerableElementConformanceTests.cs",
+      "bytes": 3710,
+      "sha256": "11b1c1df592774d293e79c49b868a35f6829ea075ee2f1ab6365884370cd5b43"
+    },
+    {
+      "path": "Test/Mist.Tests/Semantics/ForeignInferenceSlotTests.cs",
+      "bytes": 2504,
+      "sha256": "5cf9576216f44a5dad178b8e61d3b5c4ec3a7cbff030ba593599e91dfea4d016"
+    },
+    {
+      "path": "Test/Mist.Tests/Semantics/ResultProjectionTargetTests.cs",
+      "bytes": 4993,
+      "sha256": "c4749d49d71a993c1ac72131e363f8718de3db066d7c5663a04e9e783ffebf5e"
+    }
+  ],
+  "restoration": [
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/GeneratedParserFidelityTests.cs",
+      "bytes": 18045,
+      "sha256": "e73d6657975b348ccc54c53126f415bcb127297cedefb2b59f6c3d6f501ebc90",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/GeneratorPipelineTests.cs",
+      "bytes": 7337,
+      "sha256": "b278fe69f1a778cfe05c6d05efda8b43627da11560c7b52d91db8b639ff542df",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/MemoizationEmitterTests.cs",
+      "bytes": 35774,
+      "sha256": "d2c59dfd9fd0cc596dd89510e109706544dd6fa3a1b916bfd0693a19cab7f955",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/MemoizationTransparencyPropertyTests.cs",
+      "bytes": 16275,
+      "sha256": "afeb3db48f75f5f519e3836e179cbe725e6e75266aa5389fa91f2105bc8ac03d",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/NamespacedImportParserTests.cs",
+      "bytes": 5982,
+      "sha256": "aa8f924976105f350abbcd97389a8e8d459e3b8bad7bb024b77ed49e6ee9e9a6",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/RuleLiteralTokenReuseTests.cs",
+      "bytes": 9736,
+      "sha256": "2a0d26f26b4677c52d8a50578a5c1d1b78bc7990c2cafbd9617b077b18c4640d",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/StormGeneratorDeterminismPropertyTests.cs",
+      "bytes": 12330,
+      "sha256": "174e15b6398f4b9f5fb0ae54222875f017bc1b943b3023013f0a37c24e3b4153",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/SyntacticPredicateTests.cs",
+      "bytes": 14773,
+      "sha256": "7763debb55a458ba016a08c8fa1eada47940de11b5d0fe194ba898e33a7a3517",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.StormIntegration.Tests/MistGrammarIntegrationTests.cs",
+      "bytes": 15060,
+      "sha256": "47bc0810a27b268b0fd747797fa1e0fc3bab31bea43c4a2b09d2815bcde070ae",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.StormIntegration.Tests/MistGrammarMigrationPropertyTests.cs",
+      "bytes": 13448,
+      "sha256": "c3624c29167a09f120b286c84d7550d0b03f65c34b1f1d5b649f6f140f73fe0d",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Backend/AsyncPromotionRuntimeBoundaryTests.cs",
+      "bytes": 15961,
+      "sha256": "d3f6ef8009639bc2d45d1da5941f4f819e608875a9c84276eb81fcda6e5e5df5",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Backend/CallableOverloadRoslynBoundaryTests.cs",
+      "bytes": 11930,
+      "sha256": "b932e8c47284ede3ec22d027d97f8f4b081b554078016d68848eee8b97f7696d",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Backend/ResourceTransferRuntimeBoundaryTests.cs",
+      "bytes": 9730,
+      "sha256": "b3b84e253011fc33063b7d5876b48461ee1640b794f477fb93e6f7056138c1af",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Integration/PredicatePatternRuntimeBoundaryTests.cs",
+      "bytes": 14464,
+      "sha256": "2858bc9028f502e0155d74ce6537559b592a00182383f0c840b7c3e8d2575e42",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Integration/PropertyPatternRuntimeBoundaryTests.cs",
+      "bytes": 9517,
+      "sha256": "7035b695ab06aa38bf4584d768bdeab7bca2edd4e6edb4358d1b70617a4deb65",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Integration/SizedSequenceRuntimeBoundaryTests.cs",
+      "bytes": 14146,
+      "sha256": "669cebdedd1906670214f6f717934db689eba9bb40586daf9bcd944439695226",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Integration/StructuredContextRuntimeBoundaryTests.cs",
+      "bytes": 17671,
+      "sha256": "0e946fdeeecbbce1649ba4e036912959d58aef1b834b31ead0ab6c70f6d95837",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.Tests/Mist.Tests.csproj",
+      "bytes": 2964,
+      "sha256": "4b19bc6811d1a0e93adb0724b90ac04b56f82648d24f67f8f57fb5c514c23225",
+      "byteRestored": true
+    },
+    {
+      "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+      "bytes": 956,
+      "sha256": "f1df2dea4fe7e21847c85aa9b7b0d5189730efc4bda1e0e8243097ed772b4af2",
+      "byteRestored": true
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+      "bytes": 862,
+      "sha256": "a4a7b0023df93d282d095bfa471e9f590387f1cf25994f761264c94583c31a90",
+      "byteRestored": true
+    }
+  ],
+  "configurations": [
+    {
+      "path": ".editorconfig",
+      "bytes": 17528,
+      "sha256": "fc9906bcfd7671e600b7c8ce46d082fe36feab31132dc9382875cad7526ff9a1"
+    },
+    {
+      "path": "Mist.slnx",
+      "bytes": 803,
+      "sha256": "06e45fea0eddbc553bf4cb795e87f58f9c7f4548d7bff4b454fde5816028f5a9"
+    },
+    {
+      "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+      "bytes": 1195,
+      "sha256": "912fc005d8fe9dac06bb858f426611623100fd5db6f23610fb5ec29c2f01ff62"
+    },
+    {
+      "path": "Test/Mist.Tests/Mist.Tests.csproj",
+      "bytes": 2964,
+      "sha256": "4b19bc6811d1a0e93adb0724b90ac04b56f82648d24f67f8f57fb5c514c23225"
+    },
+    {
+      "path": "Test/Mist.Tests.InteropFixtures/Mist.Tests.InteropFixtures.csproj",
+      "bytes": 569,
+      "sha256": "6c8ad3d849f812eede0823e02fe492c36d3ef3092b10f75ba55caec2560194bd"
+    },
+    {
+      "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+      "bytes": 956,
+      "sha256": "f1df2dea4fe7e21847c85aa9b7b0d5189730efc4bda1e0e8243097ed772b4af2"
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Storm.SourceGenerator.csproj",
+      "bytes": 797,
+      "sha256": "dcc1b3c09b075fcc650a8b53ee4fd0b405e0892cbbaf9ab6aa8ffef18fa0b420"
+    },
+    {
+      "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+      "bytes": 862,
+      "sha256": "a4a7b0023df93d282d095bfa471e9f590387f1cf25994f761264c94583c31a90"
+    },
+    {
+      "path": "Source/Mist/Mist.csproj",
+      "bytes": 1814,
+      "sha256": "9323b1c2a5ba9714553e1fca40475e79dfc4373ac33b6fc55cdb7517d2b8c479"
+    }
+  ],
+  "scriptsAndProbeInputs": [
+    {
+      "path": "tools/test-ledger/reference-probe/IdentityTemplate.cs",
+      "bytes": 5784,
+      "sha256": "022c69726e78c023905432d78431407ebcf6865dcaaa942cda2efb082e88fbf0"
+    },
+    {
+      "path": "tools/test-ledger/reference-probe/Program.cs",
+      "bytes": 8084,
+      "sha256": "841574438e7551afe71c2c9646a6e0e748fe0dc330ff4749d77b868e9f754c44"
+    },
+    {
+      "path": "tools/test-ledger/reference-probe/ReferenceProbe.csproj",
+      "bytes": 574,
+      "sha256": "3a9846f6ba699fa1111b8728c621251465cc50ad861d5d5330bf0e89588485db"
+    },
+    {
+      "path": "tools/test-ledger/reference-controls/Program.cs",
+      "bytes": 5392,
+      "sha256": "9f31253b5b2d22f512e2c885fe8e2e66eacef551d56b649e7df58216af3e6c89"
+    },
+    {
+      "path": "tools/test-ledger/reference-controls/ReferenceControls.csproj",
+      "bytes": 349,
+      "sha256": "b1c89912cf865f0368f28f4cc03c842b980d638c52575140337fba7040a3ad0f"
+    },
+    {
+      "path": "tools/test-ledger/reference_capture.py",
+      "bytes": 2169,
+      "sha256": "368a5ec4d63b20bee69c305b7e38548da4d6d85c2f4c05a7ae68626c9979973f"
+    },
+    {
+      "path": "tools/test-ledger/reference_audit.py",
+      "bytes": 13105,
+      "sha256": "857e55daf2516259f79e69e772d01e5981436aebcacb2b840c2d4756e7ff9cea"
+    },
+    {
+      "path": "tools/test-ledger/reference_collect.py",
+      "bytes": 2819,
+      "sha256": "7114e1355a36f0986d8d1ae7a00e3fc29c0ab846b89e844ea925f14a6fe254c9"
+    },
+    {
+      "path": "tools/test-ledger/inventory_probes.py",
+      "bytes": 6781,
+      "sha256": "9b0c6411dd0e07ea9d4b7fbe9af18afa7bf554aa71bdbaca9e273f9ca6da5069"
+    },
+    {
+      "path": "tools/test-ledger/profile_extract.py",
+      "bytes": 8002,
+      "sha256": "62137dfea02014b4087cf0b8cdf9092b5c3ce46f31053f4925b348f2f469f28b"
+    },
+    {
+      "path": "tools/test-ledger/profile_codec.py",
+      "bytes": 16990,
+      "sha256": "c5e01cc536678ad2350ed6706c5d6081af964e39a4e980ef0c263bdcaa47d98d"
+    },
+    {
+      "path": "tools/test-ledger/reference_size.py",
+      "bytes": 1843,
+      "sha256": "a8ca6632ca879aa01114bb3820f04be55cca57efb9c1a4c738446cf9d1e92ea3"
+    }
+  ],
+  "buildChecks": [
+    {
+      "path": "TestResults/reference2497/instrumented-build.log",
+      "bytes": 3973,
+      "sha256": "bbe815db37037e4c267dddfdaa09411695386a819283806294c4e275d88112be",
+      "exit": 0,
+      "resultLines": [
+        "  Mist.Tests -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:25.79"
+      ]
+    },
+    {
+      "path": "TestResults/reference2497/disabled-preparation.log",
+      "bytes": 2171,
+      "sha256": "9dee86901b413df81d5dd19ac98620c51f6e79798f0f3872d0827c57b1c0bd05",
+      "exit": 0,
+      "resultLines": [
+        "  Mist.Tests -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:01.45"
+      ]
+    },
+    {
+      "path": "TestResults/reference2497/controls-build.log",
+      "bytes": 517,
+      "sha256": "c9cfd94fae265c4ddf8d48fbf7636371fe61eaba86afd2f79f01ebfc711c15f5",
+      "exit": 0,
+      "resultLines": [
+        "  ReferenceControls -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/tools/test-ledger/reference-controls/bin/Debug/net10.0/ReferenceControls.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:00.66"
+      ]
+    },
+    {
+      "path": "TestResults/reference2497/controls-final-build.log",
+      "bytes": 365,
+      "sha256": "d32039241395137c2eae097e66ad142f9bde6587ad69ad08ff42c4e677fb993c",
+      "exit": 0,
+      "resultLines": [
+        "  ReferenceControls -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/tools/test-ledger/reference-controls/bin/Debug/net10.0/ReferenceControls.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:02.23"
+      ]
+    },
+    {
+      "path": "TestResults/reference2497/restored-build.log",
+      "bytes": 2171,
+      "sha256": "2af2c09723eb39b65aba81f478e24d2d1bb0579267f75d78c2afff24c159e078",
+      "exit": 0,
+      "resultLines": [
+        "  Mist.Tests -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:16.58"
+      ]
+    },
+    {
+      "path": "TestResults/reference2497/final-build.log",
+      "bytes": 2171,
+      "sha256": "3579c554cd41d5bd47cbd33374f6d3882645c53ad553ad09a6af78e1804604b8",
+      "exit": 0,
+      "resultLines": [
+        "  Mist.Tests -> /Users/lynxstar/Library/Application Support/Carbonek/Grotto/workspaces/238e31ee62fe47eba2532e21f1b20602/repo/Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.dll",
+        "",
+        "Build succeeded.",
+        "    0 Warning(s)",
+        "    0 Error(s)",
+        "",
+        "Time Elapsed 00:00:14.69"
+      ]
+    }
+  ],
+  "formatChecks": [
+    {
+      "path": "TestResults/reference2497/format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 0,
+      "emptyOutput": true
+    },
+    {
+      "path": "TestResults/reference2497/final-format.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit": 0,
+      "emptyOutput": true
+    }
+  ],
+  "orderedObservations": [
+    {
+      "kind": "setup",
+      "command": "dotnet build tools/test-ledger/reference-probe/ReferenceProbe.csproj",
+      "exit": 0,
+      "warnings": 0,
+      "errors": 0
+    },
+    {
+      "kind": "instrumentation",
+      "command": "dotnet run --no-build --project tools/test-ledger/reference-probe -- apply \"$PWD\" \"$PWD/TestResults/reference2497/identity\"",
+      "files": 17,
+      "sites": 80
+    },
+    {
+      "kind": "preparation",
+      "path": "TestResults/reference2497/instrumented-build.log",
+      "exit": 0
+    },
+    {
+      "kind": "identityCapture",
+      "ledger": "TestResults/ledger/20261210-181732",
+      "capture": "identities.json.gz",
+      "cases": 184,
+      "exit": 0
+    },
+    {
+      "kind": "preparation",
+      "path": "TestResults/reference2497/disabled-preparation.log",
+      "exit": 0
+    },
+    {
+      "kind": "setup",
+      "path": "TestResults/reference2497/controls-build.log",
+      "exit": 0
+    },
+    {
+      "kind": "deferredBeforeLaunch",
+      "command": "LEDGER_NO_BUILD=1 python3 tools/test-ledger/reference_capture.py TestResults/reference2497/disabled-capture.json tools/test-ledger/run.sh Mist.slnx --filter <recorded union>",
+      "exit": 1,
+      "foreignPids": [
+        85374,
+        85375,
+        85376
+      ],
+      "reason": "Runner busy; no test started; no disabled comparison captured"
+    },
+    {
+      "kind": "referenceControls",
+      "output": "identity-controls-initial.json.gz",
+      "exit": 0
+    },
+    {
+      "kind": "setup",
+      "path": "TestResults/reference2497/controls-final-build.log",
+      "exit": 0
+    },
+    {
+      "kind": "referenceAndEnumerationControls",
+      "output": "identity-controls.json",
+      "exit": 0
+    },
+    {
+      "kind": "restoration",
+      "path": "TestResults/reference2497/restored-build.log",
+      "exit": 0
+    },
+    {
+      "kind": "format",
+      "path": "TestResults/reference2497/format.log",
+      "exit": 0
+    },
+    {
+      "kind": "deferredBeforeLaunch",
+      "command": "LEDGER_NO_BUILD=1 python3 tools/test-ledger/reference_capture.py TestResults/reference2497/restored-capture.json tools/test-ledger/run.sh Mist.slnx --filter <recorded union>",
+      "exit": 1,
+      "foreignPids": [
+        87913,
+        87916
+      ],
+      "reason": "Runner busy; no test started"
+    },
+    {
+      "kind": "collectorValidation",
+      "scratch": "TestResults/reference2497/collector-readback",
+      "result": "all three normalized collector outputs byte-identical; temporary reapplication restored, no instrumented build/tests during validation"
+    },
+    {
+      "kind": "finalPreparation",
+      "path": "TestResults/reference2497/final-build.log",
+      "exit": 0
+    },
+    {
+      "kind": "finalFormat",
+      "path": "TestResults/reference2497/final-format.log",
+      "exit": 0
+    },
+    {
+      "kind": "restoredOutcomeControl",
+      "ledger": "TestResults/ledger/20261210-182737",
+      "capture": {
+        "schema": 1,
+        "command": [
+          "tools/test-ledger/run.sh",
+          "Mist.slnx",
+          "--filter",
+          "FullyQualifiedName~GeneratedParserFidelityTests|FullyQualifiedName~GeneratorPipelineTests|FullyQualifiedName~MemoizationEmitterTests|FullyQualifiedName~MemoizationTransparencyPropertyTests|FullyQualifiedName~NamespacedImportParserTests|FullyQualifiedName~RuleLiteralTokenReuseTests|FullyQualifiedName~StormGeneratorDeterminismPropertyTests|FullyQualifiedName~SyntacticPredicateTests|FullyQualifiedName~MistGrammarIntegrationTests|FullyQualifiedName~MistGrammarMigrationPropertyTests|FullyQualifiedName~AsyncPromotionRuntimeBoundaryTests|FullyQualifiedName~CallableOverloadRoslynBoundaryTests|FullyQualifiedName~ResourceTransferRuntimeBoundaryTests|FullyQualifiedName~PredicatePatternRuntimeBoundaryTests|FullyQualifiedName~PropertyPatternRuntimeBoundaryTests|FullyQualifiedName~SizedSequenceRuntimeBoundaryTests|FullyQualifiedName~StructuredContextRuntimeBoundaryTests"
+        ],
+        "exit": 0,
+        "startUtc": "2026-12-10T23:27:37Z",
+        "finishUtc": "2026-12-10T23:27:45Z",
+        "lock": "/tmp/mist-performance-runner.lock",
+        "foreignAtStart": [],
+        "foreignDuring": [],
+        "environment": {
+          "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+          "MSBUILDDISABLENODEREUSE": "1"
+        },
+        "measurement": "Identity/count/outcome only; no elapsed, allocation, GC, overhead or saving claim."
+      },
+      "cases": 184,
+      "exit": 0
+    }
+  ],
+  "rawPolicy": "Ignored TestResults paths only. Hashes are provenance; complete normalized observations, cases and diagnostic outputs are retained. No uploads.",
+  "limits": [
+    "No current unfiltered suite timing/discovery claim; accepted full-suite evidence applies to exact historical population.",
+    "Caller methods are captured; trial/parameter invocation identity and exclusive timings/allocations are not measured.",
+    "Only paths immutable during capture are hashed once per process; mutable-path controls are separate.",
+    "Roslyn compilation options are an explicit projection; other defaults recoverable from pinned call source.",
+    "Instrumented host binary SHA is directly captured for Roslyn and referenced Mist.Tests.dll; other instrumented testhost assembly SHA was not separately sampled. Source/patch/project/tool identities reproduce the build; no universal binary-equivalence claim."
+  ],
+  "budgetBytes": 8388608,
+  "flakeObservations": [],
+  "normalizedFiles": [
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/analysis.json.gz",
+      "bytes": 722902,
+      "sha256": "ada2f1364f902c4ac1196014d7539068f72630a9e9538567ab47104f9000e133"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/identities.json.gz",
+      "bytes": 781216,
+      "sha256": "2a79e44e6cbc100c1aba5cf17eb4e6774cb5f428e4205babad67b56e17e7d0d2"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/identity-cases.json.gz",
+      "bytes": 42998,
+      "sha256": "8a8c8086a6d07092a832238b3f8134f758d396f0d230f71dfc1e5e1ce91da075"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/identity-controls-initial.json.gz",
+      "bytes": 1275,
+      "sha256": "95bbfdfa0e93fa235397bae07e3a63cb65b298042aab33746fa6b9a7930cfe5d"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/identity-controls.json",
+      "bytes": 8661,
+      "sha256": "f55e0bd012720b6a129a37663ef6d107716400d244bae8ccb2ac49deddc9337a"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/restored-cases.json.gz",
+      "bytes": 41878,
+      "sha256": "d517a2bc14aa8921891194b5dfa3b2ae22bb5eeb1d07e59c970d125e8c1199ee"
+    },
+    {
+      "path": "tools/test-ledger/results/44314c04-5601f3bf/source-audit.json.gz",
+      "bytes": 89604,
+      "sha256": "3ee3c99655796fe84243c7035a10e85660523ee882fa033c1b361069c644dbe9"
+    }
+  ],
+  "checks": {
+    "collectorRawValidation": "all 3 outputs byte-identical to original retained input",
+    "identitySourceHashValidation": "all 416 parses and all captured compilation tree contents validated",
+    "acceptedPopulationEquality": "184-case identity/outcome multiset exact",
+    "restoredPopulationEquality": "184-case identity/outcome multiset exact",
+    "sourceSites": "80/80 observed in 17 unchanged files",
+    "pythonSyntax": "reference scripts parse with ast.parse",
+    "diffCheck": "git diff --check passes; Source/Test and Storm diffs empty",
+    "gitReadback": {
+      "checkpoint": "3cf070c11f8cd55b6de780d737f4b2a8f31f912f",
+      "exit": 0,
+      "sourceHashesChecked": 17,
+      "sourceSites": 80,
+      "caseRows": 184,
+      "exactAnalysisRecomputation": true,
+      "rawInputsUsed": false,
+      "scriptAndProbeInputsMatchedGit": true,
+      "note": "Final checkpoint is checked again and recorded in the Session completion evidence."
+    },
+    "sourceOnlyValidation": "temporary collector reapplication reproduced all patch hashes and restored originals, without rebuilding instrumented tests",
+    "cumulativeAccounting": {
+      "checkpoint": "3cf070c11f8cd55b6de780d737f4b2a8f31f912f",
+      "base": "44314c04628c6b68864c4110b6f78a50319fc22d",
+      "uniqueBlobBytes": 1778867,
+      "budgetBytes": 8388608,
+      "withinBudget": true,
+      "note": "Cumulative final accounting includes this metadata update and is reported in Session evidence."
+    }
+  },
+  "concurrentDestinationObservation": {
+    "originMain": "8a89aad2e6a8930ae2906d99775766b01ceb48c6",
+    "selectedDirectCallFilesChanged": false,
+    "stormGitlinkChanged": false,
+    "changedPaths": [
+      "Test/Mist.Tests/Backend/AnonymousEqualityLoweringTests.cs",
+      "Test/Mist.Tests/Construction/CloneRenamingRepeatedBindingTests.cs",
+      "Test/Mist.Tests/ProgramAnalysis/CloneRefusalMemberAttributionTests.cs",
+      "Test/Mist.Tests/ProgramAnalysis/UnknownEnclosingClosureDecisionTests.cs",
+      "Test/Mist.Tests/Semantics/CommonTypeConstraintDecisionTests.cs",
+      "Test/Mist.Tests/Semantics/NestedOverloadSignatureTests.cs"
+    ],
+    "action": "No merge/publication in implementation; accepted measurements remain scoped to their captured source/population."
+  }
+}

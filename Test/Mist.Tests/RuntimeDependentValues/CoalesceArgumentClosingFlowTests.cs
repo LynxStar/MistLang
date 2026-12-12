@@ -43,7 +43,7 @@ public sealed class CoalesceArgumentClosingFlowTests
     public void AnOperandWithAnUnrelatedLengthIsRefused(bool present, string side)
     {
         var failure = Assert.Single(Analyze(present, fromLocal: side == "right", unrelated: side));
-        Assert.Equal("MIST0626", failure.Number.Value);
+        Assert.Equal("MIST0640", failure.Number.Value);
         Assert.Contains("'int[m]' is not proven to be 'int[window.N]'", failure.Message, StringComparison.Ordinal);
     }
 
@@ -51,7 +51,7 @@ public sealed class CoalesceArgumentClosingFlowTests
     public void AnAbsentInitializerDoesNotExcuseAnUnrelatedValueWrittenOnOneBranch()
     {
         var failure = Assert.Single(Analyze(present: false, fromLocal: false, unrelated: "left", replaceOnBranch: true));
-        Assert.Equal("MIST0626", failure.Number.Value);
+        Assert.Equal("MIST0640", failure.Number.Value);
     }
 
     private IReadOnlyList<Diagnostic> Analyze(bool present, bool fromLocal, string? unrelated = null, bool replaceOnBranch = false)

@@ -304,11 +304,11 @@ internal static class StaticHolderEmitter
             {
                 if(storage is not null && AccessorEmitter.IsBodiless(getter))
                 {
-                    AccessorEmitter.EmitOverStorage(getter, isSetter: false, isReadonly: false, storage, writer, narrowed);
+                    AccessorEmitter.EmitOverStorage(getter, isSetter: false, isReadonly: false, storage, writer, narrowed: narrowed);
                 }
                 else
                 {
-                    AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, narrowed);
+                    AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, narrowed: narrowed);
                 }
             }
 
@@ -316,7 +316,7 @@ internal static class StaticHolderEmitter
             {
                 if(storage is not null && AccessorEmitter.IsBodiless(setter))
                 {
-                    AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, narrowed);
+                    AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, narrowed: narrowed);
                 }
                 else
                 {

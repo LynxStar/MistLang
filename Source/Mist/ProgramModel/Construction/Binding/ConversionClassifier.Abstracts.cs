@@ -86,12 +86,12 @@ internal static partial class ConversionClassifier
         return new AbstractConversion(counted ? AbstractConversionKind.Counted : AbstractConversionKind.Fits, target, fitting, exact);
     }
 
-    public static IReadOnlyList<ConstructedType> ClosingsOf(MemberType type, AbstractType definition)
+    public static IReadOnlyList<ConstructedType> ClosingsOf(IMistType type, AbstractType definition)
     {
         return Reached(type, definition);
     }
 
-    private static List<ConstructedType> Reached(MemberType type, AbstractType definition)
+    private static List<ConstructedType> Reached(IMistType type, AbstractType definition)
     {
         var found = new List<ConstructedType>();
         var visited = new HashSet<string>(StringComparer.Ordinal);

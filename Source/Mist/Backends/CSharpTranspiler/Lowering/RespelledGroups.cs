@@ -175,7 +175,7 @@ internal static class RespelledGroups
             return UnsafeReach.ClosedOwner(declaring, receiverType);
         }
 
-        return declaring is ClassType && BodyEmitter.EnclosingType is { } enclosing
+        return declaring is ClassType && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is { } enclosing
             && UnsafeReach.ClosedOwner(declaring, enclosing) is ConstructedType inherited
             ? inherited
             : OpenOwner(declaring);

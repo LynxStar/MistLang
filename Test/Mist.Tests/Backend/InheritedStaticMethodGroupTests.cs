@@ -45,4 +45,20 @@ public sealed class InheritedStaticMethodGroupTests
 
         Assert.Equal(expected, RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
     }
+
+    [Fact]
+    public void AnUnqualifiedStaticGroupUsesTheEmittingClassOutsideAMethod()
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = HandBuiltSlots.Generic(HandBuiltModel.Class("Base<,>"), "N", slots.Int);
+        ancestor.TypeParametersList.Add(new TypeParameter("T", 1, ancestor.Scope, ancestor));
+        var outer = HandBuiltModel.Class("Outer", slots.Closed(ancestor, slots.Literal(5), slots.Int));
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([], slots.Int));
+        using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0]]);
+        using var holding = FieldReceiver.Holding(outer, "Probe.Outer", []);
+
+        Assert.Equal("() => Probe.Base<int>.Read(5)",
+            RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
+    }
 }

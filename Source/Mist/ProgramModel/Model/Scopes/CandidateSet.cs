@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -23,6 +24,7 @@ internal sealed class CandidateSet
     private readonly List<Candidate> candidates = [];
 
     private readonly record struct Candidate(LookupResult Result, int Depth);
+    private readonly record struct MethodCandidate(Method Method, int Depth, IReadOnlyList<ConstructedType>? Path);
 
     private enum CandidateKind
     {
@@ -88,14 +90,14 @@ internal sealed class CandidateSet
     /// global: an inner scope's single answer beats an outer scope's conflict, because the outer
     /// scope is never asked.
     /// </summary>
-    public LookupResult Resolve()
+    public LookupResult Resolve(IMistType? receiver = null)
     {
         if(candidates.Count == 0)
         {
             return new NotFoundResult();
         }
 
-        var (methods, paths) = MergeMethods();
+        var (methods, paths) = MergeMethods(receiver);
         var survivors = new List<(LookupResult Result, int Depth)>();
 
         if(methods.Count > 0)
@@ -130,44 +132,57 @@ internal sealed class CandidateSet
 
     /// <summary>
     /// Every method candidate as one overload set, and one declaration per signature. WHICH one it
-    /// keeps is the language's: a conformer's implementation answers an abstract's slot, so a nearer
-    /// declaration wins there; between two CLASSES nothing may hide, so the inherited declaration is
+    /// keeps is the language's: a conformer's implementation answers an abstract's slot at any depth.
+    /// Among the remaining declarations the nearer one wins, except between two CLASSES where
+    /// nothing may hide, so the inherited declaration is
     /// the one that stands and the nearer one, which DeclarationShapeAnalyzer refuses where it is written,
     /// answers nothing. A derived <c>Clone</c> is the exception: every deriving class has its own, returning that class
     /// and copying the actual class, so the nearer one stands. Same name and a different signature is another overload
     /// and both are kept, as is a signature naming a type that did not resolve, which has no identity to coincide with -- dropping
     /// one would answer a call with "no such member" on top of the unresolved type already reported.
     /// </summary>
-    private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods()
+    private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods(IMistType? receiver)
     {
-        var standing = new Dictionary<string, (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var standing = new Dictionary<(string Signature, int? Closing), (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>();
+        var order = new List<(string Signature, int? Closing)>();
         var unresolved = 0;
 
-        foreach(var candidate in Ordered(CandidateKind.Method))
+        var methods = Ordered(CandidateKind.Method).SelectMany(candidate =>
         {
-            if(candidate.Result is not MethodGroupResult group)
+            var group = (MethodGroupResult)candidate.Result;
+            return group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, group.Paths?.GetValueOrDefault(method)));
+        }).ToList();
+        var fills = FilledSignatures(receiver, methods);
+        var defaults = DefaultOverloadClosings(receiver, methods, fills);
+
+        foreach(var candidate in methods)
+        {
+            var (method, depth, path) = candidate;
+            if(fills.Count > 0 && IsAbstractInstance(method)
+                && ClosedSignature(candidate, receiver) is { } closed && fills.Contains(closed))
             {
                 continue;
             }
 
-            foreach(var method in group.Methods)
+            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+            (string Signature, int? Closing) key = (signature, null);
+            if(defaults is not null && defaults.TryGetValue(candidate, out var origin))
             {
-                var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
-                var path = group.Paths?.GetValueOrDefault(method);
+                key.Closing = origin.Index;
+                method = method.AtDefaultClosing(origin.Closing);
+            }
 
-                if(!standing.TryGetValue(key, out var kept))
-                {
-                    order.Add(key);
-                    standing[key] = (method, candidate.Depth, path);
-                    continue;
-                }
+            if(!standing.TryGetValue(key, out var kept))
+            {
+                order.Add(key);
+                standing[key] = (method, depth, path);
+                continue;
+            }
 
-                if(candidate.Depth > kept.Depth && method.DeclaringType is not AbstractType && kept.Method.DeclaringType is not AbstractType
-                    && !(method.IsDerivedClone && kept.Method.IsDerivedClone))
-                {
-                    standing[key] = (method, candidate.Depth, path);
-                }
+            if(depth > kept.Depth && method.DeclaringType is not AbstractType && kept.Method.DeclaringType is not AbstractType
+                && !(method.IsDerivedClone && kept.Method.IsDerivedClone))
+            {
+                standing[key] = (method, depth, path);
             }
         }
 
@@ -186,6 +201,83 @@ internal sealed class CandidateSet
         }
 
         return (merged, paths.Count == 0 ? null : paths);
+    }
+
+    private static Dictionary<MethodCandidate, (IMistType Closing, int Index)>? DefaultOverloadClosings(
+        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
+    {
+        if(methods.Count < 2 || receiver is null
+            || DefaultSlots.ConcreteReceiver(receiver) is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
+        {
+            return null;
+        }
+
+        var result = new Dictionary<MethodCandidate, (IMistType Closing, int Index)>();
+        var signatures = new HashSet<string>(StringComparer.Ordinal);
+        var closings = new List<IMistType>();
+        foreach(var candidate in methods)
+        {
+            var method = candidate.Method;
+            if(!IsAbstractInstance(method) || method.Body is null
+                || ClosedSignature(candidate, receiver) is not { } signature || fills.Contains(signature))
+            {
+                continue;
+            }
+
+            var closing = candidate.Path is { Count: > 0 } path && ReferenceEquals(path[^1].Definition, method.DeclaringType)
+                ? TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null).Apply(path[^1], interner: null)
+                : method.DeclaringType!;
+            _ = signatures.Add(signature);
+            var index = closings.FindIndex(other => ContextKeys.Same(other, closing));
+            if(index < 0)
+            {
+                index = closings.Count;
+                closings.Add(closing);
+            }
+
+            result[candidate] = (closing, index);
+        }
+
+        return closings.Count > 1 && signatures.Count > 1 ? result : null;
+    }
+
+    private static HashSet<string> FilledSignatures(IMistType? receiver, List<MethodCandidate> methods)
+    {
+        var fills = new HashSet<string>(StringComparer.Ordinal);
+        if(receiver is null || !methods.Exists(candidate => candidate.Method.DeclaringType is ConcreteType))
+        {
+            return fills;
+        }
+
+        var abstracts = methods.Where(candidate => IsAbstractInstance(candidate.Method))
+            .Select(candidate => ClosedSignature(candidate, receiver)).ToHashSet();
+        if(abstracts.Count == 0)
+        {
+            return fills;
+        }
+
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        foreach(var candidate in methods)
+        {
+            if(candidate.Method.DeclaringType is ConcreteType && ClosedSignature(candidate, receiver) is { } signature
+                && abstracts.Contains(signature) && !fills.Contains(signature) && ConformanceAnswers.FillsSlot(concrete, candidate.Method))
+            {
+                _ = fills.Add(signature);
+            }
+        }
+
+        return fills;
+    }
+
+    private static bool IsAbstractInstance(Method method)
+    {
+        return method is { DeclaringType: AbstractType, Modifiers.IsStatic: false };
+    }
+
+    private static string? ClosedSignature(MethodCandidate candidate, IMistType? receiver)
+    {
+        var substitution = TypeSubstitution.ForPath(receiver as ConstructedType, candidate.Path, interner: null);
+        return OverloadSignature.Of(candidate.Method, substitution, interner: null);
     }
 
     /// <summary>

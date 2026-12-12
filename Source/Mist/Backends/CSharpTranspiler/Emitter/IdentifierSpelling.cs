@@ -38,4 +38,10 @@ internal static class IdentifierSpelling
     {
         return namespaceName.Length == 0 ? $"global::{typeName}" : $"global::{Qualified(namespaceName)}.{typeName}";
     }
+
+    public static string Generated(string prefix, string suffix)
+    {
+        // Mist identifiers are ASCII, so a C# letter outside ASCII reserves this spelling for the emitter.
+        return $"{prefix}\u03bb{suffix}";
+    }
 }

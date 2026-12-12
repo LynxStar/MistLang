@@ -26,6 +26,14 @@ internal static class EmissionDiagnostics
         }
     }
 
+    public static void RefuseStructDefault(Method method)
+    {
+        if(current is { } scope)
+        {
+            AsyncStructReceiver.RefuseDefault(method, scope.Node ?? method.Body!.Node, scope.Diagnostics);
+        }
+    }
+
     public static string Fallback(string kind, string detail, string comment)
     {
         if(current is { } scope)

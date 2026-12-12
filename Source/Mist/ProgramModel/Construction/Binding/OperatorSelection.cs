@@ -61,9 +61,41 @@ internal static class OperatorSelection
             }
         }
 
-        foreach(var declared in OperatorsOf(operand, kind, arity, interner, admitComposition: false))
+        var underlying = OperatorAdmissibility.Underlying(operand);
+        var owners = (kind is OperatorKind.EqualEqual or OperatorKind.NotEqual) && underlying is TypeParameter parameter
+            ? ClassConstraints(parameter, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance))
+            : [underlying];
+
+        foreach(var owner in owners)
         {
-            yield return declared;
+            foreach(var declared in OperatorsOf(owner, kind, arity, interner, admitComposition: false))
+            {
+                yield return declared;
+            }
+        }
+    }
+
+    private static IEnumerable<IMistType> ClassConstraints(TypeParameter parameter, HashSet<TypeParameter> seen)
+    {
+        if(!seen.Add(parameter))
+        {
+            yield break;
+        }
+
+        foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
+        {
+            var type = OperatorAdmissibility.Underlying(constraint.ConstraintType);
+            if(type is ClassType or ConstructedType { Definition: ClassType })
+            {
+                yield return type;
+            }
+            else if(type is TypeParameter parent)
+            {
+                foreach(var inherited in ClassConstraints(parent, seen))
+                {
+                    yield return inherited;
+                }
+            }
         }
     }
 

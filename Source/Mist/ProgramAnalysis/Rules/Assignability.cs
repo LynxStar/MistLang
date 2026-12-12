@@ -64,6 +64,9 @@ internal static class Assignability
 
     public static MistDiagnostic? JudgeByReference(IMistType location, IMistType parameter)
     {
+        location = ConversionRelation.Unrefined(location);
+        parameter = ConversionRelation.Unrefined(parameter);
+
         return location is ErrorType or NotProjectedType || parameter is ErrorType or NotProjectedType || Identical(location, parameter)
             ? null : ProgramAnalysisDiagnostics.NoImplicitConversion;
     }

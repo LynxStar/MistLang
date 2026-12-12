@@ -2,7 +2,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -56,6 +58,33 @@ public sealed class EqualityRefusalDecisionTests
         var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
 
         Assert.Null(OperatorDecision.Binary(kind, Primitive(left), Primitive(right), _ => Primitive("Boolean")));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    public void EqualityUsesApplicableClassConstraintOperators(bool inequality, bool indirect, bool applicable)
+    {
+        var scope = new Scope(null);
+        var baseType = HandBuiltModel.Class("Base");
+        var intermediate = new TypeParameter("A", 0, scope, null);
+        intermediate.ConstraintsList.Add(new TypeConstraint(baseType));
+        var type = new TypeParameter("T", 1, scope, null);
+        type.ConstraintsList.Add(new TypeConstraint(indirect ? intermediate : baseType));
+        var boolean = Primitive("Boolean");
+        var kind = inequality ? BinaryOperatorKind.NotEqual : BinaryOperatorKind.Equal;
+        var declaration = inequality ? OperatorKind.NotEqual : OperatorKind.EqualEqual;
+        var right = applicable ? baseType : Primitive("Int32");
+        baseType.OperatorsList.Add(new Operator(declaration, boolean, [new Parameter("left", baseType), new Parameter("right", right)],
+            new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = baseType,
+        });
+
+        Assert.Same(applicable ? null : ProgramAnalysisDiagnostics.OperatorNotApplicable,
+            OperatorDecision.Binary(kind, type, type, _ => boolean));
     }
 
     private static ClassType Primitive(string name)

@@ -16,6 +16,10 @@ public sealed class ByReferenceArgumentDecisionTests
     [InlineData("derived", "base", false)]
     [InlineData("int", "long", false)]
     [InlineData("int", "int", true)]
+    [InlineData("int", "refinedInt", true)]
+    [InlineData("refinedInt", "int", true)]
+    [InlineData("otherRefinedInt", "refinedInt", true)]
+    [InlineData("refinedInt", "refinedLong", false)]
     [InlineData("type", "type", true)]
     [InlineData("error", "long", true)]
     public void ReferenceArgumentsRequireTheSameStorageType(string location, string target, bool accepted)
@@ -26,14 +30,19 @@ public sealed class ByReferenceArgumentDecisionTests
         type.ConstraintsList.Add(new TypeConstraint(bound));
 
         var baseType = HandBuiltModel.Class("Base");
+        var integer = new ClassType("Int32", "Standard", scope, null, null);
+        var longInteger = new ClassType("Int64", "Standard", scope, null, null);
         var types = new Dictionary<string, IMistType>
         {
             ["bound"] = bound,
             ["type"] = type,
             ["base"] = baseType,
             ["derived"] = HandBuiltModel.Class("Derived", baseType),
-            ["int"] = new ClassType("Int32", "Standard", scope, null, null),
-            ["long"] = new ClassType("Int64", "Standard", scope, null, null),
+            ["int"] = integer,
+            ["long"] = longInteger,
+            ["refinedInt"] = new RefinedType(integer, HandBuiltModel.Node()),
+            ["otherRefinedInt"] = new RefinedType(integer, HandBuiltModel.Node()),
+            ["refinedLong"] = new RefinedType(longInteger, HandBuiltModel.Node()),
             ["error"] = ErrorType.Instance,
         };
 

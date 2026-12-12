@@ -106,9 +106,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     {
         return conjunctionInput is not null
             && pattern is TypeTestPattern test
-            && Definition(input) is AbstractType
-            && Definition(test.NarrowedType) is AbstractType
-            && conjunctionInput.Constituents.Any(constituent => ConversionRelation.IsIdentity(constituent, test.NarrowedType))
+            && (Definition(ConversionRelation.Unrefined(input)) is AbstractType
+                || Definition(ConversionRelation.Unrefined(test.NarrowedType)) is AbstractType)
+            && HeldValueMightMatch(input, test.NarrowedType)
+            && conjunctionInput.Constituents.Any(constituent =>
+                ReferenceEquals(constituent, test.NarrowedType) || ConversionRelation.IsIdentity(constituent, test.NarrowedType))
             ? conjunctionInput
             : input;
     }
@@ -369,18 +371,21 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        if(tested is RefinedType || Definition(tested) is not (ClassType or AbstractType))
+        if(Requirement.ValuesOf(constituent) is { } entered && Requirement.ValuesOf(tested) is { } target
+            && entered.And(target).Intervals.IsEmpty)
         {
             return false;
         }
 
         constituent = ConversionRelation.Unrefined(constituent);
+        tested = ConversionRelation.Unrefined(tested);
 
         return ConversionRelation.IsIdentity(constituent, tested)
-            || ConversionRelation.Inherits(constituent, tested)
-            || ConversionRelation.Inherits(tested, constituent)
-            || (Definition(constituent) is AbstractType && Definition(tested) is AbstractType)
-            || CanShareAnAbstract(constituent, tested);
+            || (Definition(tested) is ClassType or AbstractType
+                && (ConversionRelation.Inherits(constituent, tested)
+                    || ConversionRelation.Inherits(tested, constituent)
+                    || (Definition(constituent) is AbstractType && Definition(tested) is AbstractType)
+                    || CanShareAnAbstract(constituent, tested)));
     }
 
     private static bool CanShareAnAbstract(IMistType left, IMistType right)

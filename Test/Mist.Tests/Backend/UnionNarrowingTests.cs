@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -19,16 +20,18 @@ public sealed class UnionNarrowingTests
         Assert.Equal("_value is Parent matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, parent, 1));
     }
 
-    [Fact]
-    public void APlainBaseTestReadsTheHeldObjectWhenARefinementSharesItsSpelling()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NominalAndRefinedTestsReadTheHeldObjectWhenTheyShareASpelling(bool testsRefinement)
     {
         var parent = HandBuiltModel.Class("Parent");
         var child = HandBuiltModel.Class("Child", parent);
         var refined = HandBuiltModel.Refined(parent, "ProvenParent");
         var union = new UnionType([parent, child, refined]);
 
-        Assert.Equal("_value is Parent matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, parent, 1));
-        Assert.Equal("_tag == 3 ? (Parent)_value : null", UnionCarrierEmitter.NarrowingValue(union, refined, 3));
+        Assert.Equal("_value is Parent matched ? matched : null",
+            testsRefinement ? UnionCarrierEmitter.NarrowingValue(union, refined, 3) : UnionCarrierEmitter.NarrowingValue(union, parent, 1));
     }
 
     [Fact]
@@ -66,5 +69,20 @@ public sealed class UnionNarrowingTests
         var test = new TypeTestPattern(HandBuiltModel.Node(), target, null);
 
         Assert.Same(isMember ? union : first, PatternAnalyzer.TestInput(test, first, union));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbstractConjunctMayTestARefinedClassThatCanShareTheHeldObject(bool isSealed)
+    {
+        var marker = new AbstractType("Marker", "Probe", null, null, null);
+        var parent = HandBuiltModel.Class("Parent");
+        parent.Modifiers = new MemberModifiers { IsSealed = isSealed };
+        var refined = HandBuiltModel.Refined(parent, "ProvenParent");
+        var union = new UnionType([marker, refined]);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), refined, null);
+
+        Assert.Same(isSealed ? marker : union, PatternAnalyzer.TestInput(test, marker, union));
     }
 }

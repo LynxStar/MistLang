@@ -79,7 +79,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
     {
         return pattern switch
         {
-            TypeTestPattern test => PatternAnalyzer.HeldValueMightMatch(constituent, test.Constituent ?? test.NarrowedType),
+            TypeTestPattern test => PatternAnalyzer.HeldValueMightMatch(constituent, test.NarrowedType),
             TuplePattern { Constituent: { } selected } => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent),
             ComparisonPattern comparison => !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner),
             _ => true,

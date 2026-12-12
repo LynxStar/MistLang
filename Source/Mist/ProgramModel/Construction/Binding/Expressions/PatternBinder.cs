@@ -296,7 +296,7 @@ internal static partial class PatternBinder
         bool isFailed = false,
         bool movesScrutinee = false)
     {
-        var refinement = ComposeRefinement(tested, node, refined => PredicateOfTest(refined, ctx, context));
+        var refinement = TestRefinement(tested, node, ctx, context);
 
         if(scrutineeType is not UnionType union || OptionalUnion.IsOptional(union))
         {

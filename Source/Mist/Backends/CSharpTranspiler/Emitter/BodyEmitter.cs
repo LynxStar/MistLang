@@ -2185,12 +2185,7 @@ internal static partial class BodyEmitter
     private static void EmitTypeTest(
         TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest.NarrowedType is RefinedType unbound && typeTest.Refinement is null)
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnboundRefinementPredicate, typeTest.Node, null,
-                DiagnosticSnapshot.Type(unbound, unbound.Name), DiagnosticSnapshot.Type(unbound.BaseType, unbound.BaseType.Name));
-        }
+        ReportUnboundRefinement(typeTest.NarrowedType, typeTest.Refinement, typeTest.Node, diagnostics);
 
         if(typeTest.TestsAbsence)
         {

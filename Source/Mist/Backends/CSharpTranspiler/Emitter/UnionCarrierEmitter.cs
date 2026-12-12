@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -156,7 +157,7 @@ internal static class UnionCarrierEmitter
 
     private static bool TestsPayload(UnionType union, IMistType constituent)
     {
-        return TypeNameEmitter.Closed(constituent) is not (RefinedType or IFunctionType { IsPure: true })
+        return Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is not IFunctionType { IsPure: true }
             && !UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true)
             && ErasedShape.Members(constituent).Count == 0
             && ErasedShape.UnstatedElements(constituent) is null;

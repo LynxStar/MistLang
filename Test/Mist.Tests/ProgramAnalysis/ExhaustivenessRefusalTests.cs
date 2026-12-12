@@ -92,9 +92,11 @@ public sealed class ExhaustivenessRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABaseArmCanMatchDerivedAndRefinedEntries(bool includesDisjoint)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ABaseOrRefinedArmCanMatchDerivedEntries(bool includesDisjoint, bool testsRefinement)
     {
         var parent = HandBuiltModel.Class("Parent");
         var child = HandBuiltModel.Class("Child", parent);
@@ -103,7 +105,8 @@ public sealed class ExhaustivenessRefusalTests
         var union = new UnionType(includesDisjoint ? [parent, child, proven, other] : [parent, child, proven]);
         var node = HandBuiltModel.Node();
         var result = HandBuiltModel.Literal(parent);
-        var arm = new SwitchArm(node, new TypeTestPattern(node, parent, null, parent), null, result);
+        var tested = testsRefinement ? (IMistType)proven : parent;
+        var arm = new SwitchArm(node, new TypeTestPattern(node, tested, null, tested, testsRefinement ? proven.Predicate : null), null, result);
         var expression = new SwitchExpression(node, HandBuiltModel.Literal(union), [arm], result.Type);
 
         Assert.Equal(includesDisjoint ? ["Other"] : Array.Empty<string>(), ExhaustivenessAnalyzer.Missing(expression));

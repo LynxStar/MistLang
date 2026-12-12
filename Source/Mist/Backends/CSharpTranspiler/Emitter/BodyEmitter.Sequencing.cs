@@ -126,7 +126,7 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
             {
-                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
+                hoisting.Bind(step.Expression, PrepareLocation(step, writer, diagnostics), isLocation: true);
                 continue;
             }
 

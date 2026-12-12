@@ -145,6 +145,26 @@ public sealed class SuspendedLocationEmissionTests
             $"int __e3 = await pending;\nref (__e2 ? ref {selected} : ref fallback), __e3", Emit(argument));
     }
 
+    [Theory]
+    [InlineData(true, "null")]
+    [InlineData(false, "replacement")]
+    public void AWriteInTheAwaitedArgumentCannotReplaceTheSelectedPayload(bool clear, string value)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(node, Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [new Parameter("updated", maybe.Type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var update = Assign(maybe, clear ? new VoidLiteralExpression(node, VoidReading.Absence, maybe.Type) : Ref(f.Local("replacement", maybe.Type)));
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, update)));
+
+        Assert.EndsWith($"__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later(maybe = {value});\n" +
+            "ref (__e2 ? ref MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+    }
+
     [Fact]
     public void OnlyAnAbsentPayloadEvaluatesTheFallbackIndex()
     {
@@ -154,8 +174,8 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument);
 
-        Assert.Contains("__e1 = maybe is not null;\nif (!__e1)\n{\n    __e2 = items;\n    __e3 = Sink.Risky();\n}", emitted);
-        Assert.EndsWith("int __e4 = await pending;\nref (__e1 ? ref MistOwnership.PresentPayload(ref maybe)[0] : ref __e2[__e3]), __e4", emitted);
+        Assert.Contains("__e1 = maybe;\n__e2 = __e1 is not null;\nif (!__e2)\n{\n    __e3 = items;\n    __e4 = Sink.Risky();\n}", emitted);
+        Assert.EndsWith("int __e5 = await pending;\nref (__e2 ? ref MistOwnership.PresentPayload(ref (maybe is null ? ref __e1 : ref maybe))[0] : ref __e3[__e4]), __e5", emitted);
     }
 
     [Fact]
@@ -287,12 +307,13 @@ public sealed class SuspendedLocationEmissionTests
         return new CoalesceExpression(node, access, Ref(f.Local("fallback", type)), type);
     }
 
-    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true)
+    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true, Expression? secondArgument = null)
     {
         var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
         var second = new Parameter("second", unit ? new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() } : f.Int32);
         Parameter[] parameters = [first, second];
-        Expression[] arguments = [argument, awaitSecond ? Drop(f.Local("pending", f.ValueTaskOf(second.Type))) : HandBuiltModel.Literal(f.Int32, 0L)];
+        secondArgument ??= awaitSecond ? Drop(f.Local("pending", f.ValueTaskOf(second.Type))) : HandBuiltModel.Literal(f.Int32, 0L);
+        Expression[] arguments = [argument, secondArgument];
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.ResetTemporaries();

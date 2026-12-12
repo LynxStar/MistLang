@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -18,14 +19,12 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string PrepareLocation(UnitHoisting.Step step, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var source = LocationOperand(argument);
-
-        // Only the branch decision and the parts of a storage path can cross suspension. Rebuild the ref at the call.
+        var source = LocationOperand(step.Expression);
         using var patterns = LocalNames.EnterPatterns();
         var effects = new CSharpWriter();
-        var location = new SuspendedLocation(writer, effects, diagnostics).Capture(source);
+        var location = new SuspendedLocation(writer, effects, diagnostics, step.LaterWrites ?? []).Capture(source);
         using var lines = new StringReader(effects.ToString());
         while(lines.ReadLine() is { } line)
         {
@@ -35,7 +34,7 @@ internal static partial class BodyEmitter
         return location;
     }
 
-    private sealed class SuspendedLocation(CSharpWriter declarations, CSharpWriter effects, DiagnosticBag diagnostics)
+    private sealed class SuspendedLocation(CSharpWriter declarations, CSharpWriter effects, DiagnosticBag diagnostics, IEnumerable<Place> laterWrites)
     {
         public string Capture(Expression expression)
         {
@@ -85,13 +84,41 @@ internal static partial class BodyEmitter
             return location.ToString();
         }
 
+        private (string Selected, string Location) CaptureCarrier(Expression operand, bool receiver)
+        {
+            if(receiver && !HoldsValuePayload(operand))
+            {
+                var saved = Save(operand);
+                return (saved, saved);
+            }
+
+            var source = LocationOperand(operand);
+            var location = Capture(source);
+            if(!HoldsValuePayload(source) || !LendingConvention.AllowsCopy(source.Type)
+                || PlanLocation(source).KindFor(source, readOnly: false) == LocationKind.Temporary)
+            {
+                return (location, location);
+            }
+
+            // A later write can replace the selected payload. An alias can also empty the slot during suspension.
+            var selected = Declare(TypeNameEmitter.EmitInferable(source.Type));
+            effects.WriteLine($"{selected} = {location};");
+            if(LenderStorage.Of(source) is { } storage
+                && laterWrites.Any(write => write == storage.Place || (!storage.RequiresSelection && write.IsAncestorOf(storage.Place))))
+            {
+                return (selected, selected);
+            }
+
+            return (selected, $"({location} is null ? ref {selected} : ref {location})");
+        }
+
         private string Coalesce(CoalesceExpression coalesce)
         {
             var field = ReachedField(coalesce, readOnly: false);
             var operand = field?.Receiver ?? coalesce.Left;
-            var left = field is not null && !HoldsValuePayload(operand) ? Save(operand) : Capture(operand);
+            var (selected, left) = CaptureCarrier(operand, field is not null);
             var present = Declare("bool");
-            effects.WriteLine($"{present} = {left} is not null;");
+            effects.WriteLine($"{present} = {selected} is not null;");
             var right = LocationOperand(coalesce.Right);
             string fallback;
             if(RepeatableLocation(right) && PlanLocation(right).KindFor(right, readOnly: false) == LocationKind.Direct)

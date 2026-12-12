@@ -406,7 +406,7 @@ internal static class UnitHoisting
             {
                 starts[i] = Steps.Count;
                 var operand = operands[i];
-                if(!operand.Conditional && VisitOperand(operand, i, suspension))
+                if(!operand.Conditional && VisitOperand(operands, i, suspension))
                 {
                     last = i;
                 }
@@ -426,13 +426,15 @@ internal static class UnitHoisting
             return last >= 0;
         }
 
-        private bool VisitOperand(Operand operand, int index, int suspension)
+        private bool VisitOperand(List<Operand> operands, int index, int suspension)
         {
+            var operand = operands[index];
             var expression = operand.Expression;
             if(index <= suspension && NeedsPreparation(operand))
             {
                 _ = spilled.Add(expression);
-                Steps.Add(new Step(expression, StepKind.PrepareLocation));
+                var writes = operands.Skip(index + 1).SelectMany(next => Writes(next.Expression));
+                Steps.Add(new Step(expression, StepKind.PrepareLocation, LaterWrites: writes));
                 return true;
             }
 
@@ -444,6 +446,20 @@ internal static class UnitHoisting
 
             Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: operand.Reading == Reading.Location));
             return true;
+        }
+
+        private static IEnumerable<Place> Writes(Expression expression)
+        {
+            var targets = expression switch
+            {
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
+                CompoundAssignmentExpression compound => [compound.Target],
+                InvocationExpression or NewExpression => SlotBorrowArguments.Of(expression).Select(site => site.Argument),
+                _ => Exchanges.Written(expression),
+            };
+
+            var direct = targets.Select(target => LenderStorage.Of(target)).OfType<LenderStorage>();
+            return direct.Select(storage => storage.Place).Concat(Operands(expression).SelectMany(operand => Writes(operand.Expression)));
         }
 
         private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading)
@@ -585,7 +601,8 @@ internal static class UnitHoisting
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false);
+    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
+        IEnumerable<Place>? LaterWrites = null);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 

@@ -548,15 +548,17 @@ public sealed class SlotBaseDecisionTests
         Assert.Null(BaseMembers.Of(new InvocationExpression(callee.Node, callee, [], slots.Int, get, []) { ReceiverPath = [known] }));
     }
 
-    [Fact]
-    public void MethodReferenceSharesStorageForAValueCapableUnknownConstraint()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MethodReferenceSharesStorageForAValueCapableUnknownConstraint(bool carrierRouted)
     {
         var closing = slots.Closed(sized, UnknownType.Instance);
         var method = new Method("Get", slots.Int, [], default) { DeclaringType = sized };
         var type = new TypeParameter("T", 0, new Scope(null), null);
         type.ConstraintsList.Add(new TypeConstraint(closing));
         var reach = new Reach(method, closing, [], ThroughConstraint: true);
-        using var bases = SlotBases.Enter([sized], []);
+        using var bases = SlotBases.Enter(carrierRouted ? [sized] : [], []);
 
         Assert.True(CapturedReceivers.Captures(new LocalVariable("value", type), reach));
         Assert.False(CapturedReceivers.Captures(new LocalVariable("alias", type) { IsRef = true }, reach));

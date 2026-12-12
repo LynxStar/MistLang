@@ -882,7 +882,8 @@ internal static partial class BodyEmitter
         var conversion = loop.ElementConversion;
         var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
         var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
-        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? LocalNames.Of(loop.Variable) : TemporaryName();
+        var binding = LocalNames.Binding(loop.Variable);
+        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? binding : TemporaryName();
         EvaluateAhead(loop.Captures, writer, diagnostics);
 
         using(EmitHoisted(loop.Collection, writer, diagnostics))
@@ -897,13 +898,14 @@ internal static partial class BodyEmitter
         {
             if(conversion is not null)
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {CastLowering.Implicit(conversion, element, diagnostics)};");
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {binding} = {CastLowering.Implicit(conversion, element, diagnostics)};");
             }
             else if(based is var (opening, closing))
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {opening}{element}{closing};");
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {binding} = {opening}{element}{closing};");
             }
 
+            CapturedReceivers.EmitBinding(loop.Variable, binding, writer);
             EmitBlock(loop.Body, writer, diagnostics);
         }
     }
@@ -1423,11 +1425,8 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
-                if(assignment.Target is LocalReferenceExpression { Local: var captured } && CapturedReceivers.Box(captured) is { } box && !assignment.IsCoalescing)
+                if(EmitCapturedRebind(assignment, writer, diagnostics))
                 {
-                    writer.Append($"new {CapturedReceivers.BoxType(captured)}(");
-                    EmitEntering(assignment.Value, captured.Type, writer, diagnostics);
-                    writer.Append($").Replace(ref {box})");
                     break;
                 }
 

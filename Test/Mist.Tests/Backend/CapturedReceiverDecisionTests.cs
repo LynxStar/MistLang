@@ -1,0 +1,66 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "1")]
+public sealed class CapturedReceiverDecisionTests
+{
+    private readonly TypeParameter type = new("T", 0, new Scope(null), null);
+
+    [Fact]
+    public void AnIterationBindingCanOwnMethodGroupStorage()
+    {
+        var local = new LocalVariable("held", type);
+        var iteration = new ForEachStatement(local, Read(new LocalVariable("items", type)), HandBuiltModel.Block());
+
+        Assert.Same(local, Assert.Single(CapturedReceivers.Bindings(iteration)));
+    }
+
+    [Fact]
+    public void AParameterOfAnExpressionLambdaCanOwnMethodGroupStorage()
+    {
+        var local = new LocalVariable("held", type);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [local], Read(local), null, false, type);
+
+        Assert.Same(local, Assert.Single(CapturedReceivers.Bindings(lambda)));
+    }
+
+    [Fact]
+    public void AliasesShareTheMethodGroupStorageOfTheirOriginalLocal()
+    {
+        var local = new LocalVariable("origin", type);
+        var first = new LocalVariable("first", type) { IsRef = true, Referent = Read(local) };
+        var second = new LocalVariable("second", type) { IsRef = true, Referent = Read(first) };
+        var untracked = new LocalVariable("external", type) { IsRef = true };
+
+        Assert.Same(local, CapturedReceivers.StorageOwner(second));
+        Assert.Null(CapturedReceivers.StorageOwner(untracked));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.None, false)]
+    [InlineData(ByRefDirection.Ref, true)]
+    [InlineData(ByRefDirection.In, false)]
+    [InlineData(ByRefDirection.Out, false)]
+    public void AWriteThroughAMutableGenericRefCanReplaceACapturedReceiver(ByRefDirection direction, bool needsRebind)
+    {
+        var parameter = new Parameter("held", type,
+            new(IsReadonly: direction == ByRefDirection.In, IsRef: direction != ByRefDirection.None, Ownership: default, Direction: direction));
+        var local = new LocalVariable(parameter.Name, type) { Parameter = parameter, IsRef = parameter.Modifier.IsRef };
+
+        Assert.Equal(needsRebind, CapturedReceivers.CanRebindByRef(local));
+    }
+
+    private static LocalReferenceExpression Read(LocalVariable local)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), local);
+    }
+}

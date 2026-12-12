@@ -129,8 +129,10 @@ internal static class LiteralBinder
     /// element should be.
     /// </summary>
     internal static Expression BindTupleLiteral(
-        TupleLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+        TupleLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context,
+        Func<ExpressionNode, Expression>? bindElement = null)
     {
+        var interner = context.ProgramModel.TypeInterner;
         var targetElements = (ctx.TargetType as ITupleType)?.ElementTypes;
         var elements = new List<Expression>();
         var elementNames = new List<string?>();
@@ -159,16 +161,27 @@ internal static class LiteralBinder
 
             using(ctx.PushTargetType(targets?[i]))
             {
-                elements.Add(ImplicitConversions.At(
-                    ExpressionBinder.BindExpression(value, ctx, context), targets?[i], context.ProgramModel.TypeInterner, (ctx.Scope, context)));
+                var bound = bindElement is null ? ExpressionBinder.BindExpression(value, ctx, context) : bindElement(value);
+                elements.Add(TupleArgumentConversion.IsDeferred(bound)
+                    ? bound
+                    : ImplicitConversions.At(bound, targets?[i], interner, (ctx.Scope, context)));
             }
         }
 
-        var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType(
-            elements.ConvertAll(element => element.Type));
-        context.ProgramModel.CompositeApplications.Record(CompositeKind.Tuple, tupleType.ElementTypes, node, ctx.Scope, fromLiteral: true);
+        return Tuple(node, elements, elementNames, targets is not null, ctx, context);
+    }
 
-        return new TupleLiteralExpression(node, elements, elementNames, tupleType) { IsTargetTyped = targets is not null };
+    internal static TupleLiteralExpression Tuple(
+        SyntaxNode node, IReadOnlyList<Expression> elements, IReadOnlyList<string?> names, bool isTargetTyped,
+        BindingContext ctx, BuilderContext context)
+    {
+        var tupleType = context.ProgramModel.TypeInterner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]);
+        if(!elements.Any(TupleArgumentConversion.IsDeferred))
+        {
+            context.ProgramModel.CompositeApplications.Record(CompositeKind.Tuple, tupleType.ElementTypes, node, ctx.Scope, fromLiteral: true);
+        }
+
+        return new TupleLiteralExpression(node, elements, names, tupleType) { IsTargetTyped = isTargetTyped };
     }
 
     /// <summary>

@@ -115,7 +115,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     }
 
     internal static Expression BindAgainst(
-        UnboundLambdaExpression lambda, IMistType target, BindingContext ctx, BuilderContext context)
+        UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context)
     {
         using(ctx.PushTargetType(target))
         {

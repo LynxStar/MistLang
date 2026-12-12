@@ -61,7 +61,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
     }
 
     internal static Expression BindAgainst(
-        UnboundContextualExpression expression, IMistType target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
+        UnboundContextualExpression expression, IMistType? target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
     {
         using(ctx.PushTargetType(target, targetIsFailed))
         {

@@ -12,6 +12,11 @@ internal static class AssignmentTargets
 {
     public static SyntaxNode? AccessNodeOf(VoidCoalescingNode target)
     {
+        return BarePostfix(target) is { } postfix ? AccessNodeOf(postfix) : null;
+    }
+
+    internal static PostfixNode? BarePostfix(VoidCoalescingNode target)
+    {
         if(!OperatorBinder.IsBare(target.LogicalOrs)
             || !OperatorBinder.IsBare(target.Left.LogicalAnds)
             || !OperatorBinder.IsBare(target.Left.Left.Equalitys)
@@ -20,7 +25,7 @@ internal static class AssignmentTargets
             return null;
         }
 
-        return AccessNodeOf(postfix);
+        return postfix;
     }
 
     public static SyntaxNode? AccessNodeOf(UnaryNode target)

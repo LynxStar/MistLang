@@ -19,7 +19,7 @@ internal static class Assignability
         var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
 
         return diagnostic is not null && value is TupleLiteralExpression && TupleLiteralConversion.Fits(value, target, interner,
-            (element, slot) => Boxing(element.Type, slot, interner) is null)
+            (element, slot) => Boxing(element.Type, slot, interner) is null ? null : false)
                 ? null
                 : diagnostic;
     }

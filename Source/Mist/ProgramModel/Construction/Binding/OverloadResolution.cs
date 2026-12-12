@@ -436,6 +436,16 @@ internal static class OverloadResolution
                 continue;
             }
 
+            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.IsDeferred(tuple))
+            {
+                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !(admitTupleElements && TupleLiteralConversion.Fits(arguments[i], parameter, interner)))
             {

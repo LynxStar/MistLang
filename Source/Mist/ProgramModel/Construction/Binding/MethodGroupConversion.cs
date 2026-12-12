@@ -173,10 +173,15 @@ internal static class MethodGroupConversion
                 ? substitution.Apply(parameters[i].Type, interner)
                 : null;
 
-            settled.Add(Convert(group, target, context, out var ambiguous) ?? Refuse(group, target, ambiguous, context, boundIn));
+            settled.Add(SettleArgument(group, target, context, boundIn));
         }
 
         return settled;
+    }
+
+    internal static Expression SettleArgument(MethodGroupExpression group, IMistType? target, BuilderContext context, Scope? boundIn)
+    {
+        return Convert(group, target, context, out var ambiguous) ?? Refuse(group, target, ambiguous, context, boundIn);
     }
 
     private static Expression Refuse(MethodGroupExpression group, IMistType? target, bool ambiguous, BuilderContext context, Scope? boundIn)

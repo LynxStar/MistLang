@@ -367,7 +367,7 @@ internal static class TypeArgumentInference
         var absorbed = ValuePack.Absorbed(
             parameters, [.. arguments.Select(ValuePack.AbsorbedAs)], flattened);
 
-        if(absorbed.Any(type => type is UnboundContextualType))
+        if(absorbed.Any(type => type is UnboundContextualType || (type is ITupleType && TupleArgumentConversion.HasDeferredType(type))))
         {
             return;
         }
@@ -415,7 +415,7 @@ internal static class TypeArgumentInference
     private static void MatchArgument(
         IMistType declared, Expression argument, IReadOnlyList<TypeParameter> parameters, List<IMistType>[] bounds)
     {
-        if(argument is VoidLiteralExpression or UnboundContextualExpression)
+        if(argument is VoidLiteralExpression || TupleArgumentConversion.IsDeferred(argument))
         {
             return;
         }

@@ -17,7 +17,7 @@ internal static class TupleLiteralConversion
     }
 
     public static bool Fits(
-        Expression value, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool>? permits = null)
+        Expression value, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement = null)
     {
         if(value is not TupleLiteralExpression literal || Slots(literal, target, interner) is not { } slots)
         {
@@ -28,7 +28,7 @@ internal static class TupleLiteralConversion
         {
             var element = literal.Elements[i];
             var slot = slots[i];
-            if(!FitsElement(element, slot, interner, permits))
+            if(!FitsElement(element, slot, interner, decideElement))
             {
                 return false;
             }
@@ -41,19 +41,19 @@ internal static class TupleLiteralConversion
     {
         slot = ConversionClassifier.Normalized(slot, interner);
 
+        // A conversion to another union arm does not prevent entry through the refined arm.
         return FitsRefinementBase(element, slot, interner)
-            && !ConversionClassifier.IsImplicit(element.Type, slot, interner)
-            && !FitsConstant(element, slot)
+            && (slot is UnionType || !ConversionClassifier.IsImplicit(element.Type, slot, interner))
                 ? slot
                 : null;
     }
 
     private static bool FitsElement(
-        Expression element, IMistType slot, TypeInterner interner, Func<Expression, IMistType, bool>? permits)
+        Expression element, IMistType slot, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement)
     {
-        if(permits?.Invoke(element, slot) == false)
+        if(decideElement?.Invoke(element, slot) is { } decided)
         {
-            return false;
+            return decided;
         }
 
         var kind = ConversionClassifier.Classify(element.Type, slot, interner);
@@ -64,7 +64,7 @@ internal static class TupleLiteralConversion
 
         slot = ConversionClassifier.Normalized(slot, interner);
         return FitsRefinementBase(element, slot, interner)
-            || (kind == ConversionKind.None && (FitsConstant(element, slot) || Fits(element, slot, interner, permits)));
+            || (kind == ConversionKind.None && (FitsConstant(element, slot) || Fits(element, slot, interner, decideElement)));
     }
 
     private static bool FitsRefinementBase(Expression element, IMistType slot, TypeInterner interner)

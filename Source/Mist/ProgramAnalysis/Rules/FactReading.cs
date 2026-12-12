@@ -140,6 +140,13 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         var parameter = (expression as LocalReferenceExpression)?.Local.Parameter;
+        if(stable && parameter is { Modifier: { IsReadonly: true, IsRef: false, Direction: ByRefDirection.None } }
+            && state.Bindings.Get(parameter) is { } readonlyValue)
+        {
+            state = state with { Bindings = state.Bindings.Set(holder, readonlyValue) };
+            return new Term(readonlyValue);
+        }
+
         var contract = SlotReads.Contract(expression) ?? expression.Type;
         var value = stable && parameter is not null && state.Bindings.Get(parameter) is { } supplied
             ? supplied : Fresh(ref state, contract, RefinementFindings.Display(expression), expression.Node);

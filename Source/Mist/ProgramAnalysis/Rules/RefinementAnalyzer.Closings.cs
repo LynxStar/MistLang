@@ -45,12 +45,18 @@ internal sealed partial class RefinementAnalyzer
 
     private static FactState WithDeclarationFacts(FactState state, Scope? boundIn, FactReading reading)
     {
+        var declarations = new Stack<MemberScope>();
         for(var scope = boundIn; scope is not null; scope = scope.Parent)
         {
             if(scope is MemberScope { Parameters.Count: > 0 } member)
             {
-                state = WithParameterFacts(state, member.Parameters, reading);
+                declarations.Push(member);
             }
+        }
+
+        while(declarations.TryPop(out var member))
+        {
+            state = WithParameterFacts(state, member.Parameters, reading);
         }
 
         return state;
@@ -64,17 +70,24 @@ internal sealed partial class RefinementAnalyzer
             return state;
         }
 
-        // Only dependent slots share identities across declaration entries and the live flow.
-        var declared = FactFlow.Nothing with { Bag = state.Bag, Bindings = state.Bindings.Remove(state.Bindings.Order.Where(holder => holder is not TypeParameter)) };
+        // Mutable parameters name a separate snapshot in each declaration's entry contract.
+        var declared = ImmutableEntry(state);
         foreach(var parameter in contracts)
         {
-            _ = reading.Symbol(ref declared, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
+            if(declared.Bindings.Get(parameter) is { } supplied)
+            {
+                reading.AddSymbols(ref declared, supplied, parameter.Type);
+            }
+            else
+            {
+                _ = reading.Symbol(ref declared, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
+            }
         }
 
         var bindings = state.Bindings;
-        foreach(var slot in declared.Bindings.Order.OfType<TypeParameter>())
+        foreach(var holder in declared.Bindings.Order.Where(ImmutableHolder))
         {
-            bindings = bindings.Set(slot, declared.Bindings.Values[slot]);
+            bindings = bindings.Set(holder, declared.Bindings.Values[holder]);
         }
 
         return state with { Bag = declared.Bag, Bindings = bindings };
@@ -177,9 +190,9 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        public bool HasSitesIn(FlowGraph graph)
+        public bool HasSitesInOrBelow(FlowGraph graph)
         {
-            return sites.ContainsKey(graph);
+            return sites.Count != 0 && (sites.ContainsKey(graph) || graph.Nested.Values.Any(HasSitesInOrBelow));
         }
 
         public void JudgeIn(FlowGraph graph, FlowSolution<FactState> solution)

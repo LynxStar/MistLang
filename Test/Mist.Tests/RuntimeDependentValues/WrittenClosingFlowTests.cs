@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -444,15 +445,79 @@ public sealed class WrittenClosingFlowTests
         Expect(slots.Refinements.Built.Analyze(new RefinementAnalyzer(), body, owner: owner, member: method), diagnostic);
     }
 
-    [Fact]
-    public void AWhereCannotChainDifferentValuesOfAMutableParameterAcrossDeclarations()
+    [Theory]
+    [InlineData(0, false, null)]
+    [InlineData(-1, false, "MIST0279")]
+    [InlineData(0, true, null)]
+    [InlineData(-1, true, "MIST0279")]
+    public void NestedBodiesKeepTheGuardOnAForwardedSlot(int floor, bool lambda, string? diagnostic)
     {
         var owner = HandBuiltModel.Class("Owner<>");
         var length = Slot(owner, "N");
-        var bound = new Parameter("b", slots.Int);
+        var scope = new TypeScope(null, owner);
+        var creation = ForwardedClosing(length, scope);
+        var guard = slots.Refinements.Binary(Read(length), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+        var nested = HandBuiltModel.Block(new ReturnStatement(creation, creation.Type));
+        var function = new Method("Read", creation.Type, [], new MemberModifiers()) { Body = nested };
+        var inside = lambda
+            ? HandBuiltModel.Block(HandBuiltRefinements.Evaluate(new LambdaExpression(HandBuiltModel.Node(), [], null, nested, false, new FunctionType([], creation.Type))))
+            : HandBuiltModel.Block(new LocalFunctionStatement(function, []), HandBuiltRefinements.Evaluate(Call(function)));
+
+        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, inside, null))), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(2, null)]
+    [InlineData(1, "MIST0278")]
+    public void AHoistedConstantClosingCombinesTheGuardAndSiblingWhere(int floor, string? diagnostic)
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var minimum = Slot(owner, "A");
+        var capacity = Slot(owner, "B");
+        Where(minimum, Compare(ComparisonKind.LessThanOrEqual, Read(capacity)));
+        var closing = ConstantClosing(capacity, new TypeScope(null, owner));
+        var guard = slots.Refinements.Binary(Read(minimum), BinaryOperatorKind.GreaterThanOrEqual, slots.Refinements.Literal(floor));
+        var function = new Method("Read", slots.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(closing) };
+        var inside = HandBuiltModel.Block(new ReturnStatement(Call(function), slots.Int), new LocalFunctionStatement(function, []));
+
+        Expect(Analyze(HandBuiltModel.Block(new IfStatement(guard, inside, null))), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, "MIST0279")]
+    [InlineData(true, true, "MIST0279")]
+    public void AHoistedBodyRequiresTheGuardAtEveryEntry(bool early, bool viaSibling, string? diagnostic)
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var length = Slot(owner, "N");
+        var creation = ForwardedClosing(length, new TypeScope(null, owner));
+        var function = new Method("Read", creation.Type, [], new MemberModifiers()) { Body = HandBuiltModel.Block(new ReturnStatement(creation, creation.Type)) };
+        var sibling = new Method("Sibling", creation.Type, [], new MemberModifiers()) { Body = HandBuiltModel.Block(new ReturnStatement(Call(function), creation.Type)) };
+        var negative = slots.Refinements.Binary(Read(length), BinaryOperatorKind.LessThan, slots.Refinements.Literal(0));
+        var guard = new IfStatement(negative, HandBuiltModel.Block(new ReturnStatement(slots.Refinements.Literal(-1), slots.Int)), null);
+        var call = HandBuiltRefinements.Evaluate(Call(viaSibling ? sibling : function));
+        var after = HandBuiltRefinements.Evaluate(Call(function));
+        var body = HandBuiltModel.Block(early ? call : guard, early ? guard : call, after,
+            new LocalFunctionStatement(sibling, []), new LocalFunctionStatement(function, []));
+
+        Expect(Analyze(body), diagnostic);
+    }
+
+    [Theory]
+    [InlineData(0, true, false, null)]
+    [InlineData(-1, true, false, "MIST0279")]
+    [InlineData(0, false, false, "MIST0279")]
+    [InlineData(0, true, true, "MIST0279")]
+    public void AnEnclosingWhereSharesOnlyReadonlyValueParametersAcrossDeclarations(int floor, bool readOnly, bool byRef, string? diagnostic)
+    {
+        var owner = HandBuiltModel.Class("Owner<>");
+        var length = Slot(owner, "N");
+        var bound = new Parameter("b", slots.Int, new ParameterModifier(readOnly, byRef, OwnershipKind.Unrestricted, byRef ? ByRefDirection.In : ByRefDirection.None));
         var predicateLocal = new LocalVariable(bound.Name, bound.Type) { Parameter = bound };
         var entryContract = new ConjunctionPattern(HandBuiltModel.Node(), slots.Int,
-            [Compare(ComparisonKind.GreaterThanOrEqual, 0), Compare(ComparisonKind.LessThanOrEqual, HandBuiltRefinements.Read(predicateLocal))]);
+            [Compare(ComparisonKind.GreaterThanOrEqual, floor), Compare(ComparisonKind.LessThanOrEqual, HandBuiltRefinements.Read(predicateLocal))]);
         var minimum = new Parameter("a", HandBuiltRefinements.RefinePattern(slots.Int, entryContract, name: null));
         var outer = new MethodScope(new TypeScope(null, owner)) { Parameters = [minimum, bound] };
         var captured = new LocalVariable(bound.Name, bound.Type) { Parameter = bound };
@@ -460,19 +525,31 @@ public sealed class WrittenClosingFlowTests
             [Compare(ComparisonKind.GreaterThanOrEqual, HandBuiltRefinements.Read(captured)), Compare(ComparisonKind.LessThanOrEqual, Read(length))]);
         var input = new Parameter("c", HandBuiltRefinements.RefinePattern(slots.Int, nestedContract, name: null));
         var inner = new MemberScope(new BodyScope(outer)) { Parameters = [input] };
-        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
-        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(target, length), [], null, [], null);
+        var creation = ForwardedClosing(length, inner);
         var local = new Method("Use", slots.Int, [input], new MemberModifiers())
         {
             Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
             Scope = inner,
         };
-        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [length], creation.Node, boundIn: inner);
-        var changed = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(captured), slots.Refinements.Literal(-5));
-        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(changed),
-            new LocalFunctionStatement(local, [new LocalVariable(input.Name, input.Type) { Parameter = input }]));
+        var declaration = new LocalFunctionStatement(local, [new LocalVariable(input.Name, input.Type) { Parameter = input }]);
+        var body = readOnly ? HandBuiltModel.Block(declaration) : HandBuiltModel.Block(
+            HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(captured), slots.Refinements.Literal(-5))), declaration);
 
-        Expect(Analyze(body), "MIST0279");
+        Expect(Analyze(body), diagnostic);
+    }
+
+    private NewExpression ForwardedClosing(TypeParameter argument, Scope scope)
+    {
+        var target = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(target, argument), [], null, [], null);
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(target, [argument], creation.Node, boundIn: scope);
+        return creation;
+    }
+
+    private static InvocationExpression Call(Method function)
+    {
+        var reference = new MethodReferenceExpression(HandBuiltModel.Node(), function, []);
+        return new InvocationExpression(HandBuiltModel.Node(), reference, [], function.ReturnType, function, []);
     }
 
     private ExpressionStatement ConstantClosing(TypeParameter capacity, Scope scope)

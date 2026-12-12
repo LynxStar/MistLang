@@ -19,6 +19,7 @@ internal sealed partial class FlowGraphBuilder
     private readonly List<FlowBlock> blocks = [];
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, FlowSite> syntaxSites = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalFunctionStatement, FlowSite> localFunctionSites = new(ReferenceEqualityComparer.Instance);
     private readonly List<FlowLoop> loops = [];
     private readonly Stack<(FlowBlock Exit, int Depth)> breakTargets = new();
     private readonly Stack<FlowStep> scopes = new();
@@ -56,7 +57,7 @@ internal sealed partial class FlowGraphBuilder
 
         end.Successors.Add(builder.exit);
 
-        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites);
+        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites, builder.localFunctionSites);
     }
 
     private FlowBlock Statement(Statement statement, FlowBlock current, FlowSite? preceding = null)
@@ -198,7 +199,7 @@ internal sealed partial class FlowGraphBuilder
                 return Statement(withBlock.Body, current);
 
             case LocalFunctionStatement function:
-                RecordSignature(function, current, preceding);
+                RecordLocalFunction(function, current, preceding);
                 nested[function] = nestedBuilder(function.Body, function, function.Parameters);
                 current.Steps.Add(Evaluate(function));
                 return current;

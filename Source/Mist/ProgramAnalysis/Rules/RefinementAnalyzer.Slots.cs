@@ -23,7 +23,8 @@ internal sealed partial class RefinementAnalyzer
 
         public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
         {
-            var needsReplay = written?.HasSitesIn(graph) == true || NeedsFacts(graph);
+            var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph);
+            NestedEntries? nestedEntries = null;
             if(needsReplay)
             {
                 entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
@@ -32,27 +33,35 @@ internal sealed partial class RefinementAnalyzer
 
                 // A hoisted call can need the verdict of a signature written later in this graph.
                 written?.JudgeIn(graph, solution);
-                solution.Replay((state, step) => Replayed(graph, flow, state, step));
+                nestedEntries = graph.Nested.Count == 0 ? null : new NestedEntries(graph, flow, written);
+                solution.Replay((state, step) =>
+                {
+                    nestedEntries?.Record(state, step);
+                    Replayed(graph, flow, state, step);
+                });
+                nestedEntries?.RecordUncalled(solution);
             }
 
             foreach(var (node, nested) in graph.Nested)
             {
-                if(!needsReplay || node is LocalFunctionStatement)
+                var entryFacts = nestedEntries?.At(node);
+                if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
                 {
-                    JudgeNested(node, nested);
+                    JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing);
                 }
             }
         }
 
-        private void JudgeNested(object node, FlowGraph graph)
+        private void JudgeNested(object node, FlowGraph graph, FactState entry)
         {
-            new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written,
-                SlotIdentity.ReturnSite((node as LocalFunctionStatement)?.Function)).Judge(graph, FactFlow.Nothing);
+            var function = (node as LocalFunctionStatement)?.Function;
+            new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
+                .Judge(graph, entry, function?.ParametersList);
         }
 
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
         {
-            Judge(graph, state, step);
+            Judge(state, step);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
             {

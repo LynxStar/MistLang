@@ -92,7 +92,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
-        private void Judge(FlowGraph graph, FactState state, FlowStep step)
+        private void Judge(FactState state, FlowStep step)
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
@@ -219,10 +219,6 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                 case { Kind: FlowStepKind.Evaluate, Node: CastExpression cast } when CastAnalyzer.Converts(context, cast):
                     Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast, meeting: SlotMeeting.Fit with { TargetSite = cast.Node });
-                    break;
-
-                case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression } when graph.Nested.TryGetValue(step.Node, out var nested):
-                    JudgeNested(step.Node, nested);
                     break;
             }
         }

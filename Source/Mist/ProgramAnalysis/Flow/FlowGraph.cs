@@ -15,7 +15,8 @@ internal sealed class FlowGraph(
     IReadOnlyList<FlowBlock> blocks,
     IReadOnlyList<FlowLoop> loops,
     IReadOnlyDictionary<object, FlowGraph> nested,
-    IReadOnlyDictionary<SyntaxNode, FlowSite>? syntaxSites = null)
+    IReadOnlyDictionary<SyntaxNode, FlowSite>? syntaxSites = null,
+    IReadOnlyDictionary<LocalFunctionStatement, FlowSite>? localFunctionSites = null)
 {
     public FlowBlock Entry { get; } = entry;
 
@@ -29,6 +30,9 @@ internal sealed class FlowGraph(
 
     public IReadOnlyDictionary<SyntaxNode, FlowSite> SyntaxSites { get; } = syntaxSites
         ?? new Dictionary<SyntaxNode, FlowSite>();
+
+    public IReadOnlyDictionary<LocalFunctionStatement, FlowSite> LocalFunctionSites { get; } = localFunctionSites
+        ?? new Dictionary<LocalFunctionStatement, FlowSite>();
 }
 
 internal sealed class FlowSite(FlowBlock block, int beforeStep, FlowSite? preceding = null)

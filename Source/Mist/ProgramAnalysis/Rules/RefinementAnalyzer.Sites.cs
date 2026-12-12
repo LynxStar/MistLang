@@ -15,7 +15,7 @@ internal sealed partial class RefinementAnalyzer
 {
     private sealed partial class Proving
     {
-        // Every site judged by Judge must participate here; nested bodies own independent entry facts.
+        // Every site judged by Judge must participate here.
         private bool NeedsFacts(FlowGraph graph)
         {
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => (step.Node is Expression met && sites.TargetOf(met) is { } target && SlotIdentity.OwesThroughOperands(met, target)) || step.Node switch

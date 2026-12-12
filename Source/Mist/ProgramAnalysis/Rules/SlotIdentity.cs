@@ -254,7 +254,6 @@ internal static partial class SlotIdentity
         var declaration = method?.SourceDeclaration ?? method;
         var resultSite = ReturnSite(declaration);
 
-        // Distinct written slots can have identical types after substitution.
         var declaredResult = declaration is not null && resultSite is not null && meeting.WrittenRefusals?.ContainsKey(resultSite) == true
             ? SlotReads.Closing(Held(declaration.ReturnType, constituent), reaching.Definition)
             : null;

@@ -25,7 +25,6 @@ internal sealed partial class FlowGraphBuilder
         return current;
     }
 
-    // Type arguments are proven where the syntax is written, before its operands can add facts.
     private void RecordSite(SyntaxNode? syntax, FlowBlock current)
     {
         if(syntax is not null)
@@ -34,14 +33,15 @@ internal sealed partial class FlowGraphBuilder
         }
     }
 
-    private void RecordSignature(LocalFunctionStatement function, FlowBlock current, FlowSite? preceding)
+    private void RecordLocalFunction(LocalFunctionStatement function, FlowBlock current, FlowSite? preceding)
     {
+        var signature = new FlowSite(current, current.Steps.Count, preceding);
+        _ = localFunctionSites.TryAdd(function, signature);
         if(function.Function.DeclarationNode is not LocalFunctionDeclarationNode declaration)
         {
             return;
         }
 
-        var signature = new FlowSite(current, current.Steps.Count, preceding);
         recordSite(declaration.ReturnType);
         recordSite(declaration.Parameters);
 

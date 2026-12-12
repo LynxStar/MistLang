@@ -173,7 +173,6 @@ internal sealed class CapturedReceivers : IDisposable
             yield break;
         }
 
-        // Register the location when the alias is initialized, before its source can be evaluated differently.
         while(StructFieldRoot(location) is LocalReferenceExpression read
             && AliasRoot(read.Local) is { IsRef: true, Parameter: null, Referent: { } referent } local)
         {
@@ -475,11 +474,26 @@ internal sealed class CapturedReceivers : IDisposable
 
             writer.WriteLine("public static T RebindElement(T[] items, System.Index index, T replacement) { return RebindElement(items, index.GetOffset(items.Length), replacement); }");
 
-            // A ref parameter can still alias Value after a replacement, so detach the delegate's target at the write.
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");
             using(writer.Block())
             {
                 writer.WriteLine("return FindExisting(in location) is { } receiver ? receiver.Rebind(replacement) : location = replacement;");
+            }
+
+            writer.WriteLine("public static T Replace(T value, scoped ref T slot)");
+            using(writer.Block())
+            {
+                writer.WriteLine("var old = slot;");
+                writer.WriteLine("_ = Rebind(ref slot, value);");
+                writer.WriteLine("return old;");
+            }
+
+            writer.WriteLine("public static void Swap(ref T left, ref T right)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref left, ref right)) return;");
+                writer.WriteLine("var held = Replace(right, ref left);");
+                writer.WriteLine("_ = Rebind(ref right, held);");
             }
 
             writer.WriteLine("private static MistǀReceiver<T>? Find(in T location)");

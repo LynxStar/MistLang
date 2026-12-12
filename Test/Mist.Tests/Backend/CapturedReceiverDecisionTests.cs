@@ -119,13 +119,14 @@ public sealed class CapturedReceiverDecisionTests
     }
 
     [Theory]
-    [InlineData("Array<,>", "Int32", "struct", true)]
-    [InlineData("Array<,>", "Index", "struct", true)]
-    [InlineData("Array<,>", "Int32", "parameter", true)]
-    [InlineData("Array<,>", "Int32", "class", false)]
-    [InlineData("Array<,>", "Int32", "intrinsic", false)]
-    [InlineData("Span<,>", "Int32", "struct", false)]
-    public void AnArrayWriteCanReplaceTheTargetOfABoundMethod(string collectionType, string indexType, string elementKind, bool rebinds)
+    [InlineData("Array<,>", "Int32", "struct", true, true)]
+    [InlineData("Array<,>", "Index", "struct", true, true)]
+    [InlineData("Array<,>", "Int32", "parameter", true, true)]
+    [InlineData("Array<,>", "Int32", "class", false, false)]
+    [InlineData("Array<,>", "Int32", "intrinsic", false, false)]
+    [InlineData("Span<,>", "Int32", "struct", false, true)]
+    [InlineData("ReadOnlySpan<,>", "Int32", "struct", false, false)]
+    public void ReplacingAnElementCanDetachTheTargetOfABoundMethod(string collectionType, string indexType, string elementKind, bool arrayRebind, bool rebind)
     {
         var built = new HandBuiltModel();
         var slots = new HandBuiltSlots();
@@ -144,7 +145,8 @@ public sealed class CapturedReceiverDecisionTests
         var target = new IndexExpression(HandBuiltModel.Node(), Read(new LocalVariable("items", collection)),
             Read(new LocalVariable("position", built.Type(indexType))), element);
 
-        Assert.Same(rebinds ? target : null, CapturedReceivers.ArrayRebindLocation(target));
+        Assert.Same(arrayRebind ? target : null, CapturedReceivers.ArrayRebindLocation(target));
+        Assert.Equal(rebind, BodyEmitter.RebindsCapturedStorage(target));
     }
 
     [Theory]

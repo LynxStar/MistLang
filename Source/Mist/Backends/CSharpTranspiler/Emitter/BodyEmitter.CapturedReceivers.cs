@@ -106,41 +106,48 @@ internal static partial class BodyEmitter
 
     private static bool EmitCapturedRebind(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(assignment.IsCoalescing)
+        if(assignment.IsCoalescing || !RebindsCapturedStorage(assignment.Target))
         {
             return false;
         }
 
-        if(assignment.Target is LocalReferenceExpression { Local: var local } && CapturedReceivers.TargetBox(local) is (var box, false))
+        var target = Unlocated(assignment.Target);
+        if(target is LocalReferenceExpression { Local: var local } && CapturedReceivers.TargetBox(local) is (var box, false))
         {
             writer.Append($"{box}.Rebind(");
         }
-        else if(assignment.Target is LocalReferenceExpression { Local: var alias } && CapturedReceivers.CanRebindByRef(alias))
+        else if(target is LocalReferenceExpression { Local: var alias })
         {
             writer.Append($"{CapturedReceivers.BoxType(alias)}.Rebind(ref {LocalNames.Of(alias)}, ");
         }
-        else if(CapturedReceivers.ArrayRebindLocation(assignment.Target) is { } element)
+        else if(CapturedReceivers.ArrayRebindLocation(target) is { } element)
         {
             writer.Append($"{CapturedReceivers.BoxType(element.Type)}.RebindElement(");
             EmitArrayLocation(element, writer, diagnostics);
             writer.Append(", ");
         }
-        else if(CapturedReceivers.CanTrackStorage(assignment.Target.Type)
-            && CanRebindCapturedLocation(Unlocated(assignment.Target))
-            && IsDirectLocation(Unlocated(assignment.Target)))
+        else
         {
             writer.Append($"{CapturedReceivers.BoxType(assignment.Target.Type)}.Rebind(ref ");
             EmitLocation(assignment.Target, writer, diagnostics);
             writer.Append(", ");
         }
-        else
-        {
-            return false;
-        }
 
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
         writer.Append(")");
         return true;
+    }
+
+    internal static bool RebindsCapturedStorage(Expression target)
+    {
+        var location = Unlocated(target);
+        if(location is LocalReferenceExpression { Local: var local })
+        {
+            return CapturedReceivers.TargetBox(local) is (_, false) || CapturedReceivers.CanRebindByRef(local);
+        }
+
+        return CapturedReceivers.ArrayRebindLocation(location) is not null
+            || (CapturedReceivers.CanTrackStorage(target.Type) && CanRebindCapturedLocation(location) && IsDirectLocation(location));
     }
 
     private static bool CanRebindCapturedLocation(Expression location)

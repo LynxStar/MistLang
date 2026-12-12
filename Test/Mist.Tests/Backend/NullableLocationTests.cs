@@ -24,4 +24,30 @@ public sealed class NullableLocationTests
             }
             """, writer.ToString().Trim());
     }
+
+    [Theory]
+    [InlineData(true, true, false, false, "s.Checked().Item")]
+    [InlineData(false, false, false, false, "s.Checked().Item")]
+    [InlineData(false, true, false, false, "s.Place()")]
+    [InlineData(false, true, true, false, "s.Borrow().Place()")]
+    [InlineData(true, false, false, true, "s.Checked().Slot.Item")]
+    [InlineData(false, false, false, true, "s.Checked().Slot.Item")]
+    public void StoredLocationsUseTheFieldThatCanHoldThePayload(
+        bool canSuspend, bool hasLoans, bool usesNativeStorage, bool sharesNativeStorage, string expected)
+    {
+        Assert.Equal(expected, NullableLocations.StoredValue("s", canSuspend, hasLoans, usesNativeStorage, sharesNativeStorage));
+    }
+
+    [Fact]
+    public void SuspendedStorageExposesAFieldAndCopiesPlainReads()
+    {
+        var writer = new CSharpWriter();
+
+        NullableLocations.EmitStorage(writer);
+
+        var emitted = writer.ToString();
+        Assert.Contains("public T Item = optional.GetValueOrDefault();", emitted, StringComparison.Ordinal);
+        Assert.Contains("public T Value => Optional.Value;", emitted, StringComparison.Ordinal);
+        Assert.Contains("    _ = Value;\n        return this;", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
 }

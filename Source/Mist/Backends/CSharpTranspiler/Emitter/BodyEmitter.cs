@@ -56,6 +56,7 @@ internal static partial class BodyEmitter
         using var names = LocalNames.Enter(block, parameterNames);
         using var capturedReceivers = CapturedReceivers.Enter(block);
         using var lifetimes = LifetimeLowering.Enter(block);
+        using var optionals = PlanSuspendedOptionals(block);
         using var reach = UnitHoisting.Enter(block);
         using var locals = EnterCaptureLocals(block);
         using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
@@ -72,6 +73,7 @@ internal static partial class BodyEmitter
             }
         }
 
+        suspendedOptionals?.EnterBlock(block, writer);
         EmitStatements(block.Statements, 0, writer, diagnostics);
     }
 
@@ -284,7 +286,7 @@ internal static partial class BodyEmitter
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, Released(LocalNames.Of(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
+                    EmitWrapped([(guard, Released(LocalSlot(declaration.Local), declaration.Local.Type))], 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
                     return;
                 }
 
@@ -300,7 +302,7 @@ internal static partial class BodyEmitter
 
                 foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
                 {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalNames.Of(target), target.Type)));
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalSlot(target), target.Type)));
                 }
 
                 EmitWrapped(held, 0, () => EmitStatements(statements, i + 1, writer, diagnostics), writer);
@@ -573,16 +575,18 @@ internal static partial class BodyEmitter
     {
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
-        // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
-        // means on the value side. C# has no such convention, so the arguments the pack absorbs are
-        // packed here -- the one place that knows both how many there are and where they end.
-        if(parameters is not null && FlattenedTupleSlot(parameters) is { } flattened)
+        var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
+        var collected = Collected(arguments, parameters, parameterTypes);
+        if(EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, flattened, collected, writer, diagnostics))
         {
-            EmitFlattened(arguments, parameters, parameterTypes, flattened, writer, diagnostics, callee);
             return;
         }
 
-        var collected = Collected(arguments, parameters, parameterTypes);
+        if(flattened is { } tupleSlot)
+        {
+            EmitFlattened(arguments, parameters!, parameterTypes, tupleSlot, writer, diagnostics, callee);
+            return;
+        }
 
         for(var i = 0; i < arguments.Count; i++)
         {
@@ -865,52 +869,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    /// <summary>
-    /// Each target spelled with its own type rather than through <c>var</c>, so both Mist forms lower to
-    /// one shape and the types are the ones the MODEL resolved -- a <c>var</c> form would hand the choice
-    /// back to C#'s inference, which types a target by the element as C# sees it and not as Mist does.
-    /// </summary>
-    private static void EmitDeconstruction(
-        TupleDeconstructionStatement deconstruction, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        EvaluateAhead(deconstruction.Captures, writer, diagnostics);
-        using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
-
-        var elements = TypeNameEmitter.Closed(deconstruction.Initializer.Type) is ITupleType initialized ? TypeNameEmitter.Expand(initialized.ElementTypes) : null;
-        var based = deconstruction.Targets
-            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? EnteringBase(elements[i], target.Type) : null)
-            .ToList();
-
-        if(deconstruction.ElementConversions.All(conversion => conversion is null) && based.All(entering => entering is null))
-        {
-            var targets = deconstruction.Targets.Select(
-                target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
-
-            writer.Write($"({string.Join(", ", targets)}) = ");
-            EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
-            writer.Append(";");
-            writer.AppendLine();
-            return;
-        }
-
-        var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
-
-        writer.Write($"{TypeNameEmitter.EmitInferable(deconstruction.Initializer.Type)} {tuple} = ");
-        EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
-        writer.Append(";");
-        writer.AppendLine();
-
-        for(var i = 0; i < deconstruction.Targets.Count; i++)
-        {
-            var read = $"{tuple}.Item{i + 1}";
-            var value = deconstruction.ElementConversions[i] is { } conversion ? CastLowering.Implicit(conversion, read, diagnostics)
-                : based[i] is var (opening, closing) ? $"{opening}{read}{closing}"
-                : read;
-
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(deconstruction.Targets[i].Type)} {LocalNames.Of(deconstruction.Targets[i])} = {value};");
-        }
-    }
-
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
@@ -973,6 +931,7 @@ internal static partial class BodyEmitter
 
         if(initializer is LocalDeclarationStatement initDecl)
         {
+            using var emitting = Emitting(initDecl);
             var typeName = TypeNameEmitter.Emit(initDecl.Local.Type);
             writer.Append($"{typeName} {LocalNames.Of(initDecl.Local)}");
             if(initDecl.Initializer is not null)
@@ -983,6 +942,7 @@ internal static partial class BodyEmitter
         }
         else if(initializer is ExpressionStatement initExpr)
         {
+            using var emitting = Emitting(initExpr);
             EmitExpression(initExpr.Expression, writer, diagnostics);
         }
 
@@ -1441,7 +1401,7 @@ internal static partial class BodyEmitter
 
                 if(assignment.Target is LocalReferenceExpression assigned)
                 {
-                    writer.Append(LocalNames.Of(assigned.Local));
+                    writer.Append(LocalSlot(assigned.Local));
                 }
                 else
                 {

@@ -186,7 +186,7 @@ internal static partial class BodyEmitter
         }
 
         return compound.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
+            ? LocalSlot(local.Local)
             : RenderAt(compound.Target, PostfixPrecedence, diagnostics);
     }
 

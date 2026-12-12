@@ -15,6 +15,123 @@ public sealed class ContextualTupleArgumentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ABoundTupleOverloadBeatsTheUnknownTupleOverload(bool useBoundLocal)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+        var target = new TupleType([bound, integer]);
+        _ = Member(owner, "Pick", text, new TupleType([UnknownType.Instance, integer]));
+        var method = Member(owner, "Pick", integer, target);
+        var argument = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+
+        Assert.Same(method, call.Method);
+        Assert.Same(bound, Assert.IsType<TupleLiteralExpression>(Assert.Single(call.Arguments)).ContextualSlots?[0]);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExactTupleElementBeatsAConstantNarrowing(bool useBoundLocal)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var octet = f.Built.Type("Byte");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = Member(owner, "Pick", octet, new TupleType([bound, octet]));
+        var method = Member(owner, "Pick", integer, new TupleType([bound, integer]));
+        var one = Expression(new IntegerLiteralExpressionPrimaryNode { IntegerLiteral = Token("1") });
+        var argument = Tuple(Expression(Identifier("value")), one);
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+
+        Assert.Same(method, call.Method);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheNearerBoundWinsBetweenTupleOverloads(bool useBoundLocal)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var upper = new TypeParameter("A", 0, owner.Scope, owner);
+        var bound = new TypeParameter("B", 1, owner.Scope, owner);
+        var source = new TypeParameter("T", 2, owner.Scope, owner);
+        bound.ConstraintsList.Add(new TypeConstraint(upper));
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+        _ = Member(owner, "Pick", integer, new TupleType([upper, integer]));
+        var method = Member(owner, "Pick", integer, new TupleType([bound, integer]));
+        var argument = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(argument)));
+
+        Assert.Same(method, call.Method);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructionTrialUsesTheConversionsOfItsTupleArgument(bool useBoundLocal)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var box = HandBuiltModel.Class("Box");
+        var other = HandBuiltModel.Class("Other");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+        var constructor = new Constructor("Box", box, [new Parameter("pair", new TupleType([bound, integer]))], DeclarationFragments.Public)
+        {
+            DeclaringType = box,
+        };
+        box.ConstructorsList.Add(constructor);
+        var otherConstructor = new Constructor("Other", other, [new Parameter("pair", new TupleType([bound, text]))], DeclarationFragments.Public)
+        {
+            DeclaringType = other,
+        };
+        other.ConstructorsList.Add(otherConstructor);
+        var method = Member(owner, "Pick", integer, box);
+        _ = Member(owner, "Pick", integer, other);
+        var creation = At<TargetTypedNewExpressionPrimaryNode>();
+        creation.Arguments = Arguments(Tuple(Expression(Identifier("value")), Expression(Identifier("number"))));
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(Expression(creation))));
+
+        Assert.Same(method, call.Method);
+        Assert.Same(constructor, Assert.IsType<NewExpression>(Assert.Single(call.Arguments)).Constructor);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AnInlineLambdaUsesTheSelectedTupleSlot(bool nested)
     {
         var f = new BindingFragments();

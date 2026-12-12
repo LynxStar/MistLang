@@ -64,6 +64,23 @@ public sealed class CallableOverloadPinningDecisionTests
         Assert.Null(OverloadPinning.CastFor(new LocalReferenceExpression(HandBuiltModel.Node(), value), function, overloaded: true));
     }
 
+    [Fact]
+    public void AConstrainedTupleElementPinsTheSelectedOverload()
+    {
+        var owner = HandBuiltModel.Class("Calls");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var integer = model.Type("Int32");
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", source));
+        var tuple = new TupleLiteralExpression(value.Node, [value, HandBuiltModel.Literal(integer, 1L)], [null, null],
+            new TupleType([source, integer]));
+        var target = new TupleType([bound, integer]);
+
+        Assert.Equal("(A, int)", OverloadPinning.CastForArgument(tuple, target, target, overloaded: true));
+        Assert.Null(OverloadPinning.CastForArgument(tuple, target, target, overloaded: false));
+    }
+
     private FunctionType Function(bool pure = false)
     {
         return new FunctionType([model.Type("Int32")], model.Type("Boolean"), pure);

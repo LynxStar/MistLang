@@ -47,7 +47,7 @@ internal static class OverloadPinning
             return CastFor(argument, argument is LambdaExpression or FunctionReferenceExpression ? closedTarget : declaredTarget, overloaded);
         }
 
-        return overloaded && !UnknownUnions.Widens(tuple.Type, closedTarget) && ContainsUnpinnedLambda(tuple, closedTarget)
+        return overloaded && !UnknownUnions.Widens(tuple.Type, closedTarget) && NeedsTupleTarget(tuple, closedTarget)
             ? TypeNameEmitter.Emit(closedTarget)
             : null;
     }
@@ -76,7 +76,7 @@ internal static class OverloadPinning
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);
     }
 
-    private static bool ContainsUnpinnedLambda(TupleLiteralExpression tuple, IMistType target)
+    private static bool NeedsTupleTarget(TupleLiteralExpression tuple, IMistType target)
     {
         if(TypeNameEmitter.TupleSlots(target) is not { } slots || slots.Count != tuple.Elements.Count)
         {
@@ -86,8 +86,10 @@ internal static class OverloadPinning
         return tuple.Elements.Zip(slots).Any(pair => pair.First switch
         {
             LambdaExpression lambda => CastFor(lambda, pair.Second, overloaded: true) is not null,
-            TupleLiteralExpression nested => ContainsUnpinnedLambda(nested, pair.Second),
-            _ => false,
+            TupleLiteralExpression nested => NeedsTupleTarget(nested, pair.Second),
+            _ => pair.First.Type is TypeParameter
+                && !ConversionRelation.IsWithin(pair.First.Type, pair.Second)
+                && ConversionClassifier.IsFree(pair.First.Type, pair.Second, interner: null),
         });
     }
 

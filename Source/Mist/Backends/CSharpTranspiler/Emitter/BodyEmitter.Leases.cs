@@ -303,7 +303,7 @@ internal static partial class BodyEmitter
             .Any(found => found is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local));
     }
 
-    private static bool ContainsAwait(object node)
+    internal static bool ContainsAwait(object node)
     {
         return node switch
         {

@@ -67,7 +67,34 @@ internal static class UnionCarrierEmitter
                 writer.WriteBlankLine();
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
                 writer.WriteLine($"    => {string.Join(" : ", arms)};");
+
+                if(narrow.Constituents.Count == union.Constituents.Count - 1
+                    && OptionalUnion.ContainsVoid(union) && !OptionalUnion.ContainsVoid(narrow))
+                {
+                    EmitWithoutVoid(union, narrow, narrowName, writer);
+                }
             }
+        }
+    }
+
+    private static void EmitWithoutVoid(UnionType wide, UnionType narrow, string name, CSharpWriter writer)
+    {
+        writer.WriteBlankLine();
+        writer.WriteLine($"internal {name} WithoutVoid()");
+        using(writer.Block())
+        {
+            writer.WriteLine("switch (_tag)");
+            using var cases = writer.Block();
+            foreach(var part in narrow.Constituents)
+            {
+                var held = $"As{UnionCarrierNames.ConstituentName(part, wide)}";
+                var entry = UnionEntry.NeedsFactory(narrow, part)
+                    ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
+                    : $"({name}){held}";
+                writer.WriteLine($"case {TagOf(wide, part)}: return {entry};");
+            }
+
+            writer.WriteLine("default: throw new System.InvalidOperationException(\"Union holds no present value\");");
         }
     }
 

@@ -807,7 +807,7 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                EmitBlock(whileStmt.Body, writer, diagnostics);
+                EmitMatchedBlock(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
             }
 
             return;
@@ -905,7 +905,7 @@ internal static partial class BodyEmitter
         writer.AppendLine();
         using(writer.Block())
         {
-            EmitBlock(ifStmt.ThenBranch, writer, diagnostics);
+            EmitMatchedBlock(ifStmt.Condition, ifStmt.ThenBranch, writer, diagnostics);
         }
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
@@ -998,6 +998,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
             return;
@@ -1606,15 +1607,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef:
-                writer.Append(LocalNames.Of(localRef.Local));
-
-                if(localRef.IsNarrowed
-                    && OptionalUnion.IsOptional(TypeNameEmitter.Closed(localRef.Local.Type))
-                    && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(localRef.Type)))
-                {
-                    writer.Append(".Value");
-                }
-
+                EmitLocalRead(localRef, writer);
                 break;
 
             case ThisExpression:
@@ -1919,17 +1912,19 @@ internal static partial class BodyEmitter
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var narrowed = NarrowedUnion(switchExpression);
-
-        EmitScrutinee(switchExpression.Scrutinee, SwitchPrecedence + 1, writer, diagnostics);
+        var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live);
         writer.Append(" switch { ");
-
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
         {
-            EmitArmHead(arm, narrowed, writer, diagnostics);
+            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");
             EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
         });
+
+        if(live)
+        {
+            writer.Append(", _ => throw new System.Runtime.CompilerServices.SwitchExpressionException()");
+        }
 
         writer.Append(" }");
     }
@@ -2207,7 +2202,7 @@ internal static partial class BodyEmitter
                 break;
 
             case CatchAllPattern catchAll:
-                writer.Append(catchAll.Binding is { } caught ? $"var {LocalNames.Of(caught)}" : "var _");
+                writer.Append(catchAll.Binding is { } caught ? $"var {LocalNames.Designation(caught)}" : "var _");
                 break;
 
             case ComparisonPattern comparison:
@@ -2295,7 +2290,7 @@ internal static partial class BodyEmitter
 
             if(typeTest.Binding is { } bound)
             {
-                writer.Append($" and var {LocalNames.Of(bound)}");
+                writer.Append($" and var {LocalNames.Designation(bound)}");
             }
 
             return;
@@ -2303,7 +2298,7 @@ internal static partial class BodyEmitter
 
         if(typeTest.Binding is { } tested)
         {
-            writer.Append($" {LocalNames.Of(tested)}");
+            writer.Append($" {LocalNames.Designation(tested)}");
         }
     }
 
@@ -2483,7 +2478,7 @@ internal static partial class BodyEmitter
 
         if(property.Binding is { } whole)
         {
-            writer.Append($" {LocalNames.Of(whole)}");
+            writer.Append($" {LocalNames.Designation(whole)}");
         }
     }
 

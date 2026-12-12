@@ -75,7 +75,7 @@ internal static class BooleanPatternConditions
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)
     {
         var narrowed = BodyEmitter.TemporaryName();
-        var binding = typeTest.Binding is { } local ? $" && {narrowed} is var {LocalNames.Of(local)}" : "";
+        var binding = typeTest.Binding is { } local ? $" && {narrowed} is var {LocalNames.Designation(local)}" : "";
         return $"({value} is {tested(typeTest)} {narrowed} && {Render(refinement, narrowed, structural, expression, tested)}{binding})";
     }
 

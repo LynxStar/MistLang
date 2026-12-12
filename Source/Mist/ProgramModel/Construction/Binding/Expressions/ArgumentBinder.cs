@@ -366,14 +366,14 @@ internal static class ArgumentBinder
         var effective = parameters is null ? null : ValuePack.Expand(parameters, substitution, interner);
         var contextuallyBound = arguments.Select((argument, i) =>
         {
-            if(argument is not UnboundLambdaExpression and not UnboundContextualExpression)
+            if(argument is not (UnboundLambdaExpression or UnboundContextualExpression or TupleLiteralExpression or SwitchExpression))
             {
                 return argument;
             }
 
             if(effective is null || effective.Count == 0)
             {
-                return new ErrorExpression(argument.Node);
+                return argument is UnboundLambdaExpression or UnboundContextualExpression ? new ErrorExpression(argument.Node) : argument;
             }
 
             var slot = ValuePack.SlotOf(effective, arguments.Count, i);
@@ -383,6 +383,11 @@ internal static class ArgumentBinder
                     ? element
                     : parameter.Type;
             target = substitution.Apply(target, interner);
+
+            if(argument is TupleLiteralExpression or SwitchExpression)
+            {
+                return parameter.Modifier.IsRef ? argument : TupleLiteralSlots.Entering(argument, target, interner, substitution);
+            }
 
             if(argument is not UnboundLambdaExpression lambda)
             {

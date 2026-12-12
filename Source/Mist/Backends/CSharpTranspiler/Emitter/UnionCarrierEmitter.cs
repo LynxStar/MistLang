@@ -90,14 +90,16 @@ internal static class UnionCarrierEmitter
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
             + $"=> _tag == {tag} ? ({typeName})_value : null;");
 
-        var admitted = UnionStorage.AdmittedPurityVariants(union, constituent);
+        var siblings = UnionStorage.SiblingClosings(union, constituent);
+        var admitted = siblings.Count > 0 ? siblings : UnionStorage.AdmittedPurityVariants(union, constituent);
         if(admitted.Count > 0)
         {
             var tags = string.Join(" or ", admitted.Select(entry => entry.Tag).Prepend(tag));
+            var payload = siblings.Count > 0 ? $"_value as {typeName}" : $"({typeName})_value";
             writer.WriteBlankLine();
             writer.WriteLine(
                 $"public {Optional(constituent, typeName)} {UnionCarrierNames.TestAccessor(constituent, union)} "
-                + $"=> _tag is {tags} ? ({typeName})_value : null;");
+                + $"=> _tag is {tags} ? {payload} : null;");
         }
     }
 

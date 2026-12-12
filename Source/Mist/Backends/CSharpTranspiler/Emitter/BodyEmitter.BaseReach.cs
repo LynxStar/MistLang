@@ -142,7 +142,7 @@ internal static partial class BodyEmitter
         }
 
         var name = OptionalStorageName(reference.Local) ?? LocalNames.Of(reference.Local);
-        return HoldsValue(reference) ? $"{name}.Value" : LocalSlot(reference.Local);
+        return HoldsValue(reference) ? $"{name}.Value" : OptionalLoan(reference) ?? LocalSlot(reference.Local);
     }
 
     /// <summary>
@@ -164,9 +164,13 @@ internal static partial class BodyEmitter
             return LocalRead(reference);
         }
 
-        return OptionalStorageName(reference.Local) is { } storage
-            ? NullableLocations.Value(storage, suspended: true)
-            : NullableLocations.Value(name);
+        if(OptionalStorageName(reference.Local) is not { } storage)
+        {
+            return NullableLocations.Value(name);
+        }
+
+        return NullableLocations.StoredValue(storage, LocationCanSuspend(emitted, blockingAwaits),
+            suspendedOptionals!.HasLoans(reference.Local), suspendedOptionals.UsesNativeLocation(reference));
     }
 
     private static bool HoldsValue(LocalReferenceExpression reference)

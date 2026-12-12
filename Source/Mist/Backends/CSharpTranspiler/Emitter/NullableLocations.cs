@@ -14,15 +14,20 @@ internal static class NullableLocations
         StorageUsed = false;
     }
 
-    public static string Value(string local, bool suspended = false)
+    public static string Value(string local)
     {
-        if(suspended)
-        {
-            return $"{local}.Checked().Item";
-        }
-
         Used = true;
         return $"(global::MistNullable.Value(ref {local}))";
+    }
+
+    public static string StoredValue(string storage, bool canSuspend, bool hasLoans, bool usesNativeStorage)
+    {
+        if(usesNativeStorage)
+        {
+            return $"{storage}.Borrow().Place()";
+        }
+
+        return canSuspend || !hasLoans ? $"{storage}.Checked().Item" : $"{storage}.Place()";
     }
 
     public static string Storage(string payload)
@@ -56,28 +61,74 @@ internal static class NullableLocations
 
         using(writer.Block())
         {
-            // C# can keep an object and retake its field's address after an await.
+            // Only one field is authoritative: the CLR loan needs Native, and an awaiting receiver needs Item.
             writer.WriteLine("public T Item = optional.GetValueOrDefault();");
             writer.WriteLine("private bool present = optional.HasValue;");
+            writer.WriteLine("public T? Native;");
+            writer.WriteLine("private bool borrowed;");
             writer.WriteLine("public T Value => Optional.Value;");
             writer.WriteLine("public T? Optional");
 
             using(writer.Block())
             {
-                writer.WriteLine("get => present ? Item : null;");
+                writer.WriteLine("get => borrowed ? Native : present ? Item : null;");
                 writer.WriteLine("set");
 
                 using(writer.Block())
                 {
+                    writer.WriteLine("if (borrowed)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("Native = value;");
+                        writer.WriteLine("return;");
+                    }
+
                     writer.WriteLine("Item = value.GetValueOrDefault();");
                     writer.WriteLine("present = value.HasValue;");
                 }
+            }
+
+            writer.WriteLine("public MistNullableStorage<T> Borrow()");
+
+            using(writer.Block())
+            {
+                writer.WriteLine("if (!borrowed)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("Native = Optional;");
+                    writer.WriteLine("Item = default;");
+                    writer.WriteLine("present = false;");
+                    writer.WriteLine("borrowed = true;");
+                }
+
+                writer.WriteLine("return this;");
+            }
+
+            writer.WriteLine("public ref T Place()");
+            using(writer.Block())
+            {
+                writer.WriteLine("_ = Value;");
+                writer.WriteLine("if (borrowed)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("return ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref Native));");
+                }
+
+                writer.WriteLine("return ref Item;");
             }
 
             writer.WriteLine("public MistNullableStorage<T> Checked()");
 
             using(writer.Block())
             {
+                writer.WriteLine("if (borrowed)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("borrowed = false;");
+                    writer.WriteLine("Optional = Native;");
+                    writer.WriteLine("Native = null;");
+                }
+
                 writer.WriteLine("_ = Value;");
                 writer.WriteLine("return this;");
             }

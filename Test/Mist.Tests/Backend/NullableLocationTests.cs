@@ -25,10 +25,15 @@ public sealed class NullableLocationTests
             """, writer.ToString().Trim());
     }
 
-    [Fact]
-    public void ALocationThatCanSuspendUsesTheCheckedField()
+    [Theory]
+    [InlineData(true, true, false, "s.Checked().Item")]
+    [InlineData(false, false, false, "s.Checked().Item")]
+    [InlineData(false, true, false, "s.Place()")]
+    [InlineData(false, true, true, "s.Borrow().Place()")]
+    public void StoredLocationsUseTheFieldThatCanHoldThePayload(
+        bool canSuspend, bool hasLoans, bool usesNativeStorage, string expected)
     {
-        Assert.Equal("s.Checked().Item", NullableLocations.Value("s", suspended: true));
+        Assert.Equal(expected, NullableLocations.StoredValue("s", canSuspend, hasLoans, usesNativeStorage));
     }
 
     [Fact]

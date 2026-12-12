@@ -1,11 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -29,14 +32,18 @@ internal static partial class BodyEmitter
             {
                 case LocalDeclarationStatement declaration:
                     var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
-                    var declared = candidate(declaration.Local);
-                    declared.Home = state.Frame is { } frame && ReferenceEquals(frame.Statement, declaration) ? frame.Block : null;
-                    declared.Callable = state.Callable;
-                    declared.OwnStorage = !declaration.Local.IsRef && lease == StructLease.AsDeclared;
+                    declare(declaration.Local, state, lease == StructLease.AsDeclared);
                     if(declaration.Initializer is { } source
                         && (declaration.Local.IsRef || lease is StructLease.Location or StructLease.ReadonlyLocation))
                     {
                         Expose(source, state, permanent: true, candidate);
+                    }
+
+                    break;
+                case TupleDeconstructionStatement tuple:
+                    foreach(var target in tuple.Targets)
+                    {
+                        declare(target, state, ownStorage: true);
                     }
 
                     break;
@@ -46,21 +53,17 @@ internal static partial class BodyEmitter
                 case LambdaExpression { Body: { } lambdaBody } lambda:
                     register(lambda.Parameters, lambdaBody, state.Callable);
                     break;
-                case LocalReferenceExpression reference when OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type)):
-                    var used = candidate(reference.Local);
-                    used.LastCallableUse = Math.Max(used.LastCallableUse, state.Callable);
-                    break;
-                case MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression memberReceiver } when state.Awaits == true:
+                case MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression memberReceiver }:
                     Require(memberReceiver, state, candidate);
                     break;
-                case IndexExpression { Receiver: LocalReferenceExpression indexReceiver } when state.Awaits == true:
+                case IndexExpression { Receiver: LocalReferenceExpression indexReceiver }:
                     Require(indexReceiver, state, candidate);
                     break;
                 case InvocationExpression call:
-                    ExposeArguments(call.Arguments, call.Parameters, state, call.Signature is null or { Modifiers.IsRef: true }, candidate);
+                    ExposeArguments(call.Arguments, call.Parameters, state, call.Signature is null or { Modifiers.IsRef: true } || CanHoldReference(call.Type), candidate);
                     break;
                 case NewExpression creation:
-                    ExposeArguments(creation.Arguments, creation.Constructor?.ParametersList, state, permanent: true, candidate);
+                    ExposeArguments(creation.Arguments, creation.Constructor?.ParametersList, state, CanHoldReference(creation.Type), candidate);
                     break;
                 case SwapExpression swap:
                     Expose(swap.Left, state, permanent: false, candidate);
@@ -77,7 +80,7 @@ internal static partial class BodyEmitter
 
         foreach(var (local, entry) in candidates)
         {
-            if(entry.Required.Count == 0)
+            if(!entry.Locations.Any(location => location.Site.Awaits == true))
             {
                 continue;
             }
@@ -104,6 +107,13 @@ internal static partial class BodyEmitter
             return entry;
         }
 
+        void declare(LocalVariable local, OptionalContext state, bool ownStorage)
+        {
+            var entry = candidate(local);
+            entry.Callable = state.Callable;
+            entry.OwnStorage = ownStorage && !local.IsRef;
+        }
+
         void register(IEnumerable<LocalVariable> parameters, Block home, int callable)
         {
             foreach(var parameter in parameters)
@@ -128,7 +138,7 @@ internal static partial class BodyEmitter
             LambdaExpression lambda => context with { Awaits = null, Blocks = TaskResult.Of(ResultTypeOf(lambda)) is null, Callable = context.Callable + 1 },
             LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
                 => context with { Awaits = null, Blocks = false, Callable = context.Callable + 1 },
-            Block block => context with { Frame = new OptionalFrame(block, null, context.Frame), Awaits = null },
+            Block block => context with { Frame = new OptionalFrame(block, null), Awaits = null },
             Statement => context with { Awaits = LocationCanSuspend(node, context.Blocks) },
             Expression when context.Awaits is null => context with { Awaits = LocationCanSuspend(node, context.Blocks) },
             _ => context,
@@ -144,8 +154,14 @@ internal static partial class BodyEmitter
     {
         if(HoldsValue(receiver) && !SlotBases.Copies(receiver) && IsWritten(TypeNameEmitter.Closed(receiver.Type)))
         {
-            candidate(receiver.Local).Required.Add(state.Frame);
+            candidate(receiver.Local).Locations.Add((receiver, state));
         }
+    }
+
+    private static bool CanHoldReference(IMistType type)
+    {
+        return Requirement.Unrefined(TypeNameEmitter.Closed(type)) is StructType { IsRef: true }
+            or ConstructedType { Definition: StructType { IsRef: true } };
     }
 
     private static void ExposeArguments(
@@ -177,13 +193,13 @@ internal static partial class BodyEmitter
                 entry.HasAlias |= permanent;
                 if(!local.IsNarrowed)
                 {
-                    entry.Loans.Add(state.Frame);
+                    entry.Loans.Add((local, state));
                 }
             }
         }
     }
 
-    private sealed record OptionalFrame(Block Block, Statement? Statement, OptionalFrame? Parent);
+    private sealed record OptionalFrame(Block Block, Statement? Statement);
 
     private readonly record struct OptionalContext(OptionalFrame? Frame, bool? Awaits, bool Blocks, int Callable);
 
@@ -199,11 +215,9 @@ internal static partial class BodyEmitter
 
         public int Callable { get; set; }
 
-        public int LastCallableUse { get; set; }
+        public List<(LocalReferenceExpression Reference, OptionalContext Site)> Locations { get; } = [];
 
-        public List<OptionalFrame?> Required { get; } = [];
-
-        public List<OptionalFrame?> Loans { get; } = [];
+        public List<(LocalReferenceExpression Reference, OptionalContext Site)> Loans { get; } = [];
     }
 
     private sealed class SuspendedOptionalScope : IDisposable
@@ -222,6 +236,11 @@ internal static partial class BodyEmitter
     private static string? OptionalStorageName(LocalVariable local)
     {
         return suspendedOptionals?.StorageName(local);
+    }
+
+    private static string? OptionalLoan(LocalReferenceExpression reference)
+    {
+        return suspendedOptionals?.Loan(reference);
     }
 
     internal static string LocalSlot(LocalVariable local)

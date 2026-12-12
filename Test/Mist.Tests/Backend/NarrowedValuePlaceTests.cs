@@ -73,38 +73,74 @@ public sealed class NarrowedValuePlaceTests
         Assert.DoesNotContain("s.Value.Set(7)", emitted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void WholeOptionalLoansUseTheNativeSlotBetweenAwaitingWrites()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WholeOptionalLoansUseTheNativeSlotBetweenAwaitingWrites(bool nested)
     {
-        var integer = built.Type("Int32");
-        var awaited = AwaitedRead(integer);
-        var argument = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        var awaited = AwaitedRead(built.Type("Int32"));
         var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
         var keep = new Method("Keep", built.Type("Void"), [parameter], new MemberModifiers());
 
         ExpressionStatement loan()
         {
             return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(),
-                new MethodReferenceExpression(HandBuiltModel.Node(), keep), [argument], keep.ReturnType, keep, []));
+                new MethodReferenceExpression(HandBuiltModel.Node(), keep), [new LocalReferenceExpression(HandBuiltModel.Node(), local)], keep.ReturnType, keep, []));
         }
 
         using var promotion = AsyncPromotion.Enter(built.Model);
 
-        var emitted = EmitWithOptional(loan(), Set(awaited), loan(), Set(awaited));
+        Statement[] writes = [loan(), Set(awaited), loan(), Set(awaited)];
+        var condition = HandBuiltModel.Literal(built.Type("Boolean"), true);
+        var emitted = EmitWithOptional(nested ? [new IfStatement(condition, HandBuiltModel.Block(writes), null)] : writes);
         var lines = emitted.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        var firstLoan = Array.IndexOf(lines, "Keep(ref s);");
+        var firstLoan = Array.IndexOf(lines, "Keep(ref s.Borrow().Native);");
         Assert.True(firstLoan >= 0, emitted);
-        var definition = lines[firstLoan + 1];
-        var storage = definition.Split(' ')[1];
-        Assert.Equal($"var {storage} = new global::MistNullableStorage<Point>(s);", definition);
         Assert.Equal(new[]
         {
-            $"{storage}.Checked().Item.Set(await Read());",
-            $"s = {storage}.Optional;",
-            "Keep(ref s);",
-            $"{storage}.Optional = s;",
-            $"{storage}.Checked().Item.Set(await Read());",
-        }, lines.Skip(firstLoan + 2).Take(5));
+            "Keep(ref s.Borrow().Native);",
+            "s.Checked().Item.Set(await Read());",
+            "Keep(ref s.Borrow().Native);",
+            "s.Checked().Item.Set(await Read());",
+        }, lines.Skip(firstLoan).Take(4));
+    }
+
+    [Fact]
+    public void ACallbackCreatedDuringALoanUsesTheCurrentPayloadLocation()
+    {
+        var integer = built.Type("Int32");
+        var function = new FunctionType([], integer);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], Set(HandBuiltModel.Literal(integer, 5), integer).Expression,
+            null, false, function);
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var keep = new Method("Keep", built.Type("Void"), [parameter, new Parameter("callback", function)], new MemberModifiers());
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), keep),
+            [new LocalReferenceExpression(HandBuiltModel.Node(), local), lambda], keep.ReturnType, keep, []);
+        var write = Set(AwaitedRead(integer));
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(new ExpressionStatement(call), write);
+        Assert.Contains("Keep(ref s.Borrow().Native, () => s.Place().Set(5));", emitted, StringComparison.Ordinal);
+        Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADeconstructedOptionalGetsSuspensionStorage()
+    {
+        var integer = built.Type("Int32");
+        var marker = new LocalVariable("marker", integer);
+        var pairType = built.Interner.GetOrCreateTupleType([local.Type, integer]);
+        var pair = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("pair", pairType));
+        var declaration = new TupleDeconstructionStatement([local, marker], pair);
+        var write = Set(AwaitedRead(integer));
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithDeclaration(declaration, write);
+        Assert.Contains("s = new global::MistNullableStorage<Point>(", emitted, StringComparison.Ordinal);
+        Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
+        Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
     }
 
     private InvocationExpression AwaitedRead(IMistType result)
@@ -193,11 +229,16 @@ public sealed class NarrowedValuePlaceTests
     private string EmitWithOptional(params Statement[] statements)
     {
         var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, local.Type);
+        return EmitWithDeclaration(new LocalDeclarationStatement(local, absent), statements);
+    }
+
+    private string EmitWithDeclaration(Statement declaration, params Statement[] statements)
+    {
         var copy = new LocalReferenceExpression(HandBuiltModel.Node(), local, point);
         var target = new LocalReferenceExpression(HandBuiltModel.Node(), local);
         var value = new DefaultExpression(HandBuiltModel.Node(), point);
         var block = HandBuiltModel.Block([
-            new LocalDeclarationStatement(local, absent),
+            declaration,
             new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, point, isCoalescing: true)),
             .. statements,
             new LocalDeclarationStatement(new LocalVariable("copy", point), copy)]);

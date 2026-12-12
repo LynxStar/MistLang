@@ -21,6 +21,13 @@ internal static class TupleLiteralConversion
                 : null;
     }
 
+    internal static bool HasSlots(int arity, IMistType target, TypeInterner interner)
+    {
+        return ConversionClassifier.Normalized(target, interner) is UnionType union
+            ? union.Constituents.Any(part => Slots(arity, part, interner) is not null)
+            : Slots(arity, target, interner) is not null;
+    }
+
     public static bool Fits(
         Expression value, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement = null)
     {

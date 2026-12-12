@@ -141,10 +141,13 @@ internal static class LiteralBinder
 
         var target = ctx.TargetType;
         var targets = target is null ? null : TupleLiteralConversion.Slots(elementNodes.Count, target, interner);
-        var settlesUnion = bindElement is null && target is not null
-            && ConversionClassifier.Normalized(target, interner) is UnionType union
-            && union.Constituents.Any(part => TupleLiteralConversion.Slots(elementNodes.Count, part, interner) is not null);
-        if(settlesUnion)
+        var result = ResultTypes.Of(target);
+        var settlesDeferredElements = bindElement is null && target is not null && targets is null
+            && (TupleLiteralConversion.HasSlots(elementNodes.Count, target, interner)
+                || (result is not null && (TupleLiteralConversion.HasSlots(elementNodes.Count, result.Success, interner)
+                    || TupleLiteralConversion.HasSlots(elementNodes.Count, result.Error, interner)))
+                || CastOperatorSelection.HasImplicitTupleParameter(target, elementNodes.Count, interner));
+        if(settlesDeferredElements)
         {
             bindElement = element => ArgumentBinder.BindTupleElement(element, ctx, context, deferOtherContexts: false);
         }
@@ -176,21 +179,47 @@ internal static class LiteralBinder
         }
 
         var tuple = Tuple(node, elements, elementNames, targets is not null, ctx, context);
-        return settlesUnion && TupleArgumentConversion.IsDeferred(tuple)
-            ? SettleTuple(tuple, target, ctx, context)
+        return settlesDeferredElements && target is not null && TupleArgumentConversion.IsDeferred(tuple)
+            ? SettleTupleValue(tuple, target, ctx, context)
             : tuple;
     }
 
-    internal static TupleLiteralExpression SettleTuple(
-        TupleLiteralExpression tuple, IMistType? target, BindingContext ctx, BuilderContext context)
+    internal static Expression SettleTupleValue(
+        TupleLiteralExpression tuple, IMistType target, BindingContext ctx, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
-        var constituent = target is not null
-            && ConversionClassifier.Normalized(target, interner) is UnionType
-            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner)
-            ? TupleArgumentConversion.Target(tuple, target, interner, new LambdaTrials(ctx, context),
-                new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask)
-            : null;
+        var trials = ArgumentBinder.TupleTrials(ctx, context);
+        var site = (ctx.Scope, context);
+        if(ResultTypes.Of(target) is { } result && result.Select(tuple, interner, trials) is { } selected)
+        {
+            var payload = SettleTuple(tuple, result.PayloadType(selected), ctx, context);
+            return result.Construct(payload, selected, interner, site);
+        }
+
+        var called = CastOperatorSelection.Implicit(tuple, target, interner, trials: trials);
+        if(called.Count == 0)
+        {
+            return SettleTuple(tuple, target, ctx, context);
+        }
+
+        var parameter = called.Count == 1 ? called[0].Parameter : null;
+        var operand = SettleTuple(tuple, parameter, ctx, context, losslessOnly: true);
+        return ImplicitConversions.Apply(operand, target, interner, site, called);
+    }
+
+    internal static TupleLiteralExpression SettleTuple(
+        TupleLiteralExpression tuple, IMistType? target, BindingContext ctx, BuilderContext context, bool losslessOnly = false)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        IMistType? constituent = null;
+        if(target is not null && ConversionClassifier.Normalized(target, interner) is UnionType
+            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner))
+        {
+            var trials = ArgumentBinder.TupleTrials(ctx, context);
+            constituent = losslessOnly ? CastOperatorSelection.LosslessTupleTarget(tuple, target, interner, trials)
+                : TupleArgumentConversion.Target(tuple, target, interner, trials);
+        }
+
         var slots = (constituent ?? target) is { } slotType ? TupleLiteralConversion.Slots(tuple, slotType, interner) : null;
         var elements = tuple.Elements.Select((element, i) =>
         {
@@ -201,13 +230,16 @@ internal static class LiteralBinder
                     lambda, TupleArgumentConversion.NeedsLambdaTarget(lambda, slot, interner) ? slot : null, ctx, context),
                 UnboundContextualExpression contextual => ContextualExpressionTrials.BindAgainst(contextual, slot, ctx, context),
                 MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, slot ?? ErrorType.Instance, context, ctx.Scope),
-                TupleLiteralExpression nested when TupleArgumentConversion.IsDeferred(nested) => SettleTuple(nested, slot, ctx, context),
+                TupleLiteralExpression nested when !losslessOnly && slot is not null && TupleArgumentConversion.IsDeferred(nested)
+                    => SettleTupleValue(nested, slot, ctx, context),
+                TupleLiteralExpression nested when TupleArgumentConversion.IsDeferred(nested) => SettleTuple(nested, slot, ctx, context, losslessOnly),
                 _ => element,
             };
         }).ToArray();
         var settled = Tuple(tuple.Node, elements, tuple.ElementNames, isTargetTyped: false, ctx, context);
 
-        return constituent is null ? settled : ImplicitConversions.AtTupleElements(settled, target!, interner, (ctx.Scope, context), constituent);
+        return constituent is null ? settled
+            : ImplicitConversions.AtTupleElements(settled, target!, interner, (ctx.Scope, context), constituent, losslessOnly);
     }
 
     internal static TupleLiteralExpression Tuple(

@@ -55,7 +55,8 @@ internal static class CommonTypeInference
         if(applicable.Count == 0 && interner is not null && sound.Any(value => value is TupleLiteralExpression))
         {
             applicable = candidates.Where(candidate => sound.All(value =>
-                Accepts(value.Type, candidate, interner) || TupleLiteralConversion.Fits(value, candidate, interner))).ToList();
+                Accepts(value.Type, candidate, interner)
+                || (value is TupleLiteralExpression tuple && TupleArgumentConversion.Accepts(tuple, candidate, interner)))).ToList();
         }
 
         var best = applicable.Where(candidate => !applicable.Any(other =>

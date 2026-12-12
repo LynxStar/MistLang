@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
 
@@ -503,6 +504,67 @@ public sealed class ContextualTupleArgumentTests
         tuple.Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second };
         tuple.TupleLiteralElements = [];
         return Expression(tuple);
+    }
+
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("union")]
+    [InlineData("operator")]
+    [InlineData("implicit-operator")]
+    public void AConversionSuppliesTheInlineLambdasTupleResultTarget(string destination)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("value", source);
+        _ = f.Local("number", integer);
+        var interner = f.Built.Interner;
+        var resultType = interner.GetOrCreateTupleType([bound, integer]);
+        var callbackType = interner.GetOrCreateFunctionType([], resultType);
+        var parameter = interner.GetOrCreateTupleType([bound, callbackType]);
+        var target = destination == "union" ? interner.GetOrCreateUnionType([parameter, f.Built.Type("String")]) : parameter;
+        CastOperator? selected = null;
+        var isImplicit = destination == "implicit-operator";
+        if(destination is "operator" or "implicit-operator")
+        {
+            selected = HandBuiltModel.Conversion(owner, parameter, owner, isImplicit);
+            _ = HandBuiltModel.Conversion(owner, interner.GetOrCreateTupleType([f.Built.Type("String"), callbackType]), owner, isImplicit);
+            target = owner;
+        }
+
+        var lambda = Lambda(Tuple(Expression(Identifier("value")), Expression(Identifier("number"))));
+        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        var literal = Tuple(Expression(Identifier("value")), new LambdaFormExpressionNode { Lambda = lambda });
+        Expression operand;
+        if(isImplicit)
+        {
+            using(f.Binding.PushTargetType(target))
+            {
+                var conversion = Assert.IsType<ImplicitConversionExpression>(ExpressionBinder.BindExpression(literal, f.Binding, f.Builder));
+                Assert.Same(selected, conversion.Operator);
+                operand = conversion.Operand;
+            }
+        }
+        else
+        {
+            f.Register(new TypeAlias("Target", "Probe", f.Types, null, At<TypeAliasDeclarationNode>()) { AliasedType = target });
+            var cast = At<CastExpressionUnaryNode>();
+            cast.TargetType = TypeName("Target");
+            cast.Operand = MistAstGenerator.ExtractUnary(literal);
+            var boundCast = Assert.IsType<CastExpression>(ExpressionBinder.BindExpression(Expression(cast), f.Binding, f.Builder));
+            Assert.Same(selected, boundCast.Operator);
+            operand = boundCast.Operand;
+        }
+
+        var tuple = Assert.IsType<TupleLiteralExpression>(operand);
+        var callback = Assert.IsType<LambdaExpression>(tuple.Elements[1]);
+
+        Assert.Same(bound, tuple.ContextualSlots?[0]);
+        Assert.Same(resultType, Assert.IsAssignableFrom<IFunctionType>(callback.Type).ReturnType);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     private static MethodCallSuffixPostfixSuffixNode Call(ExpressionNode argument)

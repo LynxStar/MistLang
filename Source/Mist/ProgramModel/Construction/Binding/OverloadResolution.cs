@@ -439,7 +439,7 @@ internal static class OverloadResolution
 
             if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Fits(tuple, parameter, interner, lambdas, contextual, constructTask))
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask)))
                 {
                     return false;
                 }
@@ -449,7 +449,7 @@ internal static class OverloadResolution
 
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !(arguments[i] is TupleLiteralExpression literal
-                    && TupleArgumentConversion.Fits(literal, parameter, interner, lambdas, contextual, constructTask)))
+                    && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
             {
                 return false;
             }

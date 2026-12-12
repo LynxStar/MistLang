@@ -136,8 +136,8 @@ public sealed class CallableOverloadArgumentEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "N((((int, System.Func<int, bool>))(4, (int n) => true)))")]
-    [InlineData(true, "N((((int, (int, System.Func<int, bool>)))(4, (4, (int n) => true))))")]
+    [InlineData(false, "N((((int, global::System.Func<int, bool>))(4, (int n) => true)))")]
+    [InlineData(true, "N((((int, (int, global::System.Func<int, bool>)))(4, (4, (int n) => true))))")]
     public void SelectedMethodPinsTupleLiteralWithLambda(bool nested, string expected)
     {
         var integer = model.Type("Int32");

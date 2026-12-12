@@ -57,8 +57,8 @@ public sealed class DelegateInvocationEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "(value, new Fixture.Predicate((handler).Invoke))")]
-    [InlineData(true, "(value, (value, new Fixture.Predicate((handler).Invoke)))")]
+    [InlineData(false, "(value, new global::Fixture.Predicate((handler).Invoke))")]
+    [InlineData(true, "(value, (value, new global::Fixture.Predicate((handler).Invoke)))")]
     public void ADelegateTupleSlotUsesScalarConstruction(bool nested, string expected)
     {
         var integer = Type("Int32", "Standard");

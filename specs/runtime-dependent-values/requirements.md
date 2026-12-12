@@ -153,7 +153,9 @@ under the owner's direction; item 2 was ruled "Yes, facts narrow".
    other place holds it. This item does not decide whether a tuple value of one
    closing converts to a tuple type of a wider closing, as
    `(Ring<15>, int) a = ...; (Ring<Range>, int) b = a;`. That stays refused
-   until the owner rules on it.
+   until the owner rules on it. A tuple value entering a union's tuple
+   constituent of a wider closing, as `(Ring<Range>, int) | string b = a;`,
+   falls under the same open question and stays refused until the owner rules.
 
 Items 5 and 6 were added on 2026-11-22 for soundness, when a review of the
 design showed each hole with a program. Item 7 was added on 2026-12-04, when

@@ -193,7 +193,7 @@ public sealed class ReadonlyLocalImplicitCallTests
 
         var refusal = ReadonlyLocalReceivers.MutableImplicitCall(bound, null, _ => false, _ => false, _ => false);
 
-        if(isReadonly && !isClassRoot && !isStatic)
+        if(isReadonly && !isStatic)
         {
             AssertCall(refusal, "Bump", "'value.Counter', reached through readonly local variable 'value'");
             Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(bound, null, _ => true, _ => false, _ => false));

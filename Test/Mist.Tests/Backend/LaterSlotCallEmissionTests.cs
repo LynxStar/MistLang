@@ -427,6 +427,10 @@ public sealed class LaterSlotCallEmissionTests
     [InlineData("array", true, true)]
     [InlineData("class field", false, false)]
     [InlineData("class field", true, false)]
+    [InlineData("static field", false, false)]
+    [InlineData("static field", true, false)]
+    [InlineData("bare static field", false, true)]
+    [InlineData("bare static field", true, true)]
     public void ReceiverKeepsItsStorageAcrossAnAwaitedCarrier(string shape, bool valued, bool hoisted)
     {
         var model = slots.Refinements.Built;
@@ -441,9 +445,12 @@ public sealed class LaterSlotCallEmissionTests
 
         var text = Statement(CallStatement(call, valued));
 
-        var (capture, access, effect) = shape == "array"
-            ? ("global::MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()")
-            : ("(GetBox() ?? throw new global::System.NullReferenceException())", "__e1.State", "GetBox()");
+        var (capture, access, effect) = shape switch
+        {
+            "array" => ("global::MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()"),
+            "class field" => ("(GetBox() ?? throw new global::System.NullReferenceException())", "__e1.State", "GetBox()"),
+            _ => ("global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in Store.State)", "Store.State", "IsNullRef"),
+        };
         if(valued && !hoisted)
         {
             Assert.StartsWith($"int result = ({capture} switch {{ var __e1 =>", text, StringComparison.Ordinal);
@@ -462,6 +469,43 @@ public sealed class LaterSlotCallEmissionTests
         }
 
         Assert.Contains($"{access}.Use(", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistIndexLocation", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public void ByRefArgumentKeepsItsArrayElementAcrossAnAwaitedCarrier(bool valued, bool hoisted, bool readOnly)
+    {
+        var model = slots.Refinements.Built;
+        var pause = StaticCall("Pause", slots.Int);
+        model.Model.TaskDrops.RecordDrop(pause.Method!);
+        var location = new IndexExpression(HandBuiltModel.Node(),
+            StaticCall("GetValues", slots.ArrayOf(UnknownType.Instance)), StaticCall("GetIndex", slots.Int), slots.Int);
+        var modifier = new ParameterModifier(false, true, default, readOnly ? ByRefDirection.In : ByRefDirection.Ref);
+        var (call, slot) = LaterCall(location, slots.Int, slots.Int, modifier, carrier => hoisted
+            ? StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", model.Type("Void")), pause)
+            : StaticCall("Carry", carrier.Type, carrier, pause));
+        using var routes = SlotRoutes.Enter([slot]);
+        using var promotion = AsyncPromotion.Enter(model.Model);
+
+        var text = Statement(CallStatement(call, valued));
+
+        var capture = $"global::MistArrayLocation.Capture(GetValues(), GetIndex(){(readOnly ? ", readOnly: true" : "")})";
+        Assert.StartsWith(valued && !hoisted ? $"int result = ({capture} switch {{ var __e1 =>" : $"var __e1 = {capture};",
+            text, StringComparison.Ordinal);
+        Assert.Equal(2, text.Split("GetValues()", StringSplitOptions.None).Length);
+        Assert.Equal(2, text.Split("GetIndex()", StringSplitOptions.None).Length);
+        if(hoisted)
+        {
+            Assert.True(text.IndexOf("Change();", StringComparison.Ordinal) < text.IndexOf("await Pause()", StringComparison.Ordinal), text);
+        }
+
+        Assert.Contains($", {(readOnly ? "in" : "ref")} __e1.Array[__e1.Index], ", text, StringComparison.Ordinal);
         Assert.DoesNotContain("MistIndexLocation", text, StringComparison.Ordinal);
     }
 
@@ -491,6 +535,14 @@ public sealed class LaterSlotCallEmissionTests
                 var box = HandBuiltModel.Class("Box");
                 var stored = new Field("State", state, default, default) { DeclaringType = box };
                 return new MemberAccessExpression(HandBuiltModel.Node(), StaticCall("GetBox", box), stored.Name, state, member: new FieldResult(stored, box, []));
+            case "static field":
+            case "bare static field":
+                var store = HandBuiltModel.Class("Store");
+                var fieldStorage = new Field("State", state, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = store };
+                return shape == "static field"
+                    ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), store),
+                        fieldStorage.Name, state, member: new FieldResult(fieldStorage, store, []))
+                    : new FieldReferenceExpression(HandBuiltModel.Node(), fieldStorage);
             default:
                 return RefReceiver(state, readOnly: shape == "readonly ref");
         }

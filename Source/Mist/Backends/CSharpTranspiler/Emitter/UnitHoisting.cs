@@ -113,7 +113,7 @@ internal static class UnitHoisting
         return expression switch
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
-            InvocationExpression invocation => [.. Callee(invocation), .. Arguments(invocation.Arguments, invocation.Parameters, invocation.Receiver is MemberAccessExpression { IsConditional: true })],
+            InvocationExpression invocation => [.. Callee(invocation), .. CallArguments(invocation)],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false), .. creation.Initializer.Select(entry => new Operand(entry.Value))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
@@ -164,13 +164,13 @@ internal static class UnitHoisting
             MemberAccessExpression { IsConditional: false } access
                 when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
                 => [new Operand(access.Receiver, Reading: Reading.Location, ResumableLocation: BodyEmitter.ReadsSlotsFromOperands(call)
-                    ? BodyEmitter.ResumableReceiverLocation(call, access.Receiver)
+                    ? BodyEmitter.ResumableCallLocation(access.Receiver, call.Arguments)
                     : null)],
             MemberAccessExpression { IsConditional: false } access
                 when BodyEmitter.RoutedReceiverLocation(call, access.Receiver) is var location && location != ByRefDirection.None
                     && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location,
-                    ResumableLocation: BodyEmitter.ResumableReceiverLocation(call, access.Receiver))],
+                    ResumableLocation: BodyEmitter.ResumableCallLocation(access.Receiver, call.Arguments))],
             MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
@@ -181,6 +181,28 @@ internal static class UnitHoisting
     private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional)
     {
         return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i, argument)));
+    }
+
+    private static IEnumerable<Operand> CallArguments(InvocationExpression call)
+    {
+        var conditional = call.Receiver is MemberAccessExpression { IsConditional: true };
+        var arguments = Arguments(call.Arguments, call.Parameters, conditional);
+        return arguments.Select((operand, index) =>
+        {
+            if(!conditional && operand.Reading is Reading.Reference or Reading.Location or Reading.ReadonlyLocation
+                && BodyEmitter.ResumableCallLocation(operand.Expression, call.Arguments.Skip(index + 1)) is { } location
+                && BodyEmitter.ReadsSlotsFromOperands(call))
+            {
+                var direction = call.Parameters![index].Modifier.Direction;
+                return operand with
+                {
+                    Reading = direction == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location,
+                    ResumableLocation = location,
+                };
+            }
+
+            return operand;
+        });
     }
 
     private static Reading CastReading(CastOperator? conversion)

@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
             var location = RoutedReceiverLocation(invocation, held);
             if(location != ByRefDirection.None)
             {
-                add(held, location, resumableLocation: ResumableReceiverLocation(invocation, held));
+                add(held, location, resumableLocation: ResumableCallLocation(held, arguments));
             }
             else
             {
@@ -115,7 +115,7 @@ internal static partial class BodyEmitter
             if(byReference && current is not LocalReferenceExpression && IsDirectLocation(current))
             {
                 var direction = parameter!.Modifier.Direction == ByRefDirection.In ? ByRefDirection.In : ByRefDirection.Ref;
-                add(current, direction);
+                add(current, direction, resumableLocation: ResumableCallLocation(current, arguments.Skip(i + 1)));
                 continue;
             }
 
@@ -292,7 +292,7 @@ internal static partial class BodyEmitter
             var part = binding.Part;
             if(binding.ResumableLocation is { } root)
             {
-                var saved = CaptureLocationRoot(root, diagnostics);
+                var saved = CaptureLocationRoot(root, binding.ReadOnly, diagnostics);
                 var storage = TemporaryName();
                 replacements.Add(part, RestoreLocation(part, root, storage, binding.ReadOnly, diagnostics));
                 writeBinding(saved, storage);

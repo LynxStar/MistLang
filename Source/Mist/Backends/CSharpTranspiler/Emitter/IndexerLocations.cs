@@ -47,16 +47,28 @@ internal static class IndexerLocations
         writer.WriteLine("internal static class MistArrayLocation");
         using(writer.Block())
         {
-            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, int index)");
+            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, int index, bool readOnly = false)");
             using(writer.Block())
             {
                 // Check the original access before an argument can run or suspend.
-                writer.WriteLine("_ = array[index];");
+                writer.WriteLine("if (readOnly)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("_ = System.Runtime.CompilerServices.Unsafe.IsNullRef(in array[index]);");
+                }
+
+                writer.WriteLine("else");
+                using(writer.Block())
+                {
+                    writer.WriteLine("ref var element = ref array[index];");
+                    writer.WriteLine("_ = System.Runtime.CompilerServices.Unsafe.IsNullRef(in element);");
+                }
+
                 writer.WriteLine("return (array, index);");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, System.Index index) => Capture(array, index.GetOffset(array.Length));");
+            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, System.Index index, bool readOnly = false) => Capture(array, index.GetOffset(array.Length), readOnly);");
         }
     }
 

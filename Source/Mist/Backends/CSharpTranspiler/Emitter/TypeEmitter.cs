@@ -154,7 +154,7 @@ internal static class TypeEmitter
             // other half. Fully qualified rather than importing InteropServices, which would add a
             // using to every emitted file for the sake of the ones declaring a struct.
             writer.WriteLine(
-                "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]");
         }
 
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);

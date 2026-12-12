@@ -34,10 +34,10 @@ public sealed class ExtensionConstructorWitnessTests
 
         var actual = writer.ToString();
         Assert.Contains(parameterized
-            ? "public static T Make<T>(this Holder self, System.Func<string, T> __construct_T_0, string text)"
-            : "public static T Fresh<T>(this Holder self, System.Func<T> __construct_T_0)", actual, StringComparison.Ordinal);
+            ? "public static T Make<T>(this Holder self, global::System.Func<string, T> __construct_T_0, string text)"
+            : "public static T Fresh<T>(this Holder self, global::System.Func<T> __construct_T_0)", actual, StringComparison.Ordinal);
         Assert.Contains(parameterized ? "return __construct_T_0(text);" : "return __construct_T_0();", actual, StringComparison.Ordinal);
-        Assert.Contains(parameterized ? "where T : Mist.Emission.CSharp.__IConstruct_string<T>" : "where T : new()", actual, StringComparison.Ordinal);
+        Assert.Contains(parameterized ? "where T : global::Mist.Emission.CSharp.__IConstruct_string<T>" : "where T : new()", actual, StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -56,8 +56,8 @@ public sealed class ExtensionConstructorWitnessTests
             method.ParametersList.Select(parameter => parameter.Type).ToList());
 
         Assert.Equal(parameterized
-            ? "Probe.HolderExtensions.Make<Product>(self, (__arg0_0) => new Product(__arg0_0), \"chosen\")"
-            : "Probe.HolderExtensions.Fresh<Product>(self, () => new Product())", Emit(call));
+            ? "global::Probe.HolderExtensions.Make<Product>(self, (__arg0_0) => new Product(__arg0_0), \"chosen\")"
+            : "global::Probe.HolderExtensions.Fresh<Product>(self, () => new Product())", Emit(call));
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public sealed class ExtensionConstructorWitnessTests
 
         ExtensionBlockEmitter.Emit(method.DeclaringBlock, writer, diagnostics, ref anyEmitted);
 
-        Assert.Contains("this Holder self, System.Func<T> __default_T, System.Func<string, T> __construct_T_0, string text", writer.ToString(), StringComparison.Ordinal);
-        Assert.Equal("Probe.HolderExtensions.Make<Product>(self, () => Product.__CreateDefault(), (__arg0_0) => new Product(__arg0_0), \"chosen\")", Emit(call));
+        Assert.Contains("this Holder self, global::System.Func<T> __default_T, global::System.Func<string, T> __construct_T_0, string text", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal("global::Probe.HolderExtensions.Make<Product>(self, () => Product.__CreateDefault(), (__arg0_0) => new Product(__arg0_0), \"chosen\")", Emit(call));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -95,7 +95,7 @@ public sealed class ExtensionConstructorWitnessTests
 
         var actual = Emit(reference);
 
-        Assert.Contains("Probe.HolderExtensions.Make<int, Product>(__receiver, () => Product.__CreateDefault(), (__arg0_0) => new Product(__arg0_0), __arg0)", actual, StringComparison.Ordinal);
+        Assert.Contains("global::Probe.HolderExtensions.Make<int, Product>(__receiver, () => Product.__CreateDefault(), (__arg0_0) => new Product(__arg0_0), __arg0)", actual, StringComparison.Ordinal);
         Assert.EndsWith(")(self)", actual, StringComparison.Ordinal);
     }
 

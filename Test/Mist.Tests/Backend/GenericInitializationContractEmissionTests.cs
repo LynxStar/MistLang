@@ -23,7 +23,7 @@ public sealed class GenericInitializationContractEmissionTests
         var type = shapes.Type("Box");
         _ = Parameter(type, defaultConstrained: true);
 
-        Assert.Equal(["() => default(T) ?? throw new System.InvalidOperationException(\"A semantic default witness is required when the CLR default is null.\")"],
+        Assert.Equal(["() => default(T) ?? throw new global::System.InvalidOperationException(\"A semantic default witness is required when the CLR default is null.\")"],
             DefaultWitnesses.CompatibilityArguments(type, factory));
     }
 
@@ -61,9 +61,9 @@ public sealed class GenericInitializationContractEmissionTests
 
         var emitted = Emit(type);
 
-        Assert.Contains("private Root(System.Func<T> __default_T, T p0, Mist.Emission.CSharp.__StructInit marker)\n    {\n        this.__default_T = __default_T;\n        this.Value = p0;", emitted, StringComparison.Ordinal);
-        Assert.Contains("__FromParts(System.Func<T> __default_T, T p0, Mist.Emission.CSharp.__StructInit marker)", emitted, StringComparison.Ordinal);
-        Assert.Contains("return new Root<T>(__default_T, p0, default(Mist.Emission.CSharp.__StructInit));", emitted, StringComparison.Ordinal);
+        Assert.Contains("private Root(global::System.Func<T> __default_T, T p0, global::Mist.Emission.CSharp.__StructInit marker)\n    {\n        this.__default_T = __default_T;\n        this.Value = p0;", emitted, StringComparison.Ordinal);
+        Assert.Contains("__FromParts(global::System.Func<T> __default_T, T p0, global::Mist.Emission.CSharp.__StructInit marker)", emitted, StringComparison.Ordinal);
+        Assert.Contains("return new Root<T>(__default_T, p0, default(global::Mist.Emission.CSharp.__StructInit));", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public sealed class GenericInitializationContractEmissionTests
         var leaf = GenericStruct("Leaf");
         leaf.BaseType = Construct(root, Parameter(leaf, "U", defaultConstrained: true));
 
-        Assert.Contains("return Probe.Root<U>.__FromParts(value.__default_U, value.Value, default);", Emit(leaf), StringComparison.Ordinal);
+        Assert.Contains("return global::Probe.Root<U>.__FromParts(value.__default_U, value.Value, default);", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class GenericInitializationContractEmissionTests
         var leaf = GenericStruct("Leaf");
         leaf.BaseType = Construct(root, shapes.Inner());
 
-        Assert.Contains("return Probe.Root<Inner>.__FromParts(() => Inner.__CreateDefault(), value.Value, default);", Emit(leaf), StringComparison.Ordinal);
+        Assert.Contains("return global::Probe.Root<Inner>.__FromParts(() => Inner.__CreateDefault(), value.Value, default);", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class GenericInitializationContractEmissionTests
         var leaf = GenericStruct("Leaf");
         leaf.BaseType = Construct(middle, Parameter(leaf, "V", defaultConstrained: true));
 
-        Assert.Contains("return Probe.Root<V>.__FromParts(value.__default_V, value.Value, default);", Emit(leaf), StringComparison.Ordinal);
+        Assert.Contains("return global::Probe.Root<V>.__FromParts(value.__default_V, value.Value, default);", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -122,9 +122,9 @@ public sealed class GenericInitializationContractEmissionTests
 
         var emitted = Emit(root);
 
-        Assert.Contains("private Root(System.Func<T> __default_T, System.Func<int, T> __construct_T_0, Mist.Emission.CSharp.__StructInit marker)", emitted, StringComparison.Ordinal);
-        Assert.Contains("return new Root<T>(__default_T, __construct_T_0, default(Mist.Emission.CSharp.__StructInit));", emitted, StringComparison.Ordinal);
-        Assert.Contains("return Probe.Root<U>.__FromParts(value.__default_U, value.__construct_U_0, default);", Emit(leaf), StringComparison.Ordinal);
+        Assert.Contains("private Root(global::System.Func<T> __default_T, global::System.Func<int, T> __construct_T_0, global::Mist.Emission.CSharp.__StructInit marker)", emitted, StringComparison.Ordinal);
+        Assert.Contains("return new Root<T>(__default_T, __construct_T_0, default(global::Mist.Emission.CSharp.__StructInit));", emitted, StringComparison.Ordinal);
+        Assert.Contains("return global::Probe.Root<U>.__FromParts(value.__default_U, value.__construct_U_0, default);", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class GenericInitializationContractEmissionTests
         var filling = Parameter(leaf, "U", defaultConstrained: true);
         leaf.BaseType = Construct(root, Construct(shapes.Box(), filling));
 
-        Assert.Contains("return Probe.Root<Probe.Box<U>>.__FromParts(() => new Probe.Box<U>(value.__default_U), default);", Emit(leaf), StringComparison.Ordinal);
+        Assert.Contains("return global::Probe.Root<global::Probe.Box<U>>.__FromParts(() => new global::Probe.Box<U>(value.__default_U), default);", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Theory]

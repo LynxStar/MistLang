@@ -38,10 +38,10 @@ public sealed class SplitGuardWithoutAlternativeTests
             if (First())
             {
                 BeforeSecond();
-                if (Second(Standard.Void.Instance))
+                if (Second(global::Standard.Void.Instance))
                 {
                     BeforeThird();
-                    if (Third(Standard.Void.Instance))
+                    if (Third(global::Standard.Void.Instance))
                     {
                         ThenBody();
                     }

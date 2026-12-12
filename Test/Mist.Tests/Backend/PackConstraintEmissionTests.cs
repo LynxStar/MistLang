@@ -26,11 +26,11 @@ public sealed class PackConstraintEmissionTests
     private readonly TypeParameter pack = new("Ts", 1, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
 
     [Theory]
-    [InlineData("self", "where T1 : Probe.IRank<T1>", "where T2 : Probe.IRank<T2>")]
-    [InlineData("nested", "where T1 : Probe.IRank<Probe.Box<T1>>", "where T2 : Probe.IRank<Probe.Box<T2>>")]
-    [InlineData("spread", "where T1 : Probe.IRank<(T1, T2)>", "where T2 : Probe.IRank<(T1, T2)>")]
-    [InlineData("sibling", "where T1 : Probe.IKeyed<K>", "where T2 : Probe.IKeyed<K>")]
-    [InlineData("several", "where T1 : class, Probe.IRank<T1>, INamed, Probe.IKeyed<K>", "where T2 : class, Probe.IRank<T2>, INamed, Probe.IKeyed<K>")]
+    [InlineData("self", "where T1 : global::Probe.IRank<T1>", "where T2 : global::Probe.IRank<T2>")]
+    [InlineData("nested", "where T1 : global::Probe.IRank<global::Probe.Box<T1>>", "where T2 : global::Probe.IRank<global::Probe.Box<T2>>")]
+    [InlineData("spread", "where T1 : global::Probe.IRank<(T1, T2)>", "where T2 : global::Probe.IRank<(T1, T2)>")]
+    [InlineData("sibling", "where T1 : global::Probe.IKeyed<K>", "where T2 : global::Probe.IKeyed<K>")]
+    [InlineData("several", "where T1 : class, global::Probe.IRank<T1>, INamed, global::Probe.IKeyed<K>", "where T2 : class, global::Probe.IRank<T2>, INamed, global::Probe.IKeyed<K>")]
     public void EachElementsClause_NamesThatElementWhereTheClauseNamesThePack(string shape, string first, string second)
     {
         Constrain(shape);
@@ -56,7 +56,7 @@ public sealed class PackConstraintEmissionTests
         var monomorph = Monomorph.For([key, pack, other], [1, 2])!;
 
         Assert.Equal(
-            ["where T1 : Probe.IRank<T1>", "where T2 : Probe.IRank<T2>", "where T3 : Probe.IRank<T3>"],
+            ["where T1 : global::Probe.IRank<T1>", "where T2 : global::Probe.IRank<T2>", "where T3 : global::Probe.IRank<T3>"],
             Clauses(monomorph, [key, pack, other]));
     }
 

@@ -37,6 +37,6 @@ internal static class TaskReleases
     public static string Complete(string task)
     {
         TaskCombinators.Completes();
-        return $"MistTasks.Complete({task})";
+        return $"global::MistTasks.Complete({task})";
     }
 }

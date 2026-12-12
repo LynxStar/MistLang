@@ -25,7 +25,7 @@ public sealed class CallableOverloadPinningDecisionTests
         var function = Function();
         var lambda = Lambda(function, block);
 
-        Assert.Equal("System.Func<int, bool>", OverloadPinning.CastFor(lambda, function, overloaded: true));
+        Assert.Equal("global::System.Func<int, bool>", OverloadPinning.CastFor(lambda, function, overloaded: true));
         Assert.Null(OverloadPinning.CastFor(lambda, function, overloaded: false));
     }
 
@@ -35,8 +35,8 @@ public sealed class CallableOverloadPinningDecisionTests
         var function = Function(pure: true);
         var group = Group(function, isStatic: true);
 
-        Assert.Equal("System.Func<int, bool>", OverloadPinning.CastFor(group, function, overloaded: true));
-        Assert.Equal("System.Func<int, bool>", OverloadPinning.CastFor(Lambda(function, false), function, overloaded: true));
+        Assert.Equal("global::System.Func<int, bool>", OverloadPinning.CastFor(group, function, overloaded: true));
+        Assert.Equal("global::System.Func<int, bool>", OverloadPinning.CastFor(Lambda(function, false), function, overloaded: true));
     }
 
     [Fact]
@@ -131,13 +131,13 @@ public sealed class CallableOverloadArgumentEmissionTests
 
         var emitted = Emit(call).ReplaceLineEndings("\n");
 
-        Assert.Contains("N(((System.Func<int, bool>)", emitted, StringComparison.Ordinal);
+        Assert.Contains("N(((global::System.Func<int, bool>)", emitted, StringComparison.Ordinal);
         Assert.Contains(block ? "=> \n{" : "=> true", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(false, "N((((int, System.Func<int, bool>))(4, (int n) => true)))")]
-    [InlineData(true, "N((((int, (int, System.Func<int, bool>)))(4, (4, (int n) => true))))")]
+    [InlineData(false, "N((((int, global::System.Func<int, bool>))(4, (int n) => true)))")]
+    [InlineData(true, "N((((int, (int, global::System.Func<int, bool>)))(4, (4, (int n) => true))))")]
     public void SelectedMethodPinsTupleLiteralWithLambda(bool nested, string expected)
     {
         var integer = model.Type("Int32");
@@ -195,7 +195,7 @@ public sealed class CallableOverloadArgumentEmissionTests
 
         var emitted = Emit(Call(selected, group, function));
 
-        Assert.Contains("N(((System.Func<int, bool>)", emitted, StringComparison.Ordinal);
+        Assert.Contains("N(((global::System.Func<int, bool>)", emitted, StringComparison.Ordinal);
         Assert.Contains(isStatic ? "Check" : "source.Check", emitted, StringComparison.Ordinal);
         Assert.Equal(isStatic ? 0 : 1, emitted.Split("source.Check", StringSplitOptions.None).Length - 1);
     }
@@ -209,7 +209,7 @@ public sealed class CallableOverloadArgumentEmissionTests
         var selected = Add(owner, "N", parameter);
         _ = Add(owner, "N", Nominal());
 
-        Assert.Contains("N(((System.Func<int, bool>)", Emit(Call(selected, Lambda(function, false), function)), StringComparison.Ordinal);
+        Assert.Contains("N(((global::System.Func<int, bool>)", Emit(Call(selected, Lambda(function, false), function)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class CallableOverloadArgumentEmissionTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "N", selected.ReturnType);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [Lambda(function, false)], selected.ReturnType, selected, [function]);
 
-        Assert.Contains("box.N(((System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
+        Assert.Contains("box.N(((global::System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -241,7 +241,7 @@ public sealed class CallableOverloadArgumentEmissionTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "N", selected.ReturnType, isConditional: true);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [Lambda(function, false)], selected.ReturnType, selected, [function]);
 
-        Assert.Contains("value?.N(((System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
+        Assert.Contains("value?.N(((global::System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class CallableOverloadArgumentEmissionTests
         var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), selected),
             [Lambda(function, false), HandBuiltModel.Literal(model.Type("Int32"), 4L)], selected.ReturnType, selected, [tuple]);
 
-        Assert.Contains("N((((System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
+        Assert.Contains("N((((global::System.Func<int, bool>)", Emit(call), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -15,17 +15,17 @@ internal static class ValueTupleNesting
     {
         if(elements.Count == 0)
         {
-            return "System.ValueTuple";
+            return "global::System.ValueTuple";
         }
 
         if(elements.Count <= ClrValueTuple.RestPosition)
         {
-            return $"System.ValueTuple<{string.Join(", ", elements)}>";
+            return $"global::System.ValueTuple<{string.Join(", ", elements)}>";
         }
 
         var rest = Spelled([.. elements.Skip(ClrValueTuple.RestPosition)]);
 
-        return $"System.ValueTuple<{string.Join(", ", elements.Take(ClrValueTuple.RestPosition))}, {rest}>";
+        return $"global::System.ValueTuple<{string.Join(", ", elements.Take(ClrValueTuple.RestPosition))}, {rest}>";
     }
 
     public static string Path(int position)

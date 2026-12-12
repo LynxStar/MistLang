@@ -55,7 +55,7 @@ public sealed class AwaitedUnitHoistingTests
 
         BodyEmitter.EmitStatement(new LocalDeclarationStatement(local, Awaited(Void)), writer, new DiagnosticBag());
 
-        Assert.Contains("await LogAsync();\nVoid la = Standard.Void.Instance;", writer.ToString().ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("await LogAsync();\nVoid la = global::Standard.Void.Instance;", writer.ToString().ReplaceLineEndings("\n"), StringComparison.Ordinal);
     }
 
     private InvocationExpression Awaited(IMistType result)

@@ -64,7 +64,7 @@ public sealed class FactoryHidingEmissionTests
         var type = HandBuiltModel.Class("Child", HandBuiltModel.Class("Parent"));
         _ = ZeroedParameter(type);
 
-        Assert.Contains("public static Child<T> __CreateDefault(System.Func<T> __default_T)", Emit(type), StringComparison.Ordinal);
+        Assert.Contains("public static Child<T> __CreateDefault(global::System.Func<T> __default_T)", Emit(type), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class FactoryHidingEmissionTests
         var parameter = DeclarationFragments.Parameter(type, type.Scope, "T");
         parameter.ConstraintsList.Add(new ConstructorConstraint([Integer()]));
 
-        Assert.Contains("public static Child<T> __CreateDefault(System.Func<int, T> __construct_T_0)", Emit(type), StringComparison.Ordinal);
+        Assert.Contains("public static Child<T> __CreateDefault(global::System.Func<int, T> __construct_T_0)", Emit(type), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -47,7 +47,7 @@ public sealed class DiscardedReleaseEmissionTests
 
         Assert.True(LifetimeLowering.Used());
 
-        Assert.StartsWith("MistOwnership.Ended(MistExchange.Replace", emitted);
+        Assert.StartsWith("global::MistOwnership.Ended(global::MistExchange.Replace", emitted);
         var storage = slot switch
         {
             "field" => "this.slot",
@@ -60,8 +60,8 @@ public sealed class DiscardedReleaseEmissionTests
     }
 
     [Theory]
-    [InlineData("call", "MistOwnership.Ended(Sink.Make()")]
-    [InlineData("new", "MistOwnership.Ended(new Token(")]
+    [InlineData("call", "global::MistOwnership.Ended(Sink.Make()")]
+    [InlineData("new", "global::MistOwnership.Ended(new Token(")]
     public void APlanMarkedFreshValueEndsThroughTheSameRelease(string shape, string lead)
     {
         Expression value = shape == "call" ? f.Call(f.Make) : f.New(3);
@@ -90,7 +90,7 @@ public sealed class DiscardedReleaseEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", first, second))));
 
         Assert.StartsWith("switch (", emitted);
-        Assert.Equal(3, emitted.Split("MistOwnership.Ended(", StringSplitOptions.None).Length);
+        Assert.Equal(3, emitted.Split("global::MistOwnership.Ended(", StringSplitOptions.None).Length);
         Assert.DoesNotContain("_ = MistOwnership", emitted, StringComparison.Ordinal);
     }
 
@@ -108,8 +108,8 @@ public sealed class DiscardedReleaseEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Run(f.Selected("switch", f.Selected("switch", arms[0], arms[1]), arms[2]))));
 
-        Assert.Equal(4, emitted.Split("MistOwnership.Ended(", StringSplitOptions.None).Length);
-        Assert.DoesNotContain("= MistOwnership.Ended", emitted, StringComparison.Ordinal);
+        Assert.Equal(4, emitted.Split("global::MistOwnership.Ended(", StringSplitOptions.None).Length);
+        Assert.DoesNotContain("= global::MistOwnership.Ended", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -130,7 +130,7 @@ public sealed class DiscardedReleaseEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Run(new CoalesceExpression(HandBuiltModel.Node(), maybe, right, right.Type))));
 
         Assert.StartsWith("if (maybe is null)", emitted);
-        Assert.Contains(owned ? "MistOwnership.Ended(new Token(2)" : "_ = 3;", emitted, StringComparison.Ordinal);
+        Assert.Contains(owned ? "global::MistOwnership.Ended(new Token(2)" : "_ = 3;", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain(" ?? ", emitted, StringComparison.Ordinal);
     }
 
@@ -156,7 +156,7 @@ public sealed class DiscardedReleaseEmissionTests
         AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, new DiagnosticBag(), f.Int32);
         var emitted = writer.ToString();
 
-        Assert.Contains("MistOwnership.Taken(", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::MistOwnership.Taken(", emitted, StringComparison.Ordinal);
         Assert.True(emitted.IndexOf("finally", StringComparison.Ordinal) < emitted.IndexOf(".Drop();", StringComparison.Ordinal));
     }
 
@@ -171,7 +171,7 @@ public sealed class DiscardedReleaseEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("reset", lambda.Type), lambda)));
 
-        Assert.Contains("() => MistOwnership.Ended(MistExchange.Replace", emitted, StringComparison.Ordinal);
+        Assert.Contains("() => global::MistOwnership.Ended(global::MistExchange.Replace", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class DiscardedReleaseEmissionTests
         var emitted = Emitted(HandBuiltModel.Block(Run(replace)));
 
         Assert.Contains("await ", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("MistOwnership.Ended", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("global::MistOwnership.Ended", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("GetResult()", emitted, StringComparison.Ordinal);
     }
 }

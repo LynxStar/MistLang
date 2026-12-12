@@ -66,7 +66,7 @@ public sealed class ExtensionAsyncPromotionTests
         var emitted = false;
         ExtensionBlockEmitter.Emit(fixture.Block, writer, diagnostics, ref emitted);
 
-        Assert.Contains($"public static async System.Threading.Tasks.Task<int> Read<T, U>({(isStatic ? "" : "this T self")})", writer.ToString());
+        Assert.Contains($"public static async global::System.Threading.Tasks.Task<int> Read<T, U>({(isStatic ? "" : "this T self")})", writer.ToString());
         Assert.Equal(!declaredAsync, AsyncPromotion.IsPromoted(method));
         Assert.Same(returned, method.ReturnType);
         Assert.Empty(diagnostics.ToImmutableArray());
@@ -113,7 +113,7 @@ public sealed class ExtensionAsyncPromotionTests
 
         using var promotion = AsyncPromotion.Enter(fixture.Built.Model);
 
-        Assert.Equal("await Probe.IntExtensions.Read<int, string>(value)", Emit(call));
+        Assert.Equal("await global::Probe.IntExtensions.Read<int, string>(value)", Emit(call));
     }
 
     [Theory]
@@ -137,13 +137,13 @@ public sealed class ExtensionAsyncPromotionTests
         using var promotion = AsyncPromotion.Enter(fixture.Built.Model);
         var emitted = Emit(expression);
 
-        Assert.Contains("System.Threading.Tasks.Task.Run(async () => await Read())", emitted);
+        Assert.Contains("global::System.Threading.Tasks.Task.Run(async () => await Read())", emitted);
         Assert.DoesNotContain("Read().GetAwaiter", emitted);
         Assert.Equal(1, emitted.Split("Read()", StringSplitOptions.None).Length - 1);
 
         if(enclosingLambda)
         {
-            Assert.Contains("MistTasks.Complete(pending);", emitted);
+            Assert.Contains("global::MistTasks.Complete(pending);", emitted);
         }
     }
 
@@ -160,7 +160,7 @@ public sealed class ExtensionAsyncPromotionTests
 
         using var promotion = AsyncPromotion.Enter(fixture.Built.Model);
 
-        Assert.Equal("System.Threading.Tasks.Task.Run(async () => Identity(await Read()))", Emit(lift));
+        Assert.Equal("global::System.Threading.Tasks.Task.Run(async () => Identity(await Read()))", Emit(lift));
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class ExtensionAsyncPromotionTests
         var declared = new Method("Fetch", fixture.TaskOf(fixture.Int), [], new MemberModifiers { IsAsync = true });
         using var promotion = AsyncPromotion.Enter(fixture.Built.Model);
 
-        Assert.Equal("System.Threading.Tasks.Task.Run(() => Read())",
+        Assert.Equal("global::System.Threading.Tasks.Task.Run(() => Read())",
             Emit(new AsyncExpression(HandBuiltModel.Node(), Call(ordinary), fixture.TaskOf(fixture.Int), isLift: true)));
         Assert.Equal("Fetch()",
             Emit(new AsyncExpression(HandBuiltModel.Node(), Call(declared), declared.ReturnType, isLift: false)));

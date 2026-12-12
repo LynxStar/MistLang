@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
         }
         else if(returnStmt is { IsExitCode: true, Value: { } exitCode })
         {
-            EmitSequenced(exitCode, "System.Environment.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
+            EmitSequenced(exitCode, "global::System.Environment.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
         else if(returnStmt.Value is not null)
@@ -143,7 +143,7 @@ internal static partial class BodyEmitter
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }
 
-                hoisting.Bind(step, "Standard.Void.Instance");
+                hoisting.Bind(step, "global::Standard.Void.Instance");
                 continue;
             }
 

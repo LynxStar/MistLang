@@ -16,8 +16,8 @@ namespace Mist.Tests.Backend;
 public sealed class StaticExtensionCarrierCallTests
 {
     [Theory]
-    [InlineData(false, "HolderExtensions.get_Read(value)")]
-    [InlineData(true, "HolderExtensions.get_Read()")]
+    [InlineData(false, "global::HolderExtensions.get_Read(value)")]
+    [InlineData(true, "global::HolderExtensions.get_Read()")]
     public void PropertyCallsPassAReceiverOnlyForInstanceExtensions(bool isStatic, string expected)
     {
         var built = new HandBuiltModel();
@@ -106,7 +106,7 @@ public sealed class StaticExtensionCarrierCallTests
             (false, true) => "<string>",
             _ => "",
         };
-        Assert.Equal($"{(promoted ? "await " : "")}Probe.HolderExtensions.Read{typeArguments}(42)", writer.ToString());
+        Assert.Equal($"{(promoted ? "await " : "")}global::Probe.HolderExtensions.Read{typeArguments}(42)", writer.ToString());
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 }

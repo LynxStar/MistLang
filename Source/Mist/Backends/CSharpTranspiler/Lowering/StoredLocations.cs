@@ -32,7 +32,9 @@ internal static class StoredLocations
                 return null;
             }
 
-            return narrowed ? $"MistOwnership.NarrowedPayload(in {carrier})" : $"MistOwnership.PresentPayload(ref {carrier})[0]";
+            return narrowed
+                ? $"global::MistOwnership.NarrowedPayload(in {carrier})"
+                : $"global::MistOwnership.PresentPayload(ref {carrier})[0]";
         }
 
         return held is UnionType union && Member(union, bound) is { } member

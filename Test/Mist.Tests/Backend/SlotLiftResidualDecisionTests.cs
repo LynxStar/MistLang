@@ -37,7 +37,7 @@ public sealed class SlotLiftResidualDecisionTests
 
         Assert.Same(element, Assert.Single(SlotLift.Lifted(converter)));
         Assert.Equal(
-            "Probe.IConverter<int, string>",
+            "global::Probe.IConverter<int, string>",
             TypeNameEmitter.Emit(SlotLift.Base(new ConstructedType(converter, [built.Type("Int32")]), conformer)!));
     }
 }

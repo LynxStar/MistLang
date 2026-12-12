@@ -193,7 +193,7 @@ internal static class ConditionalLowering
 
             writer.WriteLine("default:");
             writer.Indent();
-            writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
+            writer.WriteLine("throw new global::System.Runtime.CompilerServices.SwitchExpressionException();");
             writer.Dedent();
         }
 
@@ -216,7 +216,7 @@ internal static class ConditionalLowering
     {
         var result = BodyEmitter.TemporaryName();
         var type = TypeNameEmitter.EmitInferable(expression.Type);
-        writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();");
+        writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();");
         return result;
     }
 

@@ -19,7 +19,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "3")]
 public sealed class InvariantCultureIndirectFormEmissionTests
 {
-    private const string Provider = "System.Globalization.CultureInfo.InvariantCulture";
+    private const string Provider = "global::System.Globalization.CultureInfo.InvariantCulture";
 
     private static readonly MemberModifiers Instance = new() { Accessibility = Accessibility.Public, IsIntrinsic = true };
 
@@ -50,7 +50,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var upper = new Method("ToUpper", text, [], Instance) { DeclaringType = text };
 
         Assert.Equal(
-            "((System.Func<string, System.Func<string>>)(__receiver => () => __receiver.ToUpperInvariant()))(s)",
+            "((global::System.Func<string, global::System.Func<string>>)(__receiver => () => __receiver.ToUpperInvariant()))(s)",
             Emit(Group(Local("s", text), upper, [])));
     }
 
@@ -60,7 +60,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var parse = new Method("ToInt32", model.Type("Int32"), [new Parameter("value", text)], Static) { DeclaringType = model.Type("Convert") };
 
         Assert.Equal(
-            $"((System.Func<string, int>)((__arg0) => System.Convert.ToInt32(__arg0, {Provider})))",
+            $"((global::System.Func<string, int>)((__arg0) => global::System.Convert.ToInt32(__arg0, {Provider})))",
             Emit(Group(null, parse, [text])));
     }
 
@@ -70,7 +70,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var words = model.Interner.GetOrCreateConstructedType(list, [text]);
 
         Assert.EndsWith(
-            ", System.Action>)(__receiver => () => __receiver.Sort(System.StringComparer.InvariantCulture)))(words)",
+            ", global::System.Action>)(__receiver => () => __receiver.Sort(global::System.StringComparer.InvariantCulture)))(words)",
             Emit(Group(Local("words", words), sort, [])),
             StringComparison.Ordinal);
     }
@@ -82,8 +82,8 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var full = new Method("IsFullMatch", model.Type("Boolean"), [new Parameter("input", text)], Instance) { DeclaringType = regex };
         var emitted = Emit(Group(Local("r", regex), full, [text]));
 
-        Assert.StartsWith("((System.Func<System.Text.RegularExpressions.Regex, System.Func<string, bool>>)(__receiver => (__arg0) => ", emitted, StringComparison.Ordinal);
-        Assert.Contains("System.Text.RegularExpressions.Regex.IsMatch(__arg0, ", emitted, StringComparison.Ordinal);
+        Assert.StartsWith("((global::System.Func<global::System.Text.RegularExpressions.Regex, global::System.Func<string, bool>>)(__receiver => (__arg0) => ", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::System.Text.RegularExpressions.Regex.IsMatch(__arg0, ", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain(".IsFullMatch", emitted, StringComparison.Ordinal);
     }
 
@@ -91,7 +91,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
     public void AMethodGroupOfANumbersOwnToString_FormatsInvariantly()
     {
         Assert.Equal(
-            $"((System.Func<double, System.Func<string>>)(__receiver => () => __receiver.ToString({Provider})))(d)",
+            $"((global::System.Func<double, global::System.Func<string>>)(__receiver => () => __receiver.ToString({Provider})))(d)",
             Emit(Group(Local("d", real), Universal(), [])));
     }
 
@@ -106,7 +106,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
 
-        Assert.Equal("MistInvariant.Optional(value)", Emit(ConditionalText(Local("value", Optional(parameter)))));
+        Assert.Equal("global::MistInvariant.Optional(value)", Emit(ConditionalText(Local("value", Optional(parameter)))));
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
     {
         var words = HandBuiltModel.Class("Words", model.Interner.GetOrCreateConstructedType(list, [text]));
 
-        Assert.Equal("words.Sort(System.StringComparer.InvariantCulture)", Emit(Sort(Local("words", words))));
+        Assert.Equal("words.Sort(global::System.StringComparer.InvariantCulture)", Emit(Sort(Local("words", words))));
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         bag.BaseType = model.Interner.GetOrCreateConstructedType(list, [element]);
 
         Assert.Equal(
-            "bag.Sort(System.StringComparer.InvariantCulture)",
+            "bag.Sort(global::System.StringComparer.InvariantCulture)",
             Emit(Sort(Local("bag", model.Interner.GetOrCreateConstructedType(bag, [text])))));
     }
 
@@ -142,7 +142,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var bounded = new TypeParameter("L", 0, new Scope(null), null);
         bounded.ConstraintsList.Add(new TypeConstraint(model.Interner.GetOrCreateConstructedType(list, [text])));
 
-        Assert.Equal("words.Sort(System.StringComparer.InvariantCulture)", Emit(Sort(Local("words", bounded))));
+        Assert.Equal("words.Sort(global::System.StringComparer.InvariantCulture)", Emit(Sort(Local("words", bounded))));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var labels = model.Interner.GetOrCreateConstructedType(list, [Clone(HandBuiltModel.Class("Label"), text)]);
 
         Assert.Equal(
-            "labels.Sort(MistInvariant.ByValue<Probe.Label, string>(static item => item.Value, System.StringComparer.InvariantCulture))",
+            "labels.Sort(global::MistInvariant.ByValue<global::Probe.Label, string>(static item => item.Value, global::System.StringComparer.InvariantCulture))",
             Emit(Sort(Local("labels", labels))));
     }
 
@@ -161,7 +161,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var lengths = model.Interner.GetOrCreateConstructedType(list, [Clone(HandBuiltModel.Struct("Meters"), real)]);
 
         Assert.Equal(
-            "lengths.Sort(MistInvariant.ByValue<Probe.Meters, double>(static item => item.Value, System.Collections.Generic.Comparer<double>.Default))",
+            "lengths.Sort(global::MistInvariant.ByValue<global::Probe.Meters, double>(static item => item.Value, global::System.Collections.Generic.Comparer<double>.Default))",
             Emit(Sort(Local("lengths", lengths))));
     }
 
@@ -285,7 +285,7 @@ public sealed class InvariantCultureIndirectFormEmissionTests
     {
         var (moment, toString) = ClrValue(stackOnly: false);
 
-        Assert.Equal("MistInvariant.Text(moment)", Emit(Call(Local("moment", moment), toString)));
+        Assert.Equal("global::MistInvariant.Text(moment)", Emit(Call(Local("moment", moment), toString)));
     }
 
     [Fact]
@@ -294,8 +294,8 @@ public sealed class InvariantCultureIndirectFormEmissionTests
         var (moment, toString) = ClrValue(stackOnly: false);
         var emitted = Emit(Group(Local("moment", moment), toString, []));
 
-        Assert.StartsWith("((System.Func<", emitted, StringComparison.Ordinal);
-        Assert.EndsWith(", System.Func<string>>)(__receiver => () => MistInvariant.Text(__receiver)))(moment)", emitted, StringComparison.Ordinal);
+        Assert.StartsWith("((global::System.Func<", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(", global::System.Func<string>>)(__receiver => () => global::MistInvariant.Text(__receiver)))(moment)", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

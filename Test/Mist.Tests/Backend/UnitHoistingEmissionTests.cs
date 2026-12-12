@@ -9,27 +9,27 @@ namespace Mist.Tests.Backend;
 public sealed class UnitHoistingEmissionTests
 {
     [Theory]
-    [InlineData(UnitHoistingScenario.CallArgument, "Probe.Log.F();\nstring called = Probe.Log.G(Standard.Void.Instance, Probe.Log.H());")]
-    [InlineData(UnitHoistingScenario.InterpolatedHole, "Probe.Log.F();\nstring hole = System.FormattableString.Invariant($\"hole={Standard.Void.Instance} {Probe.Log.H()}\");")]
-    [InlineData(UnitHoistingScenario.AssignedUnit, "Probe.Log.F();\nunit = Standard.Void.Instance;")]
-    [InlineData(UnitHoistingScenario.LocalRead, "Probe.Log.F();\nstring read = Probe.Log.Read(seen, Standard.Void.Instance);")]
+    [InlineData(UnitHoistingScenario.CallArgument, "global::Probe.Log.F();\nstring called = global::Probe.Log.G(global::Standard.Void.Instance, global::Probe.Log.H());")]
+    [InlineData(UnitHoistingScenario.InterpolatedHole, "global::Probe.Log.F();\nstring hole = global::System.FormattableString.Invariant($\"hole={(global::Standard.Void.Instance)} {(global::Probe.Log.H())}\");")]
+    [InlineData(UnitHoistingScenario.AssignedUnit, "global::Probe.Log.F();\nunit = global::Standard.Void.Instance;")]
+    [InlineData(UnitHoistingScenario.LocalRead, "global::Probe.Log.F();\nstring read = global::Probe.Log.Read(seen, global::Standard.Void.Instance);")]
     public void ACallYieldingNothingAsAValue_RunsAheadOfItsStatementWithTheUnitInItsPlace(UnitHoistingScenario scenario, string expected)
     {
         Assert.Contains(expected, EmitRun(scenario, out _));
     }
 
     [Theory]
-    [InlineData(UnitHoistingScenario.EarlierCall, "int __e1 = Probe.Log.K();\nProbe.Log.F();\nstring ordered = Probe.Log.G3(__e1, Standard.Void.Instance, Probe.Log.H());")]
-    [InlineData(UnitHoistingScenario.EarlierField, "string __e1 = Probe.Log.Trail;\nProbe.Log.F();\nstring read = Probe.Log.Read(__e1, Standard.Void.Instance);")]
+    [InlineData(UnitHoistingScenario.EarlierCall, "int __e1 = global::Probe.Log.K();\nglobal::Probe.Log.F();\nstring ordered = global::Probe.Log.G3(__e1, global::Standard.Void.Instance, global::Probe.Log.H());")]
+    [InlineData(UnitHoistingScenario.EarlierField, "string __e1 = global::Probe.Log.Trail;\nglobal::Probe.Log.F();\nstring read = global::Probe.Log.Read(__e1, global::Standard.Void.Instance);")]
     public void AnOperandEvaluatedBeforeTheCall_IsStoredAheadOfIt(UnitHoistingScenario scenario, string expected)
     {
         Assert.Contains(expected, EmitRun(scenario, out _));
     }
 
     [Theory]
-    [InlineData(UnitHoistingScenario.FieldReceiver, "Probe.Log __e1 = Probe.Log.Make();\nProbe.Log.F();\n__e1.Pt.Name = Probe.Log.Show(Standard.Void.Instance);")]
-    [InlineData(UnitHoistingScenario.ReferenceArgument, "int __e1 = Probe.Log.K();\nProbe.Log.F();\nProbe.Log.Bump(ref slots[__e1], Standard.Void.Instance);")]
-    [InlineData(UnitHoistingScenario.ValueReceiver, "Probe.Spot __e1 = Probe.Log.MakeSpot();\nProbe.Log.F();\nstring text = __e1.Describe(Standard.Void.Instance);")]
+    [InlineData(UnitHoistingScenario.FieldReceiver, "global::Probe.Log __e1 = global::Probe.Log.Make();\nglobal::Probe.Log.F();\n__e1.Pt.Name = global::Probe.Log.Show(global::Standard.Void.Instance);")]
+    [InlineData(UnitHoistingScenario.ReferenceArgument, "int __e1 = global::Probe.Log.K();\nglobal::Probe.Log.F();\nglobal::Probe.Log.Bump(ref slots[__e1], global::Standard.Void.Instance);")]
+    [InlineData(UnitHoistingScenario.ValueReceiver, "global::Probe.Spot __e1 = global::Probe.Log.MakeSpot();\nglobal::Probe.Log.F();\nstring text = __e1.Describe(global::Standard.Void.Instance);")]
     public void AReceiverOrReferenceArgument_IsStoredAheadOfTheCallAsCSharpWouldReadIt(UnitHoistingScenario scenario, string expected)
     {
         Assert.Contains(expected, EmitRun(scenario, out _));
@@ -39,7 +39,7 @@ public sealed class UnitHoistingEmissionTests
     public void ALoopCondition_RunsItsCallOnEveryIteration()
     {
         Assert.Contains(
-            "while (true)\n{\nProbe.Log.F();\nif (!(Probe.Log.Below(Standard.Void.Instance, 2)))\n{\nbreak;\n}",
+            "while (true)\n{\nglobal::Probe.Log.F();\nif (!(global::Probe.Log.Below(global::Standard.Void.Instance, 2)))\n{\nbreak;\n}",
             EmitRun(UnitHoistingScenario.WhileCondition, out _));
     }
 
@@ -47,7 +47,7 @@ public sealed class UnitHoistingEmissionTests
     public void AnElseIfCondition_RunsItsCallInsideTheElse()
     {
         Assert.Contains(
-            "else\n{\nProbe.Log.F();\nif (Probe.Log.Check(Standard.Void.Instance))",
+            "else\n{\nglobal::Probe.Log.F();\nif (global::Probe.Log.Check(global::Standard.Void.Instance))",
             EmitRun(UnitHoistingScenario.ElseIfCondition, out _));
     }
 
@@ -57,28 +57,28 @@ public sealed class UnitHoistingEmissionTests
         var emitted = EmitRun(UnitHoistingScenario.GenericUnitResult, out var diagnostics);
 
         Assert.Empty(diagnostics);
-        Assert.Contains("bool checkedIt = flag && Probe.Log.Check(Probe.Log.Echo<Standard.Void>(Standard.Void.Instance));", emitted);
+        Assert.Contains("bool checkedIt = flag && global::Probe.Log.Check(global::Probe.Log.Echo<global::Standard.Void>(global::Standard.Void.Instance));", emitted);
     }
 
     [Theory]
     [InlineData(
         UnitHoistingScenario.LogicalAnd,
-        "bool __e1 = false;\nif (flag)\n{\nProbe.Log.F();\nif (Probe.Log.Check(Standard.Void.Instance))\n{\n__e1 = true;\n}\n}\nbool held = __e1;")]
+        "bool __e1 = false;\nif (flag)\n{\nglobal::Probe.Log.F();\nif (global::Probe.Log.Check(global::Standard.Void.Instance))\n{\n__e1 = true;\n}\n}\nbool held = __e1;")]
     [InlineData(
         UnitHoistingScenario.LogicalOr,
-        "bool __e1 = true;\nif (!(flag))\n{\nProbe.Log.F();\nif (!(Probe.Log.Check(Standard.Void.Instance)))\n{\n__e1 = false;\n}\n}\nbool held = __e1;")]
+        "bool __e1 = true;\nif (!(flag))\n{\nglobal::Probe.Log.F();\nif (!(global::Probe.Log.Check(global::Standard.Void.Instance)))\n{\n__e1 = false;\n}\n}\nbool held = __e1;")]
     [InlineData(
         UnitHoistingScenario.CoalescedValue,
-        "string __e1;\nif (none is { } __e2)\n{\n__e1 = __e2;\n}\nelse\n{\nProbe.Log.F();\n__e1 = Probe.Log.Show(Standard.Void.Instance);\n}\nstring text = __e1;")]
+        "string __e1;\nif (none is { } __e2)\n{\n__e1 = __e2;\n}\nelse\n{\nglobal::Probe.Log.F();\n__e1 = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\nstring text = __e1;")]
     [InlineData(
         UnitHoistingScenario.CoalescingAssignment,
-        "if (none is null)\n{\nProbe.Log.F();\nnone = Probe.Log.Show(Standard.Void.Instance);\n}")]
+        "if (none is null)\n{\nglobal::Probe.Log.F();\nnone = global::Probe.Log.Show(global::Standard.Void.Instance);\n}")]
     [InlineData(
         UnitHoistingScenario.ConditionalReceiver,
-        "string? __e1 = default;\nif (maybe is not null)\n{\nProbe.Log.F();\n__e1 = maybe?.Take(Standard.Void.Instance);\n}\nstring? taken = __e1;")]
+        "string? __e1 = default;\nif (maybe is not null)\n{\nglobal::Probe.Log.F();\n__e1 = maybe?.Take(global::Standard.Void.Instance);\n}\nstring? taken = __e1;")]
     [InlineData(
         UnitHoistingScenario.SwitchArm,
-        "string __e1;\nswitch (one)\n{\ncase 1:\n{\nProbe.Log.F();\n__e1 = Probe.Log.Show(Standard.Void.Instance);\nbreak;\n}\ncase var _:\n{\n__e1 = \"none\";\nbreak;\n}\ndefault:\nthrow new System.Runtime.CompilerServices.SwitchExpressionException();\n}\nstring text = __e1;")]
+        "string __e1;\nswitch (one)\n{\ncase 1:\n{\nglobal::Probe.Log.F();\n__e1 = global::Probe.Log.Show(global::Standard.Void.Instance);\nbreak;\n}\ncase var _:\n{\n__e1 = \"none\";\nbreak;\n}\ndefault:\nthrow new global::System.Runtime.CompilerServices.SwitchExpressionException();\n}\nstring text = __e1;")]
     public void ACallUnderAnOperandThatMayNotRun_RunsInsideTheBranchThatRunsTheOperand(UnitHoistingScenario scenario, string expected)
     {
         var emitted = EmitRun(scenario, out var diagnostics);
@@ -91,7 +91,7 @@ public sealed class UnitHoistingEmissionTests
     public void AConditionalAccessReceiver_IsStoredOnceAheadOfItsTest()
     {
         Assert.Contains(
-            "Probe.Log? __e1 = Probe.Log.Maybe();\nstring? __e2 = default;\nif (__e1 is not null)\n{\nProbe.Log.F();\n__e2 = __e1?.Take(Standard.Void.Instance);\n}",
+            "global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nstring? __e2 = default;\nif (__e1 is not null)\n{\nglobal::Probe.Log.F();\n__e2 = __e1?.Take(global::Standard.Void.Instance);\n}",
             EmitRun(UnitHoistingScenario.ConditionalFactory, out _));
     }
 
@@ -99,7 +99,7 @@ public sealed class UnitHoistingEmissionTests
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {
         Assert.Contains(
-            "Probe.Log __e1 = Probe.Log.Make();\nif (__e1.Opt is null)\n{\nProbe.Log.F();\n__e1.Opt = Probe.Log.Show(Standard.Void.Instance);\n}",
+            "global::Probe.Log __e1 = global::Probe.Log.Make();\nif (__e1.Opt is null)\n{\nglobal::Probe.Log.F();\n__e1.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}",
             EmitRun(UnitHoistingScenario.CoalescingReceiver, out _));
     }
 
@@ -107,7 +107,7 @@ public sealed class UnitHoistingEmissionTests
     public void AConditionBindingAPatternVariable_NestsItsGuardsSoTheBodyStillReadsIt()
     {
         Assert.Contains(
-            "bool __e1 = false;\nif (o is Probe.Log l)\n{\nProbe.Log.F();\nif (l.Has(Standard.Void.Instance))\n{\n__e1 = true;\nl.Poke(Standard.Void.Instance);\n}\n}\nif (!__e1)\n{\nProbe.Log.F();\n}",
+            "bool __e1 = false;\nif (o is global::Probe.Log l)\n{\nglobal::Probe.Log.F();\nif (l.Has(global::Standard.Void.Instance))\n{\n__e1 = true;\nl.Poke(global::Standard.Void.Instance);\n}\n}\nif (!__e1)\n{\nglobal::Probe.Log.F();\n}",
             EmitRun(UnitHoistingScenario.PatternIf, out _));
     }
 
@@ -115,17 +115,17 @@ public sealed class UnitHoistingEmissionTests
     public void ALoopConditionBindingAPatternVariable_BreaksOneGuardAtATime()
     {
         Assert.Contains(
-            "while (true)\n{\nif (!(Probe.Log.Maybe() is Probe.Log l))\n{\nbreak;\n}\n\nProbe.Log.F();\nif (!(l.Has(Standard.Void.Instance)))\n{\nbreak;\n}\n\nl.Poke(Standard.Void.Instance);\n}",
+            "while (true)\n{\nif (!(global::Probe.Log.Maybe() is global::Probe.Log l))\n{\nbreak;\n}\n\nglobal::Probe.Log.F();\nif (!(l.Has(global::Standard.Void.Instance)))\n{\nbreak;\n}\n\nl.Poke(global::Standard.Void.Instance);\n}",
             EmitRun(UnitHoistingScenario.PatternWhile, out _));
     }
 
     [Theory]
     [InlineData(
         UnitHoistingScenario.ForCondition,
-        "{\nint i = 0;\nwhile (true)\n{\nProbe.Log.F();\nif (!(Probe.Log.Below(Standard.Void.Instance, i)))\n{\nbreak;\n}\n\n{\n}\ni = i + 1;\n}\n}")]
+        "{\nint i = 0;\nwhile (true)\n{\nglobal::Probe.Log.F();\nif (!(global::Probe.Log.Below(global::Standard.Void.Instance, i)))\n{\nbreak;\n}\n\n{\n}\ni = i + 1;\n}\n}")]
     [InlineData(
         UnitHoistingScenario.ForIterator,
-        "{\nint i = 0;\nwhile (true)\n{\nif (!(i < 2))\n{\nbreak;\n}\n\n{\n}\nProbe.Log.F();\ni = Probe.Log.Next(Standard.Void.Instance, i);\n}\n}")]
+        "{\nint i = 0;\nwhile (true)\n{\nif (!(i < 2))\n{\nbreak;\n}\n\n{\n}\nglobal::Probe.Log.F();\ni = global::Probe.Log.Next(global::Standard.Void.Instance, i);\n}\n}")]
     public void AForLoopWhoseClauseNeedsStatements_RunsEachClauseWhereTheForWould(UnitHoistingScenario scenario, string expected)
     {
         Assert.Contains(expected, EmitRun(scenario, out _));
@@ -134,10 +134,10 @@ public sealed class UnitHoistingEmissionTests
     [Theory]
     [InlineData(
         UnitHoistingScenario.ExpressionLambda,
-        "System.Func<string> fn = () =>\n{\nProbe.Log.F();\nreturn Probe.Log.Show(Standard.Void.Instance);\n}")]
+        "global::System.Func<string> fn = () =>\n{\nglobal::Probe.Log.F();\nreturn global::Probe.Log.Show(global::Standard.Void.Instance);\n}")]
     [InlineData(
         UnitHoistingScenario.ConditionalLambda,
-        "System.Action act = () =>\n{\nif (maybe is not null)\n{\nProbe.Log.F();\nmaybe?.Poke(Standard.Void.Instance);\n}\n}")]
+        "global::System.Action act = () =>\n{\nif (maybe is not null)\n{\nglobal::Probe.Log.F();\nmaybe?.Poke(global::Standard.Void.Instance);\n}\n}")]
     public void AnExpressionLambda_TakesABlockToRunItsStatementsIn(UnitHoistingScenario scenario, string expected)
     {
         Assert.Contains(expected, EmitRun(scenario, out _));
@@ -147,7 +147,7 @@ public sealed class UnitHoistingEmissionTests
     public void AnExpressionBodiedGetter_TakesABlockToRunItsStatementsIn()
     {
         Assert.Contains(
-            "public string Shown\n{\nget\n{\nProbe.Log.F();\nreturn Probe.Log.Show(Standard.Void.Instance);\n}\n}",
+            "public string Shown\n{\nget\n{\nglobal::Probe.Log.F();\nreturn global::Probe.Log.Show(global::Standard.Void.Instance);\n}\n}",
             EmitType("Hosts"));
     }
 
@@ -157,9 +157,9 @@ public sealed class UnitHoistingEmissionTests
         var emitted = EmitType("Hosts");
 
         Assert.Contains("public static string Seeded = __InitializeSeeded();", emitted);
-        Assert.Contains("private static string __InitializeSeeded()\n{\nProbe.Log.F();\nreturn Probe.Log.Show(Standard.Void.Instance);\n}", emitted);
+        Assert.Contains("private static string __InitializeSeeded()\n{\nglobal::Probe.Log.F();\nreturn global::Probe.Log.Show(global::Standard.Void.Instance);\n}", emitted);
         Assert.Contains("public string Held { get; } = __InitializeHeld();", emitted);
-        Assert.Contains("private static string __InitializeHeld()\n{\nProbe.Log.F();\nreturn Probe.Log.Show(Standard.Void.Instance);\n}", emitted);
+        Assert.Contains("private static string __InitializeHeld()\n{\nglobal::Probe.Log.F();\nreturn global::Probe.Log.Show(global::Standard.Void.Instance);\n}", emitted);
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class UnitHoistingEmissionTests
 
         Assert.True(call.Success, emitted);
         Assert.Contains(
-            $"private static string {call.Groups[1].Value}(int n)\n{{\nProbe.Log.F();\nreturn Probe.Log.G(Standard.Void.Instance, n);\n}}",
+            $"private static string {call.Groups[1].Value}(int n)\n{{\nglobal::Probe.Log.F();\nreturn global::Probe.Log.G(global::Standard.Void.Instance, n);\n}}",
             emitted);
     }
 
@@ -184,7 +184,7 @@ public sealed class UnitHoistingEmissionTests
 
         Assert.Equal("MIST0024", refusal.Number.Value);
         Assert.Contains(reason, refusal.Message);
-        Assert.DoesNotContain("Probe.Log.F();", emitted);
+        Assert.DoesNotContain("global::Probe.Log.F();", emitted);
     }
 
     private static string EmitRun(UnitHoistingScenario scenario, out List<Diagnostic> emitDiagnostics)

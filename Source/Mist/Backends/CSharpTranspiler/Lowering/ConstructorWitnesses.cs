@@ -65,7 +65,7 @@ internal static class ConstructorWitnesses
         var inputs = witness.Signature.Select(TypeNameEmitter.Emit).ToList();
         var types = UsesTuple(witness) ? [$"({string.Join(", ", inputs)})", TypeNameEmitter.Emit(witness.Parameter)]
             : inputs.Append(TypeNameEmitter.Emit(witness.Parameter)).ToList();
-        return $"System.Func<{string.Join(", ", types)}> {Name(witness)}";
+        return $"global::System.Func<{string.Join(", ", types)}> {Name(witness)}";
     }
 
     public static bool UsesTuple(ConstructorFactoryWitness witness)

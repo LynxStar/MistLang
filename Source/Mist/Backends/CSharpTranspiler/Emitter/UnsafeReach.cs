@@ -160,7 +160,7 @@ internal sealed class UnsafeReach : IDisposable
 
         var helper = reach.accessors.Helper("Initialized", name =>
         [
-            $"private static __T {name}<__T>(__T target, System.Action<__T> initialize)",
+            $"private static __T {name}<__T>(__T target, global::System.Action<__T> initialize)",
             "{",
             "    initialize(target);",
             "    return target;",
@@ -346,7 +346,7 @@ internal sealed class UnsafeReach : IDisposable
 
         var helper = reach.accessors.Helper("Bound", name =>
         [
-            $"private static __TResult {name}<__TTarget, __TResult>(__TTarget target, System.Func<__TTarget, __TResult> bind)",
+            $"private static __TResult {name}<__TTarget, __TResult>(__TTarget target, global::System.Func<__TTarget, __TResult> bind)",
             "{",
             "    return bind(target);",
             "}",
@@ -359,7 +359,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         return accessors.Helper("When", name =>
         [
-            $"private static void {name}<__T>(__T target, System.Action<__T> act)",
+            $"private static void {name}<__T>(__T target, global::System.Action<__T> act)",
             "{",
             "    if(target is not null)",
             "    {",
@@ -373,7 +373,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Coalesced", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T> value)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, global::System.Func<__TTarget, __TKey, __T> get, global::System.Action<__TTarget, __TKey, __T> set, global::System.Func<__T> value)",
             "{",
             "    var existing = get(target, key);",
             "    if(existing is not null)",
@@ -394,7 +394,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Updated", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T, __T> operate, bool postfix)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, global::System.Func<__TTarget, __TKey, __T> get, global::System.Action<__TTarget, __TKey, __T> set, global::System.Func<__T, __T> operate, bool postfix)",
             "{",
             "    var old = get(target, key);",
             "    var updated = operate(old);",

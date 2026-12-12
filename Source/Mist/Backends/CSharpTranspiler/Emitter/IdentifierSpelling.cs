@@ -34,6 +34,11 @@ internal static class IdentifierSpelling
         return string.Join(".", dottedName.Split('.').Select(Of));
     }
 
+    public static string Global(string namespaceName, string typeName)
+    {
+        return namespaceName.Length == 0 ? $"global::{typeName}" : $"global::{Qualified(namespaceName)}.{typeName}";
+    }
+
     public static string Generated(string prefix, string suffix)
     {
         // Mist identifiers are ASCII, so a C# letter outside ASCII reserves this spelling for the emitter.

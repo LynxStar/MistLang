@@ -56,7 +56,7 @@ internal static partial class BodyEmitter
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
-            var call = $"{TypeNameEmitter.StaticOwner(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
+            var call = $"{TypeNameEmitter.Emit(local.Type)}.{IdentifierSpelling.Of(drop.Name)}({LocalNames.Identifier(local)})";
             var result = AsyncPromotion.IsPromoted(drop) ? drop.ReturnType : TaskResult.Of(drop.ReturnType);
             if(result is not null && DropInsertion.Releases(result))
             {
@@ -256,7 +256,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
+        writer.Append($"global::MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
         EmitLentValue(value, writer, diagnostics, rendered);
         writer.Append(")");
     }
@@ -264,7 +264,7 @@ internal static partial class BodyEmitter
     private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.RequireRuntime();
-        writer.Append("MistOwnership.Lent(ref ");
+        writer.Append("global::MistOwnership.Lent(ref ");
         writer.Append(RenderLocation(assignment.Target, diagnostics));
         writer.Append(", ");
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
@@ -298,7 +298,7 @@ internal static partial class BodyEmitter
             ? $"{slot} = {Operation(compound, slot, diagnostics)}"
             : OperatorUpdate(compound, slot, diagnostics, updatedLocation: true));
         LifetimeLowering.Close(marks, writer);
-        writer.Append($") is var _ ? ref {slot} : ref MistOwnership.NoMatchingLocation<{type}>())");
+        writer.Append($") is var _ ? ref {slot} : ref global::MistOwnership.NoMatchingLocation<{type}>())");
     }
 
     private static bool EmitHeldLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
@@ -309,7 +309,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append($"MistOwnership.Lent(ref {temp}, ");
+        writer.Append($"global::MistOwnership.Lent(ref {temp}, ");
         EmitLentValue(value, writer, diagnostics, rendered);
         writer.Append($", ref {flag})");
         return true;
@@ -343,7 +343,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append("MistOwnership.LendCopy(");
+        writer.Append("global::MistOwnership.LendCopy(");
         EmitExpression(argument, writer, diagnostics);
         writer.Append(")");
         return true;

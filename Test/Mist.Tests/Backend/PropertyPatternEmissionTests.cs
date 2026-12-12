@@ -97,7 +97,7 @@ public sealed class PropertyPatternEmissionTests
 
         Assert.Equal("five is int[] { Length: 3 } three",
             Emit(new IsPatternExpression(null!, Reference("five", UnknownType.Instance), empty, Boolean)));
-        Assert.Equal("pair is System.ValueTuple<int[], string> { Item1: { Length: 3 }, Item2: \"y\" } whole",
+        Assert.Equal("pair is global::System.ValueTuple<int[], string> { Item1: { Length: 3 }, Item2: \"y\" } whole",
             Emit(new IsPatternExpression(null!, Reference("pair", UnknownType.Instance), labelled, Boolean)));
     }
 

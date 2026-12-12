@@ -44,8 +44,8 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(byRef
-            ? $"MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()"
-            : "throw new System.Runtime.CompilerServices.SwitchExpressionException()");
+            ? $"global::MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()"
+            : "throw new global::System.Runtime.CompilerServices.SwitchExpressionException()");
         writer.Append(new string(')', arms.Length));
     }
 }

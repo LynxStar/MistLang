@@ -146,7 +146,7 @@ internal static partial class BodyEmitter
                 var value = TemporaryName();
                 writer.Append($"var {value}");
                 hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(operand, value,
-                    (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or Standard.Void)"
+                    (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or global::Standard.Void)"
                         : RenderPatternCondition(pattern, subject, diagnostics),
                     expression => Render(expression, diagnostics),
                     typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));

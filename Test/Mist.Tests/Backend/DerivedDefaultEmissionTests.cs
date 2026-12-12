@@ -14,7 +14,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class DerivedDefaultEmissionTests
 {
-    private const string Marker = "Mist.Emission.CSharp.__DefaultInit";
+    private const string Marker = "global::Mist.Emission.CSharp.__DefaultInit";
 
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 

@@ -34,9 +34,9 @@ public sealed class MonomorphReferenceMixedWidthTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData(false, true, "Probe.Route_2_0<First, Apple, Berry, Middle, Last>")]
-    [InlineData(true, false, "Probe.Route_0_1<First, Middle, Cherry, Last>")]
-    [InlineData(true, true, "Probe.Route_0_0<First, Middle, Last>")]
+    [InlineData(false, true, "global::Probe.Route_2_0<First, Apple, Berry, Middle, Last>")]
+    [InlineData(true, false, "global::Probe.Route_0_1<First, Middle, Cherry, Last>")]
+    [InlineData(true, true, "global::Probe.Route_0_0<First, Middle, Last>")]
     public void TypeReferenceNamesTheSpecializationWithArgumentsInPlace(bool leftEmpty, bool rightEmpty, string expected)
     {
         var reference = ClosedReference(leftEmpty, rightEmpty);
@@ -64,8 +64,8 @@ public sealed class MonomorphReferenceMixedWidthTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(0, 2, "<First, Apple, Berry, Middle, Before, After, Last>", "Probe.Route_2_2<First, Apple, Berry, Middle, Before, After, Last>")]
-    [InlineData(2, 4, "<First, Apple, Berry, Middle, Before, T1, T2, After, Last>", "Probe.Route_2_4<First, Apple, Berry, Middle, Before, T1, T2, After, Last>")]
+    [InlineData(0, 2, "<First, Apple, Berry, Middle, Before, After, Last>", "global::Probe.Route_2_2<First, Apple, Berry, Middle, Before, After, Last>")]
+    [InlineData(2, 4, "<First, Apple, Berry, Middle, Before, T1, T2, After, Last>", "global::Probe.Route_2_4<First, Apple, Berry, Middle, Before, T1, T2, After, Last>")]
     public void InScopeSpreadContributesItsWidthAndElementsAtTheSpreadPosition(
         int outerWidth, int rightWidth, string expectedArguments, string expectedReference)
     {

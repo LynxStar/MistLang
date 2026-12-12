@@ -95,14 +95,9 @@ internal static class EnumEmitter
         }
     }
 
-    /// <summary>
-    /// A singleton reference qualified by the enum, so a variant named after something already in
-    /// scope -- the conversion operator's <c>value</c> parameter being the live case -- reads the
-    /// static field and not the nearer name.
-    /// </summary>
     private static string Q(EnumType type, EnumMember member)
     {
-        return $"{IdentifierSpelling.Of(type.Name)}.{IdentifierSpelling.Of(member.Name)}";
+        return $"{TypeNameEmitter.Emit(type)}.{IdentifierSpelling.Of(member.Name)}";
     }
 
     private static IEnumerable<EnumMember> Declared(EnumType type)

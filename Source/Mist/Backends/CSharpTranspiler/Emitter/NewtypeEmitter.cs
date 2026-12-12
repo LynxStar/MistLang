@@ -65,7 +65,7 @@ internal static class NewtypeEmitter
         if(inStruct)
         {
             writer.WriteLine(
-                "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]");
         }
 
         writer.WriteLine($"{AccessibilityKeyword(type)}{readonlyModifier}{keyword} {IdentifierSpelling.Of(type.Name)}");

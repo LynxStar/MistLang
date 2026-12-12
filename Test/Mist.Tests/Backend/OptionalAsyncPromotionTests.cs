@@ -113,7 +113,7 @@ public sealed class OptionalAsyncPromotionTests
 
         Assert.Contains("if (reader is { }", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains(".Log();", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("Void unit = Standard.Void.Instance;", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Void unit = global::Standard.Void.Instance;", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(" ? await ", writer.ToString(), StringComparison.Ordinal);
     }
 

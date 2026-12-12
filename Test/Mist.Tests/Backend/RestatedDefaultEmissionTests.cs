@@ -157,10 +157,10 @@ public sealed class RestatedDefaultEntryEmissionTests
         TypeEmitter.EmitTypeBody(emitted, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
 
         var text = writer.ToString();
-        Assert.Contains($"{expectedType} Read(System.Type __context_0, Handle held)", text);
-        Assert.Contains($"var value = ({expectedType})MistContext.Peek(__context_0);", text);
-        Assert.Contains("var ignored = (string)MistContext.Peek<string>();", text);
-        Assert.True(text.IndexOf("MistContext.Peek", StringComparison.Ordinal)
+        Assert.Contains($"{expectedType} Read(global::System.Type __context_0, Handle held)", text);
+        Assert.Contains($"var value = ({expectedType})global::MistContext.Peek(__context_0);", text);
+        Assert.Contains("var ignored = (string)global::MistContext.Peek<string>();", text);
+        Assert.True(text.IndexOf("global::MistContext.Peek", StringComparison.Ordinal)
             < text.IndexOf("return value;", StringComparison.Ordinal));
         Assert.Contains("Handle held_1;", text);
         Assert.Contains($"{expectedType} value_1;", text);
@@ -199,7 +199,7 @@ public sealed class RestatedDefaultEntryEmissionTests
         TypeEmitter.EmitTypeBody(emitted, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
 
         Assert.Contains("void Read()", writer.ToString());
-        Assert.DoesNotContain("MistContext.Peek", writer.ToString());
+        Assert.DoesNotContain("global::MistContext.Peek", writer.ToString());
         Assert.False(ContextLowering.Used());
         Assert.Empty(diagnostics.ToImmutableArray());
     }

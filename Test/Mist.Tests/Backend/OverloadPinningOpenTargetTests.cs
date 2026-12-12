@@ -10,7 +10,7 @@ namespace Mist.Tests.Backend;
 public sealed class OverloadPinningOpenTargetTests
 {
     [Theory]
-    [InlineData(false, "Probe.Pair<Marker, Probe.Box<Marker>>")]
+    [InlineData(false, "global::Probe.Pair<Marker, global::Probe.Box<Marker>>")]
     [InlineData(true, null)]
     public void OnlyClosedNestedTargetsSupplyACast(bool openTarget, string? expected)
     {

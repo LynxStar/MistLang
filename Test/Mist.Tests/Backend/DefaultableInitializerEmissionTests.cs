@@ -40,7 +40,7 @@ public sealed partial class DefaultableInitializerEmissionTests : ProgramModelPr
     [GeneratedRegex(@"\bCount = 7;")]
     private static partial Regex CountInitialized();
 
-    [GeneratedRegex(@"\bItems = new System\.Collections\.Generic\.List<int>\(\);")]
+    [GeneratedRegex(@"\bItems = new global::System\.Collections\.Generic\.List<int>\(\);")]
     private static partial Regex ItemsInitialized();
 
     [GeneratedRegex(@"\bX = 3;")]

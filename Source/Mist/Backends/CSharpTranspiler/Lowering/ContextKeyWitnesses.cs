@@ -70,7 +70,7 @@ internal static class ContextKeyWitnesses
 
     public static List<string> Parameters(Method method)
     {
-        return Ordinals(method).Select(ordinal => $"System.Type {Name(ordinal)}").ToList();
+        return Ordinals(method).Select(ordinal => $"global::System.Type {Name(ordinal)}").ToList();
     }
 
     public static List<string> Names(Method method)

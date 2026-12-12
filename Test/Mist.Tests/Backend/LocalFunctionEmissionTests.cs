@@ -1,4 +1,4 @@
-// Tier 3 (Component): what a local function becomes in C#, asserted on the emitted TEXT because none
+// what a local function becomes in C#, asserted on the emitted TEXT because none
 // of it is observable from output: `public` dropped and `static` kept print the same, a sync
 // function the backend promoted to async (see AsyncPromotion) runs the same as a declared async one,
 // and a renamed parameter computes the same value.
@@ -7,6 +7,10 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -41,22 +45,45 @@ public sealed class LocalFunctionEmissionTests : ProgramModelProbe
         Assert.DoesNotContain("static int Sq", emitted);
     }
 
-    [Fact]
-    public void AnAsyncFunctionReturnsATaskAndASyncCallAwaitsIt()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AsyncAndPromotedLocalFunctionsReturnRootedTasksAndTheirCallsAwait(bool promoted)
     {
-        var emitted = EmitProbe("async int Fetch() { return 1; } var t = Fetch();");
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var task = built.Type("Task<>");
+        var taskOfInt = new ConstructedType(task, [integer]);
+        _ = built.Model.RegisterType(task);
+        var function = new Method("Fetch", promoted ? integer : taskOfInt, [], new MemberModifiers { IsAsync = !promoted })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
+        };
+        if(promoted)
+        {
+            built.Model.TaskDrops.RecordDrop(function);
+        }
 
-        Assert.Contains("async System.Threading.Tasks.Task<int> Fetch()", emitted);
-        Assert.Contains("await Fetch()", emitted);
-    }
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, function), [], function.ReturnType, function, []);
+        if(!promoted)
+        {
+            var drop = new Method("Drop", integer, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+            call = new InvocationExpression(node, new MemberAccessExpression(node, call, drop.Name, integer), [], integer, drop, []);
+        }
 
-    [Fact]
-    public void ASyncFunctionThatAwaitsIsPromoted()
-    {
-        var emitted = EmitProbe("async int Fetch() { return 1; } int Doubled() { var v = Fetch(); return v * 2; } var r = Doubled();");
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(function, []),
+            new LocalDeclarationStatement(new LocalVariable("result", integer), call));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var promotion = AsyncPromotion.Enter(built.Model);
 
-        Assert.Contains("async System.Threading.Tasks.Task<int> Doubled()", emitted);
-        Assert.Contains("await Doubled()", emitted);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Contains("async global::System.Threading.Tasks.Task<int> Fetch()", writer.ToString());
+        Assert.Contains("await Fetch()", writer.ToString());
+        Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Fact]

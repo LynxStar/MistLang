@@ -18,7 +18,7 @@ internal static partial class BodyEmitter
             if(HoldsValuePayload(reached.Receiver))
             {
                 LifetimeLowering.RequireRuntime();
-                writer.Append(readOnly ? "MistOwnership.PresentReadonlyPayload(in " : "MistOwnership.PresentPayload(ref ");
+                writer.Append(readOnly ? "global::MistOwnership.PresentReadonlyPayload(in " : "global::MistOwnership.PresentPayload(ref ");
                 EmitLocation(reached.Receiver, writer, diagnostics, readOnly);
                 writer.Append($") is {{ IsEmpty: false }} {holder}");
                 return $"{holder}[0].{IdentifierSpelling.Of(reached.MemberName)}";
@@ -42,7 +42,7 @@ internal static partial class BodyEmitter
             (false, true) => "PresentReadonlyLocation(in ",
             (false, false) => "PresentLocation(ref ",
         };
-        writer.Append($"MistOwnership.{helper}");
+        writer.Append($"global::MistOwnership.{helper}");
         EmitLocation(coalesce.Left, writer, diagnostics, readOnly);
         writer.Append($") is {{ IsEmpty: false }} {present}");
         return $"{present}[0]";

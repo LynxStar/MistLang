@@ -73,9 +73,26 @@ public sealed class CompilationUnitLayoutTests : IDisposable
         Assert.Contains("public class Nested", File.ReadAllText(Path.Combine(outputDir, "Probe", "Data", "Stores", "Model.cs")));
     }
 
-    private CompilationUnit Unit(string sourcePath, string relativePath = "")
+    [Fact]
+    public void ImportsAreRootedAndScopedToTheFilesThatDeclareThem()
     {
-        var unit = new CompilationUnit { SourcePath = sourcePath, RelativePath = relativePath };
+        var imported = Unit("Imported.mist", usings: ["Standard"]);
+        imported.Types.Add(Class("First", "Probe"));
+        Unit("Ordinary.mist").Types.Add(Class("Second", "Probe"));
+
+        Transpile();
+
+        var files = Path.Combine(outputDir, "Probe");
+        var imports = File.ReadLines(Path.Combine(files, "Imported.cs"))
+            .Where(line => line.StartsWith("using ", StringComparison.Ordinal));
+        Assert.Equal(["using global::Standard;"], imports);
+        Assert.DoesNotContain(File.ReadLines(Path.Combine(files, "Ordinary.cs")),
+            line => line.StartsWith("using ", StringComparison.Ordinal));
+    }
+
+    private CompilationUnit Unit(string sourcePath, string relativePath = "", params string[] usings)
+    {
+        var unit = new CompilationUnit { SourcePath = sourcePath, RelativePath = relativePath, Usings = [.. usings] };
         self.CompilationUnits.Add(unit);
         return unit;
     }

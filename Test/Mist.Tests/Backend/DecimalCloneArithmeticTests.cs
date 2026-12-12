@@ -58,14 +58,14 @@ public sealed class DecimalCloneArithmeticTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal($$"""
-            public static Standard.Result<Probe.Amount, System.Exception> operator {{symbol}}(Probe.Amount a, Probe.Amount b)
+            public static global::Standard.Result<global::Probe.Amount, global::System.Exception> operator {{symbol}}(global::Probe.Amount a, global::Probe.Amount b)
             {
-                var inspected = Standard.ResultArithmetic.{{helper}}(a.Value, b.Value).Inspect();
+                var inspected = global::Standard.ResultArithmetic.{{helper}}(a.Value, b.Value).Inspect();
                 if (inspected.IsTuple_2_Boolean_Exception)
                 {
-                    return Standard.Result<Probe.Amount, System.Exception>.Failure(inspected.AsTuple_2_Boolean_Exception.Item2);
+                    return global::Standard.Result<global::Probe.Amount, global::System.Exception>.Failure(inspected.AsTuple_2_Boolean_Exception.Item2);
                 }
-                return Standard.Result<Probe.Amount, System.Exception>.Success(new Probe.Amount(inspected.AsTuple_2_Boolean_Decimal.Item2));
+                return global::Standard.Result<global::Probe.Amount, global::System.Exception>.Success(new global::Probe.Amount(inspected.AsTuple_2_Boolean_Decimal.Item2));
             }
             """.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }

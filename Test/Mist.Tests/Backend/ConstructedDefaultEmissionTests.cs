@@ -11,7 +11,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ConstructedDefaultEmissionTests
 {
-    private const string Marker = "Mist.Emission.CSharp.__DefaultInit";
+    private const string Marker = "global::Mist.Emission.CSharp.__DefaultInit";
 
     private readonly GenericDefaultShapes shapes = new();
 
@@ -20,10 +20,10 @@ public sealed class ConstructedDefaultEmissionTests
     {
         var emitted = Emit(shapes.Box());
 
-        Assert.Contains($"public Box(System.Func<T> __default_T) : this(default({Marker}), __default_T)\n", emitted, StringComparison.Ordinal);
-        Assert.Contains($"protected Box({Marker} marker, System.Func<T> __default_T)\n", emitted, StringComparison.Ordinal);
+        Assert.Contains($"public Box(global::System.Func<T> __default_T) : this(default({Marker}), __default_T)\n", emitted, StringComparison.Ordinal);
+        Assert.Contains($"protected Box({Marker} marker, global::System.Func<T> __default_T)\n", emitted, StringComparison.Ordinal);
         Assert.Contains("this.Value = __default_T();", emitted, StringComparison.Ordinal);
-        Assert.Contains("public static Box<T> __CreateDefault(System.Func<T> __default_T)\n", emitted, StringComparison.Ordinal);
+        Assert.Contains("public static Box<T> __CreateDefault(global::System.Func<T> __default_T)\n", emitted, StringComparison.Ordinal);
         Assert.Contains($"return new Box<T>(default({Marker}), __default_T);", emitted, StringComparison.Ordinal);
     }
 
@@ -41,8 +41,8 @@ public sealed class ConstructedDefaultEmissionTests
     }
 
     [Theory]
-    [InlineData("constructorless", "public IntBox() : base(default(Mist.Emission.CSharp.__DefaultInit), () => default(")]
-    [InlineData("constructor-and-a-block", "protected IntBox(Mist.Emission.CSharp.__DefaultInit marker) : base(marker, () => default(")]
+    [InlineData("constructorless", "public IntBox() : base(default(global::Mist.Emission.CSharp.__DefaultInit), () => default(")]
+    [InlineData("constructor-and-a-block", "protected IntBox(global::Mist.Emission.CSharp.__DefaultInit marker) : base(marker, () => default(")]
     public void TypeOverAConstructedBase_StartsFromThatBasesSentinelWithItsWitnessFilled(string shape, string expected)
     {
         var intBox = shapes.Type("IntBox", baseType: Construct(shapes.Box("constructor-and-a-block"), shapes.Integer));
@@ -66,7 +66,7 @@ public sealed class ConstructedDefaultEmissionTests
         derived.BaseType = Construct(shapes.Box(), Parameter(derived, "U"));
 
         Assert.Contains(
-            $"protected Derived({Marker} marker, System.Func<U> __default_U) : base(marker, __default_U)\n",
+            $"protected Derived({Marker} marker, global::System.Func<U> __default_U) : base(marker, __default_U)\n",
             Emit(derived), StringComparison.Ordinal);
     }
 
@@ -89,7 +89,7 @@ public sealed class ConstructedDefaultEmissionTests
     {
         var box = Construct(shapes.Box(), admitted ? shapes.Inner() : shapes.Connection());
 
-        Assert.Equal(admitted ? "Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())" : null, DefaultSynthesis.Expression(box));
+        Assert.Equal(admitted ? "global::Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())" : null, DefaultSynthesis.Expression(box));
     }
 
     [Theory]
@@ -101,7 +101,7 @@ public sealed class ConstructedDefaultEmissionTests
         var box = Construct(shapes.Box(), admitted ? shapes.Inner() : shapes.Connection());
 
         Assert.Equal(
-            [admitted ? "() => Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())" : null],
+            [admitted ? "() => global::Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())" : null],
             DefaultConstraintWitness.Arguments([parameter], [box]));
     }
 
@@ -117,8 +117,8 @@ public sealed class ConstructedDefaultEmissionTests
 
         BodyEmitter.EmitExpression(allocation, writer, diagnostics);
 
-        Assert.Equal("new Probe.Box<Inner>(() => Inner.__CreateDefault())", writer.ToString());
-        Assert.Equal("Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())", DefaultSynthesis.Expression(box));
+        Assert.Equal("new global::Probe.Box<Inner>(() => Inner.__CreateDefault())", writer.ToString());
+        Assert.Equal("global::Probe.Box<Inner>.__CreateDefault(() => Inner.__CreateDefault())", DefaultSynthesis.Expression(box));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -132,7 +132,7 @@ public sealed class ConstructedDefaultEmissionTests
 
         BodyEmitter.EmitExpression(allocation, writer, new DiagnosticBag());
 
-        Assert.Equal("new Probe.Box<Inner>()", writer.ToString());
+        Assert.Equal("new global::Probe.Box<Inner>()", writer.ToString());
         Assert.Contains("() => Inner.__CreateDefault()", DefaultSynthesis.Expression(box), StringComparison.Ordinal);
     }
 

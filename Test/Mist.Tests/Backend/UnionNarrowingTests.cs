@@ -66,7 +66,7 @@ public sealed class UnionNarrowingTests
         var impure = new FunctionType([], result);
         var union = new UnionType([impure, pure]);
 
-        Assert.Equal($"_tag == {tag} ? (System.Func<int>)_value : null", UnionCarrierEmitter.NarrowingValue(union, isPure ? pure : impure, tag));
+        Assert.Equal($"_tag == {tag} ? (global::System.Func<int>)_value : null", UnionCarrierEmitter.NarrowingValue(union, isPure ? pure : impure, tag));
     }
 
     [Theory]

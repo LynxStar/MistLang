@@ -73,7 +73,7 @@ public sealed class LocalLifetimeEmissionTests
             {
                 if (flag)
                 {
-                    MistOwnership.Handed(t, ref __e1).Drop();
+                    global::MistOwnership.Handed(t, ref __e1).Drop();
                 }
             }
             finally
@@ -100,7 +100,7 @@ public sealed class LocalLifetimeEmissionTests
             {
                 if (flag)
                 {
-                    return MistOwnership.Handed(t, ref __e1);
+                    return global::MistOwnership.Handed(t, ref __e1);
                 }
                 return new Token(2);
             }
@@ -130,8 +130,8 @@ public sealed class LocalLifetimeEmissionTests
             var __e1 = true;
             try
             {
-                MistOwnership.Handed(t, ref __e1).Drop();
-                MistOwnership.Taken(t = new Token(2), ref __e1);
+                global::MistOwnership.Handed(t, ref __e1).Drop();
+                global::MistOwnership.Taken(t = new Token(2), ref __e1);
             }
             finally
             {
@@ -158,7 +158,7 @@ public sealed class LocalLifetimeEmissionTests
             {
                 {
                     Token t = new Token(1);
-                    MistOwnership.Taken(r = t, ref __e1);
+                    global::MistOwnership.Taken(r = t, ref __e1);
                 }
                 Sink.Risky();
             }
@@ -191,7 +191,7 @@ public sealed class LocalLifetimeEmissionTests
             var __e1 = true;
             try
             {
-                Sink.Pair(t, MistOwnership.Handed(Sink.Risky(), ref __e1));
+                Sink.Pair(t, global::MistOwnership.Handed(Sink.Risky(), ref __e1));
             }
             finally
             {
@@ -242,7 +242,7 @@ public sealed class LocalLifetimeEmissionTests
                     {
                         if (flag)
                         {
-                            MistOwnership.Handed(second, ref __e1).Drop();
+                            global::MistOwnership.Handed(second, ref __e1).Drop();
                         }
                     }
                     finally
@@ -287,7 +287,7 @@ public sealed class LocalLifetimeEmissionTests
                     {
                         break;
                     }
-                    Sink.Take(MistOwnership.Handed(t, ref __e1));
+                    Sink.Take(global::MistOwnership.Handed(t, ref __e1));
                 }
                 finally
                 {

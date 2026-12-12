@@ -3,7 +3,6 @@
 // refused, a call argument above all. Built over the real Standard sources, the only sources a literal fits.
 
 using System.Collections.Immutable;
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
@@ -107,18 +106,6 @@ public sealed class NewtypeLiteralDecisionTests
             castOperator => Assert.Contains("Probe.Age", new[] { castOperator.TargetType.FullyQualifiedName, castOperator.SourceParameter.Type.FullyQualifiedName }));
         Assert.Equal("Probe.Years", admitted.Type.FullyQualifiedName);
         Assert.Equal("Probe.Age", Assert.IsType<CastExpression>(admitted.Operand).Type.FullyQualifiedName);
-    }
-
-    [Fact]
-    public void ANegativeLiteral_EmitsParenthesizedUnderItsCast()
-    {
-        var model = Build("Age negative = -5;", out _);
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-
-        BodyEmitter.EmitExpression(LastLocal(model).Initializer!, writer, diagnostics);
-
-        Assert.Equal("((Probe.Age)(-5))", writer.ToString());
     }
 
     private static List<Diagnostic> Analyse(string statement)

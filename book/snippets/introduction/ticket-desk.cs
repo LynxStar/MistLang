@@ -4,8 +4,8 @@ using System.Collections.Generic;
 using Snippet;
 
 {
-    var __e1309 = "Mist Meetup";
-    MistContext.Push<string>(__e1309);
+    var __e1 = "Mist Meetup";
+    MistContext.Push<string>(__e1);
     try
     {
         Snippet.TicketDesk<Const_1, Const_2> desk = new Snippet.TicketDesk<Const_1, Const_2>();
@@ -21,7 +21,7 @@ using Snippet;
             foreach (System.Collections.Generic.KeyValuePair<Snippet.UserId, string> request in requests)
             {
                 {
-                    if ((request.Value is string and var __e1310 and var seat && System.Text.RegularExpressions.Regex.IsMatch(__e1310, "\\A(?:" + "[A-Z][1-9]" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+                    if ((request.Value is string and var __e2 and var seat && System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "[A-Z][1-9]" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
                     {
                         System.Console.WriteLine(desk.Reserve(request.Key, seat));
                     }

@@ -311,8 +311,7 @@ public owned struct Vec2
     }
 }
 
-// PROOF: A value type (struct) satisfies readonly ref, frozen, borrowed, AND owned
-//        parameters because it is copied — passing it never aliases the original.
+// The three loans denote the lender's vector. Only the owned call takes a separate copy of its numbers.
 public class ValueTypeTiersDemo
 {
     public static void AcceptReadonly(readonly ref Vec2 v) { Console.WriteLine($"[value-tiers] readonly ref={v.Describe()}"); }

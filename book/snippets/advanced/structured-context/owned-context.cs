@@ -31,8 +31,8 @@ public class Program
     {
         Snippet.Counter counter = new Snippet.Counter(1);
         {
-            var __e1309 = counter;
-            MistContext.Push<Snippet.Counter>(__e1309);
+            var __e1 = counter;
+            MistContext.Push<Snippet.Counter>(__e1);
             try
             {
                 System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));

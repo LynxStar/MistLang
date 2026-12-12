@@ -53,7 +53,9 @@ Purity is judged against the reference a scope holds, not against the object beh
 
 | Input | Where it comes from | May a pure scope read its state? | May it write it? |
 |---|---|---|---|
-| A struct, by value | the scope's own copy | yes | yes (the copy) |
+| A `borrowed` owned struct | the caller's value | stable fields only | no |
+| A `frozen` owned struct | the caller's value, fixed for the loan | yes | no |
+| A struct passed by value | the scope's own copy | yes | yes (the copy) |
 | A reference-typed field inside that struct | outside: the copy still points at another object | stable fields only | no |
 | A struct by `ref` or `in` | outside: the caller's storage | stable fields only | no |
 | A class of an ordinary type (a shared reference), or any class by `readonly ref` or `borrowed` | outside, and may change between reads | stable fields only | no |

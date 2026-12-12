@@ -82,11 +82,13 @@ method that hands ownership back declares an `owned` return.
 | `frozen` | A view that stays unchanged for the whole loan. |
 | `readonly ref` | A live view. The callee can read it, and the owner may still make some changes. |
 
-A `borrowed` owned struct is cloned, so changes to its owned fields do not
-change the original. The clone ends when the call returns and, like a local
-of its type, gets no automatic `Drop()`. A linear or affine struct is lent in place so there is still only one copy. A method on
-an owned struct works on its receiver in place. The numbers in `Vec2` below
-are copyable, so all four calls leave the original vector available.
+A `borrowed` name denotes the lender's own struct, including when the
+struct is linear or affine. A method that changes a field through that name
+changes the lender's value. While the borrow lasts, use the borrowed name
+to reach the struct. The lender remains responsible for ending the value.
+A `frozen` or `readonly ref` name also denotes the lender's value and
+allows only reads. In the example below, even the `owned` call leaves the
+original vector available because the numbers in `Vec2` are copyable.
 
 {{#tabs }}
 {{#tab name="Mist" }}

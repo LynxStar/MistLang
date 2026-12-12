@@ -34,19 +34,19 @@ public class Pair
 
     public void Drop()
     {
-        var __e1309 = true;
+        var __e1 = true;
         try
         {
             try
             {
                 if (this.Early)
                 {
-                    MistOwnership.Handed(this.First, ref __e1309).Drop();
+                    MistOwnership.Handed(this.First, ref __e1).Drop();
                 }
             }
             finally
             {
-                if (__e1309)
+                if (__e1)
                 {
                     this.First.Drop();
                 }
@@ -63,17 +63,17 @@ public class Program
 {
     public static void Settle(Snippets.Lease lease, bool early)
     {
-        var __e1310 = true;
+        var __e2 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e1310).Drop();
+                MistOwnership.Handed(lease, ref __e2).Drop();
             }
         }
         finally
         {
-            if (__e1310)
+            if (__e2)
             {
                 lease.Drop();
             }
@@ -89,8 +89,8 @@ public class Program
         {
             Snippets.Lease scoped = new Snippets.Lease(5);
             {
-                var __e1311 = scoped;
-                MistContext.Push<Snippets.Lease>(__e1311);
+                var __e3 = scoped;
+                MistContext.Push<Snippets.Lease>(__e3);
                 try
                 {
                     System.Console.WriteLine("inside the with");
@@ -98,7 +98,7 @@ public class Program
                 finally
                 {
                     MistContext.Pop<Snippets.Lease>();
-                    __e1311.Drop();
+                    __e3.Drop();
                 }
             }
             {

@@ -45,7 +45,7 @@ public class ValueTypeDemo
         System.Console.WriteLine($"frozen vec={v.Describe()}");
     }
 
-    public static void AcceptBorrowed(Snippet.Vec2 v)
+    public static void AcceptBorrowed(scoped ref Snippet.Vec2 v)
     {
         System.Console.WriteLine($"borrowed vec={v.Describe()}");
     }
@@ -60,7 +60,7 @@ public class ValueTypeDemo
         Snippet.Vec2 v = new Snippet.Vec2(3, 4);
         AcceptReadonly(in v);
         AcceptFrozen(v);
-        AcceptBorrowed(v);
+        AcceptBorrowed(ref v);
         AcceptOwned(v);
         System.Console.WriteLine($"original after all passes={v.Describe()}");
     }

@@ -61,8 +61,8 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = new Snippets.AffineContainer(1);
-            MistContext.Push<Snippets.AffineContainer>(__e1309);
+            var __e1 = new Snippets.AffineContainer(1);
+            MistContext.Push<Snippets.AffineContainer>(__e1);
             try
             {
                 System.Console.WriteLine("Inside with block — container will be dropped");
@@ -70,7 +70,7 @@ public class Program
             finally
             {
                 MistContext.Pop<Snippets.AffineContainer>();
-                __e1309.Drop();
+                __e1.Drop();
             }
         }
         System.Console.WriteLine("Done");

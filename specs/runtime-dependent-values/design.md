@@ -2066,7 +2066,8 @@ and one entry conversion. The value itself carries its slots. Closings
 with different C# storage types keep their own entries. When the carrier
 holds a struct at its whole-domain anchor, conversion into the entry
 and narrowing from it re-encode the struct at the corresponding anchor.
-This re-encoding reaches through tuple elements and function signatures.
+This re-encoding reaches through tuple elements and function signatures
+when their C# storage requires it.
 An invariant construction such as `Box<Ring<5>>` retains the anchor in
 its type argument, so it has a different storage entry from `Box<Ring<7>>`.
 
@@ -2101,6 +2102,19 @@ conversion decides tests when purity is nested in a constituent, for
 example in one element of a tuple. Entry names distinguish purity where
 their ordinary names coincide. A union with a single purity variant keeps
 its printed name, and union widening preserves the admission tag.
+
+A function's parameter and return types also keep their slot arguments in
+the entry key. A delegate carries no slot that a test can read without
+calling it. Thus `func<Ring<5>> | func<Ring<7>>` keeps two admission tags
+even if both entries store the same CLR delegate type. Entry factories
+select the tags from the admitted signatures and narrowing uses those tags.
+This also applies when the function is nested in a tuple or another
+function signature.
+
+Widening prefers an exact destination constituent so it keeps the admission
+tag when both purity variants are present. If only the impure variant is
+present and the binder admits forgetting purity, widening maps the source
+tag to it, including between unions with the same constituent count.
 
 ### Where the C# backend falls short
 

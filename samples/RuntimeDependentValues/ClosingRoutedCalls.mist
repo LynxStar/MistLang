@@ -1,0 +1,242 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+type RoutedIndex = int >= 0 and <= 1;
+
+public struct RoutedCell
+{
+    public int Value;
+
+    public int Write<N:ZeroOrPositiveInt>(int before, int[N] data)
+    {
+        Value = before + N;
+        return Value;
+    }
+}
+
+public class RoutedCallSource
+{
+    public string Trace = "";
+    public RoutedIndex Index = 0;
+    public int Value;
+    public RoutedCell Cell;
+
+    public RoutedIndex Select()
+    {
+        Trace = Trace + " select";
+        return Index;
+    }
+
+    public int Earlier()
+    {
+        Trace = Trace + " earlier";
+        return Index + 2;
+    }
+
+    public async int[] Later(int[] data)
+    {
+        await Task.Delay(1);
+        Trace = Trace + " await";
+        Index = 1;
+        return data;
+    }
+
+    public int[] Carry(int[] data)
+    {
+        Trace = Trace + " carry";
+        return data;
+    }
+
+    public RoutedReader PickReader()
+    {
+        Trace = Trace + " pick";
+        return new RoutedReader(this, Index);
+    }
+
+    public int[] SwitchReader(int[] data)
+    {
+        Index = 1;
+        return Carry(data);
+    }
+
+    public void Mark()
+    {
+        Trace = Trace + " mark";
+        Index = 1;
+    }
+
+    public int[] CarryAfterMark(void marked, int[] data) { return Carry(data); }
+
+    public ref int ValuePlace()
+    {
+        Trace = Trace + " place";
+        return ref Value;
+    }
+
+    public ref int Refer<N:ZeroOrPositiveInt>(int before, int[N] data)
+    {
+        Value = before + N;
+        return ref Value;
+    }
+}
+
+public class RoutedReader
+{
+    private RoutedCallSource source;
+    private int number;
+
+    public RoutedReader(RoutedCallSource source, int number)
+    {
+        this.source = source;
+        this.number = number;
+    }
+
+    public void Load(int[] data)
+    {
+        source.Trace = source.Trace + $" load {number}/{data.Length}";
+    }
+}
+
+public class ClosingRoutedCalls
+{
+    private static RoutedCell staticCell;
+
+    public static async void Locations(Range n)
+    {
+        var source = new RoutedCallSource();
+        var cells = new RoutedCell[2];
+        var data = new int[n];
+        int written = cells[source.Select()].Write(source.Earlier(), await source.Later(data));
+        Console.WriteLine($"routed receiver across await:{source.Trace} ({written}, {cells[0].Value}, {cells[1].Value})");
+
+        source.Index = 0;
+        source.Trace = "";
+        int[2] values = [4, 8];
+        int changed = Change(ref values[source.Select()], await source.Later(data));
+        Console.WriteLine($"routed ref argument across await:{source.Trace} ({changed}, {values[0]}, {values[1]})");
+
+        source.Index = 0;
+        source.Trace = "";
+        var seen = ReadLocation(ref values[source.Select()], await source.Later(data));
+        Console.WriteLine($"routed readonly ref argument across await:{source.Trace} ({seen}, {source.Index})");
+
+        source.Index = 0;
+        source.Trace = "";
+        int[2] markedValues = [5, 9];
+        Change(ref markedValues[source.Select()], source.CarryAfterMark(source.Mark(), await source.Later(data)));
+        Console.WriteLine($"routed ref argument before unit and await:{source.Trace} ({markedValues[0]}, {markedValues[1]})");
+
+        source.Index = 0;
+        source.Trace = "";
+        var markedRead = ReadLocation(ref markedValues[source.Select()], source.CarryAfterMark(source.Mark(), await source.Later(data)));
+        Console.WriteLine($"routed readonly ref argument before unit and await:{source.Trace} ({markedRead}, {source.Index})");
+
+        source.Index = 0;
+        source.Trace = "";
+        RoutedCallSource[2] holders = [new RoutedCallSource(), new RoutedCallSource()];
+        holders[source.Select()].Cell.Write(source.Earlier(), await source.Later(data));
+        Console.WriteLine($"routed field receiver across await:{source.Trace} ({holders[0].Cell.Value}, {holders[1].Cell.Value})");
+
+        source.Index = 0;
+        source.Trace = "";
+        staticCell.Write(source.Earlier(), await source.Later(data));
+        Console.WriteLine($"routed static receiver across await:{source.Trace} ({staticCell.Value})");
+    }
+
+    private static int Change<N:ZeroOrPositiveInt>(ref int target, int[N] data)
+    {
+        target += N;
+        return target;
+    }
+
+    private static int ReadLocation<N:ZeroOrPositiveInt>(readonly ref int target, int[N] data) { return target + N; }
+
+    public static void Result(Range n)
+    {
+        var source = new RoutedCallSource();
+        var data = new int[n];
+        ref int place = ForwardResult(source, data);
+        var before = place;
+        place += 3;
+        Console.WriteLine($"routed ref result:{source.Trace} ({before}, {source.Value})");
+
+        source.Trace = "";
+        Change(ref source.ValuePlace(), source.Carry(data));
+        Console.WriteLine($"routed ref-returning argument:{source.Trace} ({source.Value})");
+
+        source.Trace = "";
+        var contextual = Contextual(7, (-1), (source.Earlier(), (void, source.Earlier())), () => 3, default(string?), source.Carry(data));
+        Console.WriteLine($"target types in a routed call:{source.Trace} ({contextual})");
+    }
+
+    private static ref int ForwardResult(RoutedCallSource source, int[] data)
+    {
+        return ref source.Refer(source.Earlier(), source.Carry(data));
+    }
+
+    private static int Contextual<N:ZeroOrPositiveInt>(byte first, short offset, (int, (string?, int)) pair, func<int> read, string? absent, int[N] data)
+    {
+        if (pair.Item2.Item1 is void && absent is void) { return first + offset + pair.Item1 + pair.Item2.Item2 + read() + N; }
+        return -1;
+    }
+
+    public static void Evaluation(Range n)
+    {
+        var source = new RoutedCallSource();
+        var data = new int[n];
+        var length = Load(source.PickReader().Load, source.SwitchReader(data));
+        Console.WriteLine($"routed generic unit group:{source.Trace} ({length})");
+
+        source.Index = 0;
+        source.Trace = "";
+        Load(source.PickReader().Load, source.SwitchReader(data));
+        Console.WriteLine($"routed generic unit group statement:{source.Trace}");
+
+        var capture = new CaptureSource();
+        var result = DefaultThenTouch(default(GridCell<capture.Size>), capture.Carry(data), capture.Touch<int>());
+        Console.WriteLine($"routed dependent default:{capture.Trace} ({result})");
+
+        source.Index = 0;
+        source.Trace = "";
+        var earlier = KeepEarlier(source.Earlier(), source.CarryAfterMark(source.Mark(), data));
+        Console.WriteLine($"routed value before a unit in its carrier:{source.Trace} ({earlier}, {source.Index})");
+
+        var span = stackalloc int[1];
+        span[0] = 3;
+        source.Trace = "";
+        Console.WriteLine($"routed span before its carrier: {ReadSpan(span, source.Carry(data))}{source.Trace}");
+
+        source.Trace = "";
+        source.Value = 0;
+        for (Note(source, " start", source.Carry(data)); source.Value == 0; Note(source, " step", source.Carry(data)))
+        {
+            source.Trace = source.Trace + " body";
+        }
+        func<void> note = () => Note(source, " lambda", source.Carry(data));
+        note();
+        Console.WriteLine($"routed unit in loop headers and lambda:{source.Trace}");
+    }
+
+    private static int Load<N:ZeroOrPositiveInt, TResult>(func<int[], TResult> load, int[N] data)
+    {
+        load(data);
+        return N;
+    }
+
+    private static int DefaultThenTouch<N:ZeroOrPositiveInt>(GridCell<unknown> cell, int[N] data, void result)
+    {
+        return cell.Size() + N;
+    }
+
+    private static int KeepEarlier<N:ZeroOrPositiveInt>(int value, int[N] data) { return value + N; }
+
+    private static int ReadSpan<N:ZeroOrPositiveInt>(Span<int, 1> value, int[N] data) { return value[0] + N; }
+
+    private static void Note<N:ZeroOrPositiveInt>(RoutedCallSource source, string label, int[N] data)
+    {
+        source.Trace = source.Trace + label + $"/{N}";
+        if (label == " step") { source.Value++; }
+    }
+}

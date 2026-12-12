@@ -108,7 +108,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
                 continue;
             }
 
-            var arguments = ReadExpressions(start, close);
+            var arguments = ReadExpressions(tokens, start, close);
             if(!arguments.IsEmpty && CanReadAsTypeArgumentList(start, close, arguments))
             {
                 return arguments;
@@ -126,7 +126,7 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
             switch((TokenKind)tokens[close].Kind)
             {
                 case TokenKind.GREATER_THAN when depth == 0:
-                    var expressions = ReadExpressions(start, close);
+                    var expressions = ReadExpressions(tokens, start, close);
                     if(expressions.IsEmpty || !CanReadAsTypeArgumentList(start, close, expressions, incomplete: true))
                     {
                         break;
@@ -175,15 +175,15 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return first;
     }
 
-    private ImmutableArray<SourceSpan> ReadExpressions(int start, int close)
+    private ImmutableArray<SourceSpan> ReadExpressions(ImmutableArray<Token> input, int start, int close)
     {
         // Mark exactly one candidate delimiter so the ordinary expression grammar can consume any earlier greater-than operators.
-        var angle = tokens[close];
+        var angle = input[close];
         var boundary = new Token((int)TokenKind.RIGHT_BRACE, angle.Span, angle.Start, angle.End, TokenChannel.Default, angle.Lexeme);
-        var trial = new TokenStream(stream.Source, [.. tokens.AsSpan()[start..close], boundary]);
+        var trial = new TokenStream(stream.Source, [.. input.AsSpan()[start..close], boundary]);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
         var list = Generated.MistParser.ParseRecoveringTypeArgumentList(trial, trialDiagnostics);
-        if(list is null || trialDiagnostics.Entries.Count > 0)
+        if(list is null || trialDiagnostics.Entries.Count > 0 || Generated.MistParser.LastPosition != close - start + 1)
         {
             return [];
         }
@@ -197,15 +197,14 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
     {
         var typeStart = incomplete ? FindTypeNameStart(start) : -1;
         var construction = typeStart > 0 && tokens[typeStart - 1].Kind == (int)TokenKind.NEW;
-        var repairedTokens = ReplaceExpressions(construction ? typeStart - 1 : 0, start, tokens.Length, expressions);
+        var repairedTokens = ReplaceExpressions(tokens, construction ? typeStart - 1 : 0, start, expressions);
         var trial = new TokenStream(stream.Source, repairedTokens);
         var trialDiagnostics = new Storm.Runtime.DiagnosticBag();
         SyntaxNode? root = construction
             ? Generated.MistParser.ParsePrimary(trial, trialDiagnostics)
             : Generated.MistParser.ParseCompilationUnit(trial, trialDiagnostics);
-        var open = tokens[start].Span.Start;
-        var end = tokens[close].Span.End;
-        if(root is not null && ContainsList(root, open, end))
+        var boundary = new TypeArgumentListBoundary(tokens[start].Span.Start, tokens[close].Span.End);
+        if(root is not null && ContainsList(root, boundary))
         {
             return true;
         }
@@ -217,85 +216,164 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
 
         var fieldTrial = new TokenStream(stream.Source, [.. repairedTokens.AsSpan()[typeStart..]]);
         var field = Generated.MistParser.ParseFieldDeclaration(fieldTrial, new Storm.Runtime.DiagnosticBag());
-        return (field?.Type is { } type && ContainsList(type, open, end))
-            || CanReadAsParameterType(repairedTokens, typeStart, open, end);
+        return (field?.Type is { } type && ContainsList(type, boundary))
+            || CanReadAsParameterType(repairedTokens, start, boundary);
     }
 
-    private bool CanReadAsParameterType(ImmutableArray<Token> repairedTokens, int typeStart, int open, int end)
+    private bool CanReadAsParameterType(ImmutableArray<Token> repairedTokens, int angle, TypeArgumentListBoundary boundary)
     {
-        var parameter = ReadParameter([.. repairedTokens.AsSpan()[typeStart..]], out var parameterLength);
-        var afterParameter = typeStart + parameterLength;
-        if(parameter is null || !ContainsList(parameter.Type, open, end)
-            || repairedTokens[afterParameter].Kind != (int)TokenKind.COMMA)
+        foreach(var listStart in FindParameterListStarts(angle))
         {
-            return false;
-        }
-
-        var nextStart = tokens.IndexOf(repairedTokens[afterParameter]) + 1;
-        var listEnd = FindParameterListEnd(nextStart);
-        if(listEnd < 0 || !CanReadFollowingParameter(nextStart, listEnd))
-        {
-            return false;
-        }
-
-        // Elide later parameters in the trial so their errors cannot hide this parameter's type.
-        var trial = new TokenStream(stream.Source, [.. repairedTokens.AsSpan()[..afterParameter], .. tokens.AsSpan()[listEnd..]]);
-        var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
-        return root is not null && ContainsParameterType(root, open, end);
-    }
-
-    private ParameterNode? ReadParameter(ImmutableArray<Token> trialTokens, out int length)
-    {
-        var trial = new TokenStream(stream.Source, trialTokens);
-        var parameter = Generated.MistParser.ParseParameter(trial, new Storm.Runtime.DiagnosticBag());
-        length = Generated.MistParser.LastPosition;
-        return length < trialTokens.Length
-            && (TokenKind)trialTokens[length].Kind is TokenKind.COMMA or TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET
-            ? parameter
-            : null;
-    }
-
-    private bool CanReadFollowingParameter(int start, int end)
-    {
-        if(ReadParameter([.. tokens.AsSpan()[start..(end + 1)]], out _) is not null)
-        {
-            return true;
-        }
-
-        var farthest = start + Generated.MistParser.FarthestPosition;
-        for(var open = Math.Min(farthest, end - 1); open >= start; open--)
-        {
-            if(tokens[open].Kind != (int)TokenKind.LESS_THAN)
+            var listEnd = FindParameterListEnd(repairedTokens, listStart);
+            if(listEnd < 0 || repairedTokens[listEnd].Span.Start < boundary.End)
             {
                 continue;
             }
 
-            for(var close = open + 1; close < end; close++)
+            ImmutableArray<Token> parameterTokens = [.. repairedTokens.AsSpan()[listStart..(listEnd + 1)]];
+            var parameters = RepairParameterList(parameterTokens, boundary, allowPrefixes: false);
+            if(parameters.IsEmpty)
             {
-                if(tokens[close].Kind != (int)TokenKind.GREATER_THAN)
-                {
-                    continue;
-                }
+                parameters = RepairParameterList(parameterTokens, boundary, allowPrefixes: true);
+            }
 
-                var expressions = ReadExpressions(open, close);
-                if(!expressions.IsEmpty
-                    && ReadParameter(ReplaceExpressions(start, open, end + 1, expressions), out _) is { } parameter
-                    && ContainsList(parameter.Type, tokens[open].Span.Start, tokens[close].Span.End))
-                {
-                    return true;
-                }
+            if(parameters.IsEmpty)
+            {
+                continue;
+            }
+
+            var trial = new TokenStream(stream.Source,
+                [.. repairedTokens.AsSpan()[..listStart], .. parameters, .. repairedTokens.AsSpan()[(listEnd + 1)..]]);
+            var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
+            if(root is not null && ContainsParameterType(root, boundary))
+            {
+                return true;
             }
         }
 
         return false;
     }
 
-    private int FindParameterListEnd(int start)
+    private ImmutableArray<Token> RepairParameterList(ImmutableArray<Token> input, TypeArgumentListBoundary boundary,
+        bool allowPrefixes)
+    {
+        var repairs = new List<TypeArgumentListBoundary> { boundary };
+        var parameters = ReadParameterList(input, out var failure);
+        while(parameters is null)
+        {
+            if(!TryRepairParameterSlot(input, failure, allowPrefixes, out var repaired, out var range))
+            {
+                return [];
+            }
+
+            repairs.Add(range);
+            input = repaired;
+            parameters = ReadParameterList(input, out failure);
+        }
+
+        return repairs.All(repair => ContainsParameterType(parameters, repair)) ? input : [];
+    }
+
+    private ParameterListNode? ReadParameterList(ImmutableArray<Token> input, out int failure)
+    {
+        var trial = new TokenStream(stream.Source, input);
+        var parameters = Generated.MistParser.ParseParameterList(trial, new Storm.Runtime.DiagnosticBag());
+        failure = Math.Min(Generated.MistParser.FarthestPosition, input.Length - 1);
+        return Generated.MistParser.LastPosition == input.Length - 1 ? parameters : null;
+    }
+
+    private bool TryRepairParameterSlot(ImmutableArray<Token> input, int failure, bool allowPrefixes, out ImmutableArray<Token> repaired,
+        out TypeArgumentListBoundary boundary)
+    {
+        var failureOffset = input[failure].Span.Start;
+        repaired = [];
+        boundary = default;
+        for(var open = failure; open >= 0; open--)
+        {
+            if(input[open].Kind != (int)TokenKind.LESS_THAN)
+            {
+                continue;
+            }
+
+            // A comma lets this trial repair an argument while later arguments are still malformed.
+            var bestProgress = failureOffset;
+            for(var close = Math.Max(open + 1, failure); close < input.Length - 1; close++)
+            {
+                var delimiter = (TokenKind)input[close].Kind;
+                if(delimiter != TokenKind.GREATER_THAN && !(allowPrefixes && delimiter == TokenKind.COMMA))
+                {
+                    continue;
+                }
+
+                var expressions = ReadExpressions(input, open, close);
+                var expression = expressions.FirstOrDefault(span => span.Start <= failureOffset && failureOffset <= span.End);
+                if(expression.Length == 0)
+                {
+                    continue;
+                }
+
+                var trial = ReplaceExpressions(input, 0, open, allowPrefixes ? [expression] : expressions);
+                var parameters = ReadParameterList(trial, out var nextFailure);
+                var trialBoundary = new TypeArgumentListBoundary(input[open].Span.Start, input[close].Span.End,
+                    IsPrefix: delimiter == TokenKind.COMMA);
+                if(parameters is not null && !ContainsParameterType(parameters, trialBoundary))
+                {
+                    continue;
+                }
+
+                var progress = trial[nextFailure].Span.Start;
+                if(progress > bestProgress || (progress > failureOffset && progress == bestProgress && trialBoundary.IsPrefix))
+                {
+                    bestProgress = progress;
+                    repaired = trial;
+                    boundary = trialBoundary;
+                    if(parameters is not null)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if(!repaired.IsEmpty)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private IEnumerable<int> FindParameterListStarts(int angle)
     {
         var depth = 0;
-        for(var index = start; index < tokens.Length; index++)
+        for(var index = angle - 1; index >= 0; index--)
         {
             switch((TokenKind)tokens[index].Kind)
+            {
+                case TokenKind.RIGHT_PARENTHESIS or TokenKind.RIGHT_BRACKET:
+                    depth++;
+                    break;
+
+                case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET when depth == 0:
+                    yield return index + 1;
+                    break;
+
+                case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET:
+                    depth--;
+                    break;
+
+                case TokenKind.LEFT_BRACE or TokenKind.RIGHT_BRACE or TokenKind.SEMICOLON when depth == 0:
+                    yield break;
+            }
+        }
+    }
+
+    private static int FindParameterListEnd(ImmutableArray<Token> input, int start)
+    {
+        var depth = 0;
+        for(var index = start; index < input.Length; index++)
+        {
+            switch((TokenKind)input[index].Kind)
             {
                 case TokenKind.LEFT_PARENTHESIS or TokenKind.LEFT_BRACKET or TokenKind.LEFT_BRACE:
                     depth++;
@@ -317,41 +395,45 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
         return -1;
     }
 
-    private ImmutableArray<Token> ReplaceExpressions(int firstToken, int start, int end, ImmutableArray<SourceSpan> expressions)
+    private static ImmutableArray<Token> ReplaceExpressions(ImmutableArray<Token> input, int firstToken, int start,
+        ImmutableArray<SourceSpan> expressions)
     {
         var repaired = ImmutableArray.CreateBuilder<Token>();
-        repaired.AddRange(tokens.AsSpan()[firstToken..start]);
+        repaired.AddRange(input.AsSpan()[firstToken..start]);
         var index = start;
         foreach(var expression in expressions)
         {
-            while(tokens[index].Span.Start < expression.Start)
+            while(input[index].Span.Start < expression.Start)
             {
-                repaired.Add(tokens[index++]);
+                repaired.Add(input[index++]);
             }
 
-            var first = tokens[index];
+            var first = input[index];
             do
             {
                 index++;
             }
-            while(tokens[index].Span.Start < expression.End);
+            while(input[index].Span.Start < expression.End);
 
-            repaired.Add(new Token((int)TokenKind.INTEGER_LITERAL, expression, first.Start, tokens[index - 1].End, TokenChannel.Default, "0"));
+            repaired.Add(new Token((int)TokenKind.INTEGER_LITERAL, expression, first.Start, input[index - 1].End, TokenChannel.Default, "0"));
         }
 
-        repaired.AddRange(tokens.AsSpan()[index..end]);
+        repaired.AddRange(input.AsSpan()[index..]);
         return repaired.ToImmutable();
     }
 
-    private static bool ContainsParameterType(SyntaxNode node, int start, int end)
+    private static bool ContainsParameterType(SyntaxNode node, TypeArgumentListBoundary boundary)
     {
-        return (node is ParameterNode parameter && ContainsList(parameter.Type, start, end))
-            || node.Children().Any(child => child is not null && ContainsParameterType(child, start, end));
+        return (node is ParameterNode parameter && ContainsList(parameter.Type, boundary))
+            || node.Children().Any(child => child is not null && ContainsParameterType(child, boundary));
     }
 
-    private static bool ContainsList(SyntaxNode node, int start, int end)
+    private static bool ContainsList(SyntaxNode node, TypeArgumentListBoundary boundary)
     {
-        return (node is TypeArgumentListNode && node.Span.Start == start && node.Span.End == end)
-            || node.Children().Any(child => child is not null && ContainsList(child, start, end));
+        return (node is TypeArgumentListNode && node.Span.Start == boundary.Open
+                && (boundary.IsPrefix ? node.Span.End > boundary.End : node.Span.End == boundary.End))
+            || node.Children().Any(child => child is not null && ContainsList(child, boundary));
     }
+
+    private readonly record struct TypeArgumentListBoundary(int Open, int End, bool IsPrefix = false);
 }

@@ -151,6 +151,75 @@ public sealed class TypeArgumentDiagnosticTests
     }
 
     [Theory]
+    [InlineData("nested", "simple", false)]
+    [InlineData("simple", "nested", false)]
+    [InlineData("nested", "nested", false)]
+    [InlineData("simple", "nested", true)]
+    [InlineData("simple", "nested comparison", false)]
+    [InlineData("simple", "comparison before nested slot", false)]
+    [InlineData("simple", "two subsequent parameters", false)]
+    [InlineData("nested with malformed sibling", "simple", false)]
+    public void MalformedParameterTypesPreserveTheFirstSlot(string firstShape, string secondShape, bool comparisonInFirst)
+    {
+        (TokenKind Kind, string Text)[] comparison = [(TokenKind.GREATER_THAN, ">"), (TokenKind.IDENTIFIER, "bound")];
+        (TokenKind Kind, string Text)[] expression = [
+            (TokenKind.INTEGER_LITERAL, "16"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1"),
+            .. comparisonInFirst ? comparison : [],
+        ];
+        var first = Ring(expression);
+        (TokenKind Kind, string Text)[] second = [(TokenKind.INTEGER_LITERAL, "16"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "2")];
+        var third = Ring([(TokenKind.INTEGER_LITERAL, "16"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "3")]);
+        var firstType = firstShape switch
+        {
+            "simple" => first,
+            "nested" => Pair(first, [(TokenKind.INT, "int")]),
+            "nested with malformed sibling" => Pair(first, second),
+            _ => throw new ArgumentOutOfRangeException(nameof(firstShape)),
+        };
+        var secondType = secondShape switch
+        {
+            "simple" or "two subsequent parameters" => Ring(second),
+            "nested" => Pair(Ring(second), third),
+            "nested comparison" => Pair(Ring([.. second, .. comparison]), third),
+            "comparison before nested slot" => Pair([.. second, .. comparison], third),
+            _ => throw new ArgumentOutOfRangeException(nameof(secondShape)),
+        };
+        (TokenKind Kind, string Text)[] tail = secondShape == "two subsequent parameters"
+            ? [(TokenKind.COMMA, ","), .. third, (TokenKind.IDENTIFIER, "third")]
+            : [];
+        var stream = ClassBody([
+            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Other"), (TokenKind.LEFT_PARENTHESIS, "("),
+            .. firstType,
+            (TokenKind.IDENTIFIER, "first"), (TokenKind.COMMA, ","),
+            .. secondType, (TokenKind.IDENTIFIER, "second"), .. tail, (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.RIGHT_BRACE, "}"),
+        ]);
+        var diagnostics = new DiagnosticBag();
+
+        _ = new MistParser().Parse(stream, diagnostics);
+
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, finding.Descriptor);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, finding.Message);
+        var location = Assert.IsType<SourceRange>(finding.Location);
+        var expected = string.Join(" ", expression.Select(token => token.Text));
+        Assert.Equal(stream.Source.Contents.IndexOf(expected, StringComparison.Ordinal), location.Offset);
+        Assert.Equal(expected.Length, location.Length);
+    }
+
+    private static (TokenKind Kind, string Text)[] Ring((TokenKind Kind, string Text)[] argument)
+    {
+        return [(TokenKind.IDENTIFIER, "Ring"), (TokenKind.LESS_THAN, "<"), .. argument, (TokenKind.GREATER_THAN, ">")];
+    }
+
+    private static (TokenKind Kind, string Text)[] Pair(
+        (TokenKind Kind, string Text)[] first, (TokenKind Kind, string Text)[] second)
+    {
+        return [(TokenKind.IDENTIFIER, "Pair"), (TokenKind.LESS_THAN, "<"), .. first,
+            (TokenKind.COMMA, ","), .. second, (TokenKind.GREATER_THAN, ">")];
+    }
+
+    [Theory]
     [InlineData("Use", "2", TokenKind.INTEGER_LITERAL, true)]
     [InlineData("a", "bound", TokenKind.IDENTIFIER, false)]
     public void ComparisonKeepsItsOperatorsAndRecordsThePossibleSlot(

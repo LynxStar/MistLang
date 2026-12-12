@@ -2930,9 +2930,13 @@ cast and as: 15, True
 distinct abstract closings: 1, 2, True, True
 abstract closing through a union: 15
 runtime length tests: True, 16, 16, False, True
+spans take their length from storage: 16, 16
 runtime length tests: False, -1, -1, False, False
+spans take their length from storage: 5, 5
 method slots bounded by the owner: 9, 9, 2
 nested whole-domain length: 6
+boolean slot tests: True, False
+boolean slot tests: False, True
 unknown slot patterns: 4, -1, -1, -1
 unknown slot patterns: -1, 5, -1, -1
 unknown slot patterns: -1, -1, 2, -1
@@ -2942,12 +2946,17 @@ unknown slot patterns: -1, -1, -1, -1
 receiver overloads: ring 15, object, ring 3, ring 15, length 15
 dependent overload entry points: ring 15, pair 30, ring 15, ring key 15, ring 15
 type and value arguments beside each other: type argument, value argument 18
+static dependent receiver overloads: ring 15, object text
 array overloads: object three, string four, three, four, three object
 generic and params overloads: T three, int four, params three 0, four, objects 2, string three
 method slots and erased class overloads: make long 5, make value 6, object three, string four, ring three, ring four
 constructor and indexer overloads: object three, string four, 3, 3, 10
 method group, extension and operator overloads: object three, object three, object three, object three, 33, 44
 abstract and nested overloads: interface object three, interface string four, tuple three 7, tuple four 7
+overloads on inherited and stored receivers: base three, derived four, object three, object three, object three, object three
+struct overloads in construction and compound assignment: struct object three, struct string four, 4, 18
+length slots nested in list and function overloads: list three 3, function three 3
+generic method and type-routed overloads: generic three, int four, 3, 6
 --- 15. Closings through inheritance, tuples and storage ---
 dependent extension properties: 15, 15
 literal inherited and cloned slots: 15, 15, 15
@@ -2961,6 +2970,7 @@ unknown generic field and inherited slots: 15, 15, 3
 ancestor switch: 15, True
 ancestor switch without a binding: fifteen, other
 inferred ancestor slot: 15, 16
+ancestor property and tuple patterns: True, 15
 ancestor as: 15
 explicit ancestor union entries: 15, 15
 write through narrowed optional: 8, 15
@@ -2992,9 +3002,13 @@ tuple switch argument: 22
 tuple switch replacement: 15, 5, 15, 9
 tuple switch argument: 20
 tuple switch replacement: 12, 5, 12, 10
+dependent tuple constructor entries: 15, 1, 2, 3
+dependent tuple field entries: 4, 6, 5, 7, 15
+dependent tuple union argument: 23, -1
 native sizes and refinement rank: 3, 4, 5, 3, 15, 9
 native integer array lengths: 6, 7
 nested alias allocated on heap and stack: 2, 17, 2, 19
+allocated tuple and function closings: 3, 5, 7
 stampable refinement through pattern: 4
 stampable refinement from a slot copy: 4
 stampable refinements from both conjuncts: 4, 4
@@ -3022,6 +3036,7 @@ receiver slot through optional and switch (True): 15, 15
 constructor and field relation: 15, 15
 coalesced blit with a present target: 7, 0
 coalesced blit with an absent target: 7, 8
+coalesced blit through both switch arms: 9, 10
 receiver slot through optional and switch (False): 15, 15
 constructor and field relation: 15, 15
 receiver own slot and exact method group: 4, 0, 5

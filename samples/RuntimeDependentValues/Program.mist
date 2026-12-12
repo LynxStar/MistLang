@@ -266,6 +266,8 @@ public class Program
         ClosingContracts.LengthTests(15, 5);
         ClosingContracts.OwnerContracts(15, 6);
         ClosingContracts.WholeDomainInContainers(6);
+        ClosingContracts.BooleanTests(true);
+        ClosingContracts.BooleanTests(false);
         ClosingContracts.UnknownPatterns(new Ring<4>());
         ClosingContracts.UnknownPatterns(new Cell<5>());
         GridSized<2> sized = new GridFixed<2>();
@@ -283,6 +285,7 @@ public class Program
         ClosingComposition.NarrowedOptionalCopy();
         ClosingComposition.Tuples(15);
         ClosingComposition.TupleSwitches(12, (new GridCell<12>(), 5));
+        ClosingComposition.TupleEntries(15, 15);
         ClosingComposition.SizedStorage(15, 3u, 4L, 5UL);
         ClosingComposition.NativeArraySizes(new IntPtr(6), new UIntPtr(7u));
         ClosingEntries.NestedAllocations();

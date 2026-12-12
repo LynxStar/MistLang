@@ -172,6 +172,12 @@ public class ClosingOperations
         int[N]? absent = void;
         S.Blit(source, absent ?? fallback);
         Console.WriteLine($"coalesced blit with an absent target: {primary[0]}, {fallback[0]}");
+
+        source[0] = 9;
+        S.Blit(source, absent ?? ((source[0] == 9) switch { true => primary, false => fallback }));
+        source[0] = 10;
+        S.Blit(source, absent ?? ((source[0] == 9) switch { true => primary, false => fallback }));
+        Console.WriteLine($"coalesced blit through both switch arms: {primary[0]}, {fallback[0]}");
     }
 
     public static void OwnSlot()

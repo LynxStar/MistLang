@@ -12,6 +12,9 @@ public class ClosingChoice<N:ZeroOrPositiveInt>
     public string Fit(int[N] values) { return $"length {values.Length}"; }
     public string Fit(Object value) { return "object"; }
 
+    public static string Tell(Ring<N> value, Object other) { return $"ring {value.Size()}"; }
+    public static string Tell(Object value, string other) { return "object text"; }
+
     public string this[Ring<N> value] { get { return $"ring key {value.Size()}"; } }
     public string this[string value] { get { return $"text key {value}"; } }
 }
@@ -57,10 +60,25 @@ public class GenericChoice<T>
     public string Put(int value, int[4] array) { return "int four"; }
 }
 
+public struct SizedStructChoice
+{
+    public string Answer;
+    public SizedStructChoice(Object value, int[3] array) { Answer = "struct object three"; }
+    public SizedStructChoice(string value, int[4] array) { Answer = "struct string four"; }
+}
+
 public class OperatorChoice
 {
     public static int operator +(OperatorChoice left, Ring<3> right) { return 30 + right.Size(); }
     public static int operator +(OperatorChoice left, Ring<4> right) { return 40 + right.Size(); }
+}
+
+public struct OperatorTotal
+{
+    public int Count;
+    public OperatorTotal(int count) { Count = count; }
+    public static OperatorTotal operator +(OperatorTotal value, Ring<3> ring) { return new OperatorTotal(value.Count + ring.Size()); }
+    public static OperatorTotal operator +(OperatorTotal value, Ring<4> ring) { return new OperatorTotal(value.Count + 10 + ring.Size()); }
 }
 
 public class SizedReceiver
@@ -83,6 +101,23 @@ public class SizedOverloadAnswer : ISizedOverloads
     public string Pick(string value, int[4] array) { return "interface string four"; }
 }
 
+public class InheritedChoiceBase
+{
+    public string Put(Object value, int[3] array) { return "base three"; }
+}
+
+public class InheritedChoice : InheritedChoiceBase
+{
+    public string Put(string value, int[4] array) { return "derived four"; }
+}
+
+public class ReceiverSet
+{
+    public SizedReceiver Field = new SizedReceiver();
+    public SizedReceiver Property { get { return Field; } }
+    public SizedReceiver[1] Items = [new SizedReceiver()];
+}
+
 extension(SizedReceiver self)
 {
     public string Select(Object value, int[3] array) { return self.Pick(value, array); }
@@ -100,6 +135,7 @@ public class ClosingOverloads
         var holder = new ChoiceHolder<n>();
         Console.WriteLine($"dependent overload entry points: {holder.Read()}, {Pair(ring, new Ring<n>())}, {new ChoiceBox<n>(ring).Answer}, {choice[ring]}, {choice.ReadExtension(ring)}");
         Console.WriteLine($"type and value arguments beside each other: {Argument<Ring<n>>(ring)}, {Argument<n>(3)}");
+        Console.WriteLine($"static dependent receiver overloads: {ClosingChoice<n>.Tell(ring, new Object())}, {ClosingChoice<n>.Tell(new Object(), "text")}");
     }
 
     public static void SizedChoices(ZeroOrPositiveInt n)
@@ -126,6 +162,22 @@ public class ClosingOverloads
         var conformer = new SizedOverloadAnswer();
         ISizedOverloads throughAbstract = conformer;
         Console.WriteLine($"abstract and nested overloads: {throughAbstract.Pick("text", three)}, {conformer.Pick("text", four)}, {TupleChoice("text", (three, 7))}, {TupleChoice("text", (four, 7))}");
+
+        var inherited = new InheritedChoice();
+        var receivers = new ReceiverSet();
+        Console.WriteLine($"overloads on inherited and stored receivers: {inherited.Put("text", three)}, {inherited.Put("text", four)}, {receivers.Field.Pick("text", three)}, {receivers.Property.Pick("text", three)}, {receivers.Items[0].Pick("text", three)}, {ThroughConstraint(receivers.Field, three)}");
+
+        var total = new OperatorTotal(1);
+        total += new Ring<3>();
+        var afterThree = total.Count;
+        total += new Ring<4>();
+        Console.WriteLine($"struct overloads in construction and compound assignment: {new SizedStructChoice("text", three).Answer}, {new SizedStructChoice("text", four).Answer}, {afterThree}, {total.Count}");
+
+        var list = new List<int[3]>();
+        list.Add(three);
+        func<int[3], int> size = data => data.Length;
+        Console.WriteLine($"length slots nested in list and function overloads: {ListChoice("text", list)}, {FunctionChoice("text", size)}");
+        Console.WriteLine($"generic method and type-routed overloads: {Generic("text", three)}, {Generic(1, four)}, {CarrierLength<3>(three)}, {CarrierLength(2L, four)}");
     }
 
     private static string Pair<N:ZeroOrPositiveInt>(Ring<N> first, Ring<N> second) { return $"pair {first.Size() + second.Size()}"; }
@@ -150,4 +202,17 @@ public class ClosingOverloads
     private static string SameName(Ring<4> value) { return "ring four"; }
     private static string TupleChoice(Object value, (int[3], int) row) { return $"tuple three {row.Item2}"; }
     private static string TupleChoice(string value, (int[4], int) row) { return $"tuple four {row.Item2}"; }
+    private static string ListChoice(Object value, List<int[3]> rows) { return $"list three {rows[0].Length}"; }
+    private static string ListChoice(string value, List<int[4]> rows) { return "list four"; }
+    private static string FunctionChoice(Object value, func<int[3], int> read) { return $"function three {read(new int[3])}"; }
+    private static string FunctionChoice(string value, func<int[4], int> read) { return "function four"; }
+    private static string Generic<T>(T value, int[3] array) { return "generic three"; }
+    private static string Generic(int value, int[4] array) { return "int four"; }
+    private static int CarrierLength<N:ZeroOrPositiveInt>(int[N] values) { return N; }
+    private static long CarrierLength(long pad, int[] values) { return pad + values.Length; }
+
+    private static string ThroughConstraint<T>(T receiver, int[3] values) where T : SizedReceiver
+    {
+        return receiver.Pick("text", values);
+    }
 }

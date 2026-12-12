@@ -16,6 +16,11 @@ public class DomainSlots<B:bool, C:char>
     public string Read() { return $"{B}, {C}"; }
 }
 
+public class FlagSlot<B:bool>
+{
+    public bool Read() { return B; }
+}
+
 public class OwnSlot<N:ZeroOrPositiveInt>
 {
     private int[N] values;
@@ -216,12 +221,17 @@ public class ClosingContracts
 
     public static void LengthTests(Range n, ZeroOrPositiveInt length)
     {
-        unknown array = new int[length];
+        var storage = new int[length];
+        unknown array = storage;
         var capture = array is int[n];
         var refined = array switch { int[Range] found => found.Length, _ => -1 };
         Span<int> span = stackalloc int[length];
         var spanSize = span switch { Span<int, n> found => found.Length, _ => -1 };
         Console.WriteLine($"runtime length tests: {capture}, {refined}, {spanSize}, {ExactLength<15>(array)}, {ExactLength<16>(array)}");
+
+        var view = new Span<int, unknown>(storage);
+        var readOnly = new ReadOnlySpan<int, unknown>(storage);
+        Console.WriteLine($"spans take their length from storage: {view.Length}, {readOnly.Length}");
     }
 
     private static bool ExactLength<N:ZeroOrPositiveInt>(unknown array)
@@ -256,5 +266,13 @@ public class ClosingContracts
         known.Add(sized);
         List<int[]> erased = known;
         Console.WriteLine($"nested whole-domain length: {erased[0].Length}");
+    }
+
+    public static void BooleanTests(bool flag)
+    {
+        unknown value = new FlagSlot<flag>();
+        var positive = value is FlagSlot<true> yes && yes.Read();
+        var negative = value is FlagSlot<false> no && !no.Read();
+        Console.WriteLine($"boolean slot tests: {positive}, {negative}");
     }
 }

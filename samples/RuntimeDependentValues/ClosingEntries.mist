@@ -47,9 +47,15 @@ public class AllocationHost<T>
 
 public abstract IHeapSlot<N:ZeroOrPositiveInt> { }
 public abstract IStackSlot<N:ZeroOrPositiveInt> { }
+public abstract ITupleSlot<N:ZeroOrPositiveInt> { }
+public abstract IResultSlot<N:ZeroOrPositiveInt> { }
+public class TupleSlot : ITupleSlot<3> { }
+public class ResultSlot : IResultSlot<7> { }
 
 type HeapEntry = AllocationHost<IHeapSlot<unknown>>.Entry;
 type StackEntry = AllocationHost<IStackSlot<unknown>>.Entry;
+type TupleSlotEntry = (ITupleSlot<unknown>, int);
+type SlotFunction = func<ITupleSlot<unknown>, IResultSlot<unknown>>;
 
 public class ClosingEntries
 {
@@ -133,5 +139,16 @@ public class ClosingEntries
         heap[0].Value = 17;
         stack[0].Value = 19;
         Console.WriteLine($"nested alias allocated on heap and stack: {heap.Length}, {heap[0].Value}, {stack.Length}, {stack[0].Value}");
+
+        var tupleEntries = new List<TupleSlotEntry>();
+        ITupleSlot<unknown> view = new TupleSlot();
+        tupleEntries.Add((view, 5));
+        var functions = new List<SlotFunction>();
+        functions.Add(slot => new ResultSlot());
+        var row = tupleEntries[0];
+        if (functions[0] is SlotFunction map)
+        {
+            Console.WriteLine($"allocated tuple and function closings: {row.Item1.N}, {row.Item2}, {map(row.Item1).N}");
+        }
     }
 }

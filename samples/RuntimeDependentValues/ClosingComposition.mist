@@ -101,6 +101,15 @@ public struct AnchoredTag<N:Range>
     public BaseTag<N> Property { get; } = new BaseTag<N>();
 }
 
+public class TupleStore<N:Range>
+{
+    public (GridCell<N>, int) Item;
+    public static (GridCell<N>, int) Stored = (new GridCell<N>(), 0);
+    public int Tag;
+
+    public TupleStore((GridCell<N>, int) item) { Item = item; }
+}
+
 public class ClosingComposition
 {
     public static void Shapes(Range n)
@@ -155,6 +164,9 @@ public class ClosingComposition
         Console.WriteLine($"ancestor switch: {pattern}, {tag is BaseTag<unknown>}");
         Console.WriteLine($"ancestor switch without a binding: {AncestorLabel(widened)}, {AncestorLabel(new ExtraTag<16, 3>())}");
         Console.WriteLine($"inferred ancestor slot: {ReadBase(widened)}, {ReadBase(new ExtraTag<16, 3>())}");
+        var property = widened is BaseTag<unknown> and { Value: 15 };
+        var tupleAncestor = (widened, 4) switch { (BaseTag<unknown> item, 4) => item.Size(), _ => -1 };
+        Console.WriteLine($"ancestor property and tuple patterns: {property}, {tupleAncestor}");
         var asAncestor = widened as BaseTag<unknown>;
         if (asAncestor is BaseTag<unknown> selected)
         {
@@ -266,6 +278,29 @@ public class ClosingComposition
     public static int ReadTuple<N:ZeroOrPositiveInt>((GridCell<N>, int) value)
     {
         return value.Item1.Size() + value.Item2;
+    }
+
+    public static void TupleEntries(Range size, Range other)
+    {
+        if (size != other) { return; }
+
+        var plain = new TupleStore<size>((new GridCell<other>(), 1));
+        var initialized = new TupleStore<size>((new GridCell<other>(), 2)) { Tag = 3 };
+        Console.WriteLine($"dependent tuple constructor entries: {plain.Item.Item1.Size()}, {plain.Item.Item2}, {initialized.Item.Item2}, {initialized.Tag}");
+
+        plain.Item = (new GridCell<other>(), 4);
+        TupleStore<size>.Stored = (new GridCell<other>(), 5);
+        var instancePrevious = plain.Item =: (new GridCell<other>(), 6);
+        var staticPrevious = TupleStore<size>.Stored =: (new GridCell<other>(), 7);
+        Console.WriteLine($"dependent tuple field entries: {instancePrevious.Item2}, {plain.Item.Item2}, {staticPrevious.Item2}, {TupleStore<size>.Stored.Item2}, {TupleStore<size>.Stored.Item1.Size()}");
+
+        Console.WriteLine($"dependent tuple union argument: {ReadTupleUnion<size>((new GridCell<other>(), 8))}, {ReadTupleUnion<size>("other")}");
+    }
+
+    private static int ReadTupleUnion<N:Range>((GridCell<N>, int) | string input)
+    {
+        if (input is (GridCell<N>, int) row) { return row.Item1.Size() + row.Item2; }
+        return -1;
     }
 
     public static void SizedStorage(Range n, uint length, long wide, ulong unsignedWide)

@@ -158,25 +158,6 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static bool StartTrackingArray(IMistType? element, CSharpWriter writer)
-    {
-        if(element is null)
-        {
-            return false;
-        }
-
-        writer.Append($"{CapturedReceivers.BoxType(element)}.TrackArray(");
-        return true;
-    }
-
-    private static void FinishTrackingArray(bool tracking, CSharpWriter writer)
-    {
-        if(tracking)
-        {
-            writer.Append(")");
-        }
-    }
-
     private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, Method? callee, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         return parameter is not null && CapturedReceivers.NeedsSharedStorage(parameter, argument.Type, callee?.Modifiers.IsRef == true)

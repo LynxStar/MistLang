@@ -28,9 +28,9 @@ internal sealed partial class FactFlow
 
         var source = joined.WideningEntry ?? previous;
         var changes = joined.WideningHeader is { } header ? loopChanges.GetValueOrDefault(header) : null;
-        var stable = joined.Bindings.Order.Where(holder => changes is not null
+        var stable = joined.Bindings.Order.Where(holder => IsSlotHolder(holder) || (changes is not null
             ? !changes.Writes(holder, source, this)
-            : ReferenceEquals(previous.Bindings.Get(holder), joined.Bindings.Get(holder))).ToHashSet();
+            : ReferenceEquals(previous.Bindings.Get(holder), joined.Bindings.Get(holder)))).ToHashSet();
         var protectedValues = stable.Select(source.Bindings.Get).OfType<Value>().ToHashSet();
         var removed = new HashSet<Value>();
         var bounds = new List<Fact>();
@@ -88,6 +88,42 @@ internal sealed partial class FactFlow
         var alternatives = source.Bag.Alternatives.SelectMany(alternative =>
             Chain.Without(source.Bag.Common.Concat(alternative.Facts), removed, meter)
                 .Select(projected => new Alternative(projected.Facts.Where(fact => !shared.Contains(fact)), projected.IsExhausted || alternative.IsExhausted)));
-        return summary with { Bag = new Bag(common.Concat(bounds), alternatives, alternativeCap: alternativeCap) };
+        return CarryLoopSlots(summary with { Bag = new Bag(common.Concat(bounds), alternatives, alternativeCap: alternativeCap) }, source, joined);
+    }
+
+    private static FactState CarryLoopSlots(FactState summary, FactState entry, FactState joined)
+    {
+        var owners = summary.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => summary.Bindings.Values[holder]).ToHashSet();
+        var entering = entry.Bindings.Order.Where(holder => !IsSlotHolder(holder)).Select(holder => entry.Bindings.Values[holder]).ToHashSet();
+        var bindings = summary.Bindings;
+        var retained = new HashSet<Value>();
+        var changed = new HashSet<Value>();
+        foreach(var slot in joined.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().Where(slot => owners.Contains(slot.Receiver)))
+        {
+            var value = joined.Bindings.Values[slot];
+            if(entering.Contains(slot.Receiver) && !ReferenceEquals(bindings.Get(slot), value))
+            {
+                continue;
+            }
+
+            _ = retained.Add(value);
+            if(!ReferenceEquals(bindings.Get(slot), value))
+            {
+                _ = changed.Add(value);
+                bindings = bindings.Set(slot, value);
+            }
+        }
+
+        var bag = summary.Bag;
+        foreach(var value in changed)
+        {
+            var copies = CommonCopies(joined.Bag, value);
+            foreach(var copy in copies.Where(copy => retained.Contains(copy) && !ReferenceEquals(copy, value) && (!changed.Contains(copy) || value.Id < copy.Id)))
+            {
+                bag = bag.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
+            }
+        }
+
+        return summary with { Bindings = bindings, Bag = bag };
     }
 }

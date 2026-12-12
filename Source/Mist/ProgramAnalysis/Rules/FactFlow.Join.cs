@@ -59,20 +59,33 @@ internal sealed partial class FactFlow
             }
         }
 
-        ILookup<Value, MemberHolder>? slots = null;
+        ILookup<Value, MemberHolder>? leftSlots = null;
+        ILookup<Value, MemberHolder>? rightSlots = null;
+        var slotPairs = new Dictionary<(Value Before, Value After), Value>();
         foreach(var ((before, after), value) in pairs.ToArray())
         {
-            if(ReferenceEquals(before, after))
+            leftSlots ??= SlotHolders(left);
+            rightSlots ??= SlotHolders(right);
+            foreach(var member in leftSlots[before].Concat(rightSlots[after]).Select(slot => slot.Member).Distinct())
             {
-                continue;
-            }
-
-            slots ??= left.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().ToLookup(holder => holder.Receiver);
-            foreach(var slot in slots[before])
-            {
-                if(right.Bindings.Get(slot with { Receiver = after }) is { } held)
+                var holder = new MemberHolder(value, member);
+                var first = left.Bindings.Get(new MemberHolder(before, member));
+                var second = right.Bindings.Get(new MemberHolder(after, member));
+                if(first is not null && second is not null)
                 {
-                    bind(slot with { Receiver = value }, left.Bindings.Values[slot], held);
+                    if(joined.Bindings.Get(holder) is null)
+                    {
+                        bind(holder, first, second);
+                    }
+
+                    _ = slotPairs.TryAdd((first, second), joined.Bindings.Values[holder]);
+                }
+                else if(!ReferenceEquals(before, after) && (first ?? second) is { } observed)
+                {
+                    // An unread slot has no predecessor value to link on that path.
+                    var slot = new Value(observed.Type, observed.DisplayName, observed.Node);
+                    joined = joined with { Bindings = joined.Bindings.Set(holder, slot) };
+                    (first is not null ? mine : theirs).Add(new Fact(new Term(slot).Subtract(new Term(observed)), Relation.Equal));
                 }
             }
         }
@@ -81,12 +94,46 @@ internal sealed partial class FactFlow
         var live = joined.Bindings.Order.Select(holder => joined.Bindings.Values[holder])
             .Concat(joined.Results.Values.SelectMany(term => term.Variables))
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
-        return joined with { Bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live) };
+        var bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live);
+        return joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs) };
     }
 
     private static bool IsSlotHolder(object holder)
     {
         return holder is MemberHolder { Member: TypeParameter or AbstractSlot };
+    }
+
+    private static ILookup<Value, MemberHolder> SlotHolders(FactState state)
+    {
+        return state.Bindings.Order.Where(IsSlotHolder).Cast<MemberHolder>().ToLookup(holder => holder.Receiver);
+    }
+
+    private static Bag KeepSlotEqualities(Bag joined, Bag left, Bag right, Dictionary<(Value Before, Value After), Value> slots)
+    {
+        if(slots.Count < 2)
+        {
+            return joined;
+        }
+
+        foreach(var ((before, after), value) in slots.Where(pair => !ReferenceEquals(pair.Key.Before, pair.Key.After)))
+        {
+            var first = CommonCopies(left, before).ToHashSet();
+            var second = CommonCopies(right, after).ToHashSet();
+            foreach(var (other, copy) in slots)
+            {
+                if(!ReferenceEquals(value, copy) && first.Contains(other.Before) && second.Contains(other.After))
+                {
+                    joined = joined.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
+                }
+            }
+        }
+
+        return joined;
+    }
+
+    private static IEnumerable<Value> CommonCopies(Bag bag, Value value)
+    {
+        return bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right));
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

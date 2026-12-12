@@ -33,6 +33,11 @@ internal sealed class FactReading(LiftedReturns lifted)
             return result;
         }
 
+        if(expression is SwitchExpression && state.Bindings.Get(expression) is { } selected)
+        {
+            return new Term(selected);
+        }
+
         if(expression is CloneExpression clone)
         {
             return Read(ref state, clone.Source);

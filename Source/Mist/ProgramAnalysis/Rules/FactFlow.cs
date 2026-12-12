@@ -89,6 +89,9 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             case { Kind: FlowStepKind.Evaluate, Node: MethodReferenceExpression or NamespaceReferenceExpression }:
                 return state;
 
+            case { Kind: FlowStepKind.End, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
+                return Select(state, selection, arm.Result);
+
             case { Kind: FlowStepKind.Run, Node: NewExpression creation }:
                 return ApplyWrites(state, creation);
 
@@ -104,11 +107,26 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
 
                 var term = reading.Read(ref state, expression);
                 var created = SlotReads.Created(state, expression, term, reading);
-                return created with { Results = created.Results.SetItem(expression, term) };
+                return created with
+                {
+                    Bindings = expression is SwitchExpression && created.Bindings.Get(expression) is not null ? created.Bindings.Remove([expression]) : created.Bindings,
+                    Results = created.Results.SetItem(expression, term),
+                };
 
             default:
                 return state;
         }
+    }
+
+    private FactState Select(FactState state, SwitchExpression result, Expression selected)
+    {
+        var term = reading.Evaluated(ref state, selected);
+        var value = FactReading.Fresh(ref state, result.Type, RefinementFindings.Display(result), result.Node);
+        state = state with { Bindings = state.Bindings.Set(result, value) };
+        reading.AddSymbols(ref state, value, result.Type);
+        state = state.SetItem(result, KnowledgeOf(state, selected, result.Type, term));
+        return term is { Constant.IsZero: true, Variables: [var source] } && term.Multipliers[0].IsOne
+            ? SlotReads.Carry(state, source, value, selected, result.Type) : state;
     }
 
     private static FactState Yielded(FactState state, CompoundAssignmentExpression compound, AssignmentExpression longForm, Term old)

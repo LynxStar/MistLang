@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -68,11 +69,15 @@ public sealed class UnknownMemberResultFlowTests
     }
 
     [Theory]
-    [InlineData("abstract closing", false)]
-    [InlineData("closing", false)]
-    [InlineData("abstract closing", true)]
-    [InlineData("closing", true)]
-    public void AJoinedClosingOnlyKeepsTheReceiverEqualityProvenOnBothPaths(string shape, bool replaceReceiver)
+    [InlineData("abstract closing", false, null)]
+    [InlineData("closing", false, null)]
+    [InlineData("abstract closing", true, null)]
+    [InlineData("closing", true, null)]
+    [InlineData("abstract closing", true, true)]
+    [InlineData("closing", true, true)]
+    [InlineData("abstract closing", true, false)]
+    [InlineData("closing", true, false)]
+    public void AJoinedClosingKeepsTheReceiverEqualityOnTheReachingPaths(string shape, bool replaceReceiver, bool? selectOriginal)
     {
         var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
         var capture = CaptureSlot(receiver);
@@ -85,9 +90,78 @@ public sealed class UnknownMemberResultFlowTests
         var otherwise = replaceReceiver ? HandBuiltModel.Block(second, Write(receiver, other)) : HandBuiltModel.Block(second);
         var branch = new IfStatement(HandBuiltRefinements.Read(choose), HandBuiltModel.Block(first), otherwise);
 
-        var found = Analyze(declaration, branch, Guard(receiver, Pair(local, shape)));
+        var check = Guard(receiver, Pair(local, shape));
+        var selected = selectOriginal switch
+        {
+            true => HandBuiltRefinements.If(HandBuiltRefinements.Read(choose), check),
+            false => HandBuiltRefinements.If(slots.Refinements.Not(HandBuiltRefinements.Read(choose)), check),
+            null => check,
+        };
+        var found = Analyze(declaration, branch, selected);
 
-        if(replaceReceiver)
+        AssertReceiverEquality(found, replaceReceiver && selectOriginal != true);
+    }
+
+    [Theory]
+    [InlineData("abstract closing", "assign")]
+    [InlineData("closing", "assign")]
+    [InlineData("abstract closing", "guarded assignment")]
+    [InlineData("closing", "guarded assignment")]
+    [InlineData("abstract closing", "replace")]
+    [InlineData("closing", "replace")]
+    public void ALoopKeepsTheReceiverEqualityEstablishedAtEntryAndOnTheBackEdge(string shape, string action)
+    {
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
+        var capture = CaptureSlot(receiver);
+        var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
+        var declaration = HandBuiltSlots.Declare(local, Result(receiver, declaring, shape), capture);
+        var other = new LocalVariable("other", receiver.Type);
+        var index = new LocalVariable("i", slots.Int);
+        var condition = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.LessThan, slots.Refinements.Literal(2));
+        var next = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.Add, slots.Refinements.Literal(1), slots.Int);
+        var step = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(index), next);
+        var equal = slots.Refinements.Binary(SlotOf(other), BinaryOperatorKind.Equal, SlotOf(receiver));
+        var body = action switch
+        {
+            "assign" => Store(local, Result(receiver, declaring, shape)),
+            "guarded assignment" => HandBuiltRefinements.If(equal, Store(local, Result(other, declaring, shape))),
+            _ => Write(receiver, other),
+        };
+        var loop = new ForStatement(new LocalDeclarationStatement(index, slots.Refinements.Literal(0)), condition, step, HandBuiltModel.Block(body));
+
+        var found = Analyze(declaration, loop, Guard(receiver, Pair(local, shape)));
+
+        AssertReceiverEquality(found, action == "replace");
+    }
+
+    [Theory]
+    [InlineData("abstract closing", false)]
+    [InlineData("closing", false)]
+    [InlineData("abstract closing", true)]
+    [InlineData("closing", true)]
+    public void ASwitchResultKeepsTheReceiverEqualityEstablishedOnEachArm(string shape, bool differentReceiver)
+    {
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false);
+        var choose = new LocalVariable("choose", slots.Refinements.Bool);
+        var other = new LocalVariable("other", receiver.Type);
+        var first = Result(receiver, declaring, shape);
+        var second = Result(differentReceiver ? other : receiver, declaring, shape);
+        var node = HandBuiltModel.Node();
+        var choice = new SwitchExpression(node, HandBuiltRefinements.Read(choose),
+            [new SwitchArm(node, slots.Refinements.Compare(choose.Type, ComparisonKind.Equal, true), null, first),
+                new SwitchArm(node, new CatchAllPattern(node, choose.Type, null), null, second)], first.Type);
+        var capture = CaptureSlot(receiver);
+        var local = new LocalVariable("a", differentReceiver ? choice.Type : Typed(Holding(shape), capture.Value));
+        var declaration = differentReceiver ? HandBuiltSlots.Declare(local, choice) : HandBuiltSlots.Declare(local, choice, capture);
+
+        var found = Analyze(declaration, Guard(receiver, Pair(local, shape)));
+
+        AssertReceiverEquality(found, differentReceiver);
+    }
+
+    private static void AssertReceiverEquality(IReadOnlyList<Diagnostic> found, bool refused)
+    {
+        if(refused)
         {
             Assert.Equal("MIST0626", Assert.Single(found).Number.Value);
         }

@@ -498,7 +498,7 @@ internal sealed partial class FlowGraphBuilder
 
                         unmatched.Steps.Add(End(arm));
                         matched = Expression(arm.Result, matched);
-                        matched.Steps.Add(scopes.Pop());
+                        matched.Steps.Add(scopes.Pop() with { SelectionTarget = switchExpression });
                         exits.Add(matched);
                         current = unmatched;
                     }

@@ -10,7 +10,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class ReadonlyReceiverPath
 {
-    public static LocalReferenceExpression? RootOf(Expression? receiver, Func<LocalVariable, bool> isRoot, bool followValueCalls)
+    public static LocalReferenceExpression? RootOf(Expression? receiver, Func<LocalVariable, bool> isRoot)
     {
         while(receiver is not null)
         {
@@ -20,13 +20,13 @@ internal static class ReadonlyReceiverPath
                 return isRoot(local.Local) ? local : null;
             }
 
-            receiver = ReceiverOf(current, followValueCalls);
+            receiver = ReceiverOf(current);
         }
 
         return null;
     }
 
-    public static Expression? ReceiverOf(Expression expression, bool followValueCalls = true)
+    public static Expression? ReceiverOf(Expression expression)
     {
         return expression switch
         {
@@ -34,7 +34,7 @@ internal static class ReadonlyReceiverPath
                 => access.Receiver,
             ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false } extension => extension.Receiver,
             IndexExpression index => index.Receiver,
-            InvocationExpression call when followValueCalls || IsView(call) => InstanceOf(call),
+            InvocationExpression call => InstanceOf(call),
             _ => null,
         };
     }
@@ -47,19 +47,6 @@ internal static class ReadonlyReceiverPath
             null when call.ParameterTypes is not null => call.Receiver,
             _ => null,
         };
-    }
-
-    public static bool CrossesView(Expression receiver)
-    {
-        for(var next = receiver; next is not null; next = ReceiverOf(Operands.Unwrapped(next), followValueCalls: false))
-        {
-            if(IsView(Operands.Unwrapped(next)))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public static bool IsView(Expression expression)

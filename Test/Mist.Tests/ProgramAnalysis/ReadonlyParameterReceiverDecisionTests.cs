@@ -30,7 +30,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     {
         var item = Parameter("item", isReadonly: true, isRef: chain == "readonly-ref-parameter");
 
-        Assert.Same(item, ReadonlyParameterReceivers.RootOf(Chain(item, chain)));
+        Assert.Same(item, ReadonlyParameterReceivers.PathOf(Chain(item, chain))?.Root);
     }
 
     [Theory]
@@ -39,7 +39,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     [InlineData("property.field")]
     public void AChainFromAPlainParameter_HasNoReadonlyRoot(string chain)
     {
-        Assert.Null(ReadonlyParameterReceivers.RootOf(Chain(Parameter("item", isReadonly: false, isRef: false), chain)));
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(Parameter("item", isReadonly: false, isRef: false), chain)));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     {
         var copy = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("copy", Outer));
 
-        Assert.Null(ReadonlyParameterReceivers.RootOf(Chain(copy, "field.field")));
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(copy, "field.field")));
     }
 
     [Fact]
@@ -55,18 +55,28 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     {
         var through = Access(Parameter("item", isReadonly: true, isRef: false), new FieldResult(Shared, Outer, []), "Shared");
 
-        Assert.Null(ReadonlyParameterReceivers.RootOf(Access(through, new FieldResult(Nested, Outer, []), "Nested")));
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Access(through, new FieldResult(Nested, Outer, []), "Nested")));
     }
 
     [Fact]
     public void AChainThroughACallsResult_HasNoReadonlyRoot()
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
-        var copied = new Method("Copy", Outer, [], default) { DeclaringType = Outer };
-        var call = new InvocationExpression(
-            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), item, "Copy", Outer), [], Outer, copied, []);
+        var call = ByValueResult(item);
 
-        Assert.Null(ReadonlyParameterReceivers.RootOf(Chain(call, "field")));
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(call, "field")));
+        Assert.Null(ReadonlyParameterReceivers.PathOf(At(call)));
+    }
+
+    [Fact]
+    public void AByValueResultKeepsTheReadonlyRootOfItsViewReceiver()
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var receiver = ByValueResult(ByValueResult(At(item)));
+        var (root, crossesView) = ReadonlyParameterReceivers.PathOf(Chain(receiver, "field"))!.Value;
+
+        Assert.Same(item, root);
+        Assert.True(crossesView);
     }
 
     [Theory]
@@ -78,7 +88,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var item = Parameter("item", isReadonly: true, isRef: false);
         var receiver = Chain(item, chain);
 
-        Assert.Equal(expected, ReadonlyParameterReceivers.Describe(receiver, ReadonlyParameterReceivers.RootOf(receiver)!));
+        Assert.Equal(expected, ReadonlyParameterReceivers.Describe(receiver, ReadonlyParameterReceivers.PathOf(receiver)!.Value.Root));
     }
 
     private static LocalReferenceExpression Parameter(string name, bool isReadonly, bool isRef)
@@ -109,5 +119,17 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     private static MemberAccessExpression Access(Expression receiver, LookupResult member, string name)
     {
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, name, Outer, member: member);
+    }
+
+    private static IndexExpression At(Expression receiver)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(Outer, 0L), Outer);
+    }
+
+    private static InvocationExpression ByValueResult(Expression receiver)
+    {
+        var method = new Method("BoxView", Outer, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = Outer };
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, Outer), [], Outer, method, []);
     }
 }

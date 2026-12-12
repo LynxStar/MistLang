@@ -144,17 +144,7 @@ public sealed class ReadonlyParameterReceiverTests
     public void WritesAndMutableCallsThroughViewsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
     {
         var view = View(shape, isReadonly: true, isRef);
-        var expression = operation switch
-        {
-            "field" => Write(FieldOf(view, count)),
-            "replace" => new AssignmentExpression(view.Node, view, new DefaultExpression(view.Node, view.Type), view.Type),
-            "setter" => Write(PropertyOf(view, level)),
-            "call" => Call(view, bump),
-            "readonly call" => Call(view, peek),
-            "read" => (Expression)FieldOf(view, count),
-            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
-        };
-        var body = HandBuiltModel.Block(new ExpressionStatement(expression));
+        var body = HandBuiltModel.Block(new ExpressionStatement(Apply(view, operation)));
         var findings = model.Analyze(new ReadonlyAnalyzer(), body);
 
         if(diagnostic is null)
@@ -169,16 +159,68 @@ public sealed class ReadonlyParameterReceiverTests
     }
 
     [Theory]
-    [InlineData("element", true)]
-    [InlineData("slice", true)]
-    [InlineData("ref return", true)]
-    [InlineData("element", false)]
-    [InlineData("ref return", false)]
-    public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly)
+    [InlineData("element", true, "field", FieldAssigned)]
+    [InlineData("slice", true, "setter", FieldAssigned)]
+    [InlineData("ref return", true, "field", FieldAssigned)]
+    [InlineData("element", true, "call", CallsMutable)]
+    [InlineData("ref return", true, "call", CallsMutable)]
+    [InlineData("element", true, "read", null)]
+    [InlineData("ref return", true, "readonly call", null)]
+    [InlineData("element", false, "field", null)]
+    [InlineData("ref return", false, "call", null)]
+    public void AClassReferenceReturnedByValueRetainsItsViewAccess(string shape, bool isReadonly, string operation, string? diagnostic)
+    {
+        var receiver = ByValueResult(View(shape, isReadonly));
+        var findings = model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(new ExpressionStatement(Apply(receiver, operation))));
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(diagnostic, finding.Number.Value);
+        Assert.Contains(".BoxView()", finding.Message);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", false, "call", "Bump")]
+    [InlineData("ref return", false, "call", "Bump")]
+    [InlineData("slice", true, "call", "Bump")]
+    [InlineData("element", true, "getter", "Self")]
+    [InlineData("ref return", true, "bound method", "Bump")]
+    [InlineData("element", false, "slice call", "Slice")]
+    public void AReadonlyBlockNamesTheParameterForAMutableCallThroughAView(string shape, bool throughResult, string operation, string member)
+    {
+        var view = View(shape, isReadonly: true);
+        var receiver = throughResult ? ByValueResult(view) : view;
+        var block = HandBuiltModel.Block(new ExpressionStatement(Apply(receiver, operation)));
+        block.IsReadonly = true;
+
+        var finding = Assert.Single(model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(block)));
+
+        Assert.Equal(CallsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot call '{member}'", finding.Message);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", true, false)]
+    [InlineData("slice", true, false)]
+    [InlineData("ref return", true, false)]
+    [InlineData("element", false, false)]
+    [InlineData("ref return", false, false)]
+    [InlineData("slice", true, true)]
+    [InlineData("ref return", true, true)]
+    [InlineData("slice", false, true)]
+    public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly, bool throughResult)
     {
         var view = View(shape, isReadonly);
-        var alias = new LocalVariable("alias", view.Type) { IsRef = true, Referent = view };
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, view));
+        var source = throughResult ? FieldOf(ByValueResult(view), count) : view;
+        var alias = new LocalVariable("alias", source.Type) { IsRef = true, Referent = source };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, source));
         var findings = model.Analyze(new PositionAnalyzer(), body);
 
         if(isReadonly)
@@ -191,6 +233,37 @@ public sealed class ReadonlyParameterReceiverTests
         {
             Assert.Empty(findings);
         }
+    }
+
+    private InvocationExpression ByValueResult(Expression receiver)
+    {
+        return Call(receiver, new Method("BoxView", counter, [], new MemberModifiers { IsReadonly = true }));
+    }
+
+    private Expression Apply(Expression receiver, string operation)
+    {
+        return operation switch
+        {
+            "field" => Write(FieldOf(receiver, count)),
+            "replace" => new AssignmentExpression(receiver.Node, receiver, new DefaultExpression(receiver.Node, receiver.Type), receiver.Type),
+            "setter" => Write(PropertyOf(receiver, level)),
+            "call" => Call(receiver, bump),
+            "readonly call" => Call(receiver, peek),
+            "read" => FieldOf(receiver, count),
+            "getter" => PropertyOf(receiver, self),
+            "bound method" => new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, bump, UnknownType.Instance),
+            "slice call" => MutableSlice(receiver),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+    }
+
+    private IndexExpression MutableSlice(Expression receiver)
+    {
+        var slice = new Method("Slice", counter, [], default) { Body = bump.Body, DeclaringType = counter };
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(model.Type("Range")), counter)
+        {
+            Slice = new CountedSlice(fixedLevel, null, slice),
+        };
     }
 
     private Expression View(string shape, bool isReadonly, bool isRef = false)

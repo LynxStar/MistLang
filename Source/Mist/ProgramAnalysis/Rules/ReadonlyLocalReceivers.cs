@@ -31,24 +31,10 @@ internal static partial class ReadonlyLocalReceivers
             : null;
     }
 
-    public static ReadonlyCall? MutableCall(Expression expression, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableCall(Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false)
     {
         var (method, receiver) = CallOf(expression);
-        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke");
-    }
-
-    public static ReadonlyCall? MutableParameterCall(Expression expression, Func<Method, bool> isReadonly)
-    {
-        var (method, receiver) = CallOf(expression);
-        if(receiver is null || ReadonlyParameterReceivers.RootOf(receiver) is not { } root || (method is not null && isReadonly(method)))
-        {
-            return null;
-        }
-
-        var throughView = ReadonlyReceiverPath.IsView(expression) || ReadonlyReceiverPath.CrossesView(receiver);
-        return throughView || (method is not null && !root.Local.Parameter!.Modifier.IsRef)
-            ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, method?.Name ?? "Invoke", ReadonlyParameterReceivers.Describe(receiver, root))
-            : null;
+        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && method is not null);
     }
 
     private static (Method? Method, Expression? Receiver) CallOf(Expression expression)
@@ -63,8 +49,7 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     public static ReadonlyCall? MutableGetter(
-        Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly,
-        bool includeParameterViews = false)
+        Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
         if(direction != AccessDirection.Read)
         {
@@ -72,7 +57,7 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        var receiverName = DescribeReceiver(receiver, includeParameterViews, expression);
+        var receiverName = DescribeReceiver(receiver, expression);
 
         if(receiverName is null)
         {
@@ -100,10 +85,10 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     private static ReadonlyCall? MutableMember<T>(
-        Expression? receiver, T? member, Func<T, bool> isReadonly, string name, bool includeParameterViews = false)
+        Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false)
         where T : class
     {
-        var description = DescribeReceiver(receiver, includeParameterViews);
+        var description = DescribeReceiver(receiver, access, includeDirectParameters);
         if(description is null || (member is not null && isReadonly(member)))
         {
             return null;
@@ -112,7 +97,7 @@ internal static partial class ReadonlyLocalReceivers
         return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, description);
     }
 
-    private static string? DescribeReceiver(Expression? receiver, bool includeParameterViews, Expression? access = null)
+    private static string? DescribeReceiver(Expression? receiver, Expression? access = null, bool includeDirectParameters = false)
     {
         if(receiver is null)
         {
@@ -124,15 +109,16 @@ internal static partial class ReadonlyLocalReceivers
             return ReadonlyReceiverPath.Describe(receiver, root, "local variable");
         }
 
-        return includeParameterViews && ReadonlyParameterReceivers.RootOf(receiver) is { } parameter
-            && ((access is not null && ReadonlyReceiverPath.IsView(access)) || ReadonlyReceiverPath.CrossesView(receiver))
-            ? ReadonlyParameterReceivers.Describe(receiver, parameter)
+        return ReadonlyParameterReceivers.PathOf(receiver) is { } path
+            && (path.CrossesView || (access is not null && ReadonlyReceiverPath.IsView(access))
+                || (includeDirectParameters && !path.Root.Local.Parameter!.Modifier.IsRef))
+            ? ReadonlyParameterReceivers.Describe(receiver, path.Root)
             : null;
     }
 
     private static LocalReferenceExpression? RootOf(Expression? receiver)
     {
-        return ReadonlyReceiverPath.RootOf(receiver, IsReadonlyLocal, followValueCalls: true);
+        return ReadonlyReceiverPath.RootOf(receiver, IsReadonlyLocal);
     }
 
     private static bool IsReadonlyLocal(LocalVariable local)

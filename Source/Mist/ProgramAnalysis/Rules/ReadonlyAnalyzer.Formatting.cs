@@ -17,7 +17,7 @@ internal sealed partial class ReadonlyAnalyzer
     {
         foreach(var formatted in FormattingCallbacks.Sites(at))
         {
-            if(ReadonlyLocalReceivers.MutableFormatter(formatted, inference.Formatting, inference.IsReadonly, includeParameterViews: !frame.IsReadonly) is { } call)
+            if(ReadonlyLocalReceivers.MutableFormatter(formatted, inference.Formatting, inference.IsReadonly) is { } call)
             {
                 context.Report(call.Diagnostic, formatted.Node, [formatted], new NameValue(call.Member), new NameValue(call.Receiver));
             }

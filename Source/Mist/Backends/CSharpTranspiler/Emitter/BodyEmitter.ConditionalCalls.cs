@@ -60,6 +60,7 @@ internal static partial class BodyEmitter
         var invocation = new InvocationExpression(call.Node, target, call.Arguments,
             OptionalUnion.InnerType(call.Type) ?? call.Type, call.Method, call.ParameterTypes)
         {
+            ReceiverPath = call.ReceiverPath,
             Captures = call.Captures,
             CatchAdapter = call.CatchAdapter,
             ContextTypes = call.ContextTypes,

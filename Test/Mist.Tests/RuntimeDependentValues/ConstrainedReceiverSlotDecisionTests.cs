@@ -201,6 +201,25 @@ public sealed class ConstrainedReceiverSlotDecisionTests
         Assert.Same(closing.TypeArguments[0], SlotReads.Argument(read, own));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReclosedConstraintReusesOnlyTheReadOfItsOwnReceiver(bool sameReceiver)
+    {
+        var closing = slots.Closed(take, Range);
+        var constrained = Constrained(closing);
+        var original = HandBuiltRefinements.Local(constrained, "t");
+        var receiver = sameReceiver ? original : HandBuiltRefinements.Local(constrained, "other");
+        var read = new MemberAccessExpression(original.Node, original, own.Name, slots.Int, member: new TypeResult(own, [closing]));
+        var capture = new SlotCapture("t.N", slots.Int, slots.Int, read, 0);
+        var reclosed = slots.Closed(take, capture.Value);
+
+        var actual = SlotReads.Read(receiver, own, reclosed);
+
+        Assert.Same(receiver, actual.Receiver);
+        Assert.Equal(sameReceiver, ReferenceEquals(read, actual));
+    }
+
     [Fact]
     public void AValueTypedByATypeParameterHasSlotsWhereAConstraintDoes()
     {
@@ -225,6 +244,28 @@ public sealed class ConstrainedReceiverSlotDecisionTests
 
         Assert.Equal(("n", "t.N"), (unproven?.Left, unproven?.Right));
         Assert.Null(proven);
+    }
+
+    [Fact]
+    public void AnArgumentMustMeetTheSlotOfTheSelectedClosingOfTheSameAbstract()
+    {
+        var ordinary = new TypeParameter("A", 1, take.Scope, take);
+        take.TypeParametersList.Add(ordinary);
+        var numeric = slots.Closed(take, Unknown, slots.Int);
+        var text = slots.Closed(take, Unknown, slots.Refinements.String);
+        var t = new LocalVariable("t", Constrained(numeric, text));
+        var receiver = HandBuiltRefinements.Read(t);
+        var held = new Value(t.Type, "t", HandBuiltModel.Node());
+        var firstSlot = new MemberHolder(held, new AbstractSlot(own, numeric.FullyQualifiedName));
+        var secondSlot = new MemberHolder(held, new AbstractSlot(own, text.FullyQualifiedName));
+        var state = Evaluated(FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(first, n).Set(t, held).Set(firstSlot, n).Set(secondSlot, m),
+        }, receiver, held);
+        var meeting = new SlotMeeting([first], Receiver: receiver) { Declared = slots.ArrayOf(own) };
+
+        Assert.Null(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { Path = [numeric] }));
+        Assert.NotNull(SlotIdentity.Judge(state, slots.Create(first), slots.ArrayOf(Unknown), reading, meeting: meeting with { Path = [text] }));
     }
 
     [Fact]

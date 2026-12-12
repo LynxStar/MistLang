@@ -553,6 +553,113 @@ public sealed class SlotBaseDecisionTests
         Assert.Null(BaseMembers.Of(Reached(unknown, Field("Shared", slots.Int, tag, new MemberModifiers { IsStatic = true }))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MembersThroughATypeParameterUseTheSelectedUnknownClosing(bool abstractConstraint)
+    {
+        MemberType owner = abstractConstraint ? sized : pair;
+        var closing = abstractConstraint
+            ? slots.Closed(sized, UnknownType.Instance)
+            : slots.Closed(pair, UnknownType.Instance, slots.Literal(3));
+        var known = slots.Closed(ring, slots.Int, slots.Literal(5));
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.AddRange([new TypeConstraint(known), new TypeConstraint(closing)]);
+        var receiver = HandBuiltRefinements.Local(parameter, "t");
+        var get = new Method("Get", slots.Int, [], default) { DeclaringType = owner };
+        var count = new Property("Count", slots.Int, default) { DeclaringType = owner };
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], default) { DeclaringType = owner };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Get", slots.Int);
+        var call = new InvocationExpression(callee.Node, callee, [], slots.Int, get, []) { ReceiverPath = [closing] };
+        var property = new MemberAccessExpression(callee.Node, receiver, "Count", slots.Int, member: new PropertyResult(count, owner, [closing]));
+        var group = new FunctionReferenceExpression(callee.Node, receiver, get, new FunctionType([], slots.Int)) { ReceiverPath = [closing] };
+        var index = new IndexExpression(callee.Node, receiver, HandBuiltModel.Literal(slots.Int, 1), slots.Int) { Indexer = indexer, ReceiverPath = [closing] };
+
+        (Expression Site, object Member)[] accesses = [(call, get), (property, count), (group, get), (index, indexer)];
+
+        foreach(var (site, member) in accesses)
+        {
+            var reach = Assert.IsType<Reach>(BaseMembers.Of(site));
+            Assert.Same(closing, reach.Closing);
+            Assert.Same(member, reach.Member);
+            Assert.Empty(reach.Path!);
+            Assert.True(reach.ThroughConstraint);
+            Assert.Equal(abstractConstraint, BaseMembers.UsesConstraint(parameter, reach));
+            Assert.False(BaseMembers.UsesConstraint(closing, reach));
+        }
+
+        Assert.Null(BaseMembers.Of(new InvocationExpression(callee.Node, callee, [], slots.Int, get, [])));
+        Assert.Null(BaseMembers.Of(new InvocationExpression(callee.Node, callee, [], slots.Int, get, []) { ReceiverPath = [known] }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MethodReferenceSharesStorageForAValueCapableUnknownConstraint(bool carrierRouted)
+    {
+        var closing = slots.Closed(sized, UnknownType.Instance);
+        var method = new Method("Get", slots.Int, [], default) { DeclaringType = sized };
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.Add(new TypeConstraint(closing));
+        var reach = new Reach(method, closing, [], ThroughConstraint: true);
+        var byRef = new Parameter("borrowed", type, new(IsRef: true, Direction: ByRefDirection.Ref, IsReadonly: false, Ownership: default));
+        var readOnly = new Parameter("held", type, new(IsRef: true, Direction: ByRefDirection.In, IsReadonly: true, Ownership: default));
+        var holder = HandBuiltModel.Struct("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("Value", 0, holder.Scope, holder));
+        var aggregate = new Parameter("holder", slots.Closed(holder, type), readOnly.Modifier);
+        using var bases = SlotBases.Enter(carrierRouted ? [sized] : [], []);
+
+        Assert.True(CapturedReceivers.Captures(new LocalVariable("value", type), reach));
+        Assert.True(CapturedReceivers.Captures(new LocalVariable("borrowed", type) { IsRef = true, Parameter = byRef }, reach));
+        Assert.True(CapturedReceivers.NeedsSharedStorage(byRef));
+        Assert.True(CapturedReceivers.NeedsSharedStorage(readOnly));
+        Assert.True(CapturedReceivers.NeedsSharedStorage(aggregate));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("alias", type) { IsRef = true }, reach));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("direct", closing), reach));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("ordinary", type), reach with { ThroughConstraint = false }));
+        type.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        Assert.False(CapturedReceivers.Captures(new LocalVariable("reference", type), reach));
+    }
+
+    [Fact]
+    public void ForwardedCallsDisambiguateTheSelectedOrdinaryClosing()
+    {
+        var owner = Pair();
+        owner.TypeParametersList[0].IsDependent = false;
+        var get = new Method("Get", slots.Int, [], default) { DeclaringType = owner };
+        var number = slots.Closed(owner, slots.Int, UnknownType.Instance);
+        var text = slots.Closed(owner, slots.Refinements.String, UnknownType.Instance);
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance)
+        {
+            [owner] = [new Forwarded(get, [], ThroughConstraint: true)],
+        };
+
+        using(SlotBases.Enter([owner], [], forwarded: forwarded))
+        {
+            Assert.Equal("default(Probe.IPǀ2ǀAny<int>.ǀSlot_0)", BaseMembers.MarkerArgument(new Reach(get, number, [])));
+            Assert.Equal("default(Probe.IPǀ2ǀAny<string>.ǀSlot_0)", BaseMembers.MarkerArgument(new Reach(get, text, [])));
+        }
+    }
+
+    [Fact]
+    public void ReachingAnInheritedMemberThroughAConstraintKeepsThePathFromThatClosing()
+    {
+        var closing = slots.Closed(sized, UnknownType.Instance);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(closing));
+        var parent = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IParent<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var inherited = slots.Closed(parent, sized.TypeParametersList[0]);
+        var get = new Method("Get", slots.Int, [], default) { DeclaringType = parent };
+        var receiver = HandBuiltRefinements.Local(parameter, "t");
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Get", slots.Int);
+        var call = new InvocationExpression(callee.Node, callee, [], slots.Int, get, []) { ReceiverPath = [closing, inherited] };
+
+        var reach = Assert.IsType<Reach>(BaseMembers.Of(call));
+        Assert.Same(closing, reach.Closing);
+        Assert.Same(get, reach.Member);
+        Assert.Same(inherited, Assert.Single(reach.Path!));
+    }
+
     [Fact]
     public void EveryTestBindingIsBoundAndOneLentWholeIsHeldAsAnObject()
     {

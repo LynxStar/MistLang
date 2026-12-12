@@ -17,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// the member itself; a field is answered by reference, and a struct answers it from the box the interface reaches,
 /// since a struct cannot otherwise return its own field.
 /// </summary>
-internal static class SlotBaseEmitter
+internal static partial class SlotBaseEmitter
 {
     public static string? Base(MemberType type)
     {
@@ -49,8 +49,15 @@ internal static class SlotBaseEmitter
                 writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Getter(slot)}({Parameters(slots)}) => {chosen};");
             }
 
-            EmitForwarders(aggregate.Abstract, SlotBases.Spelled(aggregate.Closings[0]), $"(({TypeNameEmitter.Emit(aggregate.Closings[0])})this)", writer, diagnostics);
+            var first = aggregate.Closings[0];
+            var constrained = type is StructType { IsReadonly: false } ? first : null;
+            EmitForwarders(aggregate.Abstract, SlotBases.Spelled(first), $"(({TypeNameEmitter.Emit(first)})this)", writer, diagnostics, constrained);
             anyEmitted = true;
+        }
+
+        if(type is StructType { IsReadonly: false } structure)
+        {
+            EmitConstrainedAnswers(structure, writer, diagnostics, ref anyEmitted);
         }
 
         if(!Emits(type))
@@ -138,9 +145,18 @@ internal static class SlotBaseEmitter
 
             foreach(var forward in SlotBases.Forwards(type))
             {
+                if(SlotBases.ConstraintMarker(type, forward.Member) is { } marker)
+                {
+                    writer.WriteLine($"public readonly struct {marker} {{ }}");
+                }
+
                 using(Reading(type, forward.Path))
                 {
                     writer.WriteLine(Declared(type, forward, diagnostics));
+                    if(forward is { ThroughConstraint: true, MethodGroup: true, Member: Method method } && type is AbstractType)
+                    {
+                        writer.WriteLine(DeclaredMethodGroup(type, method, diagnostics));
+                    }
                 }
             }
 
@@ -169,7 +185,9 @@ internal static class SlotBaseEmitter
 
     private static string Declared(MemberType type, Forwarded forward, DiagnosticBag diagnostics)
     {
-        var name = SlotBases.Forwarder(type, forward.Member);
+        var implemented = SlotBases.Declared(type);
+        var name = ForwardedName(type, forward.Member, implemented);
+        var marker = MarkerParameter(type, forward.Member, implemented);
 
         return forward.Member switch
         {
@@ -177,16 +195,23 @@ internal static class SlotBaseEmitter
                 $"{TypeNameEmitter.Emit(field.Type)} {name} {{ get;{(BaseMembers.IsWritable(field) ? " set;" : "")} }}",
             Field field => $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{TypeNameEmitter.Emit(field.Type)} {name}();",
             Property property => $"{TypeNameEmitter.Emit(property.Type)} {name} {{{(property.Getter is null ? "" : " get;")}{(property.Setter is null ? "" : " set;")} }}",
-            Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name), .. MethodEmitter.ConstraintLines(method)])};",
-            Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
+            Method method => $"{string.Join(" ", [MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: marker), .. MethodEmitter.ConstraintLines(method)])};",
+            Indexer indexer => $"{TypeNameEmitter.Emit(indexer.Type)} this[{Prefix(marker)}{ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}] {{{(indexer.Getter is null ? "" : " get;")}{(indexer.Setter is null ? "" : " set;")} }}",
             _ => "",
         };
     }
 
-    private static void EmitForwarders(MemberType type, string implemented, string? receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitForwarders(
+        MemberType type, string implemented, string? receiver, CSharpWriter writer, DiagnosticBag diagnostics, ConstructedType? constrained = null)
     {
         foreach(var forward in SlotBases.Forwards(type))
         {
+            if(constrained is not null && forward.ThroughConstraint)
+            {
+                EmitConstrainedAnswer(type, forward, constrained, implemented, writer, diagnostics);
+                continue;
+            }
+
             var owner = BaseMembers.DeclaringType(forward.Member);
             var reached = receiver ?? (owner is AbstractType && !ReferenceEquals(owner, type)
                 ? $"(({TypeNameEmitter.Emit(BaseMembers.Carried(type, forward.Member, forward.Path))})this)"
@@ -197,7 +222,8 @@ internal static class SlotBaseEmitter
 
     private static string Answered(MemberType type, Forwarded forward, string implemented, string reached, DiagnosticBag diagnostics)
     {
-        var name = $"{implemented}.{SlotBases.Forwarder(type, forward.Member)}";
+        var name = $"{implemented}.{ForwardedName(type, forward.Member, implemented)}";
+        var marker = MarkerParameter(type, forward.Member, implemented);
 
         switch(forward.Member)
         {
@@ -223,13 +249,10 @@ internal static class SlotBaseEmitter
 
                 using(Reading(type, forward.Path))
                 {
-                    signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+                    signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: marker);
                 }
 
-                var arguments = MethodEmitter.ForwardingArguments(method, spell: parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter)
-                    ? null
-                    : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}");
-                var call = $"{reached}.{OverloadNames.Spelled(method)}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
+                var call = MethodCall(type, forward, method, reached);
                 return $"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}{call};";
 
             case Indexer indexer:
@@ -240,14 +263,56 @@ internal static class SlotBaseEmitter
                     parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
                 }
 
-                var index = string.Join(", ", indexer.ParametersList.Select(parameter => $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}"));
+                var index = IndexArguments(type, forward, indexer);
                 var get = indexer.Getter is null ? "" : $" get => {reached}[{index}];";
                 var set = indexer.Setter is null ? "" : $" set => {reached}[{index}] = {Cast(type, forward, indexer.Type)}value;";
-                return $"{Read(type, forward, indexer.Type)} {implemented}.this[{parameters}] {{{get}{set} }}";
+                return $"{Read(type, forward, indexer.Type)} {implemented}.this[{Prefix(marker)}{parameters}] {{{get}{set} }}";
 
             default:
                 return "";
         }
+    }
+
+    private static string MethodCall(MemberType type, Forwarded forward, Method method, string reached)
+    {
+        var arguments = AbstractDispatch.DefaultArguments(method, spell: parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter)
+            ? null
+            : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}");
+        return $"{reached}.{OverloadNames.Spelled(method)}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
+    }
+
+    private static string DeclaredMethodGroup(MemberType type, Method method, DiagnosticBag diagnostics)
+    {
+        var name = SlotBases.Forwarder(type, method);
+        var marker = $"{SlotBases.Declared(type)}.{SlotBases.ConstraintMarker(type, method)}";
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+        var header = string.Join(" ", [signature, .. MethodEmitter.ConstraintLines(method)]);
+        var arguments = AbstractDispatch.DefaultArguments(method);
+        var byRef = method.Modifiers.IsRef ? "ref " : "";
+        return $"{header} => {byRef}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}(default({marker}){Tail(arguments)});";
+    }
+
+    private static string ForwardedName(MemberType type, object member, string implemented)
+    {
+        return member is Property && MarkerParameter(type, member, implemented) is { } marker
+            ? $"this[{marker}]"
+            : SlotBases.Forwarder(type, member);
+    }
+
+    private static string? MarkerParameter(MemberType type, object member, string implemented)
+    {
+        return SlotBases.ConstraintMarker(type, member) is { } marker ? $"{implemented}.{marker} ǀslot" : null;
+    }
+
+    private static string Prefix(string? parameter)
+    {
+        return parameter is null ? "" : $"{parameter}, ";
+    }
+
+    private static string IndexArguments(MemberType type, Forwarded forward, Indexer indexer)
+    {
+        var arguments = indexer.ParametersList.Select(parameter => $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}");
+        return string.Join(", ", OverloadNames.Marker(indexer) is { } marker ? arguments.Prepend(OverloadNames.MarkerArgument(marker)) : arguments);
     }
 
     private static string Read(MemberType type, Forwarded forward, IMistType declared)

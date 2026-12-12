@@ -645,9 +645,9 @@ internal static class AbstractDispatch
         return new RoutingScope(outer);
     }
 
-    public static string DefaultArguments(Method member)
+    public static string DefaultArguments(Method member, Func<Parameter, string?>? spell = null)
     {
-        var forwarded = MethodEmitter.ForwardingArguments(member, member);
+        var forwarded = MethodEmitter.ForwardingArguments(member, member, spell: spell);
         return string.Join(", ", HiddenSlots(member).Select(SlotRoutes.Hidden).Append(forwarded).Where(argument => argument.Length > 0));
     }
 

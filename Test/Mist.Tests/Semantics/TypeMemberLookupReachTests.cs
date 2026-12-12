@@ -74,6 +74,46 @@ public sealed class TypeMemberLookupReachTests
         Assert.Same(constraint, Assert.Single(group.Paths![area]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstraintCanReachTheSameMethodWithTwoClosedSignatures(bool inherited)
+    {
+        var shape = new AbstractType("IShape<>", "Probe", new Scope(null), null, null);
+        var argument = new TypeParameter("U", 0, shape.Scope, shape);
+        shape.TypeParametersList.Add(argument);
+        var method = new Method("Set", ErrorType.Instance, [new Parameter("value", argument)], default) { DeclaringType = shape };
+        shape.MethodsList.Add(method);
+        var numeric = new ConstructedType(shape, [Int32]);
+        var text = new ConstructedType(shape, [HandBuiltModel.Class("String")]);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        if(inherited)
+        {
+            var combined = new AbstractType("ICombined", "Probe", new Scope(null), null, null);
+            combined.BaseAbstractTypes.AddRange([numeric, text]);
+            parameter.ConstraintsList.Add(new TypeConstraint(combined));
+        }
+        else
+        {
+            parameter.ConstraintsList.Add(new TypeConstraint(numeric));
+            parameter.ConstraintsList.Add(new TypeConstraint(text));
+        }
+
+        var group = Assert.IsType<MethodGroupResult>(Member(parameter, "Set"));
+
+        Assert.Collection(group.Methods,
+            candidate =>
+            {
+                Assert.Same(method, candidate);
+                Assert.Same(numeric, Assert.Single(group.Paths![candidate]));
+            },
+            candidate =>
+            {
+                Assert.Same(method, candidate.ConstraintDeclaration);
+                Assert.Same(text, Assert.Single(group.Paths![candidate]));
+            });
+    }
+
     /// <summary>
     /// Coarser than C#, by the lookup's own account: with no assembly boundary in the model, only
     /// private stops at the declaring type, so a derived type reaches a protected or internal member

@@ -359,8 +359,34 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        return (Definition(input) is AbstractType && IsOpenClass(tested))
-            || (Definition(tested) is AbstractType && IsOpenClass(input));
+        return CanShareAnAbstract(input, tested);
+    }
+
+    internal static bool HeldValueMightMatch(IMistType constituent, IMistType tested)
+    {
+        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested))
+        {
+            return true;
+        }
+
+        if(tested is RefinedType || Definition(tested) is not (ClassType or AbstractType))
+        {
+            return false;
+        }
+
+        constituent = ConversionRelation.Unrefined(constituent);
+
+        return ConversionRelation.IsIdentity(constituent, tested)
+            || ConversionRelation.Inherits(constituent, tested)
+            || ConversionRelation.Inherits(tested, constituent)
+            || (Definition(constituent) is AbstractType && Definition(tested) is AbstractType)
+            || CanShareAnAbstract(constituent, tested);
+    }
+
+    private static bool CanShareAnAbstract(IMistType left, IMistType right)
+    {
+        return (Definition(left) is AbstractType && IsOpenClass(right))
+            || (Definition(right) is AbstractType && IsOpenClass(left));
     }
 
     private static bool IsOpenClass(IMistType type)

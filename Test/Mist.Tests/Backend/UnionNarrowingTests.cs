@@ -20,6 +20,18 @@ public sealed class UnionNarrowingTests
     }
 
     [Fact]
+    public void APlainBaseTestReadsTheHeldObjectWhenARefinementSharesItsSpelling()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        var child = HandBuiltModel.Class("Child", parent);
+        var refined = HandBuiltModel.Refined(parent, "ProvenParent");
+        var union = new UnionType([parent, child, refined]);
+
+        Assert.Equal("_value is Parent matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, parent, 1));
+        Assert.Equal("_tag == 3 ? (Parent)_value : null", UnionCarrierEmitter.NarrowingValue(union, refined, 3));
+    }
+
+    [Fact]
     public void AnAbstractTestReadsTheHeldObject()
     {
         var first = new AbstractType("First", "Probe", null, null, null);
@@ -29,15 +41,17 @@ public sealed class UnionNarrowingTests
         Assert.Equal("_value is First matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, first, 1));
     }
 
-    [Fact]
-    public void FunctionPurityUsesTheEntryTagForASharedDelegateShape()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void FunctionPurityUsesTheEntryTagForASharedDelegateShape(bool isPure, int tag)
     {
         var result = new HandBuiltModel().Type("Int32");
         var pure = new FunctionType([], result, isPure: true);
         var impure = new FunctionType([], result);
         var union = new UnionType([impure, pure]);
 
-        Assert.Equal("_tag == 2 ? (System.Func<int>)_value : null", UnionCarrierEmitter.NarrowingValue(union, pure, 2));
+        Assert.Equal($"_tag == {tag} ? (System.Func<int>)_value : null", UnionCarrierEmitter.NarrowingValue(union, isPure ? pure : impure, tag));
     }
 
     [Theory]

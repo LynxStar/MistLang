@@ -68,6 +68,25 @@ public sealed class UnionCarrierEmissionTests
         Assert.DoesNotContain(" From", emitted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConjunctionTestsAbsenceAfterNarrowingToAPresentValue(bool numeric)
+    {
+        var node = HandBuiltModel.Node();
+        var present = numeric ? IntegerType : StringType;
+        var nothing = new HandBuiltModel().Type("Void");
+        var union = new UnionType([IntegerType, StringType, nothing]);
+        var test = new TypeTestPattern(node, present, null, present);
+        var absent = new TypeTestPattern(node, nothing, null);
+        var conjunction = new ConjunctionPattern(node, present, [test, new NegatedPattern(node, present, absent)]) { UnionInput = union };
+
+        var emitted = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", union), conjunction, BooleanType));
+        var type = numeric ? "int" : "string";
+
+        Assert.Equal($"(value is {{ As{present.Name}OrNull: {type} and var __e1 }} && !(((object)__e1 is null or Standard.Void)))", emitted);
+    }
+
     [Fact]
     public void EveryAssignmentShape_EntersThroughTheConstituentTheValueIs()
     {

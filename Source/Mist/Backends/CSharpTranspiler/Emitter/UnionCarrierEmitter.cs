@@ -156,8 +156,8 @@ internal static class UnionCarrierEmitter
 
     private static bool TestsPayload(UnionType union, IMistType constituent)
     {
-        return !UnionEntry.SharesSpelling(union, constituent)
-            && TypeNameEmitter.Closed(constituent) is not (RefinedType or IFunctionType { IsPure: true })
+        return TypeNameEmitter.Closed(constituent) is not (RefinedType or IFunctionType { IsPure: true })
+            && !UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true)
             && ErasedShape.Members(constituent).Count == 0
             && ErasedShape.UnstatedElements(constituent) is null;
     }

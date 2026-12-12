@@ -272,7 +272,17 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitIsPattern(test, test.Pattern, writer, diagnostics);
+        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray();
+        var storage = bindings.Length == 0 ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+        BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
+        if(storage?.Selection is { } selection)
+        {
+            writer.Append($"({selection} && {RenderPatternCondition(test.Pattern, storage.Location, diagnostics)})");
+        }
+        else
+        {
+            EmitIsPattern(test, test.Pattern, writer, diagnostics);
+        }
     }
 
     private static void EmitPatternMatch(IsPatternExpression test, PatternHandoff planned, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -366,12 +376,8 @@ internal static partial class BodyEmitter
         var done = TemporaryName();
         EmitWrapped(held, 0, () =>
         {
-            var scrutinee = TemporaryName();
-            writer.Write($"var {scrutinee} = ");
-            EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics);
-            writer.Append(";");
-            writer.AppendLine();
-
+            var storage = SwitchPatternStorage(choice, diagnostics);
+            var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
@@ -382,7 +388,7 @@ internal static partial class BodyEmitter
 
             foreach(var arm in arms)
             {
-                EmitOwningArm(arm, choice, scrutinee, available, done, result, writer, diagnostics);
+                EmitOwningArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
             }
 
             writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
@@ -391,7 +397,7 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitOwningArm(
-        SwitchArm arm, SwitchExpression choice, string scrutinee, string? available, string done,
+        SwitchArm arm, SwitchExpression choice, PatternStorage? storage, string scrutinee, string? available, string done,
         Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var handoff = LifetimeLowering.Active.Taken(arm);
@@ -401,7 +407,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             writer.Write("case ");
-            EmitArmHead(arm, NarrowedUnion(choice), writer, diagnostics, includeGuard: false);
+            EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false);
             writer.Append(":");
             writer.AppendLine();
 
@@ -469,7 +475,8 @@ internal static partial class BodyEmitter
                 ? $"{factory}({name})"
                 : $"({TypeNameEmitter.Emit(type)}){name}";
 
-            writer.WriteLine($"{scrutinee} = {stored.Temp} = {returned};");
+            var destination = scrutinee == stored.Temp ? stored.Temp : $"{scrutinee} = {stored.Temp}";
+            writer.WriteLine($"{destination} = {returned};");
             writer.WriteLine($"{stored.Flag} = true;");
             if(available is not null)
             {

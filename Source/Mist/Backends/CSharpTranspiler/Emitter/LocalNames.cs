@@ -31,6 +31,43 @@ internal static class LocalNames
     [ThreadStatic]
     private static AsyncLentLocations? locations;
 
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, string>? patternLocations;
+
+    public static IDisposable? EnterPatterns()
+    {
+        if(patternLocations is not null)
+        {
+            return null;
+        }
+
+        patternLocations = new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
+        return new PatternScope();
+    }
+
+    private sealed class PatternScope : IDisposable
+    {
+        public void Dispose()
+        {
+            patternLocations = null;
+        }
+    }
+
+    public static string? PatternLocation(LocalVariable binding)
+    {
+        return patternLocations?.GetValueOrDefault(binding);
+    }
+
+    public static void BindPatternLocation(LocalVariable binding, string location)
+    {
+        patternLocations![binding] = location;
+    }
+
+    public static string Designation(LocalVariable binding)
+    {
+        return PatternLocation(binding) is null ? Of(binding) : "_";
+    }
+
     public static void RefusedAlias(LocalVariable local)
     {
         _ = locations?.RefusedAliases.Add(local);
@@ -39,6 +76,11 @@ internal static class LocalNames
     public static bool AliasWasRefused(LocalVariable local)
     {
         return locations?.RefusedAliases.Contains(local) == true;
+    }
+
+    public static bool RequiresPatternCell(LocalVariable binding)
+    {
+        return locations?.SuspendedPatterns.Contains(binding) == true;
     }
 
     public static bool HasCell(LocalVariable local)
@@ -60,6 +102,11 @@ internal static class LocalNames
 
     public static string Of(LocalVariable local)
     {
+        if(PatternLocation(local) is { } location)
+        {
+            return location;
+        }
+
         var name = Identifier(local);
         return HasCell(local) ? $"{name}.Value" : name;
     }

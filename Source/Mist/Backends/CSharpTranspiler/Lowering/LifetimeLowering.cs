@@ -390,8 +390,11 @@ internal static class LifetimeLowering
 
     internal sealed class Body : IDisposable
     {
+        private readonly IDisposable? patterns = LocalNames.EnterPatterns();
+
         public void Dispose()
         {
+            patterns?.Dispose();
             active = null;
             flags = null;
             lent = null;

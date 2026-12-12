@@ -152,6 +152,39 @@ internal static class UnitHoisting
         };
     }
 
+    internal static IEnumerable<Expression> LocationsBeforeAwait(Block block)
+    {
+        foreach(var expression in BodyWalker.DescendantsAndSelf(block).OfType<Expression>())
+        {
+            if(expression is AssignmentExpression assign && BodyEmitter.ContainsAwait(assign.Value))
+            {
+                yield return assign.Target;
+            }
+            else if(expression is CompoundAssignmentExpression compound && BodyEmitter.ContainsAwait(compound.Value))
+            {
+                yield return compound.Target;
+            }
+
+            if(expression is not (InvocationExpression or NewExpression or IndexExpression or BinaryExpression))
+            {
+                continue;
+            }
+
+            var operands = Operands(expression);
+            var awaits = false;
+            for(var i = operands.Count - 1; i >= 0; i--)
+            {
+                var operand = operands[i];
+                if(awaits && operand.Reading is Reading.Receiver or Reading.Reference or Reading.Location or Reading.ReadonlyLocation)
+                {
+                    yield return operand.Expression;
+                }
+
+                awaits |= BodyEmitter.ContainsAwait(operand.Expression);
+            }
+        }
+    }
+
     private static List<Operand> Links(BinaryExpression chain)
     {
         return [.. GuardChain.Links(chain, chain.OperatorKind).Select((link, i) => new Operand(link, Conditional: i > 0))];

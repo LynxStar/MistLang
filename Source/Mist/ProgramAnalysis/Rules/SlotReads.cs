@@ -32,6 +32,11 @@ internal static class SlotReads
             : null;
     }
 
+    public static bool IsReceiverRead(SlotCapture capture, Expression receiver)
+    {
+        return Written(capture.Initializer) is MemberAccessExpression read && ReferenceEquals(read.Receiver, receiver) && Parameter(read) is not null;
+    }
+
     public static object? Member(MemberAccessExpression access)
     {
         return Parameter(access) switch

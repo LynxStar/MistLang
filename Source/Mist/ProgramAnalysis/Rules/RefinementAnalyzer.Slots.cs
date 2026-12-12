@@ -21,7 +21,8 @@ internal sealed partial class RefinementAnalyzer
 
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step)
         {
-            Judge(graph, state, step);
+            var atCheck = step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call } ? flow.AtCall(state, call) : state;
+            Judge(graph, atCheck, step);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
             {

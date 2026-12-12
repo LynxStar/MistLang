@@ -97,6 +97,11 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
 
             case { Kind: FlowStepKind.Evaluate, Node: Expression expression }:
                 state = state with { Results = state.Results.Remove(expression) };
+                if(expression is InvocationExpression call)
+                {
+                    state = AtCall(state, call);
+                }
+
                 if(expression is not NewExpression { Initializer.Count: > 0 })
                 {
                     state = ApplyWrites(state, expression);

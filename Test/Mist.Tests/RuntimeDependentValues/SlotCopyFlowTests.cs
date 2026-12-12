@@ -2,8 +2,10 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -67,6 +69,62 @@ public sealed class SlotCopyFlowTests
             Take(Read(copy), slot, method, Slot(Read(source), slot)));
 
         Assert.Equal("MIST0626", Assert.Single(refused).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("struct", false, true, true)]
+    [InlineData("struct", true, true, true)]
+    [InlineData("struct", false, false, false)]
+    [InlineData("class", false, true, false)]
+    [InlineData("class", true, true, false)]
+    [InlineData("generic-class", false, true, false)]
+    [InlineData("generic-class-chain", false, true, false)]
+    [InlineData("generic-abstract", false, true, true)]
+    public void ArgumentEvaluationCanReplaceTheStructReceiver(string kind, bool inlineCopy, bool writeCopy, bool refuses)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        var location = Read(writeCopy ? copy : source);
+        var copied = Copy(copy, inlineCopy ? Element(Tuple(PairType(type), Read(source))) : Read(source));
+        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, Slot(Read(source), slot), ++position);
+        var findings = Analyze(copied, CallTake(Read(copy), slot, method, Change(location, slots.ArrayOf(size.Value), size)));
+
+        if(refuses)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData("struct", true)]
+    [InlineData("class", false)]
+    public void ALaterArgumentCanReplaceTheReceiverAfterASwitchArm(string kind, bool refuses)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        var flag = new LocalVariable("flag", slots.Refinements.Built.Type("Boolean"));
+        method.ParametersList.Add(new Parameter("dummy", slots.Int));
+        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, Slot(Read(source), slot), ++position);
+        var items = slots.Create(size);
+        var switched = new SwitchExpression(HandBuiltModel.Node(), Read(flag),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), flag.Type, null), null, items)], items.Type);
+
+        var findings = Analyze(Copy(copy, Read(source)), CallTake(Read(copy), slot, method, switched, Change(Read(copy), slots.Int)));
+
+        if(refuses)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
     }
 
     [Theory]
@@ -218,6 +276,14 @@ public sealed class SlotCopyFlowTests
 
         var generic = new TypeParameter("T", 0, new Scope(null), null);
         generic.ConstraintsList.Add(new TypeConstraint(closed));
+        if(kind == "generic-class-chain")
+        {
+            generic.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("Parent")));
+            var outer = new TypeParameter("U", 1, new Scope(null), null);
+            outer.ConstraintsList.Add(new TypeConstraint(generic));
+            return (outer, slot, method);
+        }
+
         return (generic, slot, method);
     }
 
@@ -264,12 +330,28 @@ public sealed class SlotCopyFlowTests
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, slot.Name, slots.ZeroOrPositive, member: new TypeResult(slot));
     }
 
-    private ExpressionStatement Take(Expression receiver, TypeParameter slot, Method method, Expression length)
+    private ExpressionStatement Take(Expression receiver, TypeParameter slot, Method method, Expression expression)
+    {
+        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, expression, ++position);
+        return CallTake(receiver, slot, method, slots.Create(size));
+    }
+
+    private ExpressionStatement CallTake(Expression receiver, TypeParameter slot, Method method, Expression argument, params Expression[] remaining)
     {
         var own = new SlotCapture("copied slot", slots.ZeroOrPositive, slots.Int, Slot(receiver, slot), ++position);
-        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, length, ++position);
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType) { Captures = [own] };
-        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [slots.Create(size)], method.ReturnType, method, [slots.ArrayOf(own.Value)]));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
+        return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [argument, .. remaining], method.ReturnType,
+            method, [slots.ArrayOf(own.Value), .. remaining.Select(operand => operand.Type)])
+        { Captures = [own] });
+    }
+
+    private static InvocationExpression Change(Expression location, IMistType result, params SlotCapture[] captures)
+    {
+        var byRef = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref);
+        var change = new Method("Change", result, [new Parameter("target", location.Type, byRef)], new MemberModifiers { IsStatic = true });
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), change),
+            [location], result, change, [location.Type])
+        { Captures = captures, WrittenRef = [true] };
     }
 
     private IReadOnlyList<Diagnostic> Analyze(params Statement[] statements)

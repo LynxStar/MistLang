@@ -152,7 +152,7 @@ internal static partial class BodyEmitter
         var left = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Left.Type));
         var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
         var present = OptionalUnion.IsOptional(result) ? left : OptionalUnion.InnerType(left);
-        return ReachedField(coalesce) is not null
+        return ReachedField(coalesce, readOnly: true) is not null
             || (present is not null && SameLocationType(present, result) && PlanLocation(coalesce.Left, left).MayHoldSource)
             || PlanLocation(coalesce.Right, result).MayHoldSource;
     }

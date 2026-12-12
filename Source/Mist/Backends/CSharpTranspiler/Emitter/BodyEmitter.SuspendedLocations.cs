@@ -87,7 +87,7 @@ internal static partial class BodyEmitter
 
         private string Coalesce(CoalesceExpression coalesce)
         {
-            var field = ReachedField(coalesce);
+            var field = ReachedField(coalesce, readOnly: false);
             var operand = field?.Receiver ?? coalesce.Left;
             var left = field is not null && !HoldsValuePayload(operand) ? Save(operand) : Capture(operand);
             var present = Declare("bool");

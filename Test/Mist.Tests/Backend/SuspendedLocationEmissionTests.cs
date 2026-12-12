@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -121,6 +122,27 @@ public sealed class SuspendedLocationEmissionTests
 
         Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
         Assert.Contains("__e1 = items;\n__e2 = Sink.Risky();\n_ = __e1[__e2] = new Gauge();\nint __e3 = await pending;\nref __e1[__e2], __e3", emitted);
+    }
+
+    [Theory]
+    [InlineData(true, "ref (MistOwnership.PresentPayload(ref (new Gauge?[] { maybe?.Field })[0]) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback), 0")]
+    [InlineData(false, "ref (maybe is { } __e1 ? ref __e1.Field : ref fallback), 0")]
+    public void AConditionalFieldLendsWritableStorageOrItsPrivateValue(bool readOnly, string expected)
+    {
+        var argument = ConditionalField(readOnly);
+
+        Assert.Equal(expected, Emit(argument, awaitSecond: false));
+    }
+
+    [Theory]
+    [InlineData(true, "Gauge? __e1 = default!;", "maybe?.Field", "MistOwnership.PresentPayload(ref __e1)[0]")]
+    [InlineData(false, "Box? __e1 = default!;", "maybe", "__e1.Field")]
+    public void AConditionalFieldSavesTheValueOrReceiverBeforeTheAwait(bool readOnly, string declaration, string saved, string selected)
+    {
+        var argument = ConditionalField(readOnly);
+
+        Assert.Equal($"{declaration}\nbool __e2 = default!;\n__e1 = {saved};\n__e2 = __e1 is not null;\n" +
+            $"int __e3 = await pending;\nref (__e2 ? ref {selected} : ref fallback), __e3", Emit(argument));
     }
 
     [Fact]
@@ -254,12 +276,23 @@ public sealed class SuspendedLocationEmissionTests
         return new IndexExpression(HandBuiltModel.Node(), items, f.Call(f.Risky), type);
     }
 
-    private string Emit(Expression argument, bool unit = false)
+    private CoalesceExpression ConditionalField(bool readOnly)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var field = new Field("Field", type, default, new MemberModifiers { IsReadonly = readOnly }) { DeclaringType = f.Box };
+        var receiver = Ref(f.Local("maybe", f.Optional(f.Box)));
+        var access = new MemberAccessExpression(node, receiver, field.Name, f.Optional(type),
+            isConditional: true, member: new FieldResult(field, f.Box, []));
+        return new CoalesceExpression(node, access, Ref(f.Local("fallback", type)), type);
+    }
+
+    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true)
     {
         var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
         var second = new Parameter("second", unit ? new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() } : f.Int32);
         Parameter[] parameters = [first, second];
-        Expression[] arguments = [argument, Drop(f.Local("pending", f.ValueTaskOf(second.Type)))];
+        Expression[] arguments = [argument, awaitSecond ? Drop(f.Local("pending", f.ValueTaskOf(second.Type))) : HandBuiltModel.Literal(f.Int32, 0L)];
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.ResetTemporaries();

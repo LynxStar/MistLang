@@ -365,6 +365,7 @@ internal static partial class BodyEmitter
     internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var emitting = Emitting(statement);
         DeclareKeptLocals(statement, writer);
         using var patterns = EnterStatementPatterns(statement, writer);
         using var evaluating = AtStatement((statement as ExpressionStatement)?.Expression, writer, diagnostics);
@@ -873,37 +874,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var conversion = loop.ElementConversion;
-        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
-        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
-        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? LocalNames.Of(loop.Variable) : TemporaryName();
-        EvaluateAhead(loop.Captures, writer, diagnostics);
-
-        using(EmitHoisted(loop.Collection, writer, diagnostics))
-        {
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!))} {element} in ");
-            EmitExpression(loop.Collection, writer, diagnostics);
-            writer.Append(")");
-            writer.AppendLine();
-        }
-
-        using(writer.Block())
-        {
-            if(conversion is not null)
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {CastLowering.Implicit(conversion, element, diagnostics)};");
-            }
-            else if(based is var (opening, closing))
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {opening}{element}{closing};");
-            }
-
-            EmitBlock(loop.Body, writer, diagnostics);
-        }
-    }
-
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
@@ -1140,7 +1110,10 @@ internal static partial class BodyEmitter
                 blockingAwaits = false;
                 try
                 {
-                    EmitExpression(lift.Operand, writer, diagnostics);
+                    using(Emitting(lift.Operand))
+                    {
+                        EmitExpression(lift.Operand, writer, diagnostics);
+                    }
                 }
                 finally
                 {
@@ -1447,7 +1420,12 @@ internal static partial class BodyEmitter
 
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
-                EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+
+                using(LocatingValue(elementAccess.Receiver))
+                {
+                    EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+                }
+
                 writer.Append("[");
 
                 if(OverloadNames.Marker(elementAccess.Indexer) is { } indexMarker)
@@ -1626,7 +1604,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):
-                writer.Append(LocalNames.Of(localRef.Local));
+                writer.Append(LocalPlace(localRef));
                 break;
 
             case LocalReferenceExpression localRef:
@@ -3074,6 +3052,7 @@ internal static partial class BodyEmitter
         }
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
+            using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }
 

@@ -70,6 +70,34 @@ public sealed class ArraySizeProofFlowTests
     }
 
     [Theory]
+    [InlineData("Int32")]
+    [InlineData("Int64")]
+    public void AnArrayCreationReportsTheNullableSize(string type)
+    {
+        var refused = Assert.Single(Analyze(Created(NullableSize(type))));
+
+        Assert.Equal("MIST0280", refused.Number.Value);
+        Assert.Contains("argument 'n' of type '", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("parameter 'Length' of type 'ZeroOrPositiveInt'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Span", "Int32")]
+    [InlineData("ReadOnlySpan", "Int64")]
+    public void AStackAllocationReportsTheNullableSize(string sequence, string type)
+    {
+        var refused = Assert.Single(Analyze(Allocated(sequence, NullableSize(type))));
+
+        Assert.Equal("MIST0280", refused.Number.Value);
+    }
+
+    private LocalVariable NullableSize(string type)
+    {
+        var built = slots.Refinements.Built;
+        return new LocalVariable("n", new UnionType([built.Type(type), built.Type("Void")]));
+    }
+
+    [Theory]
     [InlineData("Int64", "(fails when n <= -1)")]
     [InlineData("UInt32", "(fails when n >= 2147483648)")]
     [InlineData("UInt64", "(fails when n >= 2147483648)")]

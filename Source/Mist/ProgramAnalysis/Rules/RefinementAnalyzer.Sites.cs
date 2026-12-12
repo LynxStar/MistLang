@@ -26,16 +26,16 @@ internal sealed partial class RefinementAnalyzer
                 LocalDeclarationStatement declaration => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
                 AssignmentExpression assignment => Refined(assignment.Target.Type) || assignment.Target is IndexExpression || SlotIdentity.OwesThroughOperands(assignment.Value, assignment.Target.Type)
-                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target)),
+                    || SlotIdentity.OwesThrough(Through(assignment.Target), Stored(assignment.Target), Declared(assignment.Target), OwnSlots.Path(assignment.Target)),
                 CompoundAssignmentExpression compound => Refined(compound.Target.Type) || compound.Target is IndexExpression
-                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target)),
+                    || Operates((BinaryExpression)CompoundAssignments.LongForm(compound).Value) || SlotIdentity.OwesThrough(Through(compound.Target), Stored(compound.Target), Declared(compound.Target), OwnSlots.Path(compound.Target)),
                 SwapExpression or ReplaceExpression => Exchanges.Written(step.Node).Any(written => Refined(written.Type) || written is IndexExpression)
-                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target))),
+                    || Exchanges.Stores(step.Node).Any(store => SlotIdentity.OwesThroughOperands(store.Value, store.Target.Type) || SlotIdentity.OwesThrough(Through(store.Target), store.Target.Type, Declared(store.Target), OwnSlots.Path(store.Target))),
                 BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operates(operation),
                 ReturnStatement returned => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 IndexExpression => true,
                 InvocationExpression call => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
-                    || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i))).Any() == true,
+                    || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i), OwnSlots.Path(call))).Any() == true,
                 NewExpression creation => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
                 ObjectInitializerAssignment entry => Refined(entry.TargetType) || Targets(entry.AddParameterTypes)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
@@ -49,7 +49,7 @@ internal sealed partial class RefinementAnalyzer
         public void NeedArguments(
             FactState state, IReadOnlyList<Expression> arguments,
             IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<Parameter>? parameters, Expression? receiver = null, Method? callee = null,
-            IReadOnlyCollection<SlotCapture>? exact = null, IEnumerable<IMistType>? stated = null)
+            IReadOnlyCollection<SlotCapture>? exact = null, IEnumerable<IMistType>? stated = null, IReadOnlyList<ConstructedType>? path = null)
         {
             if(parameterTypes is null)
             {
@@ -86,8 +86,8 @@ internal sealed partial class RefinementAnalyzer
                     state, arguments[i], target, arguments[i], onConstraint: parameter?.Name ?? RefinementFindings.Display(arguments[i]), measured: Measured(receiver),
                     reading: reading,
                     meeting: parameter is { Modifier.Direction: ByRefDirection.Ref }
-                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared }
-                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared });
+                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared, Path = path }
+                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared, Path = path });
             }
         }
 
@@ -132,7 +132,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static SlotMeeting Exchanged(object exchange, Expression target)
         {
-            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = Declared(target) };
+            return new SlotMeeting(SlotCapture.Of(target), Alike: exchange is SwapExpression, Receiver: Through(target)) { Declared = Declared(target), Path = OwnSlots.Path(target) };
         }
 
         private static IMistType Stored(Expression target)

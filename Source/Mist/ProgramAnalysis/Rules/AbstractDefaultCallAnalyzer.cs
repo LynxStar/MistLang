@@ -36,18 +36,14 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
             }
 
             var held = receiver is null or ThisExpression ? context.OwnerOf(node) ?? receiver?.Type : receiver.Type;
-            IReadOnlyList<IMistType> closings = Ambiguous(method, held);
-            if(closings.Count <= 1)
+            IReadOnlyList<IMistType> closings;
+            if(AbstractClosingCalls.Judge(method, held) is { } ambiguity)
             {
-                if(InheritedRivals(method, held) is var (ancestor, rivals))
-                {
-                    definition = ancestor;
-                    closings = rivals;
-                }
-                else
-                {
-                    closings = Rivals(method, held);
-                }
+                (definition, closings) = ambiguity;
+            }
+            else
+            {
+                closings = Rivals(method, held);
             }
 
             if(closings.Count > 1)
@@ -65,107 +61,9 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
     public static IReadOnlyList<ConstructedType> Ambiguous(Method method, IMistType? held)
     {
         var member = method.SourceDeclaration ?? method;
-
-        if(member.DeclaringType is not AbstractType definition || !Dependent(definition))
-        {
-            return [];
-        }
-
-        if(Closings(AbstractReceivers(held, []), definition) is { Count: > 1 } inherited)
-        {
-            return inherited;
-        }
-
-        if(member.Body is null || Concrete(held) is not { } concrete)
-        {
-            return [];
-        }
-
-        var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-
-        return closings.Count > 1 && closings.Exists(closing => ConformanceAnswers.Method(
-                member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member is not { } answer
-            || ReferenceEquals(answer.SourceDeclaration ?? answer, member))
-            ? closings
+        return AbstractClosingCalls.Judge(method, held) is { } result && ReferenceEquals(result.Definition, member.DeclaringType)
+            ? result.Closings
             : [];
-    }
-
-    public static (AbstractType Definition, IReadOnlyList<ConstructedType> Closings)? InheritedRivals(Method method, IMistType? held)
-    {
-        var member = method.SourceDeclaration ?? method;
-
-        if(member.DeclaringType is not AbstractType { BaseAbstractTypes.Count: > 0 } owner)
-        {
-            return null;
-        }
-
-        var receivers = AbstractReceivers(held, []).ToList();
-        var declaringClosings = receivers.SelectMany(receiver => Reached(receiver, owner))
-            .DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal);
-        var ancestors = declaringClosings.SelectMany(closing => Abstracts(closing)
-            .OfType<ConstructedType>().Where(ancestor => Dependent(ancestor.Definition))
-            .Select(ancestor => (Declaring: closing, Ancestor: ancestor)));
-
-        foreach(var family in ancestors.GroupBy(path => (AbstractType)path.Ancestor.Definition))
-        {
-            var closings = Closings(receivers, family.Key);
-            if(closings.Count < 2)
-            {
-                continue;
-            }
-
-            foreach(var slot in family.Key.MethodsList.Where(slot => slot.Name == member.Name && !slot.Modifiers.IsStatic))
-            {
-                var answers = family.Where(path => SlotSignatures.Answers(
-                        slot, member, TypeSubstitution.ForReceiver(path.Ancestor),
-                        TypeSubstitution.ForReceiver(path.Declaring as ConstructedType), interner: null))
-                    .ToList();
-
-                if(answers.Count == 0)
-                {
-                    continue;
-                }
-
-                var answered = answers.Select(path => path.Ancestor.FullyQualifiedName).ToHashSet(StringComparer.Ordinal);
-
-                // A default can give different answers at different closings of its declaring abstract.
-                if(answers.Exists(path => path.Declaring.FullyQualifiedName != answers[0].Declaring.FullyQualifiedName)
-                    || closings.Exists(closing => !answered.Contains(closing.FullyQualifiedName)))
-                {
-                    return (family.Key, closings);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<IMistType> AbstractReceivers(IMistType? held, HashSet<TypeParameter> visited)
-    {
-        var receiver = held is null ? null : SlotReads.Receiving(held);
-
-        return receiver switch
-        {
-            TypeParameter parameter when visited.Add(parameter) => parameter.ConstraintsList.OfType<TypeConstraint>()
-                .SelectMany(constraint => AbstractReceivers(constraint.ConstraintType, visited)),
-            not null when Definition(receiver) is AbstractType => [receiver],
-            _ => [],
-        };
-    }
-
-    private static List<ConstructedType> Closings(IEnumerable<IMistType> receivers, AbstractType definition)
-    {
-        return receivers.SelectMany(receiver => receiver is ConstructedType held && ReferenceEquals(held.Definition, definition)
-                ? [held]
-                : ConversionClassifier.ClosingsOf(receiver, definition))
-            .DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-    }
-
-    private static IEnumerable<IMistType> Reached(IMistType receiver, AbstractType definition)
-    {
-        return ReferenceEquals(Definition(receiver), definition) ? [receiver] : Abstracts(receiver)
-            .Where(closing => ReferenceEquals(Definition(closing), definition));
     }
 
     public static IReadOnlyList<IMistType> Rivals(Method method, IMistType? held)

@@ -390,6 +390,10 @@ internal static partial class BodyEmitter
         using IDisposable? emission = EmissionDiagnostics.Enter(diagnostics), patterns = EnterStatementPatterns(statement, writer);
         switch(statement)
         {
+            case ExpressionStatement { Expression: var call } when DropInsertion.CompletesConditionalTaskImmediately(call):
+                EmitImmediateConditionalTask(call, writer, diagnostics);
+                break;
+
             case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional }
                 when CompletesPromoted(conditional):
                 ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);

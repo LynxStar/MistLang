@@ -31,14 +31,15 @@ internal static class AccessorEmitter
             Indexer { Modifiers.IsStatic: false } indexer => indexer.DeclaringType,
             _ => null,
         };
+        var receiving = declaring is StructType source ? FieldReceiver.Emitting as StructType ?? source : null;
 
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
-                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body), writer);
-                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, declaring as StructType), writer);
+                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
+                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
                 BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -48,8 +49,8 @@ internal static class AccessorEmitter
         if(accessor.ExpressionBody is { } expression)
         {
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
-            var captured = SlotReach.StructClosureSlots(declaring, expression);
-            var factories = BodyEmitter.StructFactoryCaptures(expression, declaring as StructType);
+            var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
+            var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
             if(factories.Count > 0 || captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);

@@ -278,13 +278,15 @@ internal static partial class BodyEmitter
         return RoutedCallSlots(typeArguments, parameters).Any()
             || WitnessedCallSlots(typeArguments, parameters).Any()
             || (AbstractDispatch.HiddenSlots(method).Count > 0 && AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType)) is null)
+            || AbsorbingStaticHolder(method, reference.Receiver) is not null
             || (method is { Modifiers.IsStatic: true, DeclaringType: MemberType owner } && SlotRoutes.Carried(owner).Count > 0);
     }
 
-    internal static List<string> GroupSlotArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver)
+    internal static List<string> GroupSlotArguments(
+        FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IReadOnlyList<string>? absorbingArguments = null)
     {
         var (typeArguments, parameters, method) = CallTypeArguments(reference.Method, reference.TypeArguments);
-        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver);
+        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver, absorbingArguments);
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -312,15 +314,52 @@ internal static partial class BodyEmitter
         return hidden;
     }
 
-    private static List<string> OwnerSlotArguments(Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null)
+    private static List<string> OwnerSlotArguments(
+        Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingArguments = null)
     {
         var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound);
 
-        if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType owner } || SlotRoutes.Carried(owner).Count == 0)
+        if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType declaring })
         {
             return hidden;
         }
 
+        var absorbing = AbsorbingStaticHolder(method, receiver);
+        if(absorbing is not null && ReferenceEquals(CopiedStaticOwner(declaring, receiver), absorbing))
+        {
+            receiver = null;
+        }
+
+        var owner = absorbing ?? declaring;
+        if(SlotRoutes.Carried(owner).Count == 0)
+        {
+            return hidden;
+        }
+
+        if(absorbingArguments is not null)
+        {
+            hidden.AddRange(absorbingArguments);
+            return hidden;
+        }
+
+        hidden.AddRange(StaticOwnerValues(owner, receiver, diagnostics));
+        var factories = StaticHolders.AbsorbingFactories(absorbing);
+        if(factories.Count > 0)
+        {
+            var closing = receiver is TypeReferenceExpression reference ? WrittenClosing(owner, reference) : OpenStaticOwner(owner);
+            hidden.AddRange(ConstructorWitnesses.Arguments(factories, closing));
+        }
+
+        return hidden;
+    }
+
+    internal static IMistType OpenStaticOwner(MemberType owner)
+    {
+        return SlotRoutes.ClosingFrom(EnclosingType ?? FieldReceiver.Emitting, owner) ?? new ConstructedType(owner, owner.TypeParametersList);
+    }
+
+    internal static IEnumerable<string> StaticOwnerValues(MemberType owner, Expression? receiver, DiagnosticBag? diagnostics)
+    {
         var closing = receiver switch
         {
             TypeReferenceExpression reference => WrittenClosing(owner, reference) as ConstructedType,
@@ -328,9 +367,24 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
-        hidden.AddRange(closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default"));
+        return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+    }
 
-        return hidden;
+    internal static StructType? AbsorbingStaticHolder(Method method, Expression? receiver)
+    {
+        if(method is { Modifiers.IsStatic: true, DeclaringType: { } declaring } && CopiedStaticOwner(declaring, receiver) is { } copy)
+        {
+            return StaticHolders.AbsorbingHolder(method, copy);
+        }
+
+        var through = receiver switch
+        {
+            TypeReferenceExpression reference => Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)),
+            null => EnclosingType ?? FieldReceiver.Emitting,
+            _ => null,
+        };
+
+        return StaticHolders.AbsorbingHolder(method, (through is ConstructedType constructed ? constructed.Definition : through) as MemberType);
     }
 
     internal static IEnumerable<string> HiddenReads(MemberType owner)

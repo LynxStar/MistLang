@@ -153,7 +153,7 @@ internal static partial class BodyEmitter
                 {
                     EmitConditionalBranch(conditional, writer, diagnostics);
                 }
-                else
+                else if(!EmitStaticUnitCall(step.Expression, writer, diagnostics))
                 {
                     using var bound = BindAtStatement(step.Expression, writer, diagnostics);
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");

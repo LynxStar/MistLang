@@ -2082,12 +2082,12 @@ both may provide an input to a widening conversion.
 
 | Site | Lowering |
 |---|---|
-| Conversion into a union | The binder's constituent selects the storage entry. The value enters that constituent before the carrier wraps it, including via a factory where C# requires one. A shared entry accepts a value from any of its closings without recording which closing admitted it. |
+| Conversion into a union | The binder's constituent selects the storage entry. The value enters that constituent before the carrier wraps it, including via a factory where C# requires one. Implicit conversion, explicit casts and widening `as` all use this entry path. A shared entry accepts a value from any of its closings without recording which closing admitted it. |
 | `is` and a pattern binding | Read the entry's narrowing accessor, then apply Requirement 9 to the payload, including to each carried slot within a tuple element. Where the test passes, the binding has the tested closing. |
 | `is not` | Negate the whole test, including the slot predicates. |
 | `as` | Read the same accessor and apply the same test, yielding the tested closing or absence. |
 | Switch arm | Test the entry as a property pattern and apply the slot predicates before the arm's guard. The original scrutinee is evaluated once. |
-| Assignment between unions | Widen by mapping each source entry to its destination entry. The payload keeps its slot values through the move. |
+| Assignment between unions | Widen when the destination covers the source constituents, even if both unions have the same constituent count. A destination entry may cover a whole shared entry, for example `Ring<unknown>` can take the payload from `Ring<5> \| Ring<7>`. If the source entry covers different destination entries, use the stored slots to select the destination tag, giving an exact constituent its own entry. Convert the payload to the destination entry's storage type before tagging it, keeping its slot values. |
 | Union nested in another type | The enclosing type contains the union carrier. Entry conversions and tests use that carrier when a value is stored or read. |
 | Drop, clone and owned copy | Dispatch once per storage entry, using the payload representation used by that entry. |
 

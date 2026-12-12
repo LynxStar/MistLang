@@ -23,40 +23,41 @@ internal static partial class BodyEmitter
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
         // means on the value side. C# has no such convention, so the arguments the pack absorbs are
         // packed here -- the one place that knows both how many there are and where they end.
-        if(parameters is not null && FlattenedTupleSlot(parameters) is { } flattened)
+        var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
+        var count = flattened is null ? arguments.Count : parameters!.Count;
+        var next = 0;
+        for(var i = 0; i < count; i++)
         {
-            EmitFlattened(arguments, parameters, parameterTypes, flattened, writer, diagnostics, callee);
-            return;
-        }
-
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(i > 0)
+            Separate(i, writer);
+            var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
+            var target = parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null;
+            if(i == flattened)
             {
-                writer.Append(", ");
+                var absorbed = arguments.Count - count + 1;
+                EmitPacked(arguments, next, absorbed, target ?? parameter!.Type, writer, diagnostics);
+                next += absorbed;
+                continue;
             }
 
-            if(parameters is not null && i < parameters.Count)
+            var argument = arguments[next++];
+            if(parameter is not null)
             {
-                if(LendingOverloads.ByValue(callee, i, arguments[i]))
+                if(LendingOverloads.ByValue(callee, i, argument))
                 {
-                    AsyncLentLocations.EmitValue(arguments[i], parameters[i], writer, diagnostics);
+                    AsyncLentLocations.EmitValue(argument, parameter, writer, diagnostics);
                     continue;
                 }
 
-                writer.Append(ArgumentKeywords.For(parameters[i], callee));
+                writer.Append(ArgumentKeywords.For(parameter, callee));
             }
 
-            if(arguments[i] is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
+            if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
             {
                 EmitTupleElements(spread.Operand, width, writer, diagnostics);
                 continue;
             }
 
-            EmitArgument(arguments[i],
-                parameters is not null && i < parameters.Count ? parameters[i] : null,
-                parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
-                writer, diagnostics, callee);
+            EmitArgument(argument, parameter, target, writer, diagnostics, callee);
         }
     }
 

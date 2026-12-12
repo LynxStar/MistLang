@@ -39,7 +39,7 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        EmitMethod(type, method.Target, method.Source, relay, IdentifierSpelling.Of(method.SourceName), writer, diagnostics, isRelay: true);
+                        EmitMapping(type, method, relay, IdentifierSpelling.Of(method.SourceName), writer, diagnostics, isRelay: true);
                         break;
 
                     case PropertyMapping property:
@@ -115,7 +115,7 @@ internal static class InheritedDefaultBridges
                     switch(mapping)
                     {
                         case MethodMapping method:
-                            EmitMethod(type, method.Target, source: null, name, relay, writer, diagnostics);
+                            EmitMapping(type, method, name, relay, writer, diagnostics, isRelay: false);
                             break;
 
                         case PropertyMapping property:
@@ -142,6 +142,14 @@ internal static class InheritedDefaultBridges
         }
 
         return visibility.Contains(Accessibility.Internal) ? "private protected " : "protected ";
+    }
+
+    private static void EmitMapping(ConcreteType type, MethodMapping mapping, string name, string target,
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay)
+    {
+        var (slot, substitution) = LendingOverloads.Contract(mapping.Target, mapping.Declarer);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay);
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,

@@ -54,7 +54,7 @@ internal static class ConformanceEmitter
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";
         var name = $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}";
-        foreach(var (signature, arguments) in MethodEmitter.Forwarders(slot, mapping.Source, name, diagnostics))
+        foreach(var (signature, arguments) in MethodEmitter.Forwarders(mapping, name, diagnostics))
         {
             SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{IdentifierSpelling.Of(mapping.Source.Name)}{typeParams}", arguments, aliased);
         }

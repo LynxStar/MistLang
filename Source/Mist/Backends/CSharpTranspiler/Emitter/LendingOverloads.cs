@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -99,7 +100,7 @@ internal sealed class LendingOverloads
             foreach(var answer in implementations[form.Caller])
             {
                 var values = form.Caller.ParametersList.Zip(answer.ParametersList)
-                    .Where(pair => form.Values.Contains(pair.First) && Eligible(answer, pair.Second))
+                    .Where(pair => AnswerByValue(answer, pair.Second, form.Values, pair.First))
                     .Select(pair => pair.Second);
                 Register(answer, [.. values]);
             }
@@ -124,9 +125,15 @@ internal sealed class LendingOverloads
             }
 
             HashSet<Parameter> values = [];
-            for(var i = 0; i < Math.Min(Arguments.Count, Method.ParametersList.Count); i++)
+            for(var i = 0; i < Arguments.Count; i++)
             {
-                var parameter = Method.ParametersList[i];
+                var index = ValuePack.SlotOf(Method.ParametersList, Arguments.Count, i);
+                if(index >= Method.ParametersList.Count)
+                {
+                    continue;
+                }
+
+                var parameter = Method.ParametersList[index];
                 if(ByValue(Method, parameter, Arguments[i], hasCell))
                 {
                     _ = values.Add(parameter);
@@ -149,6 +156,56 @@ internal sealed class LendingOverloads
             forms.Add(values);
             pending.Enqueue((method, values));
         }
+    }
+
+    public static (Method Slot, TypeSubstitution? Substitution) Contract(Method member, IMistType declarer)
+    {
+        if(declarer is ConstructedType { Definition: AbstractType contract } closing)
+        {
+            var substitution = TypeSubstitution.ForReceiver(closing);
+            var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
+                && candidate.ParametersList.Exists(LendingConvention.HasValueClosing)
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+            if(slot is not null)
+            {
+                return (slot, substitution);
+            }
+        }
+
+        return (member, null);
+    }
+
+    private static bool AnswerByValue(Method answer, Parameter target, IReadOnlySet<Parameter>? values, Parameter slot)
+    {
+        return values?.Contains(slot) == true && Eligible(answer, target);
+    }
+
+    public static bool NeedsBridge(Method slot, Method answer, IReadOnlySet<Parameter>? values)
+    {
+        return slot.ParametersList.Zip(answer.ParametersList).Any(pair =>
+            (LendingConvention.ByLocation(pair.First) && values?.Contains(pair.First) != true)
+            != (LendingConvention.ByLocation(pair.Second) && !AnswerByValue(answer, pair.Second, values, pair.First)));
+    }
+
+    public static string Forward(Method slot, Method? answer, int index, IReadOnlySet<Parameter>? values)
+    {
+        var parameter = slot.ParametersList[index];
+        var name = IdentifierSpelling.Of(parameter.Name);
+        var byValue = values?.Contains(parameter) == true;
+        if(answer is null || index >= answer.ParametersList.Count)
+        {
+            return byValue ? name : ArgumentKeywords.For(parameter, slot) + name;
+        }
+
+        var target = answer.ParametersList[index];
+        var incomingCell = !byValue && AsyncLentLocations.TakesCell(slot, parameter);
+        var targetValue = AnswerByValue(answer, target, values, parameter);
+        if(!targetValue && AsyncLentLocations.TakesCell(answer, target))
+        {
+            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+        }
+
+        return (targetValue ? "" : ArgumentKeywords.For(target, answer)) + name + (incomingCell ? ".Value" : "");
     }
 
     private static bool Offers(Method method)

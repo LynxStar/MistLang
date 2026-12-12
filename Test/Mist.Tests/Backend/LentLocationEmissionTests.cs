@@ -102,6 +102,71 @@ public sealed class LentLocationEmissionTests
         Assert.Equal("point", arguments.ToString());
     }
 
+    [Theory]
+    [InlineData("owned struct", "Gauge p", "ref p")]
+    [InlineData("readonly owned struct", "scoped ref Point p", "p")]
+    public void AClosedAnswerBridgesOnlyTheOtherBorrowingForm(string shape, string signature, string argument)
+    {
+        var f = new LifetimeFragments();
+        var contract = new AbstractType("IReader<>", "Probe", new Scope(null), null, null);
+        var open = new TypeParameter("T", 0, contract.Scope, contract)
+        {
+            ConstraintsList = { new KeywordConstraint(TypeParameterConstraintKind.Owned) },
+        };
+        contract.TypeParametersList.Add(open);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var slot = new Method("Peek", f.Int32, [LendingConventionTests.Declared(open, "borrowed")], modifiers) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        var type = LendingConventionTests.Type(shape);
+        var answer = new Method("Peek", f.Int32, [LendingConventionTests.Declared(type, "borrowed")], modifiers) { DeclaringType = f.Sink };
+        f.Sink.MethodsList.Add(answer);
+        f.Sink.BaseAbstractTypes.Add(new ConstructedType(contract, [type]));
+        var point = Ref(f.Local("point", LendingConventionTests.Type("readonly owned struct")));
+        var gauge = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
+        f.Sink.MethodsList.Add(new Method("Call", f.Int32, [], default)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(Run(f.Call(slot, point)), Run(f.Call(slot, gauge))),
+        });
+        f.AddSourceTypes(contract, f.Sink);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        var writer = new CSharpWriter();
+        var emitted = false;
+
+        ConstraintSlotBridgeEmitter.Emit(f.Sink, writer, new DiagnosticBag(), ref emitted);
+
+        Assert.Equal($"int Probe.IReader<{type.Name}>.Peek({signature}) => this.Peek({argument});", writer.ToString().Trim());
+    }
+
+    [Theory]
+    [InlineData(false, "ref gauge, default(System.ValueTuple), point")]
+    [InlineData(true, "point, (8, 9), ref gauge")]
+    public void FixedBorrowsOnEitherSideOfAPackUseTheirDeclaredSlots(bool populated, string expected)
+    {
+        var f = new LifetimeFragments();
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var last = new Parameter("q", LendingConventionTests.Type("owned type parameter"), first.Modifier);
+        var pack = new Parameter("items", new TupleType(populated ? [f.Int32, f.Int32] : [])) { IsFlattened = true };
+        var method = new Method("Peek", f.Int32, [first, pack, last], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var point = Ref(f.Local("point", LendingConventionTests.Type("readonly owned struct")));
+        var gauge = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
+        Expression[] arguments = populated ? [point, HandBuiltModel.Literal(f.Int32, 8L), HandBuiltModel.Literal(f.Int32, 9L), gauge] : [gauge, point];
+        var caller = new Method("Call", f.Int32, [], default)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(Run(f.Call(method, arguments))),
+        };
+        f.AddSourceTypes(f.Sink);
+        f.Sink.MethodsList.AddRange([method, caller]);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments(arguments, method.ParametersList, [arguments[0].Type, pack.Type, arguments[^1].Type], writer, new DiagnosticBag(), method);
+
+        Assert.Equal(expected, writer.ToString());
+        Assert.Same(populated ? first : last, Assert.Single(Assert.Single(LendingOverloads.Forms(method))!));
+    }
+
     [Fact]
     public void EachGenericBorrowUsesItsOwnClosing()
     {

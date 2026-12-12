@@ -2692,42 +2692,6 @@ internal static partial class BodyEmitter
         return null;
     }
 
-    private static void EmitFlattened(
-        IReadOnlyList<Expression> arguments,
-        IReadOnlyList<Parameter> parameters,
-        IReadOnlyList<IMistType>? parameterTypes,
-        int flattened,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        Method? callee)
-    {
-        var trailing = parameters.Count - flattened - 1;
-        var absorbed = arguments.Count - flattened - trailing;
-
-        for(var i = 0; i < flattened; i++)
-        {
-            Separate(i, writer);
-            writer.Append(ArgumentKeywords.For(parameters[i], callee));
-            EmitArgument(arguments[i], parameters[i], parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null,
-                writer, diagnostics, callee);
-        }
-
-        Separate(flattened, writer);
-        EmitPacked(arguments, flattened, absorbed,
-            parameterTypes is not null && flattened < parameterTypes.Count ? parameterTypes[flattened] : parameters[flattened].Type,
-            writer, diagnostics);
-
-        for(var i = arguments.Count - trailing; i < arguments.Count; i++)
-        {
-            writer.Append(", ");
-            var parameterIndex = parameters.Count - (arguments.Count - i);
-            writer.Append(ArgumentKeywords.For(parameters[parameterIndex], callee));
-            EmitArgument(arguments[i], parameters[parameterIndex],
-                parameterTypes is not null && parameterIndex < parameterTypes.Count ? parameterTypes[parameterIndex] : null,
-                writer, diagnostics, callee);
-        }
-    }
-
     /// <summary>
     /// The absorbed arguments as ONE tuple value. The widths C#'s tuple syntax cannot spell are
     /// named through ValueTuple, which is also why the single case uses Create rather than a

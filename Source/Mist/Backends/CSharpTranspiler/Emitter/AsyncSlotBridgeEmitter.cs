@@ -14,7 +14,7 @@ internal static class AsyncSlotBridgeEmitter
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
-            .SelectMany(mapping => MethodEmitter.Forwarders(mapping.Target, mapping.Source,
+            .SelectMany(mapping => MethodEmitter.Forwarders(mapping,
                 $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}", diagnostics))
             .Select(form => form.Signature)
             .ToHashSet(StringComparer.Ordinal);

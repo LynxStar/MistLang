@@ -45,13 +45,15 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var renaming = SlotSignatures.Closing(slot, source, substitution);
-
-                if(SameConstraints(slot, source, renaming, filler.Substitution) && SameChannels(slot, source, renaming))
+                var same = SameConstraints(slot, source, renaming, filler.Substitution) && SameChannels(slot, source, renaming);
+                if(same && (!slot.ParametersList.Exists(LendingConvention.HasValueClosing)
+                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                SlotBridgeBody.EmitForwarders(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics,
+                    ref anyEmitted, onlyMismatches: same);
             }
         }
     }

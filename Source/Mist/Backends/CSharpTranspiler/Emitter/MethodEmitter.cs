@@ -99,10 +99,12 @@ internal static class MethodEmitter
 
         if(closing is not null)
         {
-            foreach(var (signature, arguments) in Forwarders(method, null, ExplicitName(closing, method.Name)!, diagnostics))
+            var (slot, substitution) = LendingOverloads.Contract(method, closing);
+            var name = ExplicitName(closing, method.Name)!;
+            foreach(var (signature, arguments) in Forwarders(slot, method, name, diagnostics, substitution))
             {
                 writer.WriteBlankLine();
-                writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(method)}({arguments});");
+                writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
             }
         }
     }
@@ -244,18 +246,33 @@ internal static class MethodEmitter
     }
 
     internal static IEnumerable<(string Signature, string Arguments)> Forwarders(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
+        MethodMapping mapping, string name, DiagnosticBag diagnostics)
+    {
+        var (slot, substitution) = LendingOverloads.Contract(mapping.Target, mapping.Declarer);
+        return Forwarders(slot, mapping.Source, name, diagnostics, substitution);
+    }
+
+    internal static IEnumerable<(string Signature, string Arguments)> Forwarders(
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null,
+        bool onlyMismatches = false)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         foreach(var values in LendingOverloads.Forms(slot))
         {
+            if(onlyMismatches && answer is not null && !LendingOverloads.NeedsBridge(slot, answer, values))
+            {
+                continue;
+            }
+
             string signature;
+            string arguments;
             using(substitution is null ? null : TypeNameEmitter.Substituting(substitution))
             {
                 signature = EmitSignature(slot, diagnostics, name, values: values);
+                arguments = ForwardingArguments(slot, answer, closing, values);
             }
 
-            yield return (signature, ForwardingArguments(slot, answer, closing, values));
+            yield return (signature, arguments);
         }
     }
 
@@ -315,20 +332,9 @@ internal static class MethodEmitter
             }
         }
 
-        foreach(var parameter in slot.ParametersList)
+        for(var i = 0; i < slot.ParametersList.Count; i++)
         {
-            var name = IdentifierSpelling.Of(parameter.Name);
-            if(values?.Contains(parameter) == true)
-            {
-                arguments.Add(name);
-                continue;
-            }
-
-            var needsCell = LendingConvention.AllowsPrivateCopy(parameter) && !AsyncLentLocations.TakesCell(slot, parameter)
-                    && AsyncLentLocations.TakesCell(answer, parameter);
-            arguments.Add(needsCell
-                ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})"
-                : $"{ArgumentKeywords.For(parameter, slot)}{name}");
+            arguments.Add(LendingOverloads.Forward(slot, answer, i, values));
         }
 
         return string.Join(", ", arguments);

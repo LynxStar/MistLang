@@ -14,7 +14,7 @@ internal sealed class TypeInterner
     private readonly Dictionary<string, AnonymousType> anonymousTypes = [];
     private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<(IMistType, IMistType, IMistType?), RefinementArgument> refinementArguments = [];
+    private readonly Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> refinementArguments = [];
 
     /// <summary>
     /// The overloads exist so a caller cannot choose the CLR box. Identity is keyed on
@@ -110,15 +110,17 @@ internal sealed class TypeInterner
         return unknownValue;
     }
 
-    public RefinementArgument GetOrCreateRefinement(IMistType domain, IMistType refinement, IMistType? contract)
+    public RefinementArgument GetOrCreateRefinement(IMistType domain, IMistType refinement, IMistType? contract, TypeParameter? slot = null)
     {
-        if(refinementArguments.TryGetValue((domain, refinement, contract), out var existing))
+        var key = (domain, refinement, contract, slot);
+
+        if(refinementArguments.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
-        var argument = new RefinementArgument(domain, refinement, contract);
-        refinementArguments[(domain, refinement, contract)] = argument;
+        var argument = new RefinementArgument(domain, refinement, contract, slot);
+        refinementArguments[key] = argument;
         return argument;
     }
 

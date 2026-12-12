@@ -365,6 +365,7 @@ internal static partial class BodyEmitter
     internal static void EmitStatement(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
+        using var emitting = Emitting(statement);
         DeclareKeptLocals(statement, writer);
         using var patterns = EnterStatementPatterns(statement, writer);
         using var evaluating = AtStatement((statement as ExpressionStatement)?.Expression, writer, diagnostics);
@@ -873,37 +874,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitForEach(ForEachStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var conversion = loop.ElementConversion;
-        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
-        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
-        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is null ? LocalNames.Of(loop.Variable) : TemporaryName();
-        EvaluateAhead(loop.Captures, writer, diagnostics);
-
-        using(EmitHoisted(loop.Collection, writer, diagnostics))
-        {
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!))} {element} in ");
-            EmitExpression(loop.Collection, writer, diagnostics);
-            writer.Append(")");
-            writer.AppendLine();
-        }
-
-        using(writer.Block())
-        {
-            if(conversion is not null)
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {CastLowering.Implicit(conversion, element, diagnostics)};");
-            }
-            else if(based is var (opening, closing))
-            {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {LocalNames.Of(loop.Variable)} = {opening}{element}{closing};");
-            }
-
-            EmitBlock(loop.Body, writer, diagnostics);
-        }
-    }
-
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
@@ -1140,7 +1110,10 @@ internal static partial class BodyEmitter
                 blockingAwaits = false;
                 try
                 {
-                    EmitExpression(lift.Operand, writer, diagnostics);
+                    using(Emitting(lift.Operand))
+                    {
+                        EmitExpression(lift.Operand, writer, diagnostics);
+                    }
                 }
                 finally
                 {
@@ -1247,6 +1220,10 @@ internal static partial class BodyEmitter
 
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics);
+                break;
+
+            case ExtensionPropertyAccessExpression closedProperty when ExtensionPropertyCalls.Getter(closedProperty) is { } getter:
+                EmitExpression(getter, writer, diagnostics);
                 break;
 
             // Named on the carrier rather than written as dot-notation, which is what the extension
@@ -1443,7 +1420,12 @@ internal static partial class BodyEmitter
 
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
-                EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+
+                using(LocatingValue(elementAccess.Receiver))
+                {
+                    EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+                }
+
                 writer.Append("[");
 
                 if(OverloadNames.Marker(elementAccess.Indexer) is { } indexMarker)
@@ -1622,7 +1604,7 @@ internal static partial class BodyEmitter
                 break;
 
             case LocalReferenceExpression localRef when IsLocated(localRef):
-                writer.Append(LocalNames.Of(localRef.Local));
+                writer.Append(LocalPlace(localRef));
                 break;
 
             case LocalReferenceExpression localRef:
@@ -1890,12 +1872,19 @@ internal static partial class BodyEmitter
     /// breaks a line -- it only appends.
     /// </summary>
     private static (string Text, List<HoistedTest> Hoisted) RenderPattern(
-        Pattern pattern, DiagnosticBag diagnostics)
+        Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
 
-        EmitPattern(pattern, 0, hoisted, scratch, diagnostics);
+        if(carrier is null)
+        {
+            EmitPattern(pattern, 0, hoisted, scratch, diagnostics);
+        }
+        else
+        {
+            EmitUnionArmPattern(pattern, carrier, hoisted, scratch, diagnostics);
+        }
 
         return (scratch.ToString(), hoisted);
     }
@@ -1968,7 +1957,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var accessor = UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union);
+        var carrier = PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } ? union : null;
+        var accessor = carrier is null ? $".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), union)}" : "";
 
         if(owned.Count > 0)
         {
@@ -1977,14 +1967,14 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (narrowed, tests) = RenderPattern(pattern, diagnostics);
-            writer.Append($" && {bound}.{accessor} is {narrowed}");
+            var (narrowed, tests) = RenderPattern(pattern, diagnostics, carrier);
+            writer.Append($" && {bound}{accessor} is {narrowed}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        var (text, hoisted) = RenderPattern(pattern, diagnostics);
+        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
 
         if(hoisted.Count > 0)
         {
@@ -1992,7 +1982,7 @@ internal static partial class BodyEmitter
         }
 
         EmitSubExpression(isPattern.Scrutinee, PrefixPrecedence, writer, diagnostics);
-        writer.Append($".{accessor} is {text}");
+        writer.Append($"{accessor} is {text}");
 
         if(hoisted.Count > 0)
         {
@@ -2119,6 +2109,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } tupleTest)
+        {
+            EmitTupleSlotAlternatives(tupleTest, pattern as PropertyPattern, union, hoisted, writer, diagnostics);
+            return;
+        }
+
         if(PatternConstituent(pattern) is not { } constituent)
         {
             diagnostics.ReportAtNodeTyped(
@@ -2134,13 +2130,7 @@ internal static partial class BodyEmitter
 
     private static IMistType? PatternConstituent(Pattern pattern)
     {
-        return pattern switch
-        {
-            TypeTestPattern typeTest => typeTest.Constituent,
-            PropertyPattern property => property.TypeTest?.Constituent,
-            TuplePattern tuple => tuple.Constituent,
-            _ => null,
-        };
+        return pattern is TuplePattern tuple ? tuple.Constituent : PatternTypeTest(pattern)?.Constituent;
     }
 
     internal static string Render(Expression expression, DiagnosticBag diagnostics)
@@ -2411,7 +2401,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2618,38 +2609,58 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedProperty(property, hoisted, writer, diagnostics))
+        if((property.TypeTest is { } tupleTest && EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics))
+            || EmitViewedProperty(property, hoisted, writer, diagnostics))
         {
             return;
         }
 
-        IReadOnlyList<string> shape = [];
-        var compared = property.TypeTest is { } tested && Compared(tested.NarrowedType);
-        TypeTestPattern? mergedTest = null;
-
-        if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged
-            && (compared || ErasedShape.Members(merged.NarrowedType) is { Count: > 0 }))
+        var bound = property.Binding is { } whole ? LocalNames.Of(whole) : null;
+        if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged)
         {
-            ReportUnstatedElements(merged.NarrowedType, merged.Node, diagnostics);
-            writer.Append($"{TypeNameEmitter.EmitAsPatternType(merged.NarrowedType)} ");
-            shape = ErasedShape.Members(merged.NarrowedType);
-            mergedTest = merged;
+            var compared = Compared(merged.NarrowedType);
+            var shape = ErasedShape.Members(merged.NarrowedType);
+            if(compared || shape.Count > 0)
+            {
+                ReportUnstatedElements(merged.NarrowedType, merged.Node, diagnostics);
+                writer.Append($"{TypeNameEmitter.EmitAsPatternType(merged.NarrowedType)} ");
+                bound ??= compared ? TemporaryName() : null;
+                EmitPropertyClause(property.Subpatterns, shape, bound, hoisted, writer, diagnostics);
+                if(compared && hoisted is null)
+                {
+                    EmissionDiagnostics.Report(diagnostics, "runtime slot comparison", TypeDisplay.Mist(merged.NarrowedType), property.Node);
+                }
+                else if(compared)
+                {
+                    hoisted!.AddRange(RuntimeComparisons(merged.NarrowedType, bound!, diagnostics).Select(test => new HoistedTest(test)));
+                }
+
+                return;
+            }
         }
-        else if(property.TypeTest is { } typeTest)
+
+        if(property.TypeTest is { } typeTest)
         {
             EmitTypeTest(typeTest, hoisted, writer, diagnostics);
             writer.Append(typeTest.Refinement is null && !typeTest.TestsAbsence ? " " : " and ");
         }
 
-        if(shape.Count == 0 && property.Subpatterns.Count == 0)
+        EmitPropertyClause(property.Subpatterns, [], bound, hoisted, writer, diagnostics);
+    }
+
+    private static void EmitPropertyClause(
+        IReadOnlyList<PropertySubpattern> subpatterns, IReadOnlyList<string> shape, string? bound,
+        List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(shape.Count == 0 && subpatterns.Count == 0)
         {
             writer.Append("{ }");
         }
         else
         {
             writer.Append($"{{ {string.Join(", ", shape)}");
-            writer.Append(shape.Count > 0 && property.Subpatterns.Count > 0 ? ", " : "");
-            EmitList.Separated(property.Subpatterns, ", ", writer, subpattern =>
+            writer.Append(shape.Count > 0 && subpatterns.Count > 0 ? ", " : "");
+            EmitList.Separated(subpatterns, ", ", writer, subpattern =>
             {
                 using var member = Subject(subpattern.MemberType);
                 writer.Append($"{IdentifierSpelling.Of(subpattern.MemberName)}: ");
@@ -2658,25 +2669,9 @@ internal static partial class BodyEmitter
             writer.Append(" }");
         }
 
-        var bound = property.Binding is { } whole ? LocalNames.Of(whole) : mergedTest is not null && compared ? TemporaryName() : null;
-
         if(bound is not null)
         {
             writer.Append($" {bound}");
-        }
-
-        if(mergedTest is null || !compared)
-        {
-            return;
-        }
-
-        if(hoisted is null)
-        {
-            EmissionDiagnostics.Report(diagnostics, "runtime slot comparison", TypeDisplay.Mist(mergedTest.NarrowedType), property.Node);
-        }
-        else
-        {
-            hoisted.AddRange(RuntimeComparisons(mergedTest.NarrowedType, bound!, diagnostics).Select(test => new HoistedTest(test)));
         }
     }
 
@@ -3057,6 +3052,7 @@ internal static partial class BodyEmitter
         }
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
         {
+            using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }
 

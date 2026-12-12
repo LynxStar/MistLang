@@ -9,8 +9,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The slots of a member's signature that are the receiver's own where the receiver's class, struct or abstract
-/// closes them with <c>unknown</c> (runtime-dependent-values Requirement 7.6). An object is one closing
+/// The slots of a member's signature that are the receiver's own where the receiver's class, struct or abstract,
+/// or the constraint the member is found through, closes them with <c>unknown</c> (runtime-dependent-values
+/// Requirement 7.6; see <see cref="SlotReads.Holdings"/>). An object is one closing
 /// of its own class, and a value held as an abstract holds one of its object's closings of that abstract
 /// (Requirement 11.2), so such a slot still holds one value, the receiver's own read. The binder leaves the
 /// slot <c>unknown</c>, and one <c>unknown</c> stands for every unknown value of a domain, so which slot is
@@ -25,9 +26,8 @@ internal static class OwnSlots
     public static IMistType Mark(Expression? receiver, IMistType? declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned)
     {
         return declared is not null && receiver is not (null or TypeReferenceExpression or ThisExpression)
-            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType or AbstractType } closing
-                ? Marked(receiver, declared, closed, closing, owned)
-                : closed;
+            ? Marked(receiver, declared, closed, owned)
+            : closed;
     }
 
     public static (Expression Receiver, IMistType Declared)? Reached(Expression value)
@@ -45,17 +45,16 @@ internal static class OwnSlots
     public static (Expression Receiver, TypeParameter Own)? Slot(Expression value, int ordinal)
     {
         return Reached(value) is var (receiver, declared) && receiver is not (TypeReferenceExpression or ThisExpression)
-            && SlotReads.Receiving(receiver.Type) is ConstructedType { Definition: ClassType or StructType or AbstractType } closing
             && SlotReads.Receiving(declared) is ConstructedType open && ordinal < open.TypeArguments.Count
-            && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named && Own(named, closing) is { } own
+            && open.TypeArguments[ordinal] is TypeParameter { IsDependent: true, IsPack: false } named && Own(named, receiver.Type) is var (_, own)
                 ? (receiver, own)
                 : null;
     }
 
-    private static IMistType Marked(Expression receiver, IMistType declared, IMistType closed, ConstructedType closing, IDictionary<SlotCapture, TypeParameter> owned)
+    private static IMistType Marked(Expression receiver, IMistType declared, IMistType closed, IDictionary<SlotCapture, TypeParameter> owned)
     {
         if(declared is TypeParameter { IsDependent: true, IsPack: false } named && Unknown(closed)
-            && Own(named, closing) is { Domain: { } domain } parameter
+            && Own(named, receiver.Type) is (var closing, { Domain: { } domain } parameter)
             && parameter.Ordinal < closing.TypeArguments.Count
             && Unknown(closing.TypeArguments[parameter.Ordinal]))
         {
@@ -70,7 +69,7 @@ internal static class OwnSlots
         if(closed is UnionType optional && OptionalUnion.InnerType(closed) is { } within
             && OptionalUnion.InnerType(SlotReads.Plain(declared)) is { } inner)
         {
-            var marked = Marked(receiver, inner, within, closing, owned);
+            var marked = Marked(receiver, inner, within, owned);
 
             return ReferenceEquals(marked, within)
                 ? closed
@@ -79,7 +78,7 @@ internal static class OwnSlots
 
         if(closed is not UnionType && OptionalUnion.InnerType(SlotReads.Plain(declared)) is { } held)
         {
-            return Marked(receiver, held, closed, closing, owned);
+            return Marked(receiver, held, closed, owned);
         }
 
         if(closed is not ConstructedType shut || SlotReads.Plain(declared) is not ConstructedType open
@@ -88,21 +87,23 @@ internal static class OwnSlots
             return closed;
         }
 
-        var arguments = shut.TypeArguments.Select((argument, i) => Marked(receiver, open.TypeArguments[i], argument, closing, owned)).ToList();
+        var arguments = shut.TypeArguments.Select((argument, i) => Marked(receiver, open.TypeArguments[i], argument, owned)).ToList();
 
         return arguments.Where((argument, i) => !ReferenceEquals(argument, shut.TypeArguments[i])).Any()
             ? new ConstructedType(shut.Definition, arguments, shut.Enclosing)
             : closed;
     }
 
-    private static TypeParameter? Own(TypeParameter parameter, ConstructedType closing)
+    private static (ConstructedType Closing, TypeParameter Own)? Own(TypeParameter parameter, IMistType receiving)
     {
-        if(closing.Definition is not IHasTypeParameters declaring)
+        parameter = Received(parameter) ?? parameter;
+
+        if(parameter.DeclaringType is not { } reached
+            || SlotReads.Holding(receiving, reached) is not { Definition: ClassType or StructType or AbstractType, Definition: IHasTypeParameters declaring } closing)
         {
             return null;
         }
 
-        parameter = Received(parameter) ?? parameter;
         var mapped = ReferenceEquals(parameter.DeclaringType, closing.Definition) ? parameter
             : parameter.DeclaringType is { } definition
                 && SlotReads.Closing(new ConstructedType(closing.Definition, declaring.TypeParametersList), definition) is { } path
@@ -110,7 +111,7 @@ internal static class OwnSlots
                 ? path.TypeArguments[parameter.Ordinal] as TypeParameter
                 : null;
 
-        return mapped is { IsDependent: true, IsPack: false } && declaring.TypeParametersList.Exists(own => ReferenceEquals(own, mapped)) ? mapped : null;
+        return mapped is { IsDependent: true, IsPack: false } && declaring.TypeParametersList.Exists(own => ReferenceEquals(own, mapped)) ? (closing, mapped) : null;
     }
 
     private static TypeParameter? Received(TypeParameter parameter)

@@ -53,6 +53,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
+                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
@@ -73,6 +77,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                 case AssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
                     held.Report(context, "assigned to");
+                    break;
+
+                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
                     break;
 
                 case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
@@ -163,6 +171,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 ReportReadonly(context, reassigned, written.Node, target, action);
             }
         }
+        else if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
+        {
+            localWrite.Report(context, action);
+        }
         else if(PositionDecision.ReadonlyReference(written) is { } through)
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
@@ -232,7 +244,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level)?.Report(context, position);
+            var hit = ReadonlyLocalReceivers.WriteThrough(source)
+                ?? ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level);
+            hit?.Report(context, position);
         }
     }
 

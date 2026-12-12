@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -343,8 +344,10 @@ internal static class StatementBinder
 
         for(var i = 0; i < names.Count; i++)
         {
-            var local = new LocalVariable(names[i].Lexeme, elementTypes?[i] ?? ErrorType.Instance)
+            var type = elementTypes?[i] ?? ErrorType.Instance;
+            var local = new LocalVariable(names[i].Lexeme, type)
             {
+                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(type),
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -387,6 +390,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
+                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(declaredTypes[i]),
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };

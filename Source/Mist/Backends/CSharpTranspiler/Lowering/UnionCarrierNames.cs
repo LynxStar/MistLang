@@ -52,7 +52,9 @@ internal static class UnionCarrierNames
     public static string TestAccessor(IMistType constituent, UnionType union)
     {
         var accessor = NarrowingAccessor(constituent, union);
-        return UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 ? $"{accessor}ForTest" : accessor;
+        return UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
+            ? $"{accessor}ForTest"
+            : accessor;
     }
 
     public static string CarrierName(UnionType union)

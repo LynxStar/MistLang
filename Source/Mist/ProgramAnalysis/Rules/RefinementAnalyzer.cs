@@ -40,6 +40,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             (closing, state) => RefuseClosing(context, closing, state, reading));
         written.JudgeUnplaced();
 
+        JudgeSizes(context);
+
         foreach(var (root, graph) in bodies)
         {
             new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member as Method)).Judge(

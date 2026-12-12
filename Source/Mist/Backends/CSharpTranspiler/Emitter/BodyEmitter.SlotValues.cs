@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// block's own parameter is read through the receiver that closed it, as its
 /// length or its hidden field. The hidden argument comes first in the C# call, so the receiver and every
 /// argument written before the carrier are bound with it, in source order, or they would run after it; a
-/// value-type receiver is bound by what locates it, never copied. A
+/// receiver passed by location keeps its storage. A
 /// method group has no argument yet, so its lambda reads each slot from the delegate's parameter that
 /// carries it, or from the receiver bound when the group was formed. A value-routed type's deferred
 /// initializers run with the type as the enclosing one, so a static call they make finds its owner's
@@ -532,6 +533,28 @@ internal static partial class BodyEmitter
         return LengthErasure.IsLengthIndexed(open) ? "Length"
             : SlotRoutes.IsValueRouted(carried) ? SlotRoutes.Hidden(carried)
             : null;
+    }
+
+    private static Expression? Carrier(InvocationExpression invocation, TypeParameter slot, IMistType? argument)
+    {
+        return argument switch
+        {
+            CapturedValue captured when invocation.Captures.Contains(captured.Capture) => (captured.Capture.Initializer as MemberAccessExpression)?.Receiver,
+            CapturedValue captured => ReceiverRead(invocation, slot)?.Receiver ?? CarryingArgument(invocation, captured)?.Argument ?? Owning(invocation, captured.Capture),
+            UnknownType or UnknownValueType => ReceiverRead(invocation, slot)?.Receiver,
+            _ => null,
+        };
+    }
+
+    private static Expression? Owning(InvocationExpression invocation, SlotCapture capture)
+    {
+        var parts = invocation.Receiver is MemberAccessExpression { Receiver: var receiver and not TypeReferenceExpression }
+            ? invocation.Arguments.Prepend(receiver)
+            : invocation.Arguments;
+
+        return KeptLocal(capture) is null
+            ? null
+            : parts.FirstOrDefault(part => BodyWalker.DescendantsAndSelf(part).Any(node => SlotCapture.Of(node).Contains(capture)));
     }
 
     internal static bool IsPlainRead(Expression expression)

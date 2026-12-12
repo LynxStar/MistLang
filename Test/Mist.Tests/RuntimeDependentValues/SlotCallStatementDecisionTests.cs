@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Generated;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -49,12 +51,34 @@ public sealed class SlotCallStatementDecisionTests
         Assert.Equal(kind, BodyEmitter.StatementSlotBinding(operand, readsLocation, readOnly: false).ToString());
     }
 
-    [Fact]
-    public void AStructThisReceiverKeepsItsStorage()
+    [Theory]
+    [InlineData(false, false, false, "None")]
+    [InlineData(false, false, true, "None")]
+    [InlineData(true, false, false, "Value")]
+    [InlineData(true, false, true, "Value")]
+    [InlineData(true, true, false, "None")]
+    public void AStructReceiverBindsAccordingToTheCalleesPassingConvention(
+        bool extension, bool borrowed, bool useThis, string kind)
     {
-        var operand = new ThisExpression(HandBuiltModel.Node(), HandBuiltModel.Struct("Counter"));
+        var node = HandBuiltModel.Node();
+        var scope = new Scope(null);
+        var type = HandBuiltModel.OwnedStruct("Counter");
+        var local = new LocalVariable("counter", type);
+        Expression receiver = useThis ? new ThisExpression(node, type) : new LocalReferenceExpression(node, local);
+        var unit = slots.Refinements.Built.Type("Void");
+        var block = extension ? new ExtensionBlock("self", "", scope, new ExtensionBlockDeclarationNode())
+        {
+            ResolvedReceiverType = type,
+            Receiver = new LocalVariable("self", type) { IsReceiver = true },
+        } : null;
+        var method = new Method("Read", unit, [], default) { DeclaringType = type, DeclaringBlock = block };
+        var access = new MemberAccessExpression(node, receiver, method.Name, unit);
+        var call = new InvocationExpression(node, access, [], unit, method, []);
+        var signature = MemberSignature.Nothing with { Level = borrowed ? ThisTier.Borrowed : ThisTier.Frozen };
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [method] = signature },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
 
-        Assert.Equal(BodyEmitter.SlotBindingKind.None, BodyEmitter.StatementReceiverBinding(operand));
+        Assert.Equal(kind, BodyEmitter.StatementReceiverBinding(call, receiver).ToString());
     }
 
     [Theory]

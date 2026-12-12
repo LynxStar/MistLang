@@ -71,10 +71,13 @@ internal static partial class BodyEmitter
 
         switch(expression)
         {
+            case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } }:
+                break;
+
             case InvocationExpression invocation:
                 if(invocation.Receiver is MemberAccessExpression { Receiver: var receiver and not TypeReferenceExpression })
                 {
-                    Place(receiver, Held(receiver), sequence);
+                    Place(receiver, CallReceiverReading(invocation, receiver), sequence);
                 }
 
                 Own(invocation, sequence);
@@ -195,7 +198,7 @@ internal static partial class BodyEmitter
             && boundParts?.ContainsKey(part) != true;
     }
 
-    private static IEnumerable<Expression> BoundAhead(Expression operand, Reading reading)
+    private static IEnumerable<Expression> BoundAhead(Expression operand, Reading reading, bool includeReads)
     {
         if(UnitHoisting.Substitution(operand) is not null || boundParts?.ContainsKey(operand) == true)
         {
@@ -206,7 +209,7 @@ internal static partial class BodyEmitter
         Place(operand, reading, sequence);
 
         return sequence.Steps.Where(step => !step.InPlace).Select(step => step.Part).OfType<Expression>()
-            .Where(part => !IsPlainRead(part) && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true);
+            .Where(part => (includeReads || !IsPlainRead(part)) && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true);
     }
 
     private static bool RunsInPlace(Expression receiver)

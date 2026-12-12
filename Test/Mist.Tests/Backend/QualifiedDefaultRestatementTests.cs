@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -11,6 +12,35 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class QualifiedDefaultRestatementTests
 {
+    [Theory]
+    [InlineData(Accessibility.Public, "protected")]
+    [InlineData(Accessibility.Internal, "private protected")]
+    public void MappedRelaysRespectTheirSignatureAccessibility(Accessibility access, string modifiers)
+    {
+        var shape = new QualifiedFixture();
+        var payload = shape.Fragment.Class("Payload", access: access);
+        var source = DeclarationFragments.Method(shape.Concrete, "Read", payload);
+        var target = DeclarationFragments.Method(shape.Contract, "Get", payload);
+        var storage = new Property("Stored", payload, new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            Getter = new PropertyAccessor(),
+        };
+        var slot = new Property("Item", payload, DeclarationFragments.Public) { Getter = new PropertyAccessor() };
+        shape.Concrete.BaseAbstractTypes.Clear();
+        shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.OfInt, "Fixture",
+            [new MethodMapping(source, target, shape.OfInt), new PropertyMapping(storage, slot, shape.OfInt)], [], HandBuiltModel.Node()));
+        var writer = new CSharpWriter();
+        var emitted = false;
+
+        InheritedDefaultBridges.EmitRelays(shape.Concrete, writer, new DiagnosticBag(), ref emitted);
+
+        var prefix = $"{modifiers} {TypeNameEmitter.Emit(payload)} __conformance_";
+        var output = writer.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.Collection(output,
+            method => Assert.StartsWith(prefix, method, StringComparison.Ordinal),
+            property => Assert.StartsWith(prefix, property, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AnAbstractQualifiedAtOneOfTwoClosings_HasNoDefaultRestated()
     {

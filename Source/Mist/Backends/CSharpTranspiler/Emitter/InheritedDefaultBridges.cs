@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,7 +39,8 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        var signature = "protected " + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
+                        var signature = RelayVisibility(SignatureTypes(method.Target))
+                            + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
                         var constraints = MethodEmitter.ConstraintLines(method.Target);
                         if(constraints.Count != 0)
                         {
@@ -49,7 +51,7 @@ internal static class InheritedDefaultBridges
                         break;
 
                     case PropertyMapping property:
-                        EmitProperty(property.Target, "protected ", relay, IdentifierSpelling.Of(property.SourceName), writer);
+                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer);
                         break;
                 }
             }
@@ -138,6 +140,25 @@ internal static class InheritedDefaultBridges
     {
         var identity = Convert.ToHexStringLower(Encoding.UTF8.GetBytes(owner.FullyQualifiedName));
         return $"__conformance_{identity}_{conformance}_{mapping}";
+    }
+
+    private static IEnumerable<IMistType> SignatureTypes(Method method)
+    {
+        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
+            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+    }
+
+    private static string RelayVisibility(IEnumerable<IMistType> signature)
+    {
+        var visibility = signature.Select(TypeNameEmitter.Closed).Select(Declarations.Effective).ToList();
+        if(visibility.Contains(Accessibility.Private))
+        {
+            return "private ";
+        }
+
+        return visibility.Contains(Accessibility.Internal) ? "private protected " : "protected ";
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string signature, string target, CSharpWriter writer)

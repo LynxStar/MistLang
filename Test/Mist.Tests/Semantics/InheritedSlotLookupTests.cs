@@ -12,6 +12,29 @@ public sealed class InheritedSlotLookupTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void LookupRetainsTheUnfilledDefaultOverloadInEitherClosingOrder(bool filledFirst)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new("value", shape.Slot.ReturnType));
+        var parent = shape.Fragment.Class("Parent");
+        var filler = DeclarationFragments.Method(parent, "Pick", shape.Integer, shape.Integer);
+        shape.Concrete.BaseType = parent;
+        if(!filledFirst)
+        {
+            shape.Concrete.BaseAbstractTypes.Reverse();
+        }
+
+        var group = Assert.IsType<MethodGroupResult>(
+            TypeMemberLookup.Find(shape.Concrete, LookupRequest.Member("Pick", MemberVisibility.InstanceOnly, null)));
+
+        Assert.Contains(filler, group.Methods);
+        Assert.Contains(shape.Slot, group.Methods);
+        Assert.Same(shape.OfText, Assert.Single(group.Paths![shape.Slot]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void LookupKeepsTheInheritedFillerThroughItsClosedBase(bool constrained)
     {
         var shape = new QualifiedFixture(withDefault: true);

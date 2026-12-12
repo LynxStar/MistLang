@@ -18,4 +18,11 @@ public readonly record struct ParameterModifier(
     bool IsReadonly,
     bool IsRef,
     OwnershipKind Ownership,
-    ByRefDirection Direction = ByRefDirection.None);
+    ByRefDirection Direction = ByRefDirection.None)
+{
+    internal bool RequiresStorageIdentity(bool writtenRef)
+    {
+        return Ownership != OwnershipKind.Borrowed
+            && (Direction is ByRefDirection.Ref or ByRefDirection.Out || (Direction == ByRefDirection.In && writtenRef));
+    }
+}

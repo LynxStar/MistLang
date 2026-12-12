@@ -1,6 +1,5 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -47,7 +46,7 @@ internal static class ImplicitConversions
 
     public static IReadOnlyList<Expression> AtParameters(
         IReadOnlyList<Expression> arguments, Method? method, IReadOnlyList<IMistType>? parameterTypes, TypeInterner interner,
-        (Scope Scope, BuilderContext Context)? site = null)
+        (Scope Scope, BuilderContext Context)? site = null, IReadOnlyList<bool>? writtenRef = null)
     {
         if(parameterTypes is null)
         {
@@ -57,7 +56,9 @@ internal static class ImplicitConversions
         if(method is null || ValuePack.FlattenedSlot(method.ParametersList) is not { } flattened)
         {
             return [.. arguments.Select((argument, i) =>
-                i < parameterTypes.Count ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site) : argument)];
+                i < parameterTypes.Count
+                    ? AtParameter(argument, method?.ParametersList.ElementAtOrDefault(i), parameterTypes[i], interner, site, writtenRef?.ElementAtOrDefault(i) == true)
+                    : argument)];
         }
 
         if(flattened >= parameterTypes.Count || ParamsCollection.ElementOf(parameterTypes[flattened]) is not { } element)
@@ -73,14 +74,16 @@ internal static class ImplicitConversions
             var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
 
             return slot >= parameterTypes.Count ? argument
-                : AtParameter(argument, parameters[slot], slot == flattened && expanded ? element : parameterTypes[slot], interner, site);
+                : AtParameter(argument, parameters[slot], slot == flattened && expanded ? element : parameterTypes[slot],
+                    interner, site, writtenRef?.ElementAtOrDefault(i) == true);
         })];
     }
 
     private static Expression AtParameter(
-        Expression argument, Parameter? parameter, IMistType target, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
+        Expression argument, Parameter? parameter, IMistType target, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site, bool writtenRef)
     {
-        return parameter?.Modifier is { Direction: ByRefDirection.Ref or ByRefDirection.Out, Ownership: not OwnershipKind.Borrowed }
+        return parameter?.Modifier.RequiresStorageIdentity(writtenRef) == true
             ? argument : At(argument, target, interner, site);
     }
 }

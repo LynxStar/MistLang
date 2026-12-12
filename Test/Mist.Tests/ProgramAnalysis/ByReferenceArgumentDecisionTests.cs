@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -12,8 +13,23 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ByReferenceArgumentDecisionTests
 {
     [Theory]
+    [InlineData(ByRefDirection.In, OwnershipKind.Unrestricted, true, true)]
+    [InlineData(ByRefDirection.In, OwnershipKind.Unrestricted, false, false)]
+    [InlineData(ByRefDirection.Ref, OwnershipKind.Unrestricted, true, true)]
+    [InlineData(ByRefDirection.Out, OwnershipKind.Unrestricted, true, true)]
+    [InlineData(ByRefDirection.Ref, OwnershipKind.Borrowed, true, false)]
+    [InlineData(ByRefDirection.None, OwnershipKind.Unrestricted, false, false)]
+    public void StorageIdentityFollowsThePassingMode(ByRefDirection direction, OwnershipKind ownership, bool writtenRef, bool required)
+    {
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, ownership, direction);
+
+        Assert.Equal(required, modifier.RequiresStorageIdentity(writtenRef));
+    }
+
+    [Theory]
     [InlineData("type", "bound", false)]
     [InlineData("derived", "base", false)]
+    [InlineData("short", "int", false)]
     [InlineData("int", "long", false)]
     [InlineData("int", "int", true)]
     [InlineData("int", "refinedInt", true)]
@@ -38,6 +54,7 @@ public sealed class ByReferenceArgumentDecisionTests
             ["type"] = type,
             ["base"] = baseType,
             ["derived"] = HandBuiltModel.Class("Derived", baseType),
+            ["short"] = new ClassType("Int16", "Standard", scope, null, null),
             ["int"] = integer,
             ["long"] = longInteger,
             ["refinedInt"] = new RefinedType(integer, HandBuiltModel.Node()),

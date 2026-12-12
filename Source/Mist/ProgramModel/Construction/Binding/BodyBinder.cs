@@ -89,7 +89,7 @@ internal static class BodyBinder
             return;
         }
 
-        var (arguments, choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
+        var (arguments, writtenRef, choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
 
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
@@ -102,12 +102,12 @@ internal static class BodyBinder
         {
             constructor.ChainArgumentsList.AddRange(OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context)), choice.Selected?.ParametersList));
+                ImplicitConversions.AtParameters(arguments, choice.Selected, parameterTypes, interner, (scope, context), writtenRef), choice.Selected?.ParametersList));
         }
 
         constructor.ChainedConstructor = choice.Selected;
         constructor.ChainParameterTypes = parameterTypes;
-        constructor.ChainWrittenRef = ArgumentBinder.RefFlags(argumentList);
+        constructor.ChainWrittenRef = writtenRef;
     }
 
     /// <summary>

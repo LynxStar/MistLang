@@ -50,7 +50,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner, call.WrittenRef))
                 {
                     yield return pair;
                 }
@@ -166,7 +166,8 @@ internal static class ValueTargets
         foreach(var constructor in (member as ConcreteType)?.ConstructorsList ?? [])
         {
             foreach(var pair in Arguments(
-                constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor, constructor.DeclarationNode, interner))
+                constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor,
+                constructor.DeclarationNode, interner, constructor.ChainWrittenRef))
             {
                 yield return pair;
             }
@@ -219,7 +220,8 @@ internal static class ValueTargets
     }
 
     private static IEnumerable<ValueTarget> Arguments(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call, TypeInterner interner)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
+        TypeInterner interner, IReadOnlyList<bool>? writtenRef = null)
     {
         if(parameters is null)
         {
@@ -249,7 +251,8 @@ internal static class ValueTargets
             {
                 var argument = arguments[i];
                 var parameter = callee?.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(callee.ParametersList, arguments.Count, i));
-                if(parameter?.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out && !SlotBorrowArguments.IsSlotBorrow(parameter))
+
+                if(parameter?.Modifier.RequiresStorageIdentity(writtenRef?.ElementAtOrDefault(i) == true) == true)
                 {
                     var location = SlotBorrowArguments.Location(argument);
                     yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
@@ -264,7 +267,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Construction(NewExpression creation, TypeInterner interner)
     {
-        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner))
+        foreach(var pair in Arguments(creation.Arguments, creation.ParameterTypes, creation.Constructor, creation.Node, interner, creation.WrittenRef))
         {
             yield return pair;
         }

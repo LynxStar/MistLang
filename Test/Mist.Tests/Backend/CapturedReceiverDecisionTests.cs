@@ -86,15 +86,36 @@ public sealed class CapturedReceiverDecisionTests
         Assert.Same(tracked ? type : null, CapturedReceivers.ArrayViewStorage(array, result));
     }
 
-    [Fact]
-    public void ADependentArgumentAloneDoesNotGiveAnArrayGenericReceiverStorage()
+    [Theory]
+    [InlineData("Span<,>", true)]
+    [InlineData("ReadOnlySpan<,>", true)]
+    [InlineData("Array<,>", false)]
+    public void AViewRegistersTheStorageOfAConcreteStructClosing(string resultType, bool tracked)
     {
+        var built = new HandBuiltModel();
         var slots = new HandBuiltSlots();
-        var cell = HandBuiltModel.Struct("Cell<>");
-        _ = HandBuiltSlots.Generic(cell, "N", slots.Int);
-        var array = slots.Closed(slots.Array, slots.Closed(cell, slots.Dependent("N")), slots.Literal(2));
+        var definition = HandBuiltModel.Struct("Cell<>");
+        _ = HandBuiltSlots.Generic(definition, "N", slots.Int);
+        var element = slots.Closed(definition, slots.Literal(20));
+        var argument = slots.Closed(slots.Array, element, slots.Literal(1));
+        var result = slots.Closed(built.Type(resultType), element, slots.Literal(1));
 
-        Assert.Null(CapturedReceivers.ArrayStorage(array));
+        Assert.Same(tracked ? element : null, CapturedReceivers.ArrayViewStorage(argument, result));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AViewOmitsRegistrationForReferenceElementsAndIntrinsicScalars(bool reference)
+    {
+        var built = new HandBuiltModel();
+        var scalar = HandBuiltModel.Struct("Scalar");
+        scalar.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        IMistType element = reference ? HandBuiltModel.Class("Item") : scalar;
+        var argument = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [element]);
+        var result = built.Interner.GetOrCreateConstructedType(built.Type("Span<,>"), [element]);
+
+        Assert.Null(CapturedReceivers.ArrayViewStorage(argument, result));
     }
 
     [Theory]

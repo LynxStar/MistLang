@@ -116,19 +116,23 @@ internal sealed class CapturedReceivers : IDisposable
                 : null;
     }
 
-    internal static IMistType? ArrayStorage(IMistType type)
-    {
-        return Indexability.ArrayElement(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } element
-            && CarriesReceiverStorage(element, throughReturn: true) ? element : null;
-    }
-
     internal static IMistType? ArrayViewStorage(IMistType argument, IMistType result)
     {
         var definition = SlotLift.Definition(BodyEmitter.Unaliased(TypeNameEmitter.Closed(result)));
-        return definition.FullyQualifiedName == WellKnownTypes.Span.FullyQualifiedName
-            || definition.FullyQualifiedName == WellKnownTypes.ReadOnlySpan.FullyQualifiedName
-            ? ArrayStorage(argument)
-            : null;
+        if(definition.FullyQualifiedName != WellKnownTypes.Span.FullyQualifiedName
+            && definition.FullyQualifiedName != WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+        {
+            return null;
+        }
+
+        return Indexability.ArrayElement(BodyEmitter.Unaliased(TypeNameEmitter.Closed(argument))) is { } element
+            && (CarriesReceiverStorage(element, throughReturn: true) || CanSupplyConcreteStorage(element)) ? element : null;
+    }
+
+    private static bool CanSupplyConcreteStorage(IMistType type)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        return SlotLift.Definition(closed) is StructType { IsIntrinsic: false } && HasValueStorage(closed);
     }
 
     public static bool NeedsSharedStorage(Parameter parameter, IMistType? argumentType = null, bool returnsRef = false)

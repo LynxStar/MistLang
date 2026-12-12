@@ -176,6 +176,6 @@ public sealed class FlowRunStepTests
             (Kind.Leave, round), (Kind.End, loop), (Kind.Leave, body));
         Shows(Along(graph, 0, 0),
             (Kind.Evaluate, collection), (Kind.Run, loop), (Kind.Introduce, loop), (Kind.End, check.Condition), (Kind.Evaluate, stop),
-            (Kind.Leave, stopping), (Kind.End, check), (Kind.Leave, round), (Kind.End, loop), (Kind.End, loop), (Kind.Leave, body));
+            (Kind.Leave, stopping), (Kind.End, check), (Kind.Leave, round), (Kind.End, loop), (Kind.Leave, body));
     }
 }

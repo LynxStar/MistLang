@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -57,6 +58,53 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
     public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
 
     public Func<Expression, FactState?>? Continuing { get; init; }
+
+    public FactState? AtOperand(FactState state, Expression operand)
+    {
+        if(Continuing is { } continueFrom)
+        {
+            return continueFrom(operand);
+        }
+
+        if(!Evaluated.TryGetValue(operand, out var earlier))
+        {
+            return state;
+        }
+
+        if(Receiver is not { } receiver || !state.Results.TryGetValue(receiver, out var current)
+            || !earlier.Results.TryGetValue(receiver, out var previous) || current.Equals(previous))
+        {
+            return earlier;
+        }
+
+        // An operand can retain facts from its arm while the receiver's slot belongs to the later call.
+        var bindings = earlier.Bindings;
+        var kept = earlier.Kept;
+        foreach(var capture in Exact.Where(capture => SlotReads.ReceiverRead(capture, receiver) is not null))
+        {
+            if(state.Bindings.Get(capture) is { } value)
+            {
+                bindings = bindings.Set(capture, value);
+                kept = state.Kept.TryGetValue(capture, out var refinement) ? kept.SetItem(capture, refinement) : kept.Remove(capture);
+            }
+        }
+
+        if(current is { Constant.IsZero: true, Variables: [var owner] } && current.Multipliers[0].IsOne)
+        {
+            foreach(var holder in state.Bindings.Order.OfType<MemberHolder>().Where(holder => ReferenceEquals(holder.Receiver, owner) && holder.Member is TypeParameter or AbstractSlot))
+            {
+                bindings = bindings.Set(holder, state.Bindings.Get(holder)!);
+            }
+        }
+
+        return earlier with
+        {
+            Bindings = bindings,
+            Kept = kept,
+            Results = earlier.Results.SetItem(receiver, current),
+            Bag = state.Bag.Common.Aggregate(earlier.Bag, (bag, fact) => bag.Add(fact)),
+        };
+    }
 
     public bool OneValue(IMistType argument)
     {

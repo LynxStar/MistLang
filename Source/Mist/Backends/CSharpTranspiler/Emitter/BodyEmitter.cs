@@ -519,7 +519,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var receiverType = carrierReceiver ?? (invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : method.DeclaringType);
+        var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";

@@ -276,23 +276,72 @@ public sealed class ClosingWitnessConstructionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStaticLambdaCapturesTheFactoryForwardedToAnOwnerMethod(bool isStruct, bool methodGroup)
+    {
+        var owner = isStruct ? MakerStruct() : (ConcreteType)creator;
+        var product = owner.TypeParametersList[0];
+        var number = new Method("Number", slots.Int, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 17L), slots.Int)),
+        };
+        owner.MethodsList.Add(number);
+        var node = HandBuiltModel.Node();
+        Expression use = methodGroup
+            ? new FunctionReferenceExpression(node, null, number, new FunctionType([], slots.Int))
+            : Call(number, [], [], []);
+        var lambda = new LambdaExpression(node, [], use, null, isStatic: true, new FunctionType([], use.Type));
+        AddFactoryGetter(owner, lambda);
+        using var witnesses = ClosingWitnesses.Enter([], [product]);
+
+        var lines = TypeBody(owner);
+        var factory = isStruct ? "ǀ__construct_T_0" : "__construct_T_0";
+        var call = methodGroup ? $"Probe.Maker<T>.Number({factory})" : $"Number({factory})";
+        var forwarded = lines.FindIndex(line => line.Contains(call, StringComparison.Ordinal));
+
+        Assert.True(forwarded >= 0, string.Join("\n", lines));
+        Assert.Contains("() => ", lines[forwarded], StringComparison.Ordinal);
+        Assert.DoesNotContain("static () => ", lines[forwarded], StringComparison.Ordinal);
+        if(isStruct)
+        {
+            var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
+            Assert.True(copy >= 0 && copy < forwarded, string.Join("\n", lines));
+        }
+    }
+
+    [Fact]
+    public void AStructsStaticLambdaForwardsItsFactoryWhenDefaultingAnotherType()
+    {
+        var structure = MakerStruct();
+        var product = structure.TypeParametersList[0];
+        var type = slots.Closed(creator, product);
+        var node = HandBuiltModel.Node();
+        var lambda = new LambdaExpression(node, [], new DefaultExpression(node, type), null, isStatic: true, new FunctionType([], type));
+        AddFactoryGetter(structure, lambda);
+        using var witnesses = ClosingWitnesses.Enter([], [product, c]);
+
+        var lines = TypeBody(structure);
+        var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
+        var use = lines.IndexOf("return () => Probe.Creator<T>.__CreateDefault(ǀ__construct_T_0);");
+        Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AStructsNestedCallableCapturesTheFactoryWithoutCapturingItsReceiver(bool fromProperty)
     {
-        var structure = HandBuiltModel.Struct("Maker<>");
-        var product = new TypeParameter("T", 0, structure.Scope, structure);
-        product.ConstraintsList.Add(new ConstructorConstraint([]));
-        structure.TypeParametersList.Add(product);
+        var structure = MakerStruct();
+        var product = structure.TypeParametersList[0];
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], New(product), null, isStatic: true, new FunctionType([], product));
         var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
         if(fromProperty)
         {
-            structure.PropertiesList.Add(new Property("Factory", lambda.Type, modifiers)
-            {
-                DeclaringType = structure,
-                Getter = new PropertyAccessor { ExpressionBody = lambda },
-            });
+            AddFactoryGetter(structure, lambda);
         }
         else
         {
@@ -406,6 +455,24 @@ public sealed class ClosingWitnessConstructionTests
     private static NewExpression New(IMistType type, params SlotCapture[] captures)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };
+    }
+
+    private static StructType MakerStruct()
+    {
+        var structure = HandBuiltModel.Struct("Maker<>");
+        var product = new TypeParameter("T", 0, structure.Scope, structure);
+        product.ConstraintsList.Add(new ConstructorConstraint([]));
+        structure.TypeParametersList.Add(product);
+        return structure;
+    }
+
+    private static void AddFactoryGetter(ConcreteType owner, LambdaExpression lambda)
+    {
+        owner.PropertiesList.Add(new Property("Factory", lambda.Type, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { ExpressionBody = lambda },
+        });
     }
 
     private NewExpression ConstrainedCreation(bool withArgument)

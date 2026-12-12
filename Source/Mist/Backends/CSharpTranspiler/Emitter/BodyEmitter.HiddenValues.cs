@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -32,7 +33,7 @@ internal static partial class BodyEmitter
             TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
             PropertyPattern property => Mentions(property.NarrowedType),
             _ => false,
-        });
+        } || ImplicitFactoryReads(node).Any());
     }
 
     private static bool ReadsThroughLocal(Method? method, HashSet<Method> followed)
@@ -70,7 +71,7 @@ internal static partial class BodyEmitter
         var parameters = BodyWalker.DescendantsAndSelf(body, false,
                 static (node, nested) => nested || node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)
             .Where(entry => entry.State)
-            .SelectMany(entry => FactoryParameters(entry.Node))
+            .SelectMany(entry => FactoryParameters(entry.Node).Concat(ImplicitFactoryReads(entry.Node)))
             .ToHashSet();
         return [.. stored.Where(factory => parameters.Contains(factory.Parameter))];
     }
@@ -86,6 +87,32 @@ internal static partial class BodyEmitter
             FunctionReferenceExpression reference => reference.TypeArguments.SelectMany(TypeParameterReach.Collect),
             _ => [],
         };
+    }
+
+    private static IEnumerable<TypeParameter> ImplicitFactoryReads(object node)
+    {
+        return node switch
+        {
+            InvocationExpression { Method: { } method } call => StaticFactoryReads(method, WitnessReceiver(call)),
+            FunctionReferenceExpression reference => StaticFactoryReads(reference.Method, reference.Receiver?.Type),
+            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is { } type
+                && Defaultability.DeclarationOf(type) is { } declaration
+                => ConstructorWitnesses.ArgumentParameters(ConstructorWitnesses.Stored(declaration), type),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<TypeParameter> StaticFactoryReads(Method method, IMistType? receiver)
+    {
+        var factories = ConstructorWitnesses.StaticParameters(method);
+        return factories.Count > 0 && method.DeclaringType is { } owner
+            ? ConstructorWitnesses.ArgumentParameters(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
+            : [];
+    }
+
+    private static IMistType? WitnessReceiver(InvocationExpression invocation)
+    {
+        return invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : invocation.Method?.DeclaringType;
     }
 
     internal static IDisposable? EnterFactoryCaptures(IReadOnlyList<ConstructorFactoryWitness> factories, CSharpWriter writer)

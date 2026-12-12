@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -50,6 +51,11 @@ internal static class ConstructorWitnesses
                 .Concat(Of(declaration.TypeParametersList)).ToList();
     }
 
+    public static IReadOnlyList<ConstructorFactoryWitness> StaticParameters(Method method)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
+    }
+
     public static string Name(ConstructorFactoryWitness witness)
     {
         return $"__construct_{DependentCarrierNames.Parameter(witness.Parameter)}_{witness.Index}";
@@ -94,6 +100,18 @@ internal static class ConstructorWitnesses
             new HashSet<string>(StringComparer.Ordinal), 0, witnessReceiver);
     }
 
+    public static IEnumerable<TypeParameter> ArgumentParameters(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver)
+    {
+        var substitution = TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(receiver) as ConstructedType);
+        return witnesses.SelectMany(witness => TypeParameterReach.Collect(Product(witness, substitution)))
+            .Where(parameter => Of([parameter]).Count > 0);
+    }
+
+    private static IMistType Product(ConstructorFactoryWitness witness, TypeSubstitution substitution)
+    {
+        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(substitution.Apply(witness.Parameter, interner: null)));
+    }
+
     public static List<string> DefaultArguments(IReadOnlyList<ConstructorFactoryWitness> witnesses)
     {
         return witnesses.Select(witness => Native(witness.Parameter, witness.Signature, 0)).ToList();
@@ -121,8 +139,7 @@ internal static class ConstructorWitnesses
 
         foreach(var witness in witnesses)
         {
-            var product = TypeNameEmitter.Closed(substitution.Apply(witness.Parameter, interner: null));
-            product = BodyEmitter.Unaliased(product);
+            var product = Product(witness, substitution);
             var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
 
             if(product is TypeParameter parameter && Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature)) is { } forwarded)

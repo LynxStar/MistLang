@@ -51,8 +51,11 @@ internal static class DefaultWitnesses
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
         arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
-        arguments.AddRange(closed is not null && method.Modifiers.IsStatic && method.DeclaringType is ConcreteType declaring
-            ? ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaring), closed) : []);
+        if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
+        {
+            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
+        }
+
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(method.TypeParametersList, typeArguments));

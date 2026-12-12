@@ -1,7 +1,9 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -20,6 +22,27 @@ public sealed class ConditionalTaskStatementDecisionTests
     public void ImmediateConditionalCompletionRequiresATaskCallInASyncBody(
         string taskName, string resultName, bool conditional, bool inAsyncContext, bool expected)
     {
+        var call = MakeCall(taskName, resultName, conditional, inAsyncContext);
+
+        Assert.Equal(expected, DropInsertion.CompletesConditionalTaskImmediately(call));
+    }
+
+    [Theory]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, false, false)]
+    public void OnlyAnImmediatelyAwaitedConditionalStatementSuspendsAtTheCall(
+        bool statement, bool inAsyncContext, bool awaitsConditionalTasks, bool expected)
+    {
+        var call = MakeCall("Task<>", "Int32", conditional: true, inAsyncContext);
+        object node = statement ? new ExpressionStatement(call) : call;
+
+        Assert.Same(expected ? call : null, BodyEmitter.EvaluatedAwait(node, awaitsConditionalTasks));
+    }
+
+    private static InvocationExpression MakeCall(string taskName, string resultName, bool conditional, bool inAsyncContext)
+    {
         var node = HandBuiltModel.Node();
         var unit = new ClassType("Void", "Standard", new Scope(null), null, null);
         var host = new ClassType("Host", "Example", new Scope(null), null, null);
@@ -30,11 +53,9 @@ public sealed class ConditionalTaskStatementDecisionTests
         var receiver = HandBuiltModel.Literal(new UnionType([unit, host]));
         var callType = conditional ? (MistType)new UnionType([unit, task]) : task;
         var access = new MemberAccessExpression(node, receiver, method.Name, callType, isConditional: conditional);
-        var call = new InvocationExpression(node, access, [], callType, method, [])
+        return new InvocationExpression(node, access, [], callType, method, [])
         {
             InAsyncContext = inAsyncContext,
         };
-
-        Assert.Equal(expected, DropInsertion.CompletesConditionalTaskImmediately(call));
     }
 }

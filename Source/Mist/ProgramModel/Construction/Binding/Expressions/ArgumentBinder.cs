@@ -205,24 +205,35 @@ internal static class ArgumentBinder
         }
     }
 
-    private static Expression BindTupleArgument(ExpressionNode expression, BindingContext ctx, BuilderContext context)
+    private static Expression BindTupleArgument(
+        ExpressionNode expression, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
     {
         return PrimaryOf(Unparenthesized(expression)) is TupleLiteralExpressionPrimaryNode tuple
-            ? LiteralBinder.BindTupleLiteral(tuple, ctx, context, element => BindTupleElement(element, ctx, context))
+            ? LiteralBinder.BindTupleLiteral(tuple, ctx, context, element => BindTupleElement(element, ctx, context, deferOtherContexts))
             : ExpressionBinder.BindExpression(expression, ctx, context);
     }
 
-    private static Expression BindTupleElement(ExpressionNode element, BindingContext ctx, BuilderContext context)
+    internal static Expression BindTupleElement(
+        ExpressionNode element, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
     {
         var inner = Unparenthesized(element);
         if(inner is LambdaFormExpressionNode { Lambda: { } lambda })
         {
-            return new UnboundLambdaExpression(lambda, LambdaTrials.NaturalType(lambda, ctx, context));
+            var natural = LambdaTrials.NaturalType(lambda, ctx, context);
+            if(deferOtherContexts || natural is not null)
+            {
+                return new UnboundLambdaExpression(lambda, natural);
+            }
         }
 
-        if(NeedsTarget(inner))
+        if(deferOtherContexts && NeedsTarget(inner))
         {
             return new UnboundContextualExpression(inner);
+        }
+
+        if(!deferOtherContexts)
+        {
+            return BindTupleArgument(element, ctx, context, deferOtherContexts: false);
         }
 
         using(ctx.PushMethodGroupSettlement(ValueOf(inner)))
@@ -457,7 +468,7 @@ internal static class ArgumentBinder
 
             if(argument is TupleLiteralExpression tuple)
             {
-                return SettleTuple(tuple, target, ctx, context);
+                return LiteralBinder.SettleTuple(tuple, target, ctx, context);
             }
 
             if(argument is not UnboundLambdaExpression lambda)
@@ -477,28 +488,6 @@ internal static class ArgumentBinder
         }).ToList();
 
         return MethodGroupConversion.Settle(contextuallyBound, effective, substitution, context, ctx.Scope);
-    }
-
-    private static TupleLiteralExpression SettleTuple(
-        TupleLiteralExpression tuple, IMistType? target, BindingContext ctx, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-        var slots = target is null ? null : TupleLiteralConversion.Slots(tuple, target, interner);
-        var elements = tuple.Elements.Select((element, i) =>
-        {
-            var slot = slots?[i];
-            return element switch
-            {
-                UnboundLambdaExpression lambda => LambdaTrials.BindAgainst(
-                    lambda, TupleArgumentConversion.NeedsLambdaTarget(lambda, slot, interner) ? slot : null, ctx, context),
-                UnboundContextualExpression contextual => ContextualExpressionTrials.BindAgainst(contextual, slot, ctx, context),
-                MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, slot ?? ErrorType.Instance, context, ctx.Scope),
-                TupleLiteralExpression nested when TupleArgumentConversion.IsDeferred(nested) => SettleTuple(nested, slot, ctx, context),
-                _ => element,
-            };
-        }).ToArray();
-
-        return LiteralBinder.Tuple(tuple.Node, elements, tuple.ElementNames, isTargetTyped: false, ctx, context);
     }
 
     /// <summary>

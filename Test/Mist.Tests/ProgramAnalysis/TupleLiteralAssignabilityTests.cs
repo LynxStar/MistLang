@@ -1,9 +1,11 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -67,6 +69,28 @@ public sealed class TupleLiteralAssignabilityTests
         var destination = model.Interner.GetOrCreateTupleType([HandBuiltModel.Class("Derived", bound), number.Type]);
 
         Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(literal, destination, model.Interner));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ATotalCastUsesTheLiteralElements(bool isLiteral, bool compatibleElement)
+    {
+        var model = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("G");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var integer = model.Type("Int32");
+        var other = compatibleElement ? integer : model.Type("String");
+        var literal = Tuple(model, Local(source), Local(other));
+        var target = model.Interner.GetOrCreateTupleType([bound, integer]);
+        var operand = isLiteral ? (Expression)literal : Local(literal.Type);
+        var cast = new CastExpression(HandBuiltModel.Node(), operand, target, [], target);
+
+        Assert.Same(isLiteral && compatibleElement ? null : ProgramAnalysisDiagnostics.CastHasNoConversion,
+            CastAnalyzer.Judge(cast, model.Interner, new Dictionary<CastOperator, ConversionRefusal>()));
     }
 
     [Theory]

@@ -28,17 +28,18 @@ internal static class TupleLiteralConversion
     }
 
     public static IMistType? Target(
-        TupleLiteralExpression literal, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement = null)
+        TupleLiteralExpression literal, IMistType target, TypeInterner interner,
+        Func<Expression, IMistType, bool?>? decideElement = null, ILambdaTrials? lambdas = null)
     {
         if(ConversionClassifier.Normalized(target, interner) is not UnionType union)
         {
-            return FitsSlots(literal, target, interner, decideElement) ? target : null;
+            return FitsSlots(literal, target, interner, decideElement, lambdas) ? target : null;
         }
 
-        var candidates = union.Constituents.Where(part => FitsSlots(literal, part, interner, decideElement)).ToList();
+        var candidates = union.Constituents.Where(part => FitsSlots(literal, part, interner, decideElement, lambdas)).ToList();
         return candidates.Find(part => ConversionRelation.IsIdentity(literal.Type, part))
             ?? candidates.Find(part => candidates.All(other => ReferenceEquals(part, other)
-                || Compare(literal, part, other, interner) < 0));
+                || Compare(literal, part, other, interner, lambdas) < 0));
     }
 
     public static int Compare(
@@ -89,7 +90,8 @@ internal static class TupleLiteralConversion
     }
 
     private static bool FitsSlots(
-        TupleLiteralExpression literal, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement)
+        TupleLiteralExpression literal, IMistType target, TypeInterner interner,
+        Func<Expression, IMistType, bool?>? decideElement, ILambdaTrials? lambdas)
     {
         if(Slots(literal, target, interner) is not { } slots)
         {
@@ -100,7 +102,7 @@ internal static class TupleLiteralConversion
         {
             var element = literal.Elements[i];
             var slot = slots[i];
-            if(!FitsElement(element, slot, interner, decideElement))
+            if(!FitsElement(element, slot, interner, decideElement, lambdas))
             {
                 return false;
             }
@@ -120,7 +122,8 @@ internal static class TupleLiteralConversion
     }
 
     private static bool FitsElement(
-        Expression element, IMistType slot, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement)
+        Expression element, IMistType slot, TypeInterner interner,
+        Func<Expression, IMistType, bool?>? decideElement, ILambdaTrials? lambdas)
     {
         if(decideElement?.Invoke(element, slot) is { } decided)
         {
@@ -135,7 +138,8 @@ internal static class TupleLiteralConversion
 
         slot = ConversionClassifier.Normalized(slot, interner);
         return FitsRefinementBase(element, slot, interner)
-            || (kind == ConversionKind.None && (FitsConstant(element, slot) || Fits(element, slot, interner, decideElement)));
+            || (kind == ConversionKind.None && (FitsConstant(element, slot)
+                || (element is TupleLiteralExpression nested && Target(nested, slot, interner, decideElement, lambdas) is not null)));
     }
 
     private static bool FitsRefinementBase(Expression element, IMistType slot, TypeInterner interner)

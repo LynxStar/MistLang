@@ -14,7 +14,11 @@ internal static class TupleRefinementSites
             .Concat(context.Types.SelectMany(type => ValueTargets.Declared(type, interner)))
             .Concat(context.Extensions.SelectMany(ValueTargets.Getters));
 
-        return targets.SelectMany(target => Of(target.Value, target.To, interner))
+        var casts = context.Nodes.OfType<CastExpression>()
+            .Where(cast => cast.Operand is TupleLiteralExpression && CastAnalyzer.Converts(context, cast))
+            .SelectMany(cast => Of(cast.Operand, cast.ParameterType ?? cast.TargetType, interner));
+
+        return targets.SelectMany(target => Of(target.Value, target.To, interner)).Concat(casts)
             .ToLookup(site => site.Element, site => site.Target, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance);
     }
 

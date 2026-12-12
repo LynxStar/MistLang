@@ -31,7 +31,14 @@ internal static class TupleArgumentConversion
         TupleLiteralExpression tuple, IMistType parameter, TypeInterner interner,
         ILambdaTrials? lambdas, IContextualExpressionTrials? contextual, Func<IMistType, IMistType>? constructTask)
     {
-        return TupleLiteralConversion.Fits(tuple, parameter, interner, (element, slot) => element switch
+        return Target(tuple, parameter, interner, lambdas, contextual, constructTask) is not null;
+    }
+
+    public static IMistType? Target(
+        TupleLiteralExpression tuple, IMistType parameter, TypeInterner interner,
+        ILambdaTrials? lambdas, IContextualExpressionTrials? contextual, Func<IMistType, IMistType>? constructTask)
+    {
+        return TupleLiteralConversion.Target(tuple, parameter, interner, (element, slot) => element switch
         {
             UnboundLambdaExpression lambda when lambda.Type is UnboundLambdaType
                 || (lambdas is not null && NeedsLambdaTarget(lambda, slot, interner))
@@ -41,7 +48,7 @@ internal static class TupleArgumentConversion
             TupleLiteralExpression nested when HasDeferredType(nested.Type)
                 => Fits(nested, slot, interner, lambdas, contextual, constructTask),
             _ => null,
-        });
+        }, lambdas);
     }
 
     public static bool NeedsLambdaTarget(UnboundLambdaExpression lambda, IMistType? target, TypeInterner interner)

@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -164,6 +165,62 @@ public sealed class ContextualTupleArgumentTests
         Assert.Same(method, call.Method);
         Assert.Same(source, tuple.Elements[0].Type);
         Assert.Same(integer, Assert.Single(Assert.IsType<LambdaExpression>(element).Parameters).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AUnionTupleConstituentSuppliesTheInlineLambdasResultTarget(bool useBoundLocal, bool asOverloadedArgument)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("value", source);
+        _ = f.Local("returned", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+        var interner = f.Built.Interner;
+        var resultType = interner.GetOrCreateTupleType([bound, integer]);
+        var callbackType = interner.GetOrCreateFunctionType([], resultType);
+        var constituent = interner.GetOrCreateTupleType([bound, callbackType]);
+        var union = interner.GetOrCreateUnionType([constituent, text]);
+
+        var lambda = Lambda(Tuple(Expression(Identifier("returned")), Expression(Identifier("number"))));
+        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        var literal = Tuple(Expression(Identifier("value")), new LambdaFormExpressionNode { Lambda = lambda });
+        Expression value;
+        if(asOverloadedArgument)
+        {
+            _ = f.Local("api", owner);
+            var method = Member(owner, "Pick", integer, union);
+            _ = Member(owner, "Pick", text, text);
+            var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(literal)));
+            Assert.Same(method, call.Method);
+            value = Assert.Single(call.Arguments);
+        }
+        else
+        {
+            using(f.Binding.PushTargetType(union))
+            {
+                value = ExpressionBinder.BindExpression(literal, f.Binding, f.Builder);
+            }
+        }
+
+        var tuple = Assert.IsType<TupleLiteralExpression>(value);
+        Assert.Same(constituent, tuple.UnionEntry?.Constituent);
+        Assert.Same(bound, tuple.ContextualSlots?[0]);
+        var callback = Assert.IsType<LambdaExpression>(tuple.Elements[1]);
+        Assert.Same(resultType, Assert.IsAssignableFrom<IFunctionType>(callback.Type).ReturnType);
+        if(!useBoundLocal)
+        {
+            Assert.Same(bound, Assert.IsType<TupleLiteralExpression>(callback.Result).ContextualSlots?[0]);
+        }
+
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

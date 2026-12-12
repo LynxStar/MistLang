@@ -44,12 +44,17 @@ internal static class ImplicitConversions
         return value is TupleLiteralExpression tuple ? AtTupleElements(tuple, target, interner, site) : value;
     }
 
-    private static Expression AtTupleElements(
+    internal static TupleLiteralExpression AtTupleElements(
         TupleLiteralExpression tuple, IMistType target, TypeInterner interner,
-        (Scope Scope, BuilderContext Context)? site)
+        (Scope Scope, BuilderContext Context)? site, IMistType? constituent = null)
     {
+        if(tuple.UnionEntry is { } entry && ConversionRelation.IsIdentity(entry.Target, target))
+        {
+            return tuple;
+        }
+
         var direct = TupleLiteralConversion.Slots(tuple, target, interner);
-        var constituent = direct is null && ConversionClassifier.Normalized(target, interner) is UnionType
+        constituent ??= direct is null && ConversionClassifier.Normalized(target, interner) is UnionType
             && !ConversionClassifier.IsImplicit(tuple.Type, target, interner)
             ? TupleLiteralConversion.Target(tuple, target, interner)
             : null;

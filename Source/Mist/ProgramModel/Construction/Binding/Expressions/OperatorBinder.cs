@@ -417,8 +417,15 @@ internal static partial class OperatorBinder
                         return pattern;
                     }
 
+                    var interner = context.ProgramModel.TypeInterner;
+                    if(operand is TupleLiteralExpression tuple && TupleLiteralConversion.Fits(tuple, targetType, interner))
+                    {
+                        operand = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
+                        return new CastExpression(node, operand, targetType, [], targetType);
+                    }
+
                     var called = CastOperatorSelection.Best(
-                        operand.Type, targetType, context.ProgramModel.TypeInterner, ConstantConversion.IntegerConstant(operand));
+                        operand.Type, targetType, interner, ConstantConversion.IntegerConstant(operand));
 
                     if(called is [var chosen])
                     {

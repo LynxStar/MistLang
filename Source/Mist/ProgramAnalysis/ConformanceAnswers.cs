@@ -23,13 +23,13 @@ internal static class ConformanceAnswers
 
         return QualifiedAnswers.Reached(receiver).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
             slot.Name == member.Name && !slot.Modifiers.IsStatic
-            && QualifiedAnswers.Method(receiver, reached.Closing, slot, reached.Substitution, interner: null) is null
-            && ReferenceEquals(member, Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null)?.Member)));
+            && ReferenceEquals(member, Method(slot, reached.Substitution, fillers, reached.Conformance,
+                interner: null, receiver: receiver, closing: reached.Closing)?.Member)));
     }
 
     public static MethodAnswer? Method(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
+        ConformanceDeclaration? mappings, TypeInterner? interner, IMistType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
     {
         if(closing is not null && (conformer ?? receiver) is { } qualifying
             && QualifiedAnswers.Method(qualifying, closing, slot, substitution, interner) is { } qualified)
@@ -98,7 +98,7 @@ internal static class ConformanceAnswers
             && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
     }
 
-    public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, ConcreteType? receiver = null)
+    public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
     {
         return fillers.FirstOrDefault(filler => ReferenceEquals(filler.Method, member) || ReferenceEquals(filler.Property, member))?.Substitution
             ?? (receiver is not null && member is Method { DeclaringType: { } declaring }

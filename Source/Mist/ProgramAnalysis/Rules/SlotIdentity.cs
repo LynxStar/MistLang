@@ -57,7 +57,7 @@ internal static partial class SlotIdentity
         foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
             var facts = meeting is null ? state : meeting.AtOperand(state, operand);
-            if(facts is not null && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
+            if(facts is not null && !SlotReads.IsAbsent(operand, facts) && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
             {
                 return unproven;
             }
@@ -123,7 +123,7 @@ internal static partial class SlotIdentity
 
     private static UnprovenSlot? Judge(FactState state, IMistType source, IMistType target, Expression? through, Fitting fitting)
     {
-        if(Absent(fitting.Written))
+        if(SlotReads.IsAbsent(fitting.Written))
         {
             return null;
         }
@@ -332,6 +332,14 @@ internal static partial class SlotIdentity
         if(reading is null)
         {
             return (null, null);
+        }
+
+        if(!pair.Nested && pair is { Argument: CapturedValue sourceCapture, Slot: CapturedValue targetCapture }
+            && (meeting.WrittenSignatureCaptures.Contains(sourceCapture.Capture) || meeting.WrittenSignatureCaptures.Contains(targetCapture.Capture)))
+        {
+            var capturedFrom = SlotReads.Value(ref state, reading, sourceCapture, null, pair.Read ?? pair.Parameter);
+            var capturedTo = SlotReads.Value(ref state, reading, targetCapture, null, pair.Parameter);
+            return (capturedFrom is not null && capturedTo is not null ? Equal(state, capturedFrom, capturedTo, budget) : null, null);
         }
 
         var held = pair.Nested ? meeting.HoldsNested(pair.Slot) : meeting.IsExact(pair.Slot);
@@ -552,12 +560,6 @@ internal static partial class SlotIdentity
     private static IMistType Held(IMistType source, IMistType target)
     {
         return OptionalUnion.IsOptional(SlotReads.Plain(target)) ? SlotReads.Receiving(source) : source;
-    }
-
-    private static bool Absent(Expression? written)
-    {
-        return written is VoidLiteralExpression { Reading: VoidReading.Absence }
-            || (written is DefaultExpression absent && OptionalUnion.IsOptional(SlotReads.Plain(absent.Type)));
     }
 
     private static IReadOnlyList<IMistType> Constituents(IMistType target)

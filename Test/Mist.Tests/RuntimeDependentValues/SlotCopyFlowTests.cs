@@ -335,6 +335,36 @@ public sealed class SlotCopyFlowTests
     }
 
     [Theory]
+    [InlineData("struct", true, true)]
+    [InlineData("struct", false, false)]
+    [InlineData("class", true, false)]
+    public void AnAbsentOperandLeavesTheFallbackToMeetTheReceiverAtInvocation(string kind, bool replaceCopy, bool refuses)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        method.ParametersList.Add(new Parameter("dummy", slots.Int));
+        var unrelated = slots.Capture(new LocalVariable("otherLength", slots.ZeroOrPositive));
+        var payload = slots.ArrayOf(unrelated.Value);
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([payload, method.ReturnType]);
+        var absent = new LocalVariable("absent", optional);
+        var unset = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var size = new SlotCapture("source slot", slots.ZeroOrPositive, slots.Int, Slot(Read(source), slot), ++position);
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Read(absent), slots.Create(size), payload);
+        var findings = Analyze(Copy(copy, Read(source)), HandBuiltSlots.Declare(absent, unset, unrelated),
+            CallTake(Read(copy), slot, method, argument, Change(Read(replaceCopy ? copy : source), slots.Int)));
+
+        if(refuses)
+        {
+            Assert.Equal("MIST0626", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
     [InlineData("class")]
     [InlineData("struct")]
     public void CopyingFromATupleElementCarriesItsSlotAcrossBothElementNames(string kind)

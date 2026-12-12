@@ -37,6 +37,8 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
 
     public IReadOnlyCollection<SlotCapture> Inner { get; init; } = [];
 
+    public IReadOnlyCollection<SlotCapture> WrittenSignatureCaptures { get; init; } = [];
+
     public IReadOnlySet<SlotCapture> Values { get; init; } = NoValues;
 
     public IMistType? Declared { get; init; }

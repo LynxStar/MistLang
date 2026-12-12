@@ -2810,3 +2810,319 @@ Combine(m, n) = 6
 other.Sum() = 7
 PointCounter<q>.hits = 5
 PointCounter<r>.hits = 0
+--- 11. Closings: values and containers ---
+literal values: 15, 15, 15
+literal identity: 15, 15, 15
+literal factory: 15, 15, 15
+literal lists: 15, 15, 15
+literal tuples: 15, 15, 15
+literal unions: 15, 15, 15
+literal function results: 15, 15, 15
+literal unknown tests: 15, 15, 15
+literal optionals: 15, 15, 15
+literal inference: 15, 15, 15
+literal lambda: 45
+captured values: 15, 15, 15
+captured identity: 15, 15, 15
+captured factory: 15, 15, 15
+captured lists: 15, 15, 15
+captured tuples: 15, 15, 15
+captured unions: 15, 15, 15
+captured function results: 15, 15, 15
+captured unknown tests: 15, 15, 15
+captured optionals: 15, 15, 15
+captured inference: 15, 15, 15
+captured lambda: 45
+refined values: 15, 15, 15
+refined identity: 15, 15, 15
+refined factory: 15, 15, 15
+refined lists: 15, 15, 15
+refined tuples: 15, 15, 15
+refined unions: 15, 15, 15
+refined function results: 15, 15, 15
+refined unknown tests: 15, 15, 15
+refined optionals: 15, 15, 15
+refined inference: 15, 15, 15
+refined lambda: 45
+forwarded literal values: 15, 15, 15
+forwarded literal identity: 15, 15, 15
+forwarded literal factory: 15, 15, 15
+forwarded literal lists: 15, 15, 15
+forwarded literal tuples: 15, 15, 15
+forwarded literal unions: 15, 15, 15
+forwarded literal function results: 15, 15, 15
+forwarded literal unknown tests: 15, 15, 15
+forwarded literal optionals: 15, 15, 15
+forwarded literal inference: 15, 15, 15
+forwarded literal lambda: 45
+forwarded capture values: 15, 15, 15
+forwarded capture identity: 15, 15, 15
+forwarded capture factory: 15, 15, 15
+forwarded capture lists: 15, 15, 15
+forwarded capture tuples: 15, 15, 15
+forwarded capture unions: 15, 15, 15
+forwarded capture function results: 15, 15, 15
+forwarded capture unknown tests: 15, 15, 15
+forwarded capture optionals: 15, 15, 15
+forwarded capture inference: 15, 15, 15
+forwarded capture lambda: 45
+--- 12. Closings: arrays and initialized fields ---
+literal array elements: 15, 15, 15
+literal array factory: 15, 15, 15
+literal explicit array arguments: 4, 5, 6
+literal inferred array arguments: 4, 5, 6
+literal array writes: 7, 7
+literal initialized array fields: 15, 15, 15
+captured array elements: 15, 15, 15
+captured array factory: 15, 15, 15
+arrays at equal refinements: 15, 15, 15
+captured initialized array fields: 15, 15, 15
+refined array elements: 15, 15, 15
+refined initialized array fields: 15, 15, 15
+forwarded literal array elements: 15, 15, 15
+forwarded literal array factory: 15, 15, 15
+forwarded literal explicit array arguments: 4, 5, 6
+forwarded literal inferred array arguments: 4, 5, 6
+forwarded literal array writes: 7, 7
+forwarded literal initialized array fields: 15, 15, 15
+forwarded capture array elements: 15, 15, 15
+forwarded capture array factory: 15, 15, 15
+forwarded capture explicit array arguments: 4, 5, 6
+forwarded capture inferred array arguments: 4, 5, 6
+forwarded capture array writes: 7, 7
+forwarded capture initialized array fields: 15, 15, 15
+--- 13. Closings: holders, patterns and abstract results ---
+literal struct fields: 15, 15, 15, 15, 15, 15
+literal class fields: 15, 15, 15, 15, 15, 15
+captured struct fields: 15, 15, 15, 15, 15, 15
+captured class fields: 15, 15, 15, 15, 15, 15
+literal origin literal tests: 15, 15, 15
+literal origin literal switch arms: 15, 15, 15
+captured origin literal tests: 15, 15, 15
+captured origin literal switch arms: 15, 15, 15
+refined origin literal tests: 15, 15, 15
+refined origin literal switch arms: 15, 15, 15
+different value literal tests: no match
+different value literal switch arms: -1, -1, -1
+literal abstract results: 15, 15, 15, 15
+captured abstract results: 15, 15, 15, 15
+refined abstract results: 15, 15, 15, 15
+forwarded abstract results: 15, 15, 15, 15
+--- 14. Captured values, domains and signatures ---
+captured once: 15, 16, 21, 15
+captured results: 15, 15
+value and qualified refinement: 15, 15
+bool and char slot domains: True, z
+exclusion in the tested slot: False
+equality resolves a slot: True
+guarded lengths: 4, 4
+narrowed abstract closings: 15, 15
+own slot and static call: 15, 15, True
+instance storage: 1, 1, 0
+inherited signature: 15, 2, 15
+abstract signature: 15
+guarded inherited result: 15
+constrained signature: 15
+return length expression: 16, 16, 1, 1 evaluation(s)
+argument: 16
+dependent argument evaluated first: 31, 16
+later closing: 20
+cast and as: 15, True
+distinct abstract closings: 1, 2, True, True
+abstract closing through a union: 15
+runtime length tests: True, 16, 16, False, True
+spans take their length from storage: 16, 16
+runtime length tests: False, -1, -1, False, False
+spans take their length from storage: 5, 5
+method slots bounded by the owner: 9, 9, 2
+guard and enclosing relations at written closings: 43, -1
+enclosing argument and method bounds: 15, 15
+enclosing where at member writes: 10, 12, 15
+forwarded named refinement: 4, -1, 4
+nested whole-domain length: 6
+boolean slot tests: True, False
+boolean slot tests: False, True
+unknown slot patterns: 4, -1, -1, -1
+unknown slot patterns: -1, 5, -1, -1
+unknown slot patterns: -1, -1, 2, -1
+unknown slot patterns: -1, -1, -1, 9
+unknown slot patterns: -1, -1, -1, -1
+unknown slot patterns: -1, -1, -1, -1
+receiver overloads: ring 15, object, ring 3, ring 15, length 15
+dependent overload entry points: ring 15, pair 30, ring 15, ring key 15, ring 15
+type and value arguments beside each other: type argument, value argument 18
+static dependent receiver overloads: ring 15, object text
+array overloads: object three, string four, three, four, three object
+generic and params overloads: T three, int four, params three 0, four, objects 2, string three
+method slots and erased class overloads: make long 5, make value 6, object three, string four, ring three, ring four
+constructor and indexer overloads: object three, string four, 3, 3, 10
+method group, extension and operator overloads: object three, object three, object three, object three, 33, 44
+abstract and nested overloads: interface object three, interface string four, tuple three 7, tuple four 7
+overloads on inherited and stored receivers: base three, derived four, object three, object three, object three, object three
+struct overloads in construction and compound assignment: struct object three, struct string four, 4, 18
+length slots nested in list and function overloads: list three 3, function three 3
+generic method and type-routed overloads: generic three, int four, 3, 6
+--- 15. Closings through inheritance, tuples and storage ---
+dependent extension properties: 15, 15
+literal inherited and cloned slots: 15, 15, 15
+later slot in a contract: 20
+inherited static storage: 16, 17, 5
+initialized refinement fields: 15, 15, 15
+widened struct field and auto-property: 16, 16
+ancestor conversions: 15, 15, 15, 15
+allocated derived value: 15
+unknown generic field and inherited slots: 15, 15, 3
+ancestor switch: 15, True
+ancestor switch without a binding: fifteen, other
+inferred ancestor slot: 15, 16
+ancestor property and tuple patterns: True, 15
+ancestor as: 15
+explicit ancestor union entries: 15, 15
+write through narrowed optional: 8, 15
+ancestor cast and deconstruction: 15, 15, 3
+ancestor initializers and index key: 15, 15, 30
+ancestor extension method and property: 30, 15
+ancestor params element: 30
+ancestor for initializer: 15, 15
+ancestor coalesce fallback: 15, 15
+stored ancestor values: 15, 15, 15, 15, 15, 15, 7
+class ancestor cast and deconstruction: 15, 15, 3
+class ancestor initializers and index key: 15, 15, 30
+class ancestor extension method and property: 30, 15
+class ancestor for initializer: 15, 15
+class ancestor coalesce fallback: 15, 15
+class ancestor coalesce assignment: 15, 15
+ancestor names across namespaces and arities: 15, 18, 25
+foreach boxed tuple copy: 9, 1
+foreach source value: 15
+foreach unfilled tuple slot: 0, 0
+copy from narrowed optional: 21, 15
+copy from a tuple with a boxed closing: 17, 15, 4
+tuple pattern: 15, 3
+nested tuple literal: 15, 4, 5
+active tuple alternative: 16
+tuple value enters its own union member: 15, 4
+tuple literal initialized with a closing: 15, 2, 15, 5
+tuple argument: 21
+tuple switch argument: 22
+tuple switch replacement: 15, 5, 15, 9
+tuple switch argument: 20
+tuple switch replacement: 12, 5, 12, 10
+dependent tuple constructor entries: 15, 1, 2, 3
+dependent tuple field entries: 4, 6, 5, 7, 15
+dependent tuple union argument: 23, -1
+native sizes and refinement rank: 3, 4, 5, 3, 15, 9
+native integer array lengths: 6, 7
+nested alias allocated on heap and stack: 2, 17, 2, 19
+allocated tuple and function closings: 3, 5, 7
+stampable refinement through pattern: 4
+stampable refinement from a slot copy: 4
+stampable refinements from both conjuncts: 4, 4
+stampable refinement shared by alternatives: 4
+stampable refinement after either guard (True): 4
+stampable refinement after either guard (False): 4
+stampable refinement through pattern: 12
+stampable refinement from a slot copy: 12
+stampable refinement shared by alternatives: 12
+stampable refinement after either guard (True): 12
+stampable refinement after either guard (False): 12
+--- 16. Closing-sensitive operations ---
+same closing swap: 2, 1
+widening replace: 15, 15, 4
+widening take: 15, 1, 15, 15
+slot borrow took: 16
+equal closing slot borrow: 17
+equal closing ref: 16
+routed field replacement: replacement slot (18, 21)
+routed field swap: slot length (17, 21)
+routed field take: slot (17, 0)
+typed foreach: 15
+typed deconstruction: 15, 7
+default and method group: 15, 15
+lambda capture per call: 15, 16
+returned method group captures: slot slot (15, 16, 15)
+nested default capture: slot (15, 16)
+typed with capture: 15
+receiver slot through optional and switch (True): 15, 15
+constructor and field relation: 15, 15
+coalesced blit with a present target: 7, 0
+coalesced blit with an absent target: 7, 8
+coalesced blit through both switch arms: 9, 10
+receiver slot through optional and switch (False): 15, 15
+constructor and field relation: 15, 15
+receiver own slot and exact method group: 4, 0, 5
+narrowed optional across await: 9, 5
+narrowed optional in async lambda: 11, 5
+narrowed optional in synchronous lambda: 13, 13
+narrowed optional in async lift: 17, 13
+synchronous lambda beside await: 21, 19
+element capture before array length: slot length (2, 15, 15)
+hoisted unit call capture: slot touch use
+promoted conditional unit captures: slot async use | use
+promoted conditional unit in a tuple: slot async tuple 4 | tuple 4
+foreach capture before value: slot value (15)
+deconstruction capture before value: slot value (15, 4)
+with capture before value: slot value (15)
+stack element capture before length: slot length (2, 15, 16)
+routed receiver across await: select earlier await (17, 17, 0)
+routed ref argument across await: select await (19, 19, 8)
+routed readonly ref argument across await: select await (34, 1)
+routed ref argument before unit and await: select mark await carry (20, 9)
+routed readonly ref argument before unit and await: select mark await carry (35, 1)
+routed field receiver across await: select earlier await (17, 0)
+routed static receiver across await: earlier await (17)
+routed ref result: earlier carry (17, 20)
+routed ref-returning argument: place carry (35)
+target types in a routed call: earlier earlier carry (28)
+routed generic unit group: pick carry load 0/15 (15)
+routed generic unit group statement: pick carry load 0/15
+routed dependent default: slot carry touch (30)
+routed value before a unit in its carrier: earlier mark carry (17, 1)
+routed span before its carrier: 18 carry
+routed unit in loop headers and lambda: carry start/15 body carry step/15 carry lambda/15
+inferred slot from a creation in a statement: first create last use 15/15/21/1/2
+inferred slot from a call result: first make last use 16/16/22/3/4 (16)
+inferred slot from an element before await: first pick last await use 18/18/24/5/6 (18)
+inferred slot from a member in lambdas: first holder last use 17/17/23/7/8 first holder last use 17/17/23/9/10 (17)
+inferred slot under a conditional call: first holder last use 17/17/23/11/12 first holder last use 17/17/23/13/14 (17) | (-1)
+abstract defaults by closing: 15, 15, 20
+closing witness: True, False, 15
+witnessed element storage: 7, 8, 15, 16
+witnessed stack element: 15, 16
+stamped static struct fields: 15, 16, 7, 8
+stamped static struct properties: 16, 17, 7, 8
+operator operand closing witness: True, False
+forwarded closing witness: True, False
+generic static storage: 5, 6
+witnessed constructor capture: slot (3, True, False)
+witnessed static constructor: True, False, 1, 1
+same default through diamond and constraint: 7, 8
+from-end index through one inherited closing: 3
+one inherited answer for two closings: 14
+distinct literal abstract defaults: 2, 3
+struct default on concrete storage: 2, 2
+struct default keeps receiver mutation: 10, 12, 12, 10
+struct abstract ToString: slot 15, slot 15, slot 15
+nested closing witness: True, False
+enclosing slot through nested instances: 15, 16, 15
+enclosing generic witness: True, False
+nested static storage: 3, 4, 5, 6
+dependent user conversion: 5, 9, 14, 15, 4, 119
+dependent conversion borrows its operand: 15, 17, 17
+restated defaults with closed method bounds: first, 5, second
+--- 17. Closings in unions ---
+delegate union keeps its result refinement: 5, 15, False, False
+union widens a pure delegate: False, 7
+union widens a tuple with a pure delegate: False, 7, 3
+widened shared union member: 15, True
+shared union switch and as: 15, 15
+abstract union sibling: 2, 1
+abstract union sibling patterns: False, True, 2
+abstract union sibling patterns: True, False, -1
+abstract union sibling patterns: True, False, -1
+shared union entry widened to the entire domain: 5, True, False
+shared union entry widened to the entire domain: 7, False, True
+specialized method with a dependent parameter: 15
+specialized closing: 15, 15, 16, 16
+specialized union closings: 5, 7, False, False
+specialized static local function: 5, 16

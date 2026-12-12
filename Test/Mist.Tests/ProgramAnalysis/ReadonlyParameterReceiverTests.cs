@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -127,6 +128,245 @@ public sealed class ReadonlyParameterReceiverTests
         Assert.Equal("MIST0257", finding.Number.Value);
     }
 
+    [Theory]
+    [InlineData("element", false, "field", FieldAssigned)]
+    [InlineData("element", false, "replace", FieldAssigned)]
+    [InlineData("element", false, "call", CallsMutable)]
+    [InlineData("slice", false, "setter", FieldAssigned)]
+    [InlineData("slice", false, "call", CallsMutable)]
+    [InlineData("slice", true, "call", CallsMutable)]
+    [InlineData("slice method", false, "field", FieldAssigned)]
+    [InlineData("ref return", false, "field", FieldAssigned)]
+    [InlineData("ref return", false, "replace", FieldAssigned)]
+    [InlineData("ref return", false, "call", CallsMutable)]
+    [InlineData("returned span", false, "field", FieldAssigned)]
+    [InlineData("returned span", false, "call", CallsMutable)]
+    [InlineData("returned span", false, "read", null)]
+    [InlineData("returned wrapper", false, "field", FieldAssigned)]
+    [InlineData("returned wrapper", false, "call", CallsMutable)]
+    [InlineData("returned wrapper", false, "read", null)]
+    [InlineData("returned wrapper", false, "readonly call", null)]
+    [InlineData("returned class", false, "field", FieldAssigned)]
+    [InlineData("returned class", false, "call", CallsMutable)]
+    [InlineData("returned class", false, "read", null)]
+    [InlineData("returned tuple", false, "field", FieldAssigned)]
+    [InlineData("returned tuple", false, "call", CallsMutable)]
+    [InlineData("returned tuple", false, "readonly call", null)]
+    [InlineData("slice", false, "readonly call", null)]
+    [InlineData("ref return", false, "read", null)]
+    public void WritesAndMutableCallsThroughViewsAndResultsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
+    {
+        var view = View(shape, isReadonly: true, isRef);
+        var body = HandBuiltModel.Block(new ExpressionStatement(Apply(view, operation)));
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body);
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(diagnostic, finding.Number.Value);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", true, "field", FieldAssigned)]
+    [InlineData("slice", true, "setter", FieldAssigned)]
+    [InlineData("ref return", true, "field", FieldAssigned)]
+    [InlineData("element", true, "call", CallsMutable)]
+    [InlineData("ref return", true, "call", CallsMutable)]
+    [InlineData("element", true, "read", null)]
+    [InlineData("ref return", true, "readonly call", null)]
+    [InlineData("element", false, "field", null)]
+    [InlineData("ref return", false, "call", null)]
+    public void AClassReferenceReturnedByValueRetainsItsViewAccess(string shape, bool isReadonly, string operation, string? diagnostic)
+    {
+        var receiver = ByValueResult(View(shape, isReadonly));
+        var findings = model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(new ExpressionStatement(Apply(receiver, operation))));
+
+        if(diagnostic is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(diagnostic, finding.Number.Value);
+        Assert.Contains(".BoxView()", finding.Message);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", false, "call", "Bump")]
+    [InlineData("ref return", false, "call", "Bump")]
+    [InlineData("returned span", false, "call", "Bump")]
+    [InlineData("returned tuple", false, "call", "Bump")]
+    [InlineData("slice", true, "call", "Bump")]
+    [InlineData("element", true, "getter", "Self")]
+    [InlineData("ref return", true, "bound method", "Bump")]
+    [InlineData("element", false, "slice call", "Slice")]
+    public void AReadonlyBlockNamesTheParameterForAMutableCallThroughAViewOrResult(string shape, bool throughResult, string operation, string member)
+    {
+        var view = View(shape, isReadonly: true);
+        var receiver = throughResult ? ByValueResult(view) : view;
+        var block = HandBuiltModel.Block(new ExpressionStatement(Apply(receiver, operation)));
+        block.IsReadonly = true;
+
+        var finding = Assert.Single(model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(block)));
+
+        Assert.Equal(CallsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot call '{member}'", finding.Message);
+        Assert.Contains("readonly parameter 'p'", finding.Message);
+    }
+
+    [Theory]
+    [InlineData("element", true, false)]
+    [InlineData("slice", true, false)]
+    [InlineData("ref return", true, false)]
+    [InlineData("element", false, false)]
+    [InlineData("ref return", false, false)]
+    [InlineData("slice", true, true)]
+    [InlineData("ref return", true, true)]
+    [InlineData("slice", false, true)]
+    [InlineData("returned span slice", true, false)]
+    [InlineData("returned span slice", false, false)]
+    [InlineData("returned wrapper", true, false)]
+    [InlineData("returned wrapper", false, false)]
+    [InlineData("returned class", true, false)]
+    [InlineData("returned class", false, false)]
+    [InlineData("returned tuple", true, false)]
+    [InlineData("returned tuple", false, false)]
+    public void WritableRefBindingChecksTheSourceOfTheViewOrResult(string shape, bool isReadonly, bool throughResult)
+    {
+        var view = View(shape, isReadonly);
+        var source = shape switch
+        {
+            "returned span slice" or "returned wrapper" or "returned class" or "returned tuple" => FieldOf(view, count),
+            _ when throughResult => FieldOf(ByValueResult(view), count),
+            _ => view,
+        };
+        var alias = new LocalVariable("alias", source.Type) { IsRef = true, Referent = source };
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(alias, source));
+        var findings = model.Analyze(new PositionAnalyzer(), body);
+
+        if(isReadonly)
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(FieldAssigned, finding.Number.Value);
+            Assert.Contains("readonly parameter 'p'", finding.Message);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData("returned class")]
+    [InlineData("returned tuple")]
+    public void ResultsFromPlainParametersStayMutable(string shape)
+    {
+        var view = View(shape, isReadonly: false);
+        var body = HandBuiltModel.Block(new ExpressionStatement(Write(FieldOf(view, count))), new ExpressionStatement(Call(view, bump)));
+
+        Assert.Empty(model.Analyze(new ReadonlyAnalyzer(), body));
+    }
+
+    private InvocationExpression ByValueResult(Expression receiver)
+    {
+        return Call(receiver, new Method("BoxView", counter, [], new MemberModifiers { IsReadonly = true }));
+    }
+
+    private Expression Apply(Expression receiver, string operation)
+    {
+        return operation switch
+        {
+            "field" => Write(FieldOf(receiver, count)),
+            "replace" => new AssignmentExpression(receiver.Node, receiver, new DefaultExpression(receiver.Node, receiver.Type), receiver.Type),
+            "setter" => Write(PropertyOf(receiver, level)),
+            "call" => Call(receiver, bump),
+            "readonly call" => Call(receiver, peek),
+            "read" => FieldOf(receiver, count),
+            "getter" => PropertyOf(receiver, self),
+            "bound method" => new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, bump, UnknownType.Instance),
+            "slice call" => MutableSlice(receiver),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+    }
+
+    private IndexExpression MutableSlice(Expression receiver)
+    {
+        var slice = new Method("Slice", counter, [], default) { Body = bump.Body, DeclaringType = counter };
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(model.Type("Range")), counter)
+        {
+            Slice = new CountedSlice(fixedLevel, null, slice),
+        };
+    }
+
+    private Expression View(string shape, bool isReadonly, bool isRef = false)
+    {
+        var node = HandBuiltModel.Node();
+        var spanDefinition = new StructType(WellKnownTypes.Span.Name, "Standard", null, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var span = new ConstructedType(spanDefinition, [counter, UnknownType.Instance]);
+        var type = shape switch
+        {
+            "ref return" or "returned class" or "returned tuple" => (IMistType)counter,
+            "returned span" or "returned span slice" or "returned wrapper" => HandBuiltModel.Struct("Outer"),
+            _ => span,
+        };
+        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
+        var root = new LocalReferenceExpression(node, new LocalVariable("p", type)
+        {
+            IsRef = isRef,
+            Parameter = new Parameter("p", type, modifier),
+        });
+        if(shape == "ref return")
+        {
+            return Call(root, new Method("At", counter, [], new MemberModifiers { IsRef = true, IsReadonly = true }));
+        }
+
+        if(shape == "returned class")
+        {
+            return ByValueResult(root);
+        }
+
+        if(shape == "returned tuple")
+        {
+            var tuple = new TupleType([counter, integer]);
+            var result = Call(root, new Method("GetPair", tuple, [], new MemberModifiers { IsReadonly = true }));
+            var field = tuple.PositionalFields[0];
+            return new MemberAccessExpression(node, result, field.Name, field.Type, member: new FieldResult(field, tuple, []));
+        }
+
+        if(shape == "returned wrapper")
+        {
+            var wrapper = HandBuiltModel.Struct("Inner");
+            wrapper.Modifiers = new MemberModifiers { IsRef = true };
+            var outer = (StructType)type;
+            outer.Modifiers = new MemberModifiers { IsRef = true };
+            var item = new Field("Item", wrapper, default, default) { DeclaringType = outer };
+            outer.FieldsList.Add(item);
+            var cells = new Field("Cells", span, default, default) { DeclaringType = wrapper };
+            wrapper.FieldsList.Add(cells);
+            var getter = new Method("GetItem", wrapper, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = outer };
+            var data = FieldOf(Call(root, getter), cells);
+            return new IndexExpression(node, data, HandBuiltModel.Literal(integer, 0L), counter);
+        }
+
+        Expression view = shape is "returned span" or "returned span slice"
+            ? Call(root, new Method("GetSpan", span, [], new MemberModifiers { IsReadonly = true }))
+            : root;
+        var receiver = shape switch
+        {
+            "slice" or "returned span slice" => new IndexExpression(node, view, HandBuiltModel.Literal(model.Type("Range")), span),
+            "slice method" => Call(view, new Method("Slice", span, [], new MemberModifiers { IsReadonly = true })),
+            _ => view,
+        };
+        return new IndexExpression(node, receiver, HandBuiltModel.Literal(integer, 0L), counter);
+    }
+
     private enum ParameterKind
     {
         Plain,
@@ -195,9 +435,9 @@ public sealed class ReadonlyParameterReceiverTests
             HandBuiltModel.Node(37), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType), [], method.ReturnType, method, []);
     }
 
-    private MemberAccessExpression FieldOf(Expression receiver, Field field, int offset = 0)
+    private static MemberAccessExpression FieldOf(Expression receiver, Field field, int offset = 0)
     {
-        return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, field.Name, field.Type, member: new FieldResult(field, counter, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(offset), receiver, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
     }
 
     private MemberAccessExpression PropertyOf(Expression receiver, Property property, int offset = 0)

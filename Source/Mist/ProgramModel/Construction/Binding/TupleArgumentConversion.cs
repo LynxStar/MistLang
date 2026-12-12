@@ -45,7 +45,7 @@ internal static class TupleArgumentConversion
         {
             UnboundLambdaExpression lambda when lambda.Type is UnboundLambdaType
                 || (lambdas is not null && NeedsLambdaTarget(lambda, slot, interner))
-                => lambdas?.Fits(lambda, slot) ?? ContextualLambdaTarget.Of(slot, interner) is not null,
+                => lambdas?.Fits(lambda, slot) ?? (ContextualLambdaTarget.Of(slot, interner) is not null),
             UnboundContextualExpression value => contextual?.Fits(value, slot) ?? true,
             MethodGroupExpression group => MethodGroupConversion.Accepts(group, slot, interner, constructTask),
             TupleLiteralExpression nested when fitsValue is not null

@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -51,13 +52,11 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static ReadonlyCall? MutableFormatter(
-        Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableFormatter(Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
     {
-        return IsReadonlyPath(receiver)
-            ? callbacks.DirectFormatters(receiver.Type)
-                .Select(formatter => MutableMember(receiver, formatter, isReadonly, formatter.Name))
-                .FirstOrDefault(call => call.HasValue)
+        return DescribeReceiver(receiver) is { } description
+            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !isReadonly(formatter)) is { } mutable
+            ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, description)
             : null;
     }
 }

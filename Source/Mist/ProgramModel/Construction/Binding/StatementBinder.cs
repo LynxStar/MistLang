@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -347,7 +346,7 @@ internal static class StatementBinder
             var type = elementTypes?[i] ?? ErrorType.Instance;
             var local = new LocalVariable(names[i].Lexeme, type)
             {
-                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(type),
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -390,7 +389,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
-                IsReadonly = node.ReadonlyModifier is not null && OwnedTypes.IsStructStorage(declaredTypes[i]),
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -634,7 +633,13 @@ internal static class StatementBinder
 
         // Read-only as C#'s iteration variable is. A loop whose element converts emits its variable as an
         // ordinary local, so Roslyn cannot be the one to refuse a reassignment.
-        var variable = new LocalVariable(variableName.Lexeme, variableType) { IsDiscard = variableName.Lexeme == "_", IsReadonly = true, IsFailed = failed };
+        var variable = new LocalVariable(variableName.Lexeme, variableType)
+        {
+            IsDiscard = variableName.Lexeme == "_",
+            IsReadonly = true,
+            IsIterationVariable = true,
+            IsFailed = failed,
+        };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);
 
         var body = new Block(bodyNode);

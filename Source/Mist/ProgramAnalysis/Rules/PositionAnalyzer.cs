@@ -244,6 +244,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
+            if(ReadonlyParameterReceivers.WriteThrough(source, writableReference: true) is { } parameterWrite)
+            {
+                parameterWrite.Report(context, source);
+                return;
+            }
+
             var hit = ReadonlyLocalReceivers.WriteThrough(source)
                 ?? ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level);
             hit?.Report(context, position);

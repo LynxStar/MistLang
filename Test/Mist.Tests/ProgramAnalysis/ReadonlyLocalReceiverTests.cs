@@ -20,25 +20,31 @@ public sealed class ReadonlyLocalReceiverTests
     private readonly StructType plain = new("Plain", "Probe", new Scope(null), null, null);
 
     [Theory]
-    [InlineData("field")]
-    [InlineData("property")]
-    [InlineData("compound")]
-    [InlineData("increment")]
-    [InlineData("decrement")]
-    [InlineData("indexer")]
-    [InlineData("nested field")]
-    [InlineData("nested property")]
-    [InlineData("tuple element property")]
-    public void WritesThroughReadonlyStructStorageAreRefused(string form)
+    [InlineData("field", false)]
+    [InlineData("property", false)]
+    [InlineData("compound", false)]
+    [InlineData("increment", false)]
+    [InlineData("decrement", false)]
+    [InlineData("indexer", false)]
+    [InlineData("nested field", false)]
+    [InlineData("nested property", false)]
+    [InlineData("tuple element property", false)]
+    [InlineData("field", true)]
+    [InlineData("property", true)]
+    [InlineData("compound", true)]
+    [InlineData("increment", true)]
+    [InlineData("indexer", true)]
+    public void WritesThroughReadonlyLocalStorageAreRefused(string form, bool isClass)
     {
-        var root = Ref(new LocalVariable("value", plain) { IsReadonly = true });
-        var inner = Access(root, Hold(plain, "Inner", plain));
+        var type = isClass ? (ConcreteType)f.Counter : plain;
+        var root = Ref(new LocalVariable("value", type) { IsReadonly = true });
+        var inner = Access(root, Hold(type, "Inner", plain));
         var tuple = Tuple(plain, f.Int32);
         var pair = Ref(new LocalVariable("pair", tuple) { IsReadonly = true });
         var element = Access(pair, tuple.PositionalFields[0]);
         Expression target = form switch
         {
-            "field" => Access(root, Hold(plain, "X", f.Int32)),
+            "field" => Access(root, Hold(type, "X", f.Int32)),
             "nested field" => Access(inner, Hold(plain, "X", f.Int32)),
             "nested property" => Property(inner),
             "tuple element property" => Property(element),
@@ -69,10 +75,14 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void OtherReceiversCanBeWrittenAndCalled(bool isClass, bool isReadonly)
+    public void MutableLocalsAndForeachClassVariablesCanBeWrittenAndCalled(bool isClass, bool isIterationVariable)
     {
         var type = isClass ? (ConcreteType)f.Counter : plain;
-        var receiver = Ref(new LocalVariable("value", type) { IsReadonly = isReadonly });
+        var receiver = Ref(new LocalVariable("value", type)
+        {
+            IsReadonly = isIterationVariable,
+            IsIterationVariable = isIterationVariable,
+        });
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
         Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
@@ -114,17 +124,20 @@ public sealed class ReadonlyLocalReceiverTests
     }
 
     [Theory]
-    [InlineData("direct", "readonly local variable 'value'")]
-    [InlineData("field", "'value.Inner', reached through readonly local variable 'value'")]
-    [InlineData("tuple", "'pair.Item1', reached through readonly local variable 'pair'")]
-    public void MutableCallsNameTheReadonlyStructLocal(string form, string expected)
+    [InlineData("direct", false, "readonly local variable 'value'")]
+    [InlineData("field", false, "'value.Inner', reached through readonly local variable 'value'")]
+    [InlineData("tuple", false, "'pair.Item1', reached through readonly local variable 'pair'")]
+    [InlineData("direct", true, "readonly local variable 'value'")]
+    [InlineData("field", true, "'value.Inner', reached through readonly local variable 'value'")]
+    public void MutableCallsNameTheReadonlyLocal(string form, bool isClass, string expected)
     {
-        var root = Ref(new LocalVariable("value", plain) { IsReadonly = true });
+        var type = isClass ? (ConcreteType)f.Counter : plain;
+        var root = Ref(new LocalVariable("value", type) { IsReadonly = true });
         var tuple = Tuple(plain, f.Int32);
         var pair = Ref(new LocalVariable("pair", tuple) { IsReadonly = true });
         Expression receiver = form switch
         {
-            "field" => Access(root, Hold(plain, "Inner", plain)),
+            "field" => Access(root, Hold(type, "Inner", plain)),
             "tuple" => Access(pair, tuple.PositionalFields[0]),
             _ => root,
         };
@@ -256,10 +269,10 @@ public sealed class ReadonlyLocalReceiverTests
     }
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData(TypeParameterConstraintKind.Class, true)]
+    [InlineData(null, false)]
+    [InlineData(TypeParameterConstraintKind.Class, false)]
     [InlineData(TypeParameterConstraintKind.Struct, false)]
-    public void OtherGenericLocalsCanBeWrittenAndCalled(TypeParameterConstraintKind? constraint, bool isReadonly)
+    public void MutableGenericLocalsCanBeWrittenAndCalled(TypeParameterConstraintKind? constraint, bool isReadonly)
     {
         var receiver = Ref(new LocalVariable("value", TypeParameterWith(constraint)) { IsReadonly = isReadonly });
 
@@ -349,12 +362,10 @@ public sealed class ReadonlyLocalReceiverTests
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Property(element)));
     }
 
-    [Theory]
-    [InlineData("writable span")]
-    [InlineData("array")]
-    public void IndexingWritableStructsOrReadonlyClassRootsDoesNotRefuseMutation(string form)
+    [Fact]
+    public void IndexingWritableSpansDoesNotRefuseMutation()
     {
-        var element = Indexed(form);
+        var element = Indexed("writable span");
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(element))));
         Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(element), _ => false));
@@ -403,9 +414,10 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData("range indexer", true, false, "value[][]")]
     [InlineData("class element", true, false, "value[]")]
     [InlineData("indexer by value", true, false, "value[]")]
+    [InlineData("array", true, false, "value[]")]
     public void CallsOnDerivedStorageCheckTheLocalAndMethod(string form, bool isReadonly, bool methodIsReadonly, string? path)
     {
-        var receiver = form is "class element" or "indexer by value" ? Indexed(form) : DerivedReceiver(form, isReadonly);
+        var receiver = form is "class element" or "indexer by value" or "array" ? Indexed(form) : DerivedReceiver(form, isReadonly);
 
         var refusal = ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => methodIsReadonly);
 

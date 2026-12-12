@@ -4,7 +4,7 @@
 
 This document specifies the requirements for adding `readonly` as a modifier on local variable declarations in the Mist programming language. Currently, `readonly` can be applied to fields, properties, methods, types, and blocks, but local variables have no immutability mechanism. This feature allows developers to declare local variables that cannot be reassigned after initialization, providing a lightweight way to express intent and catch accidental mutation at compile time.
 
-The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (explicit type). Once declared readonly, the variable cannot appear as the target of an assignment expression. This is a compile-time-only restriction with no runtime overhead.
+The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (explicit type). A readonly local cannot be reassigned, and readonly access extends to each member reached through it. This is a compile-time-only restriction with no runtime overhead.
 
 ## Glossary
 
@@ -52,21 +52,23 @@ The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (ex
 2. WHEN code assigns to a local variable whose ReadonlyStatus is not ExplicitReadonly, THE Type_Checker SHALL permit the assignment without reporting a readonly-related diagnostic.
 3. IF compound assignment operators (e.g., `+=`, `-=`, `*=`, `/=`, `%=`) are added to the language, THEN WHEN a readonly local variable is used as the target of a compound assignment operator, THE Type_Checker SHALL report a diagnostic error that includes the variable name and indicates the variable is readonly.
 4. IF prefix or postfix increment/decrement operators (e.g., `++`, `--`) are added to the language, THEN WHEN a readonly local variable is used as the operand of such an operator, THE Type_Checker SHALL report a diagnostic error that includes the variable name and indicates the variable is readonly.
-5. WHEN a readonly local variable is used as the expression in a `ref` or `out` argument at a call site (i.e., the argument matches the `RefArgument` grammar production with the readonly local as its expression), THE Type_Checker SHALL report a diagnostic error that includes the variable name and indicates the variable is readonly and cannot be passed by mutable reference. A readonly struct local's addressable nested storage SHALL also refuse a writable reference with MIST0207.
+5. WHEN a readonly local variable is used as the expression in a `ref` or `out` argument at a call site (i.e., the argument matches the `RefArgument` grammar production with the readonly local as its expression), THE Type_Checker SHALL report a diagnostic error that includes the variable name and indicates the variable is readonly and cannot be passed by mutable reference. Addressable storage reached through a readonly local SHALL also refuse a writable reference with MIST0207, including a writable `ref` local bound to that storage.
 6. WHEN a readonly local variable declared via tuple deconstruction (where ReadonlyStatus is ExplicitReadonly on each introduced symbol) is subsequently assigned via simple assignment, THE Type_Checker SHALL report the same readonly reassignment diagnostic as criterion 1 for each affected variable.
-7. A `foreach` iteration variable of a struct type SHALL be implicitly readonly, including when the element is a tuple.
-8. WHEN code writes through a readonly local of a struct type, THE Type_Checker SHALL refuse the write with MIST0207 and name the local. This applies to field, property, and indexer writes, compound assignments, increments and decrements, and writes through nested members.
-9. WHEN code calls a member on a readonly struct local or a value reached through its members, THE Type_Checker SHALL report MIST0253 and name the local unless the call is readonly. This applies to methods, property and indexer getters, and invocation of function-valued members. Field reads, readonly calls, and passing the local by value SHALL remain permitted. Class-typed and non-readonly locals retain their existing rules.
+7. A `foreach` iteration variable of a struct type SHALL be implicitly readonly, including when the element is a tuple. A class iteration variable permits member writes and calls.
+8. WHEN code writes through a readonly local, THE Type_Checker SHALL refuse the write with MIST0207 and name the local. This applies to field, property, and indexer writes, compound assignments, increments and decrements, and writes through nested members.
+9. WHEN code calls a member on a readonly local or a value reached through its members, THE Type_Checker SHALL report MIST0253 and name the local unless the call is declared or inferred readonly. This applies to methods, property and indexer getters, and invocation of function-valued members. Field reads, readonly calls, and passing the local by value SHALL remain permitted.
 
-Readonly access extends through the entire member chain. It includes fields and tuple elements, property and indexer results, array and span elements, span slices, and values or references returned by instance methods. A class-valued member reached through a readonly struct local is also readonly along that path.
+Readonly access extends through the entire member chain for every readonly local, including class and struct locals. It includes fields and tuple elements, property and indexer results, array and span elements, span slices, and values or references returned by instance methods.
 
 This applies to implicit member calls, including getters used by patterns, methods bound as function values, formatting callbacks, and `GetEnumerator` in a `foreach`. A fresh enumerator can update its own state. The readonly rule also applies to callbacks on an enumerator returned by reference into the readonly storage.
 
-These rules include locals bound by `readonly ref` and locals of a type parameter constrained by `struct` or `stampable`.
+These rules include locals bound by `readonly ref` and locals of a type parameter.
 
 The owner described the iteration binding as “The struct is implicit `foreach(readonly var structName in structCollection)`” and ruled that “you cannot call non-readonly methods on structs” in this context. Asked whether explicitly readonly struct locals follow the same rule, the owner answered “Yes, same rule”.
 
 The owner clarified the depth of the rule on 2026-12-12. “Something readonly can only access readonly members on it.” “So I think deep. This is diverge from C#.” “If you are in a readonly context or if the variable is readonly then you cannot call something not readonly.”
+
+On a readonly class local the owner added, “Yes, readonly class locals refuse Add too. The variable is readonly, so only readonly things can happen to it.”
 
 ### Requirement 4: Readonly Local Diagnostics
 

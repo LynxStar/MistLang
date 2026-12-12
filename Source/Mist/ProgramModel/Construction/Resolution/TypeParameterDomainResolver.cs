@@ -25,7 +25,7 @@ internal sealed class TypeParameterDomainResolver
     private readonly BuilderContext context;
     private readonly ScopeResolver resolver;
     private readonly List<(IMistType Domain, SyntaxNode Annotation)> unsettled = [];
-    private bool settled;
+    public bool IsSettled { get; private set; }
 
     public TypeParameterDomainResolver(BuilderContext context, ScopeResolver resolver)
     {
@@ -63,7 +63,7 @@ internal sealed class TypeParameterDomainResolver
             return;
         }
 
-        if(!settled && Underlying(domain) is StructType structType
+        if(!IsSettled && Underlying(domain) is StructType structType
             && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == structType.FullyQualifiedName))
         {
             unsettled.Add((domain, annotation));
@@ -81,7 +81,7 @@ internal sealed class TypeParameterDomainResolver
     /// </summary>
     public void Settle()
     {
-        settled = true;
+        IsSettled = true;
 
         foreach(var (domain, annotation) in unsettled)
         {

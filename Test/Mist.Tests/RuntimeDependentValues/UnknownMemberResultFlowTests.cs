@@ -252,6 +252,61 @@ public sealed class UnknownMemberResultFlowTests
     }
 
     [Theory]
+    [InlineData("abstract closing", true, true)]
+    [InlineData("closing", true, true)]
+    [InlineData("abstract closing", false, true)]
+    [InlineData("closing", false, true)]
+    [InlineData("abstract closing", false, false)]
+    [InlineData("closing", false, false)]
+    public void ALoopCarriesSlotEqualityProvenByOrderingGuards(string shape, bool namesCurrent, bool hasUpperGuard)
+    {
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "SlotRange");
+        var closing = new RefinementArgument(slots.Int, range, slots.ZeroOrPositive);
+        var (receiver, declaring) = Receiver(viaAbstract: true, inherited: false, closing);
+        var holder = HandBuiltModel.Class("Holder");
+        var source = new Field("Source", receiver.Type, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = holder };
+        var current = new LocalVariable("holder", holder);
+        var replacement = new LocalVariable("replacement", holder);
+        var other = new LocalVariable("other", slots.Closed(declaring, UnknownType.Instance));
+        var slot = declaring.TypeParametersList[0];
+
+        MemberAccessExpression readSlot(LocalVariable owner)
+        {
+            return SlotOf(ReadField(HandBuiltRefinements.Read(owner), source), slot);
+        }
+
+        Statement leaveIf(LocalVariable owner, BinaryOperatorKind comparison)
+        {
+            var condition = slots.Refinements.Binary(readSlot(owner), comparison, SlotOf(other));
+            return HandBuiltRefinements.If(condition, new ReturnStatement(null, null));
+        }
+
+        var capture = namesCurrent
+            ? new SlotCapture("holder.Source.N", slots.ZeroOrPositive, slots.Int, readSlot(current), 1)
+            : CaptureSlot(other);
+        var local = new LocalVariable("a", Typed(Holding(shape), capture.Value));
+        var declaration = HandBuiltSlots.Declare(local, Result(other, declaring, shape), capture);
+        var body = new List<Statement> { leaveIf(replacement, BinaryOperatorKind.LessThan) };
+        if(hasUpperGuard)
+        {
+            body.Add(leaveIf(replacement, BinaryOperatorKind.GreaterThan));
+        }
+
+        body.Add(Write(current, replacement));
+        body.Add(Store(local, Result(other, declaring, shape)));
+        var index = new LocalVariable("i", slots.Int);
+        var condition = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.LessThan, slots.Refinements.Literal(5));
+        var next = slots.Refinements.Binary(HandBuiltRefinements.Read(index), BinaryOperatorKind.Add, slots.Refinements.Literal(1), slots.Int);
+        var step = HandBuiltRefinements.Assign(HandBuiltRefinements.Read(index), next);
+        var loop = new ForStatement(new LocalDeclarationStatement(index, slots.Refinements.Literal(0)), condition, step, HandBuiltModel.Block([.. body]));
+        var equal = slots.Refinements.Binary(HandBuiltRefinements.Read(n), BinaryOperatorKind.Equal, readSlot(current));
+        var found = Analyze(leaveIf(current, BinaryOperatorKind.LessThan), leaveIf(current, BinaryOperatorKind.GreaterThan),
+            declaration, loop, HandBuiltRefinements.If(equal, Pair(local, shape)));
+
+        AssertReceiverEquality(found, !hasUpperGuard);
+    }
+
+    [Theory]
     [InlineData("abstract closing")]
     [InlineData("closing")]
     public void ALoopKeepsTheDeclaredBoundsOfAnObservedReadonlyReceiverSlot(string shape)

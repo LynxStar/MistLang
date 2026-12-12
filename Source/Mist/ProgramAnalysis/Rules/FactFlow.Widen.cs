@@ -139,9 +139,13 @@ internal sealed partial class FactFlow
         foreach(var value in changed)
         {
             var copies = CommonCopies(joined.Bag, value);
-            foreach(var copy in copies.Where(copy => retained.Contains(copy) && !ReferenceEquals(copy, value) && (!changed.Contains(copy) || value.Id < copy.Id)))
+            foreach(var copy in retained)
             {
-                bag = bag.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
+                if(!ReferenceEquals(copy, value) && (!changed.Contains(copy) || value.Id < copy.Id)
+                    && ProvesSlotEquality(joined.Bag, value, copy, copies))
+                {
+                    bag = bag.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
+                }
             }
         }
 

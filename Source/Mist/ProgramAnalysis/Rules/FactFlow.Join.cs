@@ -171,7 +171,8 @@ internal sealed partial class FactFlow
             .Concat(joined.Results.Values.SelectMany(term => term.Variables))
             .Concat(joined.CompoundInputs.Values.SelectMany(term => term.Variables));
         var bag = left.Bag.Join(right.Bag, mine, theirs, alternativeCap, live);
-        return joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs) };
+        var mayMergeAlternatives = left.Bag.Alternatives.Length + right.Bag.Alternatives.Length > alternativeCap;
+        return joined with { Bag = KeepSlotEqualities(bag, left.Bag, right.Bag, slotPairs, mayMergeAlternatives) };
     }
 
     private static bool IsSlotHolder(object holder)
@@ -217,20 +218,31 @@ internal sealed partial class FactFlow
         };
     }
 
-    private static Bag KeepSlotEqualities(Bag joined, Bag left, Bag right, Dictionary<(Value Before, Value After), Value> slots)
+    private static Bag KeepSlotEqualities(Bag joined, Bag left, Bag right, Dictionary<(Value Before, Value After), Value> slots, bool mayMergeAlternatives)
     {
         if(slots.Count < 2)
         {
             return joined;
         }
 
-        foreach(var ((before, after), value) in slots.Where(pair => !ReferenceEquals(pair.Key.Before, pair.Key.After)))
+        foreach(var ((before, after), value) in slots)
         {
-            var first = CommonCopies(left, before).ToHashSet();
-            var second = CommonCopies(right, after).ToHashSet();
+            if(ReferenceEquals(before, after) && !mayMergeAlternatives)
+            {
+                continue;
+            }
+
+            var first = CommonCopies(left, before);
+            var second = CommonCopies(right, after);
             foreach(var (other, copy) in slots)
             {
-                if(!ReferenceEquals(value, copy) && first.Contains(other.Before) && second.Contains(other.After))
+                var otherNeedsProof = mayMergeAlternatives || !ReferenceEquals(other.Before, other.After);
+                if(ReferenceEquals(value, copy) || (otherNeedsProof && value.Id > copy.Id))
+                {
+                    continue;
+                }
+
+                if(ProvesSlotEquality(left, before, other.Before, first) && ProvesSlotEquality(right, after, other.After, second))
                 {
                     joined = joined.Add(new Fact(new Term(value).Subtract(new Term(copy)), Relation.Equal));
                 }
@@ -240,9 +252,25 @@ internal sealed partial class FactFlow
         return joined;
     }
 
-    private static IEnumerable<Value> CommonCopies(Bag bag, Value value)
+    private static HashSet<Value> CommonCopies(Bag bag, Value value)
     {
-        return bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right));
+        return bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right)).ToHashSet();
+    }
+
+    private static bool ProvesSlotEquality(Bag bag, Value value, Value other, HashSet<Value> copies)
+    {
+        if(copies.Contains(other))
+        {
+            return true;
+        }
+
+        if(IntegralTypes.Range(value.Type) is null || IntegralTypes.Range(other.Type) is null)
+        {
+            return false;
+        }
+
+        var equality = new Fact(new Term(value).Subtract(new Term(other)), Relation.Equal);
+        return Chain.Prove(bag, equality.Denial(), equality.Term.Variables.ToHashSet()) is Proven;
     }
 
     // Every use of a capture follows its one Declare, so two paths that both hold it hold it from one step.

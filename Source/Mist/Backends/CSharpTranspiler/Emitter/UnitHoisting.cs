@@ -163,11 +163,14 @@ internal static class UnitHoisting
             MethodReferenceExpression => [],
             MemberAccessExpression { IsConditional: false } access
                 when call.Method is { } method && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method)
-                => [new Operand(access.Receiver, Reading: Reading.Location)],
+                => [new Operand(access.Receiver, Reading: Reading.Location, ResumableLocation: BodyEmitter.ReadsSlotsFromOperands(call)
+                    ? BodyEmitter.ResumableReceiverLocation(call, access.Receiver)
+                    : null)],
             MemberAccessExpression { IsConditional: false } access
                 when BodyEmitter.RoutedReceiverLocation(call, access.Receiver) is var location && location != ByRefDirection.None
                     && BodyEmitter.ReadsSlotsFromOperands(call)
-                => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location)],
+                => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location,
+                    ResumableLocation: BodyEmitter.ResumableReceiverLocation(call, access.Receiver))],
             MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
@@ -431,7 +434,7 @@ internal static class UnitHoisting
             if(IsLocationReading(operand.Reading))
             {
                 _ = spilled.Add(expression);
-                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation)];
+                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation, ResumableLocation: operand.ResumableLocation)];
             }
 
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
@@ -469,11 +472,11 @@ internal static class UnitHoisting
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false);
+    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false, Expression? ResumableLocation = null);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null);
 
     internal sealed class Body : IDisposable
     {

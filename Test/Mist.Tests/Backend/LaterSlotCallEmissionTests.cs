@@ -420,6 +420,51 @@ public sealed class LaterSlotCallEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("array", false, false)]
+    [InlineData("array", true, false)]
+    [InlineData("array", false, true)]
+    [InlineData("array", true, true)]
+    [InlineData("class field", false, false)]
+    [InlineData("class field", true, false)]
+    public void ReceiverKeepsItsStorageAcrossAnAwaitedCarrier(string shape, bool valued, bool hoisted)
+    {
+        var model = slots.Refinements.Built;
+        var pause = StaticCall("Pause", slots.Int);
+        model.Model.TaskDrops.RecordDrop(pause.Method!);
+        var (call, slot) = LaterCall(StaticCall("Mark", slots.Int), slots.Int, slots.Int,
+            wrapCarrier: carrier => hoisted
+                ? StaticCall("Carry", carrier.Type, carrier, StaticCall("Change", model.Type("Void")), pause)
+                : StaticCall("Carry", carrier.Type, carrier, pause), instance: CallReceiver(shape));
+        using var routes = SlotRoutes.Enter([slot]);
+        using var promotion = AsyncPromotion.Enter(model.Model);
+
+        var text = Statement(CallStatement(call, valued));
+
+        var (capture, access, effect) = shape == "array"
+            ? ("global::MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()")
+            : ("(GetBox() ?? throw new global::System.NullReferenceException())", "__e1.State", "GetBox()");
+        if(valued && !hoisted)
+        {
+            Assert.StartsWith($"int result = ({capture} switch {{ var __e1 =>", text, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.StartsWith($"var __e1 = {capture};", text, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(2, text.Split(effect, StringSplitOptions.None).Length);
+        Assert.True(text.IndexOf("Mark()", StringComparison.Ordinal) < text.IndexOf("await Pause()", StringComparison.Ordinal), text);
+        if(hoisted)
+        {
+            Assert.True(text.IndexOf("Mark()", StringComparison.Ordinal) < text.IndexOf("Change();", StringComparison.Ordinal), text);
+            Assert.True(text.IndexOf("Change();", StringComparison.Ordinal) < text.IndexOf("await Pause()", StringComparison.Ordinal), text);
+        }
+
+        Assert.Contains($"{access}.Use(", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistIndexLocation", text, StringComparison.Ordinal);
+    }
+
     private Expression CallReceiver(string shape)
     {
         var state = HandBuiltModel.Struct("State");
@@ -442,6 +487,10 @@ public sealed class LaterSlotCallEmissionTests
                 return new MemberAccessExpression(HandBuiltModel.Node(), RefReceiver(wrapper), field.Name, state, member: new FieldResult(field, wrapper, []));
             case "class":
                 return StaticCall("GetReceiver", HandBuiltModel.Class("State"));
+            case "class field":
+                var box = HandBuiltModel.Class("Box");
+                var stored = new Field("State", state, default, default) { DeclaringType = box };
+                return new MemberAccessExpression(HandBuiltModel.Node(), StaticCall("GetBox", box), stored.Name, state, member: new FieldResult(stored, box, []));
             default:
                 return RefReceiver(state, readOnly: shape == "readonly ref");
         }

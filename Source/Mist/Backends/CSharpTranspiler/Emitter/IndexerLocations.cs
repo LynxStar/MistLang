@@ -2,21 +2,65 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class IndexerLocations
 {
-    [field: ThreadStatic]
-    public static bool Used { get; private set; }
+    [ThreadStatic]
+    private static bool usedReference;
+
+    [ThreadStatic]
+    private static bool usedArray;
+
+    public static bool Used => usedReference || usedArray;
 
     public static void Reset()
     {
-        Used = false;
+        usedReference = false;
+        usedArray = false;
     }
 
     public static string Carrier(string type)
     {
-        Used = true;
+        usedReference = true;
         return $"global::MistIndexLocation<{type}>";
     }
 
+    public static string CaptureArray()
+    {
+        usedArray = true;
+        return "global::MistArrayLocation.Capture";
+    }
+
     public static void EmitRuntime(CSharpWriter writer)
+    {
+        if(usedReference)
+        {
+            EmitReference(writer);
+        }
+
+        if(usedArray)
+        {
+            EmitArray(writer);
+        }
+    }
+
+    private static void EmitArray(CSharpWriter writer)
+    {
+        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("internal static class MistArrayLocation");
+        using(writer.Block())
+        {
+            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, int index)");
+            using(writer.Block())
+            {
+                // Check the original access before an argument can run or suspend.
+                writer.WriteLine("_ = array[index];");
+                writer.WriteLine("return (array, index);");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("internal static (T[] Array, int Index) Capture<T>(T[] array, System.Index index) => Capture(array, index.GetOffset(array.Length));");
+        }
+    }
+
+    private static void EmitReference(CSharpWriter writer)
     {
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("public readonly ref struct MistIndexLocation<T> where T : allows ref struct");

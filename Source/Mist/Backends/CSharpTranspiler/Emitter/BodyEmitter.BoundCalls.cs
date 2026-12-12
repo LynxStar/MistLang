@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private readonly record struct CallBinding(Expression Part, ByRefDirection Direction, bool IsArgumentValue)
+    private readonly record struct CallBinding(Expression Part, ByRefDirection Direction, bool IsArgumentValue, Expression? ResumableLocation)
     {
         public bool ByLocation => Direction != ByRefDirection.None;
 
@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
             var location = RoutedReceiverLocation(invocation, held);
             if(location != ByRefDirection.None)
             {
-                add(held, location);
+                add(held, location, resumableLocation: ResumableReceiverLocation(invocation, held));
             }
             else
             {
@@ -137,12 +137,12 @@ internal static partial class BodyEmitter
 
         return bindings.Exists(binding => binding.ByLocation || !IsPlainRead(binding.Part)) ? bindings : [];
 
-        void add(Expression part, ByRefDirection direction = ByRefDirection.None, bool isArgumentValue = false)
+        void add(Expression part, ByRefDirection direction = ByRefDirection.None, bool isArgumentValue = false, Expression? resumableLocation = null)
         {
             if(!bindings.Exists(binding => ReferenceEquals(binding.Part, part))
                 && UnitHoisting.Substitution(part) is null && boundParts?.ContainsKey(part) != true)
             {
-                bindings.Add(new CallBinding(part, direction, isArgumentValue));
+                bindings.Add(new CallBinding(part, direction, isArgumentValue, resumableLocation));
             }
         }
     }
@@ -231,8 +231,14 @@ internal static partial class BodyEmitter
         var parts = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         foreach(var binding in bindings)
         {
+            if(binding.ResumableLocation is { } root)
+            {
+                parts.Add(binding.Part, BindResumableLocation(binding.Part, root, binding.ReadOnly, writer, diagnostics));
+                continue;
+            }
+
             var localType = binding.LocalType;
-            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
+            var rendered = binding.ByLocation ? RenderBoundLocation(binding.Part, binding.ReadOnly, diagnostics)
                 : RenderAt(binding.Part, AssignmentPrecedence, diagnostics);
             var name = TemporaryName();
             parts.Add(binding.Part, name);
@@ -284,7 +290,16 @@ internal static partial class BodyEmitter
             }
 
             var part = binding.Part;
-            var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
+            if(binding.ResumableLocation is { } root)
+            {
+                var saved = CaptureLocationRoot(root, diagnostics);
+                var storage = TemporaryName();
+                replacements.Add(part, RestoreLocation(part, root, storage, binding.ReadOnly, diagnostics));
+                writeBinding(saved, storage);
+                continue;
+            }
+
+            var rendered = binding.ByLocation ? RenderBoundLocation(part, binding.ReadOnly, diagnostics)
                 : RenderBoundOperand(binding, diagnostics);
             var name = TemporaryName();
             if(binding.ByLocation)
@@ -299,7 +314,7 @@ internal static partial class BodyEmitter
                 replacements.Add(part, name);
             }
 
-            writer.Append(returnsLocation ? $"{rendered} is var {name}" : $"({rendered} switch {{ var {name} => ");
+            writeBinding(rendered, name);
         }
 
         using var bound = new BoundCallScope(replacements);
@@ -318,12 +333,17 @@ internal static partial class BodyEmitter
         {
             writer.Append(string.Concat(Enumerable.Repeat(" })", bindings.Count)));
         }
+
+        void writeBinding(string source, string local)
+        {
+            writer.Append(returnsLocation ? $"{source} is var {local}" : $"({source} switch {{ var {local} => ");
+        }
     }
 
-    private static string RenderBoundLocation(CallBinding binding, DiagnosticBag diagnostics)
+    private static string RenderBoundLocation(Expression part, bool readOnly, DiagnosticBag diagnostics)
     {
         var writer = new CSharpWriter();
-        EmitLocation(binding.Part, writer, diagnostics, binding.ReadOnly);
+        EmitLocation(part, writer, diagnostics, readOnly);
         return writer.ToString();
     }
 }

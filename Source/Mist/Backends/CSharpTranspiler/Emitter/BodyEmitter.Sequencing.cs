@@ -112,6 +112,12 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
+                if(step.ResumableLocation is { } root)
+                {
+                    hoisting.Bind(step, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics));
+                    continue;
+                }
+
                 var location = TemporaryName();
                 writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);

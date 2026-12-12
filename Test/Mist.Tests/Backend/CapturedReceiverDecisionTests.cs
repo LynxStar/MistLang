@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -104,6 +105,74 @@ public sealed class CapturedReceiverDecisionTests
             : first;
 
         Assert.Same(array ? first : null, CapturedReceivers.ArrayAliasRoot(receiver));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void RefResultsCanCarryAnUnconstrainedGenericReceiversStorage(bool holder, bool referenceOnly, bool tracks)
+    {
+        var result = GenericResult(holder);
+        if(referenceOnly)
+        {
+            type.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        }
+
+        Assert.Equal(tracks, CapturedReceivers.CarriesReceiverStorage(result, throughReturn: true));
+    }
+
+    [Theory]
+    [InlineData(true, ByRefDirection.Ref, true)]
+    [InlineData(true, ByRefDirection.In, true)]
+    [InlineData(true, ByRefDirection.Out, false)]
+    [InlineData(true, ByRefDirection.None, false)]
+    [InlineData(false, ByRefDirection.Ref, false)]
+    public void RefResultRelaysCanUseTheArgumentsStorage(bool returnsRef, ByRefDirection direction, bool tracks)
+    {
+        var parameter = new Parameter("value", type,
+            new(IsReadonly: direction == ByRefDirection.In, IsRef: direction != ByRefDirection.None, Ownership: default, Direction: direction));
+
+        Assert.Equal(tracks, CapturedReceivers.NeedsSharedStorage(parameter, type, returnsRef));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void RefReturnsTrackTheAliasThatEvaluatesTheLocation(bool holder, bool byRef)
+    {
+        var result = GenericResult(holder);
+        var built = new HandBuiltModel();
+        var collection = built.Interner.GetOrCreateConstructedType(built.Type("Array<,>"), [result]);
+        var items = Read(new LocalVariable("items", collection));
+        var element = new IndexExpression(HandBuiltModel.Node(), items, HandBuiltModel.Literal(built.Type("Int32"), 0), result);
+        var first = new LocalVariable("first", result) { IsRef = true, Referent = element };
+        var alias = new LocalVariable("alias", result) { IsRef = true, Referent = Read(first) };
+
+        var aliases = CapturedReceivers.ReturnedAliases(new ReturnStatement(Read(alias), result, byRef));
+
+        if(byRef)
+        {
+            Assert.Same(first, Assert.Single(aliases));
+        }
+        else
+        {
+            Assert.Empty(aliases);
+        }
+    }
+
+    private MistType GenericResult(bool holder)
+    {
+        if(!holder)
+        {
+            return type;
+        }
+
+        var definition = HandBuiltModel.Struct("Holder<>");
+        definition.TypeParametersList.Add(new TypeParameter("Value", 0, definition.Scope, definition));
+        return new ConstructedType(definition, [type]);
     }
 
     private static LocalReferenceExpression Read(LocalVariable local)

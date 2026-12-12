@@ -144,9 +144,9 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool EmitTrackedArgument(Expression argument, Parameter? parameter, Method? callee, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        return parameter is not null && CapturedReceivers.NeedsSharedStorage(parameter)
+        return parameter is not null && CapturedReceivers.NeedsSharedStorage(parameter, argument.Type, callee?.Modifiers.IsRef == true)
             && EmitTrackedReceiverLocation(argument, writer, diagnostics, parameter.Modifier.IsReadonly);
     }
 

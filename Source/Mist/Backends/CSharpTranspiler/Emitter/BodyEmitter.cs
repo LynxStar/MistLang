@@ -626,7 +626,7 @@ internal static partial class BodyEmitter
     {
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
-        if(EmitTrackedArgument(argument, parameter, writer, diagnostics))
+        if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics))
         {
             return;
         }

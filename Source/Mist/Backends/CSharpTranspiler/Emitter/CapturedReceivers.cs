@@ -21,7 +21,7 @@ internal sealed class CapturedReceivers : IDisposable
     public static bool Used { get; private set; }
 
     private readonly Dictionary<LocalVariable, string> boxes = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<LocalVariable> arrayAliases = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> trackedAliases = new(ReferenceEqualityComparer.Instance);
 
     public static IDisposable? Enter(Block body)
     {
@@ -55,13 +55,19 @@ internal sealed class CapturedReceivers : IDisposable
 
             if(node is InvocationExpression { Parameters: { } parameters } call)
             {
+                var returnsRef = call.Method?.Modifiers.IsRef == true;
                 foreach(var (argument, parameter) in call.Arguments.Zip(parameters))
                 {
-                    if(NeedsSharedStorage(parameter))
+                    if(NeedsSharedStorage(parameter, argument.Type, returnsRef))
                     {
-                        scope.CaptureLocation(argument, captures);
+                        scope.CaptureLocation(argument, captures, returnsRef);
                     }
                 }
+            }
+
+            if(node is ReturnStatement returns)
+            {
+                scope.trackedAliases.UnionWith(ReturnedAliases(returns));
             }
         }
 
@@ -73,7 +79,7 @@ internal sealed class CapturedReceivers : IDisposable
             }
         }
 
-        scope.arrayAliases.IntersectWith(declarations);
+        scope.trackedAliases.IntersectWith(declarations);
         current = scope;
         return scope;
     }
@@ -109,10 +115,11 @@ internal sealed class CapturedReceivers : IDisposable
                 : null;
     }
 
-    public static bool NeedsSharedStorage(Parameter parameter)
+    public static bool NeedsSharedStorage(Parameter parameter, IMistType? argumentType = null, bool returnsRef = false)
     {
         return parameter.Modifier is { IsRef: true, Direction: not ByRefDirection.Out }
-            && CarriesReceiverStorage(parameter.Type);
+            && (CarriesReceiverStorage(parameter.Type)
+                || (returnsRef && argumentType is not null && CarriesReceiverStorage(argumentType, throughReturn: true)));
     }
 
     private static bool TracksReceiverType(IMistType type)
@@ -121,14 +128,30 @@ internal sealed class CapturedReceivers : IDisposable
             && SlotReads.Holdings(type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null);
     }
 
-    internal static bool CarriesReceiverStorage(IMistType type)
+    internal static bool CarriesReceiverStorage(IMistType type, bool throughReturn = false)
     {
-        return TracksReceiverType(type)
+        return (throughReturn ? ValueCapableParameter(type) : TracksReceiverType(type))
             || (TypeNameEmitter.Closed(type) is ConstructedType { Definition: StructType { IsRef: false } } holder
-                && holder.TypeArguments.Any(CarriesReceiverStorage));
+                && holder.TypeArguments.Any(argument => CarriesReceiverStorage(argument, throughReturn)));
     }
 
-    private void CaptureLocation(Expression location, List<LocalVariable> captures)
+    internal static IEnumerable<LocalVariable> ReturnedAliases(ReturnStatement statement)
+    {
+        if(statement is not { IsRef: true, Value: { } location } || !CarriesReceiverStorage(location.Type, throughReturn: true))
+        {
+            yield break;
+        }
+
+        // Register the location when the alias is initialized, before its source can be evaluated differently.
+        while(StructFieldRoot(location) is LocalReferenceExpression read
+            && AliasRoot(read.Local) is { IsRef: true, Parameter: null, Referent: { } referent } local)
+        {
+            yield return local;
+            location = referent;
+        }
+    }
+
+    private void CaptureLocation(Expression location, List<LocalVariable> captures, bool throughReturn = false)
     {
         while(StructFieldRoot(location) is LocalReferenceExpression read)
         {
@@ -146,8 +169,13 @@ internal sealed class CapturedReceivers : IDisposable
 
             if(ArrayAliasRoot(local) is { } arrayAlias)
             {
-                _ = arrayAliases.Add(arrayAlias);
+                _ = trackedAliases.Add(arrayAlias);
                 return;
+            }
+
+            if(throughReturn)
+            {
+                _ = trackedAliases.Add(local);
             }
 
             location = referent;
@@ -221,9 +249,9 @@ internal sealed class CapturedReceivers : IDisposable
         return current?.boxes.GetValueOrDefault(local);
     }
 
-    public static bool TracksArrayAlias(LocalVariable local)
+    public static bool TracksAlias(LocalVariable local)
     {
-        return current?.arrayAliases.Contains(local) == true;
+        return current?.trackedAliases.Contains(local) == true;
     }
 
     public static (string Name, bool Borrowed)? TargetBox(LocalVariable local)

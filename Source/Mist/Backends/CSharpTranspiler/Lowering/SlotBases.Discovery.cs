@@ -76,7 +76,7 @@ internal sealed partial class SlotBases
 
         _ = FollowMemberTypes(reaches, asked);
         var aggregates = DiscoverAggregates(model, asked);
-        var matched = new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance);
+        var matched = new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance);
         var subjects = new MatchedSubjects(matched, asked);
 
         // Pattern lowering needs the nominal bases before their pattern forwarders can be collected.

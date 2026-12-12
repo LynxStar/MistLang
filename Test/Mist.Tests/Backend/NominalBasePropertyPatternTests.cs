@@ -205,31 +205,40 @@ public sealed class NominalBasePropertyPatternTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
     [Trait("Tier", "2")]
-    public void AHoistedPropertyConjunctKeepsItsDerivedOnlyMember(bool nominal)
+    public void AHoistedPropertyConjunctKeepsItsDerivedOnlyMember(bool nominal, bool literalAncestor, bool testBeforeGuard)
     {
         var ancestor = (ClassType)Generic(HandBuiltModel.Class("Ancestor<>"));
         var derived = (ClassType)Generic(HandBuiltModel.Class("Derived<>"));
         derived.BaseType = slots.Closed(ancestor, derived.TypeParametersList[0]);
         var own = new Property("Own", slots.Refinements.String, DeclarationFragments.Public) { DeclaringType = derived };
         derived.PropertiesList.Add(own);
-        var tested = slots.Closed(ancestor, UnknownType.Instance);
+        var tested = slots.Closed(ancestor, literalAncestor ? slots.Literal(4) : UnknownType.Instance);
         var subject = slots.Closed(derived, nominal ? UnknownType.Instance : slots.Literal(4));
         var read = new PropertySubpattern(HandBuiltModel.Node(), own.Name, new RegexPattern(HandBuiltModel.Node(), own.Type, "a+"),
             own.Type, new PropertyResult(own, derived, []));
         var property = new PropertyPattern(HandBuiltModel.Node(), subject, [read]);
-        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), subject, [new TypeTestPattern(HandBuiltModel.Node(), tested, null), property]);
-        var branch = new DisjunctionPattern(HandBuiltModel.Node(), subject, [conjunction, new CatchAllPattern(HandBuiltModel.Node(), subject, null)]);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        Pattern first = testBeforeGuard ? property : new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, property]);
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), subject, [first, new CatchAllPattern(HandBuiltModel.Node(), subject, null)]);
+        Pattern pattern = testBeforeGuard ? new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, either]) : either;
 
-        using var bases = SlotBases.Enter(ModelWithTest(subject, branch).Model);
-        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), branch, slots.Refinements.Bool);
+        using var bases = SlotBases.Enter(ModelWithTest(subject, pattern).Model);
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), pattern, slots.Refinements.Bool);
 
         var emitted = PropertyPatternEmissionTests.Emit(expression);
+        var ancestorTest = literalAncestor ? "Probe.Ancestor<Const_4>" : "object and Probe.Ancestorǀ1ǀAny";
         var name = nominal ? "ǀProp_Own" : "Own";
+        var receiver = testBeforeGuard ? "((Probe.Derivedǀ1ǀAny)(object)__e1)" : "__e1";
 
-        Assert.Contains($"is object and Probe.Ancestorǀ1ǀAny) && (__e1 is {{ {name}: var __e2 }} &&", emitted);
+        Assert.Contains(testBeforeGuard ? $"is {ancestorTest} and var __e1" : $"__e1 is {ancestorTest}) &&", emitted);
+        Assert.Contains($"{receiver} is {{ {name}: var __e2 }} &&", emitted);
         Assert.Empty(SlotBases.Forwards(ancestor));
         Assert.Equal(nominal ? [own] : Array.Empty<Property>(), SlotBases.Forwards(derived).Select(forward => forward.Member));
     }

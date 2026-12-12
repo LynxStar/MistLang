@@ -43,7 +43,7 @@ internal sealed partial class SlotBases : IDisposable
     private readonly HashSet<LocalVariable> bound;
     private readonly HashSet<LocalVariable> held;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded;
-    private readonly IReadOnlyDictionary<PropertyPattern, IMistType> matched;
+    private readonly IReadOnlyDictionary<Pattern, IMistType> matched;
 
     private SlotBases(
         HashSet<MemberType> based,
@@ -53,7 +53,7 @@ internal sealed partial class SlotBases : IDisposable
         HashSet<LocalVariable> bound,
         HashSet<LocalVariable> held,
         IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded,
-        IReadOnlyDictionary<PropertyPattern, IMistType> matched)
+        IReadOnlyDictionary<Pattern, IMistType> matched)
     {
         this.based = based;
         this.answering = answering;
@@ -98,7 +98,7 @@ internal sealed partial class SlotBases : IDisposable
         IEnumerable<LocalVariable>? bound = null,
         IEnumerable<LocalVariable>? held = null,
         IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null,
-        IReadOnlyDictionary<PropertyPattern, IMistType>? matched = null)
+        IReadOnlyDictionary<Pattern, IMistType>? matched = null)
     {
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
@@ -108,7 +108,7 @@ internal sealed partial class SlotBases : IDisposable
             new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? [], .. held ?? []], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>(held ?? [], ReferenceEqualityComparer.Instance),
             forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance),
-            matched ?? new Dictionary<PropertyPattern, IMistType>(ReferenceEqualityComparer.Instance));
+            matched ?? new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance));
         return current;
     }
 
@@ -171,7 +171,7 @@ internal sealed partial class SlotBases : IDisposable
         return NarrowedSubject(pattern) ?? pattern.NarrowedType;
     }
 
-    public static IMistType? NarrowedSubject(PropertyPattern pattern)
+    public static IMistType? NarrowedSubject(Pattern pattern)
     {
         return current?.matched.GetValueOrDefault(pattern);
     }
@@ -524,7 +524,7 @@ internal sealed record Discovered(
     IReadOnlyList<LocalVariable> Bound,
     IReadOnlyList<LocalVariable> Held,
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded,
-    IReadOnlyDictionary<PropertyPattern, IMistType> Matched);
+    IReadOnlyDictionary<Pattern, IMistType> Matched);
 
 internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
 

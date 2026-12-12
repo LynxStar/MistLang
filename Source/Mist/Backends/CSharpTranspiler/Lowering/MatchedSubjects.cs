@@ -6,7 +6,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> matched, HashSet<MemberType> asked)
+internal sealed class MatchedSubjects(Dictionary<Pattern, IMistType> matched, HashSet<MemberType> asked)
 {
     public void Record(Pattern pattern, IMistType held)
     {
@@ -22,6 +22,17 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
             AskForCopy(directCopy);
             held = directCopy.Closing;
             comparisonSubject = held;
+        }
+
+        if(!inGuard && pattern is DisjunctionPattern or NegatedPattern && BooleanPatternConditions.Requires(pattern, held, comparisonSubject))
+        {
+            inGuard = true;
+
+            // The guard captures a value already narrowed by preceding structural patterns.
+            if(subject is not null)
+            {
+                matched[pattern] = subject;
+            }
         }
 
         switch(pattern)
@@ -51,12 +62,11 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
                 return outsideCopy;
 
             case DisjunctionPattern disjunction:
-                var separate = inGuard || BooleanPatternConditions.Requires(disjunction, held, comparisonSubject);
-                var branches = disjunction.Operands.Select(operand => Record(operand, held, subject, comparisonSubject, separate) ?? held).ToList();
-                return separate ? subject : Common(branches) ?? subject;
+                var branches = disjunction.Operands.Select(operand => Record(operand, held, subject, comparisonSubject, inGuard) ?? held).ToList();
+                return inGuard ? subject : Common(branches) ?? subject;
 
             case NegatedPattern negated:
-                _ = Record(negated.Operand, held, subject, comparisonSubject, inGuard || BooleanPatternConditions.Requires(negated, held, comparisonSubject));
+                _ = Record(negated.Operand, held, subject, comparisonSubject, inGuard);
                 break;
 
             case TypeTestPattern { TestsAbsence: false } test:
@@ -81,7 +91,8 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
 
                 if(subject is not null)
                 {
-                    matched[property] = inGuard && Nominal(subject) is { } closing && !BaseMembers.PatternCanReadFrom(closing, property)
+                    matched[property] = inGuard && (Nominal(subject) is not null || Nominal(property.NarrowedType) is not null)
+                        && !BaseMembers.PatternCanReadFrom(Definition(subject), property)
                         ? property.NarrowedType
                         : subject;
                 }
@@ -153,5 +164,11 @@ internal sealed class MatchedSubjects(Dictionary<PropertyPattern, IMistType> mat
     {
         return SlotBases.Asked(type) is { Definition: MemberType definition } closing
             && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted) ? closing : null;
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        return (closed as ConstructedType)?.Definition ?? closed;
     }
 }

@@ -64,7 +64,7 @@ internal static class BaseMembers
         };
     }
 
-    public static bool PatternCanReadFrom(ConstructedType closing, PropertyPattern property)
+    public static bool PatternCanReadFrom(IMistType definition, PropertyPattern property)
     {
         return property.Subpatterns.All(subpattern => subpattern.Member switch
         {
@@ -75,7 +75,7 @@ internal static class BaseMembers
 
         bool onPath(IMistType owner, IReadOnlyList<ConstructedType> path)
         {
-            return ReferenceEquals(owner, closing.Definition) || path.Any(step => ReferenceEquals(step.Definition, closing.Definition));
+            return ReferenceEquals(owner, definition) || path.Any(step => ReferenceEquals(step.Definition, definition));
         }
     }
 

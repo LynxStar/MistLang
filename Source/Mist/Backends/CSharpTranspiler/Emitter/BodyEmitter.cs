@@ -2305,7 +2305,7 @@ internal static partial class BodyEmitter
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(pattern, bound, matchedSubject,
+            hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(pattern, bound, SlotBases.NarrowedSubject(pattern) ?? matchedSubject,
                 (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
                 typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
             return;

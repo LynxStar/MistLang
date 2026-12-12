@@ -1,0 +1,51 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public struct AsyncTag<N:ZeroOrPositiveInt>
+{
+    public int Value = N;
+
+    public int SetAndRead(int value)
+    {
+        Value = value;
+        return Value;
+    }
+}
+
+public class ClosingAsync
+{
+    public static async void NarrowedOptional()
+    {
+        AsyncTag<5>? slot = void;
+        slot ??= new AsyncTag<5>();
+        var awaited = slot.SetAndRead(await ReadAsync(9));
+        Console.WriteLine($"narrowed optional across await: {awaited}, {slot.Value}");
+
+        func<Task<int>> asyncSetter = async () => slot.SetAndRead(await ReadAsync(11));
+        int asyncResult = await asyncSetter();
+        Console.WriteLine($"narrowed optional in async lambda: {asyncResult}, {slot.Value}");
+
+        func<int> syncSetter = () => slot.SetAndRead(await ReadAsync(13));
+        Console.WriteLine($"narrowed optional in synchronous lambda: {syncSetter()}, {slot.Value}");
+
+        var lifted = async slot.SetAndRead(await ReadAsync(17));
+        int liftResult = await lifted;
+        Console.WriteLine($"narrowed optional in async lift: {liftResult}, {slot.Value}");
+
+        int combined = Combine(() => slot.SetAndRead(19), await ReadAsync(2));
+        Console.WriteLine($"synchronous lambda beside await: {combined}, {slot.Value}");
+    }
+
+    private static async int ReadAsync(int value)
+    {
+        await Task.Delay(1);
+        return value;
+    }
+
+    private static int Combine(func<int> setter, int addend)
+    {
+        return setter() + addend;
+    }
+}

@@ -122,12 +122,16 @@ Out of scope for this spec: union type narrowing via control flow analysis (beyo
 2. WHEN a type pattern matches a constituent of a union type, THE Semantic_Model_Builder SHALL introduce the pattern variable with the matched constituent type (not the union type).
 3. WHEN a type pattern references a type that is not a constituent of the union, THE Type_Checker SHALL emit a diagnostic error indicating the pattern can never match, and the program is refused: a test no value of the union can pass is a mistake rather than dead code worth keeping, which is also C#'s judgment of an impossible pattern (CS8121, CS8510).
 4. WHEN a `var` pattern is used on a union-typed scrutinee, THE Semantic_Model_Builder SHALL introduce the pattern variable with the full union type.
+5. WHEN a type test is applied to a union value, it SHALL test the held object at run time. The result SHALL be independent of the constituent through which the object entered the union. A binding SHALL hold that same object with the tested type. Function-type purity is determined by the entry tag wherever the union distinguishes pure and impure functions of the same shape.
 
 > **Amendment note (2026-10-20, operator decision).** Criterion 3 originally required a warning, with the
 > emitter keeping the dead check. The owner settled it as an error on 2026-10-20 ("I think the error for
 > the dead arm is the best. Amend the spec to match."), which is what the compiler reports as
 > `MIST0345`. The same decision amends Requirement 12.5. Do not reopen it
 > without a new owner decision.
+
+> **Amendment note (2026-12-12, owner ruling).** “It's a runtime check...D IS an IA it would pass in both cases.”
+> “Which never should have knowledge of the caller. `u is IA` checks if the object behind u is of type IA, which in both cases it is.”
 
 ### Requirement 9: C# Emission — Helper Type Generation
 
@@ -153,7 +157,7 @@ Out of scope for this spec: union type narrowing via control flow analysis (beyo
 3. THE Emitter SHALL emit method return types with union types using the generated Helper_Type name.
 4. THE Emitter SHALL emit field declarations with union types using the generated Helper_Type name.
 5. WHEN a constituent value is assigned to a union-typed variable, THE Emitter SHALL rely on the implicit conversion operator in the Helper_Type to perform the conversion, or, for a constituent sharing its C# type with another, SHALL call the factory of the constituent the value's type selects.
-6. WHEN a union-typed value is used in a pattern match (`is` expression), THE Emitter SHALL emit C# code that checks the discriminator and extracts the typed value.
+6. WHEN a union-typed value is used in a type pattern, THE Emitter SHALL test and bind the held value as specified in criterion 8.5.
 
 ### Requirement 11: C# Emission — Pattern Matching on Union Types
 
@@ -161,7 +165,7 @@ Out of scope for this spec: union type narrowing via control flow analysis (beyo
 
 #### Acceptance Criteria
 
-1. WHEN a Mist `is` expression with a type pattern is applied to a union-typed value, THE Emitter SHALL emit C# code that checks the Helper_Type's discriminator and extracts the value as the matched type.
+1. WHEN a Mist `is` expression with a type pattern is applied to a union-typed value, THE Emitter SHALL test the held object and expose it as the matched type, following criterion 8.5.
 2. WHEN a Mist `is` expression with a `var` pattern is applied to a union-typed value, THE Emitter SHALL emit C# code that binds the entire Helper_Type instance to the variable.
 3. THE emitted C# pattern matching code SHALL produce the same boolean result as the Mist semantics specify (true when the runtime value matches the pattern type, false otherwise).
 

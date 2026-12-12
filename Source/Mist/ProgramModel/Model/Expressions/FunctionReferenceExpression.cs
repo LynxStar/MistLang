@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -24,6 +25,8 @@ internal sealed class FunctionReferenceExpression(
     public Expression? Receiver { get; } = receiver;
 
     public Method Method { get; } = method;
+
+    public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     public ClrCatchAdapter? CatchAdapter { get; init; }
 

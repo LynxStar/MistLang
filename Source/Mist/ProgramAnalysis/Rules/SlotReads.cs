@@ -37,7 +37,7 @@ internal static class SlotReads
     {
         return Parameter(access) switch
         {
-            { DeclaringType: AbstractType definition } parameter => new AbstractSlot(parameter, Reaching(access.Receiver.Type, definition)?.FullyQualifiedName ?? ""),
+            { DeclaringType: AbstractType } parameter => new AbstractSlot(parameter, Reaching(access, parameter)?.FullyQualifiedName ?? ""),
             { } parameter => parameter,
             null => IsStringLength(access) ? "Length" : null,
         };
@@ -56,9 +56,17 @@ internal static class SlotReads
                 : null;
     }
 
-    public static MemberAccessExpression Read(Expression receiver, TypeParameter parameter)
+    public static MemberAccessExpression Read(Expression receiver, TypeParameter parameter, ConstructedType? closing = null)
     {
-        return new MemberAccessExpression(receiver.Node, receiver, parameter.Name, parameter.Domain ?? receiver.Type, member: new TypeResult(parameter));
+        if(closing is not null && parameter.Ordinal < closing.TypeArguments.Count
+            && closing.TypeArguments[parameter.Ordinal] is CapturedValue { Capture.Initializer: MemberAccessExpression own }
+            && ReferenceEquals(own.Receiver, receiver) && ReferenceEquals(Parameter(own), parameter))
+        {
+            return own;
+        }
+
+        return new MemberAccessExpression(receiver.Node, receiver, parameter.Name, parameter.Domain ?? receiver.Type,
+            member: new TypeResult(parameter, closing is null ? null : [closing]));
     }
 
     public static IMistType? Contract(Expression expression)
@@ -73,9 +81,17 @@ internal static class SlotReads
 
     public static IMistType? Argument(MemberAccessExpression access, TypeParameter parameter)
     {
-        return parameter.DeclaringType is { } definition && Reaching(access.Receiver.Type, definition) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
+        return Reaching(access, parameter) is { } closing && parameter.Ordinal < closing.TypeArguments.Count
             ? closing.TypeArguments[parameter.Ordinal]
             : null;
+    }
+
+    private static ConstructedType? Reaching(MemberAccessExpression access, TypeParameter parameter)
+    {
+        var receiver = Receiving(access.Receiver.Type);
+        return access.Member is TypeResult { BaseConstructions.Count: > 0 } found
+            ? InstanceSlotRead.Closing(found, receiver as ConstructedType, interner: null)
+            : parameter.DeclaringType is { } definition ? Reaching(receiver, definition) : null;
     }
 
     // A value typed by a type parameter is a value of each of its constraints, and a member reached through it is found
@@ -134,7 +150,7 @@ internal static class SlotReads
             CapturedValue captured when through is not null && Creates(through, captured.Capture)
                 => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             CapturedValue or UnknownType or UnknownValueType when through is not null && parameter.DeclaringType is ClassType or StructType or AbstractType
-                => evaluated ? reading.Own(ref state, through, parameter) : reading.Read(ref state, Read(through, parameter)),
+                => evaluated ? reading.Own(ref state, Read(through, parameter)) : reading.Read(ref state, Read(through, parameter)),
             CapturedValue captured => reading.Read(ref state, new LocalReferenceExpression(captured.Capture.Initializer.Node, captured.Capture)),
             TypeParameter { IsDependent: true } dependent => reading.Symbol(ref state, new SymbolicBound(dependent.Name, ComparisonKind.Equal) { Named = dependent }),
             ParameterValue held => reading.Symbol(ref state, new SymbolicBound(held.Parameter.Name, ComparisonKind.Equal) { Named = held.Parameter }),
@@ -341,16 +357,16 @@ internal static class SlotReads
 
         foreach(var parameter in closing.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }))
         {
-            if(OwnSlots.Slot(expression, parameter.Ordinal) is not var (receiver, own))
+            if(OwnSlots.Read(expression, parameter.Ordinal) is not { } access)
             {
                 continue;
             }
 
             var known = state.Details.GetValueOrDefault(made) ?? Knowledge.Unknown;
             state = state with { Details = state.Details.SetItem(made, known with { MemberResultSlots = known.MemberResultSlots.Add(parameter.Ordinal) }) };
-            if(state.Results.GetValueOrDefault(receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne)
+            if(state.Results.GetValueOrDefault(access.Receiver) is { Constant.IsZero: true, Variables: [_] } read && read.Multipliers[0].IsOne)
             {
-                var slot = reading.Own(ref state, receiver, own);
+                var slot = reading.Own(ref state, access);
                 var value = HeldValue(ref state, parameter, expression, slot);
                 state = state with { Bindings = state.Bindings.Set(new MemberHolder(made, Member(Read(expression, parameter)) ?? parameter), value) };
             }

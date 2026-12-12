@@ -177,6 +177,17 @@ internal sealed class SlotBases : IDisposable
         };
     }
 
+    public static string? ConstraintMarker(MemberType type, object member)
+    {
+        if(type is not AbstractType)
+        {
+            return null;
+        }
+
+        var index = Forwards(type).ToList().FindIndex(each => each.ThroughConstraint && ReferenceEquals(each.Member, member));
+        return index >= 0 ? $"ǀSlot_{index}" : null;
+    }
+
     public static bool IsCopied(ConstructedType based)
     {
         return based.Definition is StructType;
@@ -395,16 +406,17 @@ internal sealed class SlotBases : IDisposable
         var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
         var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
-        var reaches = new List<(Reach Reach, IMistType? Type)>();
+        var reaches = new List<(Reach Reach, IMistType? Type, bool MethodGroup)>();
         var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
 
         foreach(var root in SourceBodies.Of(model))
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                if(BaseMembers.Of(node) is { } reach)
+                if(BaseMembers.Of(node) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
                 {
-                    reaches.Add((reach, (node as Expression)?.Type));
+                    _ = asked.Add(reached);
+                    reaches.Add((reach, (node as Expression)?.Type, node is FunctionReferenceExpression));
                 }
 
                 lent.UnionWith(LentWhole(node));
@@ -467,14 +479,21 @@ internal sealed class SlotBases : IDisposable
 
         var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
 
-        foreach(var (reach, _) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
+        foreach(var (reach, _, methodGroup) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
         {
             var definition = (MemberType)reach.Closing.Definition;
             var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
 
-            if(!forwards.Any(each => ReferenceEquals(each.Member, reach.Member)))
+            var existing = forwards.FirstOrDefault(each => ReferenceEquals(each.Member, reach.Member));
+            if(existing is null)
             {
-                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path)];
+                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path, reach.ThroughConstraint, methodGroup)];
+            }
+            else if((reach.ThroughConstraint && !existing.ThroughConstraint) || (methodGroup && !existing.MethodGroup))
+            {
+                forwarded[definition] = [.. forwards.Select(each => ReferenceEquals(each, existing)
+                    ? each with { ThroughConstraint = each.ThroughConstraint || reach.ThroughConstraint, MethodGroup = each.MethodGroup || methodGroup }
+                    : each)];
             }
         }
 
@@ -610,6 +629,6 @@ internal sealed record Discovered(
     IReadOnlyList<LocalVariable> Held,
     IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
 
-internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path);
+internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path, bool ThroughConstraint = false, bool MethodGroup = false);
 
 internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

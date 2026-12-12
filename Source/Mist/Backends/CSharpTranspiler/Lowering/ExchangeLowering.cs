@@ -25,14 +25,19 @@ internal static class ExchangeLowering
         return used;
     }
 
-    public static string Swap(string left, string right)
+    public static string Swap(string left, string right, string? storage = null)
     {
-        used = true;
-        return $"MistExchange.Swap(ref {left}, ref {right})";
+        used |= storage is null;
+        return $"{storage ?? "MistExchange"}.Swap(ref {left}, ref {right})";
     }
 
-    public static string Replace(string slot, string value, string? slotType)
+    public static string Replace(string slot, string value, string? slotType, string? storage = null)
     {
+        if(storage is not null)
+        {
+            return $"{storage}.Replace({value}, ref {slot})";
+        }
+
         used = true;
         return slotType is null ? $"MistExchange.Replace({value}, ref {slot})" : $"MistExchange.Replace<{slotType}>({value}, ref {slot})";
     }

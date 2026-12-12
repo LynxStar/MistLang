@@ -139,7 +139,7 @@ internal static class InheritedDefaultBridges
     private static string RelayName(ConcreteType owner, int conformance, int mapping)
     {
         var identity = Convert.ToHexStringLower(Encoding.UTF8.GetBytes(owner.FullyQualifiedName));
-        return $"__conformance_{identity}_{conformance}_{mapping}";
+        return IdentifierSpelling.Generated("__conformance", $"{identity}_{conformance}_{mapping}");
     }
 
     private static string RelayVisibility(IEnumerable<IMistType> signature)

@@ -80,8 +80,7 @@ internal static class DefaultMemberDuplication
                 if(type is StructType && split)
                 {
                     var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
-                    // Mist identifiers are ASCII, so the C# letter keeps the helper out of the source namespace.
-                    var name = needsStorage ? null : $"__mistDefault\u03bb{splitDefaultIndex++}";
+                    var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
                     restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage));
                     continue;
                 }

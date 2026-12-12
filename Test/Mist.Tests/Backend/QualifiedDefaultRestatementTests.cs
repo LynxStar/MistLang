@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -47,7 +48,7 @@ public sealed class QualifiedDefaultRestatementTests
 
         InheritedDefaultBridges.EmitRelays(shape.Concrete, writer, new DiagnosticBag(), ref emitted);
 
-        var prefix = $"{modifiers} {TypeNameEmitter.Emit(payload)} __conformance_";
+        var prefix = $"{modifiers} {TypeNameEmitter.Emit(payload)} __conformance\u03bb";
         var output = writer.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         Assert.Collection(output,
             method => Assert.StartsWith(prefix, method, StringComparison.Ordinal),
@@ -401,7 +402,13 @@ public sealed class QualifiedDefaultRestatementTests
         }
         else
         {
-            Assert.Matches(@"\.Measure\(\) => this\.__conformance_[a-f0-9]+_0_0\(\);", output);
+            var relayWriter = new CSharpWriter();
+            var relayEmitted = false;
+            InheritedDefaultBridges.EmitRelays(shape.Concrete, relayWriter, new DiagnosticBag(), ref relayEmitted);
+            var relay = Regex.Match(relayWriter.ToString(), @"\b(__conformance\u03bb[a-f0-9]+_0_0)\(").Groups[1].Value;
+
+            Assert.NotEmpty(relay);
+            Assert.Contains($".Measure() => this.{relay}();", output, StringComparison.Ordinal);
         }
     }
 

@@ -60,11 +60,6 @@ internal sealed partial class FactFlow
     private static FactState SetPresence(FactState state, LocalVariable local, Term? presence)
     {
         var key = new Presence(local);
-        if(presence is null && state.Bindings.Get(key) is null)
-        {
-            return state;
-        }
-
         var value = new Value(local.Type, local.Name, local.DeclarationNode!);
         var bag = state.Bag.Add(Fact.In(value, Optional));
         if(presence is not null)

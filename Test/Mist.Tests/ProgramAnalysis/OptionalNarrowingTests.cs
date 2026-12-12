@@ -151,6 +151,17 @@ public sealed class OptionalNarrowingTests
         f.Check(false, f.Declare, f.Fill, f.Clear, f.Fill, HandBuiltRefinements.Evaluate(lambda));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEnclosingWriteCanClearACaptureAfterTheClosureRefillsIt(bool clears)
+    {
+        var f = new Fixture();
+        var closure = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(f.Fill, f.Read), f.Types.Built.Type("Task"), false);
+
+        f.Check(clears, f.Declare, HandBuiltRefinements.Evaluate(closure), clears ? f.Clear : f.Write(f.Types.Literal(7L)));
+    }
+
     [Fact]
     public void ALocalFunctionCanBeCalledBeforeItsDeclaration()
     {

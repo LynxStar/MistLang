@@ -82,14 +82,15 @@ internal sealed partial class FactFlow
 
         foreach(var (introducer, available) in nestedEntries)
         {
+            var outsideWrites = lost.Where(change => ReferenceEquals(change.Closure, introducer)).Select(change => change.Local).ToHashSet();
             var nestedEntry = Nothing;
-            // A closure may read its capture after the enclosing body has changed it.
-            foreach(var local in available.Where(local => !lost.Contains((introducer, local))))
+            // A suspended closure can resume after an enclosing write to its capture.
+            foreach(var local in available.Except(outsideWrites))
             {
                 nestedEntry = SetPresence(nestedEntry, local, new Term(1));
             }
 
-            CheckOptionalReads(graph.Nested[introducer], holders, lifted, effects, [], nestedEntry, refuse);
+            CheckOptionalReads(graph.Nested[introducer], holders.WithOutsideOptionalWrites(outsideWrites), lifted, effects, [], nestedEntry, refuse);
         }
     }
 

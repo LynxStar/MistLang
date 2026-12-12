@@ -94,17 +94,15 @@ internal sealed partial class RefinementAnalyzer
 
         private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)
         {
-            var taking = new SlotMeeting(reference.Captures, Receiver: reference.Receiver)
-            {
-                Inner = SlotMeeting.Inside(reference.Captures, reference.TypeArguments),
-                Path = reference.ReceiverPath,
-            };
+            var written = SlotMeeting.Inside(reference.Captures, reference.TypeArguments);
+            var signature = SlotMeeting.Fit with { WrittenSignatureCaptures = written };
+            var taking = signature with { Exact = reference.Captures, Receiver = reference.Receiver, Inner = written, Path = reference.ReceiverPath };
             var pairs = target.ParameterTypes.Zip(reference.ClosedParameterTypes)
                 .Select((pair, i) => (Source: pair.First, Target: pair.Second, Meeting: taking with { Declared = SlotIdentity.Declared(reference.Method, i) }));
 
             if(reference.ClosedReturnType is { } returned)
             {
-                pairs = pairs.Append((returned, target.ReturnType, SlotMeeting.Fit));
+                pairs = pairs.Append((returned, target.ReturnType, signature));
             }
 
             foreach(var (source, met, meeting) in pairs)

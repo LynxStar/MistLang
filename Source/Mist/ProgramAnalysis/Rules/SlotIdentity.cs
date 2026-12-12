@@ -4,14 +4,12 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -32,107 +30,6 @@ internal sealed record UnprovenSlot(IMistType Source, IMistType Target, string L
     public string? Suggestion { get; init; }
 
     public NestedHolding? Holding { get; init; }
-}
-
-/// <summary>
-/// How a site meets the slots of the type it expects. By default a slot is met by refinement. A site
-/// whose capture stands for one value, a call's own or a creation's own, meets it by equality (<see cref="Exact"/>),
-/// and a site the other side can write through, a <c>ref</c> or <c>out</c> argument or a <c>ref</c> local,
-/// by refinement equality (<see cref="Alike"/>), and by equality as well where the slot is exact. A member
-/// reached through a value the binder gave no read of its own slot still stands for that value's slot
-/// (Requirement 7.6), so a slot the <see cref="Receiver"/>'s type closes it with is met by equality with the
-/// read through the receiver as evaluated. A slot nested in a type argument meets by refinement equality, and
-/// by equality as well where it is exact, unless its capture was written inside a type the site states
-/// (<see cref="Inner"/>), as <c>First&lt;Ring&lt;n&gt;&gt;</c> writes <c>n</c>, which stands for the refinement.
-/// </summary>
-internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool Alike = false, Expression? Receiver = null)
-{
-    private static readonly HashSet<SlotCapture> NoValues = new(ReferenceEqualityComparer.Instance);
-
-    private static readonly Dictionary<SlotCapture, TypeParameter> NoneOwned = new(ReferenceEqualityComparer.Instance);
-
-    private static readonly Dictionary<Expression, FactState> NoneEvaluated = new(ReferenceEqualityComparer.Instance);
-
-    private static readonly HashSet<Expression> NoneRefused = new(ReferenceEqualityComparer.Instance);
-
-    public static readonly SlotMeeting Fit = new([]);
-
-    public static readonly SlotMeeting Equal = new([], Alike: true);
-
-    public IReadOnlyCollection<SlotCapture> Inner { get; init; } = [];
-
-    public IReadOnlySet<SlotCapture> Values { get; init; } = NoValues;
-
-    public IMistType? Declared { get; init; }
-
-    public IReadOnlyList<ConstructedType>? Path { get; init; }
-
-    public IReadOnlyDictionary<SlotCapture, TypeParameter> Owned { get; init; } = NoneOwned;
-
-    public IReadOnlyDictionary<SlotCapture, TypeParameter> Reached { get; init; } = NoneOwned;
-
-    public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
-
-    public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
-
-    public SyntaxNode? TargetSite { get; init; }
-
-    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
-
-    public Func<Expression, FactState?>? Continuing { get; init; }
-
-    public bool OneValue(IMistType argument)
-    {
-        return SlotReads.StandsForOneValue(argument) || (argument is CapturedValue captured && (Values.Contains(captured.Capture) || Reached.ContainsKey(captured.Capture)));
-    }
-
-    public static IReadOnlyCollection<SlotCapture> Inside(IReadOnlyCollection<SlotCapture> exact, IEnumerable<IMistType>? stated)
-    {
-        var written = stated?.Where(argument => argument is not CapturedValue).ToList() ?? [];
-
-        return written.Count == 0 ? [] : [.. exact.Where(capture => written.Exists(argument => CaptureScope.Mentions(argument, capture)))];
-    }
-
-    public bool IsExact(IMistType slot)
-    {
-        return (slot is CapturedValue captured && Exact.Any(capture => ReferenceEquals(capture, captured.Capture))) || ReceiverSlot(slot) is not null;
-    }
-
-    public bool HoldsNested(IMistType slot)
-    {
-        return IsExact(slot) && !(slot is CapturedValue captured && Inner.Any(capture => ReferenceEquals(capture, captured.Capture)));
-    }
-
-    public TypeParameter? ReceiverSlot(IMistType slot)
-    {
-        if(slot is CapturedValue marked && Owned.TryGetValue(marked.Capture, out var owned))
-        {
-            return owned;
-        }
-
-        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument))
-        {
-            return null;
-        }
-
-        var holdings = OwnSlots.Constraint(Receiver.Type, Path) is { } selected ? [selected] : SlotReads.Holdings(Receiver.Type);
-        return holdings.SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
-            ? declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
-                && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot))
-            : []).FirstOrDefault();
-    }
-
-    public MemberAccessExpression? ReadReceiverSlot(IMistType slot)
-    {
-        if(ReceiverSlot(slot) is not { } own)
-        {
-            return null;
-        }
-
-        return slot is CapturedValue { Capture.Initializer: MemberAccessExpression read } marked && Owned.ContainsKey(marked.Capture)
-            ? read
-            : SlotReads.Read(Receiver!, own, OwnSlots.Constraint(Receiver!.Type, Path));
-    }
 }
 
 /// <summary>
@@ -160,7 +57,7 @@ internal static partial class SlotIdentity
         foreach(var (operand, source) in operands.Where(operand => meeting?.Refused.Contains(operand.Value) != true))
         {
             var facts = meeting?.Continuing is { } continueFrom ? continueFrom(operand) : meeting?.Evaluated.GetValueOrDefault(operand) ?? state;
-            if(facts is not null && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
+            if(facts is not null && !SlotReads.IsAbsent(operand, facts) && Judge(facts, source, target, operand, reading, budget, meeting) is { } unproven)
             {
                 return unproven;
             }
@@ -226,7 +123,7 @@ internal static partial class SlotIdentity
 
     private static UnprovenSlot? Judge(FactState state, IMistType source, IMistType target, Expression? through, Fitting fitting)
     {
-        if(Absent(fitting.Written))
+        if(SlotReads.IsAbsent(fitting.Written))
         {
             return null;
         }
@@ -435,6 +332,14 @@ internal static partial class SlotIdentity
         if(reading is null)
         {
             return (null, null);
+        }
+
+        if(!pair.Nested && pair is { Argument: CapturedValue sourceCapture, Slot: CapturedValue targetCapture }
+            && (meeting.WrittenSignatureCaptures.Contains(sourceCapture.Capture) || meeting.WrittenSignatureCaptures.Contains(targetCapture.Capture)))
+        {
+            var capturedFrom = SlotReads.Value(ref state, reading, sourceCapture, null, pair.Read ?? pair.Parameter);
+            var capturedTo = SlotReads.Value(ref state, reading, targetCapture, null, pair.Parameter);
+            return (capturedFrom is not null && capturedTo is not null ? Equal(state, capturedFrom, capturedTo, budget) : null, null);
         }
 
         var held = pair.Nested ? meeting.HoldsNested(pair.Slot) : meeting.IsExact(pair.Slot);
@@ -655,12 +560,6 @@ internal static partial class SlotIdentity
     private static IMistType Held(IMistType source, IMistType target)
     {
         return OptionalUnion.IsOptional(SlotReads.Plain(target)) ? SlotReads.Receiving(source) : source;
-    }
-
-    private static bool Absent(Expression? written)
-    {
-        return written is VoidLiteralExpression { Reading: VoidReading.Absence }
-            || (written is DefaultExpression absent && OptionalUnion.IsOptional(SlotReads.Plain(absent.Type)));
     }
 
     private static IReadOnlyList<IMistType> Constituents(IMistType target)

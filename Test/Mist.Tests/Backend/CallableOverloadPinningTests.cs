@@ -141,6 +141,25 @@ public sealed class CallableOverloadArgumentEmissionTests
         Assert.Equal(expected, Emit(Call(selected, argument, tuple)));
     }
 
+    [Fact]
+    public void SelectedIndexerCoercesTheElementsOfItsTupleArgument()
+    {
+        var integer = model.Type("Int32");
+        var function = Function();
+        var nominal = Nominal();
+        var value = HandBuiltModel.Literal(integer, 4L);
+        var callback = new LocalReferenceExpression(value.Node, new LocalVariable("f", function));
+        var argument = new TupleLiteralExpression(value.Node, [value, callback], [null, null], new TupleType([integer, function]));
+        var target = new TupleType([integer, nominal]);
+        var owner = HandBuiltModel.Class("Indexed");
+        var receiver = new LocalReferenceExpression(value.Node, new LocalVariable("obj", owner));
+        var selected = new Indexer(integer, [new Parameter("key", target)], new MemberModifiers()) { DeclaringType = owner };
+        owner.IndexersList.Add(selected);
+        var index = new IndexExpression(value.Node, receiver, argument, integer) { Indexer = selected, ParameterType = target };
+
+        Assert.Equal("obj[(4, new Predicate((f).Invoke))]", Emit(index));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

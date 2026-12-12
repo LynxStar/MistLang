@@ -31,15 +31,25 @@ internal static class OverloadPinning
 
     public static string? CastForArgument(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
     {
-        if(argument is not TupleLiteralExpression tuple)
+        if(argument is not TupleLiteralExpression)
         {
             return CastFor(argument, parameter, closedTarget, callee);
         }
 
-        return callee is not null && !parameter.Modifier.IsRef && Overloaded(callee)
-            && !UnknownUnions.Widens(tuple.Type, closedTarget) && ContainsUnpinnedLambda(tuple, closedTarget)
-                ? TypeNameEmitter.Emit(closedTarget)
-                : null;
+        return CastForArgument(argument, parameter.Type, closedTarget,
+            callee is not null && !parameter.Modifier.IsRef && Overloaded(callee));
+    }
+
+    public static string? CastForArgument(Expression argument, IMistType declaredTarget, IMistType closedTarget, bool overloaded)
+    {
+        if(argument is not TupleLiteralExpression tuple)
+        {
+            return CastFor(argument, argument is LambdaExpression or FunctionReferenceExpression ? closedTarget : declaredTarget, overloaded);
+        }
+
+        return overloaded && !UnknownUnions.Widens(tuple.Type, closedTarget) && ContainsUnpinnedLambda(tuple, closedTarget)
+            ? TypeNameEmitter.Emit(closedTarget)
+            : null;
     }
 
     public static string? CastFor(Expression argument, IMistType target, bool overloaded)

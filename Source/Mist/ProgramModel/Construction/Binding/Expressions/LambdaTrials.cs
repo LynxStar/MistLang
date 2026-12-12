@@ -182,6 +182,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
 
         return results.All(value => value is ImplicitConversionExpression
             || (value.Type is not ErrorType && ConversionClassifier.IsImplicit(value.Type, expected, interner))
-            || ConstantConversion.Fits(value, expected));
+            || ConstantConversion.Fits(value, expected)
+            || TupleLiteralConversion.Fits(value, expected, interner));
     }
 }

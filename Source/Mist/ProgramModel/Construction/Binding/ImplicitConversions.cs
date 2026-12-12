@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -40,24 +41,36 @@ internal static class ImplicitConversions
             return new ImplicitConversionExpression(value.Node, value, target, called);
         }
 
-        return value is TupleLiteralExpression { IsTargetTyped: false } tuple
-            && TupleLiteralConversion.Slots(tuple, target, interner) is { } slots
-                ? AtTupleElements(tuple, slots, interner, site)
-                : value;
+        return value is TupleLiteralExpression tuple ? AtTupleElements(tuple, target, interner, site) : value;
     }
 
     private static Expression AtTupleElements(
-        TupleLiteralExpression tuple, IReadOnlyList<IMistType> slots, TypeInterner interner,
+        TupleLiteralExpression tuple, IMistType target, TypeInterner interner,
         (Scope Scope, BuilderContext Context)? site)
     {
-        var elements = tuple.Elements.Select((element, i) => At(element, slots[i], interner, site)).ToArray();
-        if(elements.SequenceEqual(tuple.Elements))
+        var direct = TupleLiteralConversion.Slots(tuple, target, interner);
+        var constituent = direct is null && ConversionClassifier.Normalized(target, interner) is UnionType
+            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner)
+            ? TupleLiteralConversion.Target(tuple, target, interner)
+            : null;
+        var slots = direct ?? (constituent is null ? null : TupleLiteralConversion.Slots(tuple, constituent, interner));
+
+        if(slots is null)
         {
             return tuple;
         }
 
+        var elements = tuple.IsTargetTyped && direct is not null
+            ? tuple.Elements
+            : tuple.Elements.Select((element, i) => At(element, slots[i], interner, site)).ToArray();
         var type = interner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]);
-        return new TupleLiteralExpression(tuple.Node, elements, tuple.ElementNames, type);
+
+        return new TupleLiteralExpression(tuple.Node, elements, tuple.ElementNames, type)
+        {
+            IsTargetTyped = tuple.IsTargetTyped,
+            ContextualSlots = slots,
+            UnionEntry = constituent is null ? null : (target, constituent),
+        };
     }
 
     public static Expression DeclaredAt(

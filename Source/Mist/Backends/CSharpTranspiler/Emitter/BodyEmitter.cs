@@ -1441,15 +1441,14 @@ internal static partial class BodyEmitter
                 writer.Append("[");
 
                 if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                    && OverloadPinning.CastForArgument(elementAccess.Index, slot.Type,
+                        elementAccess.ParameterType ?? slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
                 {
-                    writer.Append($"(({pinnedIndex})");
-                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
-                    writer.Append(")");
+                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? slot.Type, pinnedIndex, writer, diagnostics);
                 }
                 else
                 {
-                    EmitExpression(elementAccess.Index, writer, diagnostics);
+                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }
 
                 writer.Append("]");
@@ -1498,7 +1497,9 @@ internal static partial class BodyEmitter
 
             case TupleLiteralExpression tupleLiteral:
                 EmitTupleLiteral(tupleLiteral, writer, diagnostics,
-                    enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral) ? entering.Slots : null);
+                    tupleLiteral.ContextualSlots ?? (enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral)
+                        ? entering.Slots
+                        : null));
                 break;
 
             case AnonymousObjectExpression anonymous:
@@ -1721,32 +1722,6 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(" }");
-    }
-
-    private static void EmitTupleLiteral(
-        TupleLiteralExpression tupleLiteral,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        IReadOnlyList<IMistType>? slots = null)
-    {
-        writer.Append("(");
-
-        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
-        {
-            if(i > 0)
-            {
-                writer.Append(", ");
-            }
-
-            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
-            {
-                writer.Append($"{IdentifierSpelling.Of(name)}: ");
-            }
-
-            EmitCoerced(tupleLiteral.Elements[i], slots?[i], writer, diagnostics);
-        }
-
-        writer.Append(")");
     }
 
     private static void EmitIsPattern(

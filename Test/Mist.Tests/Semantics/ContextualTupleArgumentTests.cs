@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
@@ -172,6 +173,74 @@ public sealed class ContextualTupleArgumentTests
 
         Assert.Same(method, call.Method);
         Assert.Same(callback, Assert.IsType<FunctionReferenceExpression>(tuple.Elements[1]).Method);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void OverloadedMethodAcceptsALambdaReturningABoundTuple()
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var bound = HandBuiltModel.Class("Base");
+        var source = new TypeParameter("T", 0, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", source);
+        _ = f.Local("number", integer);
+        var target = f.Built.Interner.GetOrCreateTupleType([bound, integer]);
+        var wrong = f.Built.Interner.GetOrCreateTupleType([text, integer]);
+        var method = Member(owner, "Pick", integer, f.Built.Interner.GetOrCreateFunctionType([], target));
+        _ = Member(owner, "Pick", integer, f.Built.Interner.GetOrCreateFunctionType([], wrong));
+        var body = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+        var lambda = Lambda(body);
+        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(new LambdaFormExpressionNode { Lambda = lambda })));
+        var result = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
+        var tuple = Assert.IsType<TupleLiteralExpression>(result.Result);
+
+        Assert.Same(method, call.Method);
+        Assert.Same(bound, tuple.ContextualSlots?[0]);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIndexerSettlesTheLambdaInItsTupleArgument(bool overloaded)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var wider = f.Built.Type("Int64");
+        var text = f.Built.Type("String");
+        var bound = HandBuiltModel.Class("Base");
+        var source = new TypeParameter("T", 0, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", source);
+        var target = f.Built.Interner.GetOrCreateTupleType([bound, f.Built.Interner.GetOrCreateFunctionType([integer], wider)]);
+        var selected = new Indexer(integer, [new Parameter("key", target)], new MemberModifiers()) { DeclaringType = owner };
+        owner.IndexersList.Add(selected);
+        if(overloaded)
+        {
+            var wrong = f.Built.Interner.GetOrCreateTupleType([text, text]);
+            owner.IndexersList.Add(new Indexer(integer, [new Parameter("key", wrong)], new MemberModifiers()) { DeclaringType = owner });
+        }
+
+        var lambda = new LambdaFormExpressionNode { Lambda = Lambda(Expression(Identifier("x")), "Int32") };
+        var suffix = At<IndexSuffixPostfixSuffixNode>();
+        suffix.Index = Tuple(Expression(Identifier("value")), lambda);
+
+        var index = Assert.IsType<IndexExpression>(f.Bind(Identifier("api"), suffix));
+        var tuple = Assert.IsType<TupleLiteralExpression>(index.Index);
+        var result = Assert.IsType<LambdaExpression>(tuple.Elements[1]);
+
+        Assert.Same(selected, index.Indexer);
+        Assert.Same(target, index.ParameterType);
+        Assert.Same(wider, Assert.IsAssignableFrom<IFunctionType>(result.Type).ReturnType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

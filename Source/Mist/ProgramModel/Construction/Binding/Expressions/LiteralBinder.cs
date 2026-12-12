@@ -133,14 +133,13 @@ internal static class LiteralBinder
         Func<ExpressionNode, Expression>? bindElement = null)
     {
         var interner = context.ProgramModel.TypeInterner;
-        var targetElements = (ctx.TargetType as ITupleType)?.ElementTypes;
         var elements = new List<Expression>();
         var elementNames = new List<string?>();
 
         var elementNodes = GrammarRepetition.TwoLeadsAndRepeated(
             node.First, node.Rest, node.TupleLiteralElements);
 
-        var targets = targetElements?.Count == elementNodes.Count ? targetElements : null;
+        var targets = ctx.TargetType is { } target ? TupleLiteralConversion.Slots(elementNodes.Count, target, interner) : null;
 
         for(var i = 0; i < elementNodes.Count; i++)
         {

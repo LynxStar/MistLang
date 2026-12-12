@@ -9,8 +9,13 @@ internal static class TupleLiteralConversion
 {
     public static IReadOnlyList<IMistType>? Slots(TupleLiteralExpression literal, IMistType target, TypeInterner interner)
     {
+        return Slots(literal.Elements.Count, target, interner);
+    }
+
+    public static IReadOnlyList<IMistType>? Slots(int arity, IMistType target, TypeInterner interner)
+    {
         return ConversionClassifier.Normalized(target, interner) is ITupleType tuple
-            && tuple.ElementTypes.Count == literal.Elements.Count
+            && tuple.ElementTypes.Count == arity
             && !tuple.ElementTypes.Any(element => element is SpreadType)
                 ? tuple.ElementTypes
                 : null;
@@ -19,7 +24,26 @@ internal static class TupleLiteralConversion
     public static bool Fits(
         Expression value, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement = null)
     {
-        if(value is not TupleLiteralExpression literal || Slots(literal, target, interner) is not { } slots)
+        return value is TupleLiteralExpression literal && Target(literal, target, interner, decideElement) is not null;
+    }
+
+    public static IMistType? Target(
+        TupleLiteralExpression literal, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement = null)
+    {
+        if(ConversionClassifier.Normalized(target, interner) is not UnionType union)
+        {
+            return FitsSlots(literal, target, interner, decideElement) ? target : null;
+        }
+
+        var candidates = union.Constituents.Where(part => FitsSlots(literal, part, interner, decideElement)).ToList();
+        return candidates.Find(part => ConversionRelation.IsIdentity(literal.Type, part))
+            ?? (candidates is [var only] ? only : null);
+    }
+
+    private static bool FitsSlots(
+        TupleLiteralExpression literal, IMistType target, TypeInterner interner, Func<Expression, IMistType, bool?>? decideElement)
+    {
+        if(Slots(literal, target, interner) is not { } slots)
         {
             return false;
         }

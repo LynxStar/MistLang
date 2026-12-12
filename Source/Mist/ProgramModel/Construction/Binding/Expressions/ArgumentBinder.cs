@@ -188,6 +188,19 @@ internal static class ArgumentBinder
         return value;
     }
 
+    internal static Expression BindIndex(ExpressionNode expression, BindingContext ctx, BuilderContext context)
+    {
+        if(PrimaryOf(Unparenthesized(expression)) is not TupleLiteralExpressionPrimaryNode tuple)
+        {
+            return ExpressionBinder.BindExpression(expression, ctx, context);
+        }
+
+        using(ctx.PushTargetType(null))
+        {
+            return LiteralBinder.BindTupleLiteral(tuple, ctx, context, element => BindTupleElement(element, ctx, context));
+        }
+    }
+
     private static Expression BindTupleArgument(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
         return PrimaryOf(Unparenthesized(expression)) is TupleLiteralExpressionPrimaryNode tuple

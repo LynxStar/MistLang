@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -54,7 +53,7 @@ internal static partial class BodyEmitter
         SyntaxNode? diagnosticSite = null)
     {
         if(hoisted is not null && pattern is NegatedPattern or DisjunctionPattern
-            && (BooleanPatternConditions.Requires(pattern) || TestsVoid(pattern)))
+            && (BooleanPatternConditions.Requires(pattern) || BooleanPatternConditions.ContainsUnselectedVoid(pattern)))
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
@@ -124,7 +123,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    // After a constituent test, the remaining conjunction operates on its narrowed value.
     private static void EmitUnionConjunction(
         ConjunctionPattern conjunction, UnionType union, List<HoistedTest>? hoisted, CSharpWriter writer,
         DiagnosticBag diagnostics, SyntaxNode? diagnosticSite)
@@ -142,13 +140,13 @@ internal static partial class BodyEmitter
             {
                 EmitUnionArmPattern(operand, union, hoisted, writer, diagnostics, diagnosticSite);
             }
-            else if(hoisted is not null && TestsVoid(operand))
+            else if(hoisted is not null && BooleanPatternConditions.ContainsUnselectedVoid(operand))
             {
                 // C# rejects a Void pattern on a statically narrowed value, even inside a negation.
                 var value = TemporaryName();
                 writer.Append($"var {value}");
                 hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(operand, value,
-                    (pattern, subject) => IsVoidTest(pattern) ? $"((object){subject} is null or Standard.Void)"
+                    (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or Standard.Void)"
                         : RenderPatternCondition(pattern, subject, diagnostics),
                     expression => Render(expression, diagnostics),
                     typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
@@ -167,23 +165,6 @@ internal static partial class BodyEmitter
         {
             writer.Append(" }");
         }
-    }
-
-    private static bool TestsVoid(Pattern pattern)
-    {
-        return pattern switch
-        {
-            NegatedPattern negated => TestsVoid(negated.Operand),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(TestsVoid),
-            DisjunctionPattern disjunction => disjunction.Operands.Any(TestsVoid),
-            _ => IsVoidTest(pattern),
-        };
-    }
-
-    private static bool IsVoidTest(Pattern pattern)
-    {
-        return pattern is TypeTestPattern { Constituent: null, Binding: null, TestsAbsence: false } test
-            && OptionalUnion.IsVoid(test.NarrowedType);
     }
 
     private static IEnumerable<Pattern> Conjuncts(Pattern pattern)

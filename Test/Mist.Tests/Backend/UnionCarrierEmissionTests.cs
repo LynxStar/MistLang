@@ -69,9 +69,10 @@ public sealed class UnionCarrierEmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AConjunctionTestsAbsenceAfterNarrowingToAPresentValue(bool numeric)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AConjunctionTestsAbsenceAfterNarrowingToAPresentValue(bool numeric, bool insideNegatedTuple)
     {
         var node = HandBuiltModel.Node();
         var present = numeric ? IntegerType : StringType;
@@ -80,6 +81,19 @@ public sealed class UnionCarrierEmissionTests
         var test = new TypeTestPattern(node, present, null, present);
         var absent = new TypeTestPattern(node, nothing, null);
         var conjunction = new ConjunctionPattern(node, present, [test, new NegatedPattern(node, present, absent)]) { UnionInput = union };
+
+        if(insideNegatedTuple)
+        {
+            var tuple = new TupleType([union, IntegerType]);
+            var tuplePattern = new TuplePattern(node, [conjunction, new CatchAllPattern(node, IntegerType, null)], tuple, null, null);
+            var negated = new NegatedPattern(node, tuple, tuplePattern);
+            var nested = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", tuple), negated, BooleanType));
+
+            Assert.StartsWith("(value is var __e1 && !(", nested);
+            Assert.Contains("{ AsStringOrNull: string and var __e2 }", nested);
+            Assert.Contains("&& !(((object)__e2 is null or Standard.Void))", nested);
+            return;
+        }
 
         var emitted = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", union), conjunction, BooleanType));
         var type = numeric ? "int" : "string";

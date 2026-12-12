@@ -124,7 +124,7 @@ internal static class UnitHoisting
             BinaryExpression binary => [.. Arguments([binary.Left, binary.Right], binary.Operator?.ParametersList, conditional: false)],
             CoalesceExpression coalesce =>
                 [new Operand(coalesce.Left, Reading: IsLocationReading(reading) ? reading : Reading.Value), new Operand(coalesce.Right, Conditional: true)],
-            AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true } target } assignment =>
+            AssignmentExpression { Target: MemberAccessExpression { IsConditional: true } target } assignment =>
                 [new Operand(target.Receiver), new Operand(assignment.Value, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
             CompoundAssignmentExpression compound => [.. Target(compound.Target),

@@ -33,6 +33,8 @@ public enum UnitHoistingScenario
     ConditionalReceiver,
     ConditionalAssignment,
     ConditionalAssignmentValue,
+    ConditionalCoalescingAssignment,
+    ConditionalCoalescingAssignmentReceiver,
     SwitchArm,
     ConditionalFactory,
     CoalescingReceiver,
@@ -160,15 +162,19 @@ internal sealed class UnitHoistingFixture
                 return HandBuiltModel.Block(maybe, Declare("taken", On(Ref("maybe"), "Take", F(), conditional: true)));
             case UnitHoistingScenario.ConditionalAssignment:
             case UnitHoistingScenario.ConditionalAssignmentValue:
+            case UnitHoistingScenario.ConditionalCoalescingAssignment:
+            case UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver:
+                var localReceiver = scenario is UnitHoistingScenario.ConditionalAssignment or UnitHoistingScenario.ConditionalCoalescingAssignment;
+                var coalescingStore = scenario is UnitHoistingScenario.ConditionalCoalescingAssignment or UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver;
                 var sink = Declare("sink", Absent(log));
-                var receiver = scenario == UnitHoistingScenario.ConditionalAssignment ? (Expression)Ref("sink") : Call("Maybe");
+                var receiver = localReceiver ? (Expression)Ref("sink") : Call("Maybe");
                 var target = new MemberAccessExpression(Node(), receiver, optional.Name, optional.Type,
                     isConditional: true, member: new FieldResult(optional, log, []))
                 { BoundReceiverType = log };
-                var assigned = Assign(target, Show());
-                return scenario == UnitHoistingScenario.ConditionalAssignment
-                    ? HandBuiltModel.Block(sink, Run(assigned))
-                    : HandBuiltModel.Block(Declare("stored", assigned));
+                var assigned = new AssignmentExpression(Node(), target, Show(), coalescingStore ? Text : target.Type, coalescingStore);
+                return scenario == UnitHoistingScenario.ConditionalAssignmentValue
+                    ? HandBuiltModel.Block(Declare("stored", assigned))
+                    : HandBuiltModel.Block(sink, Run(assigned));
             case UnitHoistingScenario.SwitchArm:
             case UnitHoistingScenario.SwitchGuard:
                 var one = Declare("one", Literal(Number, 1L));

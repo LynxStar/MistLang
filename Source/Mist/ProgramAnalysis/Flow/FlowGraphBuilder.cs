@@ -429,6 +429,12 @@ internal sealed partial class FlowGraphBuilder
     {
         switch(expression)
         {
+            case MemberAccessExpression or IndexExpression or InvocationExpression when HasConditionalReceiver(expression):
+                var skipped = new List<FlowBlock>();
+                var continued = Postfix(expression, current, skipped, isStorageReceiver);
+                skipped.Add(continued);
+                return Join(skipped);
+
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
                 current = Expression(access.Receiver, current, isStorageReceiver: true);
                 break;
@@ -444,9 +450,6 @@ internal sealed partial class FlowGraphBuilder
             case AssignmentExpression assignment:
                 return Assignment(assignment, current);
 
-            case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call:
-                return ConditionalCall(call, access, current);
-
             case SwapExpression swap:
                 return Swap(swap, current);
 
@@ -454,11 +457,7 @@ internal sealed partial class FlowGraphBuilder
                 return Replace(replace, current);
 
             case CompoundAssignmentExpression compound:
-                current = TargetParts(compound.Target, current);
-                current.Steps.Add(Run(compound));
-                current = Expression(compound.Value, current);
-                current.Steps.Add(Evaluate(compound));
-                return current;
+                return WithTarget(compound.Target, current, block => CompoundAssignment(compound, block));
 
             case CoalesceExpression coalesce:
                 {

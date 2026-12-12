@@ -241,6 +241,48 @@ public sealed class OptionalNarrowingTests
     }
 
     [Theory]
+    [InlineData("coalescing store", false, false)]
+    [InlineData("coalescing store", true, true)]
+    [InlineData("coalescing store", null, true)]
+    [InlineData("chained store", false, false)]
+    [InlineData("chained store", true, true)]
+    [InlineData("chained call", false, false)]
+    [InlineData("chained call", true, true)]
+    public void ASkippedMemberContinuationCannotClearTheNarrowedLocal(string operation, bool? present, bool refused)
+    {
+        var f = new Fixture();
+        var sink = HandBuiltModel.Class("Sink");
+        var optionalSink = f.Types.Built.Interner.GetOrCreateUnionType([sink, f.Types.Built.Type("Void")]);
+        var receiver = HandBuiltRefinements.Local(optionalSink, "sink");
+        var next = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Next", optionalSink, isConditional: true);
+        var chained = operation != "coalescing store";
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), chained ? next : receiver,
+            operation == "chained call" ? "Take" : "Value", f.Optional, isConditional: true);
+        var clearing = f.Store(f.Absence);
+        Expression continuation = operation switch
+        {
+            "chained call" => new InvocationExpression(HandBuiltModel.Node(), member, [clearing], f.Optional, null, [f.Optional]),
+            "chained store" => HandBuiltRefinements.Assign(member, clearing),
+            _ => new AssignmentExpression(HandBuiltModel.Node(), member,
+                new CoalesceExpression(HandBuiltModel.Node(), clearing, f.Types.Literal(7L), f.Types.Int),
+                f.Types.Int, isCoalescing: true),
+        };
+        var loop = new WhileStatement(HandBuiltRefinements.Local(f.Types.Bool, "again"),
+            HandBuiltModel.Block(f.Read, HandBuiltRefinements.Evaluate(continuation)));
+        var statements = new List<Statement>();
+        if(present is { } hasValue)
+        {
+            Expression initial = hasValue
+                ? new NewExpression(HandBuiltModel.Node(), sink, [], null, [], [])
+                : new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optionalSink);
+            statements.Add(HandBuiltRefinements.Give(receiver, initial));
+        }
+
+        statements.AddRange([f.Declare, f.Fill, loop]);
+        f.Check(refused, [.. statements]);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ALocalFunctionAfterReturnCanBeReachedThroughALambda(bool deadCall)

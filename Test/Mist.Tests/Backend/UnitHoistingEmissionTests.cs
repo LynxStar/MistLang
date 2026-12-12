@@ -108,6 +108,19 @@ public sealed class UnitHoistingEmissionTests
         Assert.Empty(diagnostics);
     }
 
+    [Theory]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignment,
+        "if (sink is { } __e1)\n{\nif (__e1.Opt is null)\n{\nglobal::Probe.Log.F();\n__e1.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\n}")]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver,
+        "global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif (__e2.Opt is null)\n{\nglobal::Probe.Log.F();\n__e2.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\n}")]
+    public void AMemberCoalescingAssignmentRunsItsValueOnlyAfterBothChecks(UnitHoistingScenario scenario, string expected)
+    {
+        Assert.Contains(expected, EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {

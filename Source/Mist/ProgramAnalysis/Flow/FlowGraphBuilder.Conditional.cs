@@ -5,28 +5,83 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed partial class FlowGraphBuilder
 {
-    private FlowBlock ConditionalCall(InvocationExpression call, MemberAccessExpression access, FlowBlock current)
+    private static bool HasConditionalReceiver(Expression expression)
     {
-        var (present, absent) = ConditionalReceiver(access, current);
-        present.Steps.Add(Evaluate(access));
-        foreach(var argument in call.Arguments)
+        return expression switch
         {
-            present = Expression(argument, present);
+            MemberAccessExpression { Type: ErrorType } => false,
+            MemberAccessExpression member => member.IsConditional || HasConditionalReceiver(member.Receiver),
+            IndexExpression index => HasConditionalReceiver(index.Receiver),
+            InvocationExpression call => HasConditionalReceiver(call.Receiver),
+            _ => false,
+        };
+    }
+
+    // A postfix chain joins its skipped paths only after the terminal access, call or store.
+    private FlowBlock Postfix(Expression expression, FlowBlock current, List<FlowBlock> skipped, bool isStorageReceiver = false, bool target = false)
+    {
+        if(!HasConditionalReceiver(expression))
+        {
+            return target ? TargetParts(expression, current) : Expression(expression, current, isStorageReceiver);
         }
 
-        present.Steps.Add(Evaluate(call));
-        return Join(present, absent);
+        switch(expression)
+        {
+            case MemberAccessExpression member:
+                var storage = LocalStoragePath.Of(member) is not null;
+                current = Postfix(member.Receiver, current, skipped, storage);
+                if(member.IsConditional)
+                {
+                    var (present, absent) = Assumed(member.Receiver, Split(current), FlowStepKind.AssumePresence);
+                    skipped.Add(absent);
+                    current = present;
+                }
+
+                break;
+
+            case IndexExpression index:
+                current = Postfix(index.Receiver, current, skipped);
+                current = Expression(index.Index, current);
+                break;
+
+            case InvocationExpression call:
+                current = Postfix(call.Receiver, current, skipped);
+                foreach(var argument in call.Arguments)
+                {
+                    current = Expression(argument, current);
+                }
+
+                break;
+        }
+
+        if(!target || expression is InvocationExpression)
+        {
+            current.Steps.Add(new FlowStep(FlowStepKind.Evaluate, expression, IsStorageReceiver: isStorageReceiver));
+        }
+
+        return current;
+    }
+
+    private FlowBlock WithTarget(Expression target, FlowBlock current, Func<FlowBlock, FlowBlock> operate)
+    {
+        if(!HasConditionalReceiver(target))
+        {
+            return operate(TargetParts(target, current));
+        }
+
+        var skipped = new List<FlowBlock>();
+        var reached = Postfix(target, current, skipped, target: true);
+        skipped.Add(operate(reached));
+        return Join(skipped);
     }
 
     private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
     {
-        if(assignment is { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true, Type: not ErrorType } access })
-        {
-            var (receiverPresent, receiverAbsent) = ConditionalReceiver(access, current);
-            return Join(Store(assignment, receiverPresent), receiverAbsent);
-        }
+        return WithTarget(assignment.Target, current, block => Assign(assignment, block));
+    }
 
-        current = TargetParts(assignment.Target, current);
+    private FlowBlock Assign(AssignmentExpression assignment, FlowBlock current)
+    {
         if(!assignment.IsCoalescing)
         {
             return Store(assignment, current);
@@ -38,16 +93,19 @@ internal sealed partial class FlowGraphBuilder
         return Join(present, Store(assignment, absent));
     }
 
+    private FlowBlock CompoundAssignment(CompoundAssignmentExpression compound, FlowBlock current)
+    {
+        current.Steps.Add(Run(compound));
+        current = Expression(compound.Value, current);
+        current.Steps.Add(Evaluate(compound));
+        return current;
+    }
+
     private FlowBlock Store(AssignmentExpression assignment, FlowBlock current)
     {
         current = Expression(assignment.Value, current);
         current.Steps.Add(Evaluate(assignment));
         return current;
-    }
-
-    private (FlowBlock Present, FlowBlock Absent) ConditionalReceiver(MemberAccessExpression access, FlowBlock current)
-    {
-        return Assumed(access.Receiver, Split(Expression(access.Receiver, current)), FlowStepKind.AssumePresence);
     }
 
     private static (FlowBlock, FlowBlock) Assumed(Expression condition, (FlowBlock WhenTrue, FlowBlock WhenFalse) exits, FlowStepKind kind = FlowStepKind.Assume)

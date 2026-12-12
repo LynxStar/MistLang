@@ -59,6 +59,38 @@ public sealed class FlowRunStepTests
         Shows(Along(FlowGraphBuilder.Build(plain)), (Kind.Evaluate, plain), (Kind.End, plain));
     }
 
+    [Theory]
+    [InlineData("compound")]
+    [InlineData("prefix")]
+    [InlineData("postfix")]
+    public void AConditionalReceiverSkipsLaterAccessesIndexAndUpdate(string update)
+    {
+        var receiver = f.Call(f.Make);
+        var first = new MemberAccessExpression(Node(), receiver, "Next", f.Holder, isConditional: true);
+        var items = new MemberAccessExpression(Node(), first, "Items", f.Holder);
+        var offset = f.Call(f.Risky);
+        var target = new IndexExpression(Node(), items, offset, f.Int32);
+        var value = Literal(f.Int32, 1L);
+        var form = update switch
+        {
+            "prefix" => IncrementForm.Prefix,
+            "postfix" => IncrementForm.Postfix,
+            _ => IncrementForm.None,
+        };
+        var kind = form == IncrementForm.Prefix ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add;
+        var compound = new CompoundAssignmentExpression(Node(), target, kind, value, f.Int32, null, form);
+        var graph = FlowGraphBuilder.Build(compound);
+
+        Shows(Along(graph, 0), (Kind.Evaluate, receiver), (Kind.AssumePresence, receiver),
+            (Kind.Evaluate, first), (Kind.Evaluate, items), (Kind.Evaluate, offset), (Kind.Run, compound),
+            (Kind.Evaluate, value), (Kind.Evaluate, compound), (Kind.End, compound));
+        var skipped = Along(graph, 1);
+        Shows(skipped, (Kind.Evaluate, receiver), (Kind.AssumePresence, receiver), (Kind.End, compound));
+        Assert.DoesNotContain(skipped, step => step.Kind == Kind.Evaluate
+            && (ReferenceEquals(step.Node, first) || ReferenceEquals(step.Node, items) || ReferenceEquals(step.Node, offset)
+                || ReferenceEquals(step.Node, value) || ReferenceEquals(step.Node, compound)));
+    }
+
     [Fact]
     public void TupleTargetPartsRunOnceFromLeftToRightBeforeTheValue()
     {

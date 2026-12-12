@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -116,6 +118,12 @@ internal static class ConditionalLowering
     private static string? EmitCoalescingAssignment(
         AssignmentExpression assignment, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(assignment.Target is MemberAccessExpression { IsConditional: true } access)
+        {
+            EmitConditionalCoalescingAssignment(assignment, access, writer, diagnostics);
+            return null;
+        }
+
         var target = assignment.Target is LocalReferenceExpression local
             ? LocalNames.Of(local.Local)
             : BodyEmitter.Render(assignment.Target, diagnostics)
@@ -129,6 +137,25 @@ internal static class ConditionalLowering
         }
 
         return valued ? target : null;
+    }
+
+    private static void EmitConditionalCoalescingAssignment(
+        AssignmentExpression assignment, MemberAccessExpression access, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var receiver = BodyEmitter.TemporaryName();
+        writer.WriteLine($"if ({BodyEmitter.RenderAt(access.Receiver, BodyEmitter.RelationalPrecedence, diagnostics)} is {{ }} {receiver})");
+        using(writer.Block())
+        {
+            var local = new LocalVariable(receiver, access.BoundReceiverType ?? OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type);
+            var member = new MemberAccessExpression(access.Node, new LocalReferenceExpression(access.Receiver.Node, local),
+                access.MemberName, access.Type, access.TypeArguments, member: access.Member);
+            var target = BodyEmitter.Render(member, diagnostics);
+            writer.WriteLine($"if ({TaggedOptional.AbsenceTest(access.Type, target)})");
+            using(writer.Block())
+            {
+                BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: access.Type);
+            }
+        }
     }
 
     private static string? EmitConditionalReceiver(

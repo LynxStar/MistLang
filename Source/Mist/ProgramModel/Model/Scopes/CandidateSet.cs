@@ -18,7 +18,7 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// a single declaration, the one <see cref="MergeMethods"/> keeps.
 /// </para>
 /// </summary>
-internal sealed class CandidateSet
+internal sealed class CandidateSet(bool closesSignatures = false)
 {
     private readonly List<Candidate> candidates = [];
 
@@ -140,8 +140,9 @@ internal sealed class CandidateSet
     /// </summary>
     private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods()
     {
-        var standing = new Dictionary<string, (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var standing = new Dictionary<(string Signature, string? Alternate), (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>();
+        var order = new List<(string, string?)>();
+        var signatures = new Dictionary<Method, HashSet<string?>>(ReferenceEqualityComparer.Instance);
         var unresolved = 0;
 
         foreach(var candidate in Ordered(CandidateKind.Method))
@@ -153,8 +154,26 @@ internal sealed class CandidateSet
 
             foreach(var method in group.Methods)
             {
-                var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
                 var path = group.Paths?.GetValueOrDefault(method);
+                string? alternate = null;
+                if(closesSignatures && path is { Count: > 0 })
+                {
+                    if(!signatures.TryGetValue(method, out var reached))
+                    {
+                        reached = [];
+                        signatures[method] = reached;
+                    }
+
+                    var closed = OverloadSignature.Of(method, TypeSubstitution.ForPath(null, path, null), null);
+                    if(!reached.Add(closed))
+                    {
+                        continue;
+                    }
+
+                    alternate = reached.Count == 1 ? null : closed ?? $"#{unresolved++}";
+                }
+
+                var key = (OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}", alternate);
 
                 if(!standing.TryGetValue(key, out var kept))
                 {
@@ -173,10 +192,16 @@ internal sealed class CandidateSet
 
         var merged = new List<Method>(order.Count);
         var paths = new Dictionary<Method, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
+        var seen = new HashSet<Method>(ReferenceEqualityComparer.Instance);
 
         foreach(var key in order)
         {
             var (method, _, path) = standing[key];
+            if(!seen.Add(method))
+            {
+                method = method.ForConstraintPath();
+            }
+
             merged.Add(method);
 
             if(path is not null)

@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -21,6 +22,8 @@ internal sealed class IndexExpression(
     /// and for a slice <see cref="Slice"/> reaches.
     /// </summary>
     public Indexer? Indexer { get; init; }
+
+    public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     /// <summary>
     /// The type the index was bound against: the parameter of the indexer it selected, read through the

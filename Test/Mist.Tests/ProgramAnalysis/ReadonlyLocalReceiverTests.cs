@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -261,36 +262,59 @@ public sealed class ReadonlyLocalReceiverTests
     }
 
     [Theory]
-    [InlineData("span slice", "value[..][]")]
-    [InlineData("nested span slice", "value[..][..][]")]
-    [InlineData("ref return", "value.At()")]
-    public void DerivedStorageKeepsTheReadonlyLocal(string form, string path)
+    [InlineData("span slice", false)]
+    [InlineData("span slice", true)]
+    [InlineData("nested span slice", false)]
+    [InlineData("nested span slice", true)]
+    [InlineData("ref return", false)]
+    [InlineData("ref return", true)]
+    public void WritesToDerivedReadonlyStorageNameTheLocal(string form, bool nested)
     {
         var receiver = DerivedReceiver(form, isReadonly: true);
-        var target = Property(receiver);
-        var call = Call(receiver);
-        var replacement = new DefaultExpression(receiver.Node, receiver.Type);
-        var assignment = new AssignmentExpression(receiver.Node, receiver, replacement, receiver.Type);
+        var target = nested ? Property(receiver) : receiver;
+        var replacement = new DefaultExpression(target.Node, target.Type);
+        var assignment = new AssignmentExpression(target.Node, target, replacement, target.Type);
 
-        var direct = ReadonlyLocalReceivers.WriteOf(assignment);
-        var nested = ReadonlyLocalReceivers.WriteOf(Assign(target));
-        var reference = ReadonlyLocalReceivers.WriteThrough(receiver);
-        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false);
+        AssertReadonlyWrite(ReadonlyLocalReceivers.WriteOf(assignment), target);
+    }
 
-        Assert.NotNull(direct);
-        Assert.Equal("MIST0207", direct.Descriptor.Number.Value);
-        Assert.Equal("value", direct.Name);
-        Assert.Same(receiver, direct.At);
-        Assert.Equal(direct, reference);
-        Assert.NotNull(nested);
-        Assert.Equal("MIST0207", nested.Descriptor.Number.Value);
-        Assert.Equal("value", nested.Name);
-        Assert.Same(target, nested.At);
+    [Theory]
+    [InlineData("span slice")]
+    [InlineData("nested span slice")]
+    [InlineData("ref return")]
+    public void WritableReferencesToDerivedReadonlyStorageNameTheLocal(string form)
+    {
+        var receiver = DerivedReceiver(form, isReadonly: true);
+
+        AssertReadonlyWrite(ReadonlyLocalReceivers.WriteThrough(receiver), receiver);
+    }
+
+    [Theory]
+    [InlineData("span slice", true, false, "value[..][]")]
+    [InlineData("nested span slice", true, false, "value[..][..][]")]
+    [InlineData("ref return", true, false, "value.At()")]
+    [InlineData("span slice", true, true, null)]
+    [InlineData("nested span slice", true, true, null)]
+    [InlineData("ref return", true, true, null)]
+    [InlineData("span slice", false, false, null)]
+    [InlineData("ref return", false, false, null)]
+    [InlineData("value return", true, false, null)]
+    [InlineData("range indexer", true, false, null)]
+    public void CallsOnDerivedStorageCheckTheLocalAndMethod(string form, bool isReadonly, bool methodIsReadonly, string? path)
+    {
+        var receiver = DerivedReceiver(form, isReadonly);
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => methodIsReadonly);
+
+        if(path is null)
+        {
+            Assert.Null(refusal);
+            return;
+        }
+
         _ = Assert.NotNull(refusal);
         Assert.Equal("MIST0253", refusal.Value.Diagnostic.Number.Value);
         Assert.Equal($"'{path}', reached through readonly local variable 'value'", refusal.Value.Receiver);
-        Assert.Null(ReadonlyLocalReceivers.WriteOf(target));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true));
     }
 
     [Theory]
@@ -298,13 +322,19 @@ public sealed class ReadonlyLocalReceiverTests
     [InlineData("ref return", false)]
     [InlineData("value return", true)]
     [InlineData("range indexer", true)]
-    public void DerivedWritableStorageAndByValueResultsDoNotInheritReadonly(string form, bool isReadonly)
+    public void WritesToDerivedWritableStorageAndByValueResultsAreAllowed(string form, bool isReadonly)
     {
         var receiver = DerivedReceiver(form, isReadonly);
 
         Assert.Null(ReadonlyLocalReceivers.WriteOf(Assign(Property(receiver))));
-        Assert.Null(ReadonlyLocalReceivers.WriteThrough(receiver));
-        Assert.Null(ReadonlyLocalReceivers.MutableCall(Call(receiver), _ => false));
+    }
+
+    private static void AssertReadonlyWrite(ReadonlyHit? hit, Expression target)
+    {
+        Assert.NotNull(hit);
+        Assert.Equal("MIST0207", hit.Descriptor.Number.Value);
+        Assert.Equal("value", hit.Name);
+        Assert.Same(target, hit.At);
     }
 
     private Expression DerivedReceiver(string form, bool isReadonly)

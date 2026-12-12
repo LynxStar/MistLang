@@ -3,6 +3,7 @@ using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -54,6 +55,11 @@ internal sealed class SlotPredicates : IDisposable
 
     public static string? Condition(string read, TypeParameter slot, IMistType argument)
     {
+        if(SlotReads.IsStamped(slot))
+        {
+            return BodyEmitter.StampedCondition(read, slot, argument);
+        }
+
         if(current?.refinements?.Of(argument, slot) is not { } values)
         {
             return EmissionDiagnostics.Fallback("slot refinement", argument is CapturedValue captured ? captured.WrittenName : TypeDisplay.Mist(argument), "false");

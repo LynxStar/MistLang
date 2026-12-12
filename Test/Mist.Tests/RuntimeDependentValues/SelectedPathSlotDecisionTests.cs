@@ -66,6 +66,27 @@ public sealed class SelectedPathSlotDecisionTests
         Assert.Same(viaMiddle ? b : a, Assert.Single(owned).Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThroughAConstraintTheSlotIsTheOneThePathPastItsHeadForwards(bool viaMiddle)
+    {
+        var constrained = new TypeParameter("T", 0, new Scope(null), null);
+        constrained.ConstraintsList.Add(new TypeConstraint(closing));
+        var receiver = HandBuiltRefinements.Local(constrained, "m");
+        var owned = new Dictionary<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);
+        IReadOnlyList<ConstructedType> path = [closing, .. viaMiddle ? throughMiddle : direct];
+        var method = new Method("Make", slots.ArrayOf(Slot), [], new MemberModifiers()) { DeclaringType = root };
+        var paths = new Dictionary<Method, IReadOnlyList<ConstructedType>> { [method] = path };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.ArrayOf(Unknown), member: new MethodGroupResult([method], paths));
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], slots.ArrayOf(Unknown), method, []);
+
+        _ = OwnSlots.Mark(receiver, slots.ArrayOf(Slot), slots.ArrayOf(Unknown), owned, path);
+
+        Assert.Same(viaMiddle ? b : a, Assert.Single(owned).Value);
+        Assert.Same(viaMiddle ? b : a, OwnSlots.Slot(call, 1)?.Own);
+    }
+
     [Fact]
     public void WithoutAPathTwoClosingsThatDisagreeNameNoSlot()
     {

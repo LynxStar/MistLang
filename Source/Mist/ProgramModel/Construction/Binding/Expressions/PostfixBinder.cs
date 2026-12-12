@@ -495,7 +495,8 @@ internal static partial class PostfixBinder
         if(found is MethodGroupResult { Methods.Count: > 0 } group)
         {
             var (owned, slots) = ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner);
-            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = group.Paths, ReceiverCaptures = slots };
+            var (paths, constrained) = ReceiverSlots.Own(receiver, group.Paths, context.ProgramModel.TypeInterner);
+            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = paths, ReceiverCaptures = [.. slots, .. constrained] };
         }
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
@@ -525,12 +526,16 @@ internal static partial class PostfixBinder
         // would have to be re-read as a call by everything downstream.
         if(found is ExtensionPropertyResult extensionProperty)
         {
+            var propertyType = extensionProperty.BlockClosing is { } blockClosing
+                ? blockClosing.Apply(extensionProperty.Property.Type, interner)
+                : extensionProperty.Property.Type;
+
             return new ExtensionPropertyAccessExpression(
                 node,
                 receiver,
                 extensionProperty.Property,
                 extensionProperty.Block.CarrierName,
-                extensionProperty.Property.Type)
+                propertyType)
             {
                 Block = extensionProperty.Block,
                 BlockClosing = extensionProperty.BlockClosing,
@@ -559,17 +564,22 @@ internal static partial class PostfixBinder
         }
 
         var (reaching, captures) = found is FieldResult or PropertyResult ? ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner) : (constructed, []);
+        var (path, reached) = found switch
+        {
+            FieldResult field => ReceiverSlots.Own(receiver, field.BaseConstructions, interner),
+            PropertyResult property => ReceiverSlots.Own(receiver, property.BaseConstructions, interner),
+            _ => ([], []),
+        };
         var resolved = ClrInboundLifting.Close(
             found,
-            TypeSubstitution
-                .ForMember(reaching, found, interner)
+            (reached.Count == 0 ? TypeSubstitution.ForMember(reaching, found, interner) : TypeSubstitution.ForPath(reaching, path, interner))
                 .Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
         return new MemberAccessExpression(node, receiver, memberName, resolved, member: found, isFailed: reported)
         {
-            Captures = ReceiverSlots.Used(captures, [resolved]),
+            Captures = ReceiverSlots.Used([.. captures, .. reached], [resolved]),
         };
     }
 
@@ -630,8 +640,9 @@ internal static partial class PostfixBinder
         }
 
         // A dependent parameter named here is a value of its domain, a pack's being Type[], which makes
-        // `TArgs.Length` the ordinary array length and `N.ToString()` its domain's member.
-        if(receiver is TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, Domain: { } domain } })
+        // `TArgs.Length` the ordinary array length and `N.ToString()` its domain's member. A newtype's
+        // clone reads the same name as the literal closing it, which is that value too.
+        if(SlotValueDomain(receiver) is { } domain)
         {
             return MemberResolution.Resolve(
                 domain, memberName, MemberVisibility.InstanceOnly, node, context, ctx.Scope,
@@ -651,6 +662,17 @@ internal static partial class PostfixBinder
 
         return MemberResolution.Resolve(
             receiverType, memberName, visibility, node, context, ctx.Scope, allowExtensionProperties: true);
+    }
+
+    private static IMistType? SlotValueDomain(Expression receiver)
+    {
+        return receiver switch
+        {
+            TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true, Domain: { } domain } } => domain,
+            TypeReferenceExpression { ReferencedType: LiftedType { Type: var domain, Value: var value } }
+                when DependentDomains.KindOfValue(value) is not null => domain,
+            _ => null,
+        };
     }
 
     /// <summary>

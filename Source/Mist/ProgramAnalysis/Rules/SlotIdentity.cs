@@ -102,14 +102,15 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
             return owned;
         }
 
-        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument)
-            || SlotReads.Receiving(Receiver.Type) is not ConstructedType { Definition: ClassType or StructType or AbstractType } closing || closing.Definition is not IHasTypeParameters declared)
+        if(Receiver is null or TypeReferenceExpression or ThisExpression || slot is not (CapturedValue or RefinementArgument))
         {
             return null;
         }
 
-        return declared.TypeParametersList.Find(parameter => parameter is { IsDependent: true, IsPack: false }
-            && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot));
+        return SlotReads.Holdings(Receiver.Type).SelectMany(closing => closing.Definition is (ClassType or StructType or AbstractType) and IHasTypeParameters declared
+            ? declared.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
+                && parameter.Ordinal < closing.TypeArguments.Count && ReferenceEquals(closing.TypeArguments[parameter.Ordinal], slot))
+            : []).FirstOrDefault();
     }
 }
 
@@ -251,6 +252,9 @@ internal static partial class SlotIdentity
 
             if(proof is not Proven)
             {
+                // A value the flow records no facts for has no ordering, so the chain's failing case would describe one.
+                proof = SlotReads.IsStamped(pair.Parameter) ? null : proof;
+
                 return new UnprovenSlot(
                     Spelled(state, fitting.Held), Spelled(state, constituent),
                     Shown(state, pair.Argument, pair.Parameter, via),
@@ -389,8 +393,16 @@ internal static partial class SlotIdentity
         }
 
         var held = pair.Nested ? meeting.HoldsNested(pair.Slot) : meeting.IsExact(pair.Slot);
+        var stamped = SlotReads.IsStamped(pair.Parameter);
 
-        if((pair.Nested || meeting.Alike) && Alike(ref state, pair, reading, budget, meeting) is var alike && (!held || alike is not Proven))
+        if(stamped && !held && meeting.ReceiverSlot(pair.Slot) is null && !SlotReads.StandsForOneValue(pair.Slot)
+            && SlotReads.StampedWithin(pair.Argument, pair.Slot, pair.Parameter)
+            && (!(pair.Nested || meeting.Alike) || SlotReads.StampedWithin(pair.Slot, pair.Argument, pair.Parameter)))
+        {
+            return (new Proven(), null);
+        }
+
+        if(!stamped && (pair.Nested || meeting.Alike) && Alike(ref state, pair, reading, budget, meeting) is var alike && (!held || alike is not Proven))
         {
             return (alike, null);
         }

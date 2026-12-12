@@ -86,6 +86,34 @@ public sealed class ValueRouteStaticStorageEmissionTests
     }
 
     [Fact]
+    public void TheHolderOfAReadonlyStampableSlotIsKeyedByTheStructsFieldEqualityAndItsCompanionByItsOwn()
+    {
+        var int32 = new StructType("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true, IsReadonly = true } };
+        var point = new StructType("Point", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsReadonly = true } };
+        point.FieldsList.Add(new Field("X", int32, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsReadonly = true }) { DeclaringType = point });
+        var tally = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Tally<>"), "P", point);
+        var k = new TypeParameter("K", 1, tally.Scope, tally) { IsDependent = true, Domain = (MistType)slots.Int };
+        tally.TypeParametersList.Add(k);
+        tally.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        tally.FieldsList.Add(new Field("hits", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = tally });
+        StaticHolders.Reset();
+        using var routes = SlotRoutes.Enter([tally.TypeParametersList[0], k]);
+
+        var lines = TypeBody(tally);
+        var runtime = new CSharpWriter();
+        StaticHolders.Emit(runtime);
+        var value = Lines(runtime);
+
+        Assert.Contains("__statics.Enter((new MistStatics.Value<Point>(__P), __K), this);", lines);
+        Assert.Contains("private static readonly MistStatics.Table<(MistStatics.Value<Point>, int), __Statics> __statics = new MistStatics.Table<(MistStatics.Value<Point>, int), __Statics>(static key => new __Statics(key.Item1.Of, key.Item2));", lines);
+        Assert.Contains("return __statics.Of((new MistStatics.Value<Point>(__P), __K));", lines);
+        Assert.Contains("internal readonly struct Value<T> : System.IEquatable<Value<T>> where T : struct", value);
+        Assert.Contains("public bool Equals(Value<T> other) => ((object)this.Of).Equals(other.Of);", value);
+        Assert.Contains("public override int GetHashCode() => ((object)this.Of).GetHashCode();", value);
+        StaticHolders.Reset();
+    }
+
+    [Fact]
     public void AStaticConstructorRunsInTheHolderAfterTheInitializersAndEveryConstructionReachesTheHolder()
     {
         var initialized = Static("initialized");

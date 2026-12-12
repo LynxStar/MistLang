@@ -94,6 +94,11 @@ internal static class IndexBinder
         var interner = context.ProgramModel.TypeInterner;
         var (owned, slots) = selected.Modifiers.IsIntrinsic ? (null, []) : ReceiverSlots.Own(receiver, ConversionRelation.Unrefined(receiver.Type) as ConstructedType, interner);
 
+        if(slots.Count == 0 && !selected.Modifiers.IsIntrinsic)
+        {
+            (owned, slots) = ReceiverSlots.Own(receiver, selected, interner);
+        }
+
         if(slots.Count > 0 && Indexability.Select(indexers, owned!, index, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected))
         {
             choice = through;

@@ -41,7 +41,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         JudgeClosings(context, inference, promises);
     }
 
-    private static void Walk(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, object? judged = null)
+    private static void Walk(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises,
+        object? judged = null, Expression? scrutinee = null)
     {
         if(node is Block { IsReadonly: true } block)
         {
@@ -62,12 +64,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         if(!ReferenceEquals(node, judged))
         {
-            Judge(node, frame, context, inference, promises);
+            Judge(node, frame, context, inference, promises, scrutinee);
         }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Walk(child, frame, context, inference, promises, node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged);
+            Walk(child, frame, context, inference, promises,
+                node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged,
+                ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
         }
     }
 
@@ -82,15 +86,36 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Judge(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
+    private static void Judge(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
     {
         promises.Observe(node);
-        JudgeCounted(node, frame, context, inference);
 
         if(frame.IsReadonly)
         {
             JudgeTriggers(node, frame, context, inference, promises);
         }
+        else if(node is Expression formatted)
+        {
+            JudgeFormatting(formatted, frame, context, inference, promises);
+        }
+
+        if(ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } implicitCall)
+        {
+            var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
+            var at = node switch
+            {
+                Pattern pattern => pattern.Node,
+                PropertySubpattern subpattern => subpattern.Node,
+                _ => expression!.Node,
+            };
+
+            context.Report(implicitCall.Diagnostic, at, expression is null ? [] : [expression],
+                new NameValue(implicitCall.Member), new NameValue(implicitCall.Receiver));
+            return;
+        }
+
+        JudgeCounted(node, frame, context, inference);
 
         switch(node)
         {

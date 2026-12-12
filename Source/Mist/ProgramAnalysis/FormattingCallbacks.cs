@@ -107,6 +107,14 @@ internal sealed class FormattingCallbacks
         return Reach(formatted, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
+    public static IEnumerable<Method> DirectFormatters(IMistType formatted)
+    {
+        return Leaves(formatted)
+            .Where(leaf => ClrCallbacks.Implements(leaf, "System.IFormattable"))
+            .Select(leaf => ClrCallbacks.Answering(leaf, "ToString", 2))
+            .OfType<Method>();
+    }
+
     public IEnumerable<FormatStep> Through(FormatUse use)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);

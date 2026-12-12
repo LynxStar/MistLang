@@ -7,7 +7,9 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal static class ReadonlyLocalReceivers
+internal readonly record struct ReadonlyCall(MistDiagnostic Diagnostic, string Member, string Receiver);
+
+internal static partial class ReadonlyLocalReceivers
 {
     public static ReadonlyHit? WriteOf(Expression expression)
     {
@@ -29,7 +31,7 @@ internal static class ReadonlyLocalReceivers
             : null;
     }
 
-    public static (MistDiagnostic Diagnostic, string Member, string Receiver)? MutableCall(Expression expression, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableCall(Expression expression, Func<Method, bool> isReadonly)
     {
         var (method, receiver) = expression switch
         {
@@ -39,34 +41,53 @@ internal static class ReadonlyLocalReceivers
             _ => (null, null),
         };
 
-        if(receiver is null || RootOf(receiver) is not { } root || (method is not null && isReadonly(method)))
-        {
-            return null;
-        }
-
-        return (ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, method?.Name ?? "Invoke", Describe(receiver, root));
+        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke");
     }
 
-    public static (MistDiagnostic Diagnostic, string Member, string Receiver)? MutableGetter(
+    public static ReadonlyCall? MutableGetter(
         Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
-        var receiver = ReceiverOf(expression);
-        if(direction != AccessDirection.Read || receiver is null || RootOf(receiver) is not { } root)
+        if(direction != AccessDirection.Read)
         {
             return null;
         }
 
-        var member = expression switch
+        var receiver = ReceiverOf(expression);
+        return expression switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property) => property.Name,
-            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property) => property.Name,
-            IndexExpression { FromEnd.Count: { } count } when !propertyIsReadonly(count) => count.Name,
-            IndexExpression { Slice.Count: { } count } when !propertyIsReadonly(count) => count.Name,
-            IndexExpression { Indexer: { Getter: not null } indexer } when !indexerIsReadonly(indexer) => "this[]",
+            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } }
+                => MutableMember(receiver, property, propertyIsReadonly, property.Name),
+            ExtensionPropertyAccessExpression { Property: { Getter: not null } property }
+                => MutableMember(receiver, property, propertyIsReadonly, property.Name),
+            IndexExpression index
+                => ReadIndex(receiver, index, propertyIsReadonly, indexerIsReadonly),
             _ => null,
         };
+    }
 
-        return member is null ? null : (ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, member, Describe(receiver, root));
+    private static ReadonlyCall? ReadIndex(
+        Expression? receiver, IndexExpression index, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+    {
+        var count = index.FromEnd?.Count ?? index.Slice?.Count;
+        var indexer = index.Indexer;
+        return (count is null ? null : MutableMember(receiver, count, propertyIsReadonly, count.Name))
+            ?? (indexer?.Getter is null ? null : MutableMember(receiver, indexer, indexerIsReadonly, "this[]"));
+    }
+
+    public static bool IsReadonlyPath(Expression receiver)
+    {
+        return RootOf(receiver) is not null;
+    }
+
+    private static ReadonlyCall? MutableMember<T>(Expression? receiver, T? member, Func<T, bool> isReadonly, string name)
+        where T : class
+    {
+        if(receiver is null || RootOf(receiver) is not { } root || (member is not null && isReadonly(member)))
+        {
+            return null;
+        }
+
+        return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, Describe(receiver, root));
     }
 
     private static LocalReferenceExpression? RootOf(Expression? receiver)

@@ -17,7 +17,24 @@ internal sealed partial class ReadonlyAnalyzer
     {
         foreach(var formatted in FormattingCallbacks.Sites(at))
         {
-            JudgeSteps(inference.Formatting.Reach(formatted.Type), formatted, frame, context, inference, promises);
+            var localCall = ReadonlyLocalReceivers.IsReadonlyPath(formatted)
+                ? FormattingCallbacks.DirectFormatters(formatted.Type)
+                    .Select(formatter => ReadonlyLocalReceivers.MutableFormatter(formatted, formatter, inference.IsReadonly))
+                    .FirstOrDefault(call => call.HasValue)
+                : null;
+            if(localCall is { } call)
+            {
+                context.Report(call.Diagnostic, formatted.Node, [formatted], new NameValue(call.Member), new NameValue(call.Receiver));
+            }
+            else if(frame.IsReadonly)
+            {
+                JudgeSteps(inference.Formatting.Reach(formatted.Type), formatted, frame, context, inference, promises);
+            }
+        }
+
+        if(!frame.IsReadonly)
+        {
+            return;
         }
 
         foreach(var use in FormattingCallbacks.Uses(at, frame.ScopeType()))

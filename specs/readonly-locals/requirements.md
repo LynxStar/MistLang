@@ -60,6 +60,8 @@ The syntax is `readonly var x = 7;` (inferred type) or `readonly int x = 7;` (ex
 
 Readonly access extends through the entire member chain. It includes fields and tuple elements, property and indexer results, array and span elements, span slices, and values or references returned by instance methods. A class-valued member reached through a readonly struct local is also readonly along that path.
 
+This applies to implicit member calls, including getters used by patterns, methods bound as function values, formatting callbacks, and `GetEnumerator` in a `foreach`. A fresh enumerator can update its own state. The readonly rule also applies to callbacks on an enumerator returned by reference into the readonly storage.
+
 These rules include locals bound by `readonly ref` and locals of a type parameter constrained by `struct` or `stampable`.
 
 The owner described the iteration binding as “The struct is implicit `foreach(readonly var structName in structCollection)`” and ruled that “you cannot call non-readonly methods on structs” in this context. Asked whether explicitly readonly struct locals follow the same rule, the owner answered “Yes, same rule”.

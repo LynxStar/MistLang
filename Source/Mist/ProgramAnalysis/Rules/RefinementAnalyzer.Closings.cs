@@ -14,6 +14,34 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
+    private static void JudgeSizes(AnalysisContext context)
+    {
+        foreach(var node in context.Nodes)
+        {
+            var sequence = node switch
+            {
+                ArrayCreationExpression array => array.Type,
+                StackallocExpression stack => stack.Type,
+                _ => null,
+            };
+
+            if(sequence is not ConstructedType
+                {
+                    Definition: IHasTypeParameters { TypeParametersList: [_, var length] },
+                    TypeArguments: [_, CapturedValue captured],
+                })
+            {
+                continue;
+            }
+
+            var size = captured.Capture.Initializer;
+            if(ArraySizes.Refuses(length, size.Type))
+            {
+                ReportUnassignable(context, length, captured, size.Node, [size]);
+            }
+        }
+    }
+
     private static void JudgeClosing(AnalysisContext context, TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode at)
     {
         if(DependentFinding(parameter, argument) is not { } finding)
@@ -23,17 +51,7 @@ internal sealed partial class RefinementAnalyzer
 
         if(finding == ProgramAnalysisDiagnostics.DependentArgumentNotAssignable)
         {
-            context.Report(
-                finding, at, [],
-                new OptionalValue(SlotKind.Type, argument is LiftedType or CapturedValue ? null : DiagnosticSnapshot.Type(argument)),
-                new OptionalValue(SlotKind.Name, argument switch
-                {
-                    LiftedType lifted => new NameValue(DependentDomains.Spell(lifted.Value)),
-                    CapturedValue captured => new NameValue(captured.WrittenName),
-                    _ => null,
-                }),
-                argument is CapturedValue runtime ? DiagnosticSnapshot.Type(runtime.Capture.Initializer.Type) : ArgumentDomain(context, argument),
-                new NameValue(parameter.Name), DiagnosticSnapshot.Type(parameter.Domain!));
+            ReportUnassignable(context, parameter, argument, at, []);
         }
         else if(finding == ProgramAnalysisDiagnostics.DependentForwardNotConvertible && argument is TypeParameter { Domain: { } from } source)
         {
@@ -56,6 +74,22 @@ internal sealed partial class RefinementAnalyzer
                     break;
             }
         }
+    }
+
+    private static void ReportUnassignable(
+        AnalysisContext context, TypeParameter parameter, IMistType argument, Storm.Runtime.SyntaxNode at, IReadOnlyList<Expression> about)
+    {
+        context.Report(
+            ProgramAnalysisDiagnostics.DependentArgumentNotAssignable, at, about,
+            new OptionalValue(SlotKind.Type, argument is LiftedType or CapturedValue ? null : DiagnosticSnapshot.Type(argument)),
+            new OptionalValue(SlotKind.Name, argument switch
+            {
+                LiftedType lifted => new NameValue(DependentDomains.Spell(lifted.Value)),
+                CapturedValue captured => new NameValue(captured.WrittenName),
+                _ => null,
+            }),
+            argument is CapturedValue runtime ? DiagnosticSnapshot.Type(runtime.Capture.Initializer.Type) : ArgumentDomain(context, argument),
+            new NameValue(parameter.Name), DiagnosticSnapshot.Type(parameter.Domain!));
     }
 
     private void JudgeRelation(AnalysisContext context, TypeArgumentClosing closing, FactReading reading)

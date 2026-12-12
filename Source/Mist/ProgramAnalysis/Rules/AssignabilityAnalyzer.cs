@@ -49,11 +49,19 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(conversion.TargetType),
                         new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
                     break;
+
+                case InvocationExpression call when context.HasFailure(call.Receiver):
+                    continue;
             }
 
             foreach(var target in ValueTargets.Of(node, interner))
             {
                 Check(context, target);
+            }
+
+            foreach(var site in SlotBorrowArguments.Of(node))
+            {
+                CheckBorrow(context, site);
             }
         }
 
@@ -73,17 +81,25 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             }
         }
 
-        foreach(var site in SlotBorrowArguments.All(context))
+        foreach(var root in context.Bodies)
         {
-            var location = SlotBorrowArguments.Location(site.Argument);
-            if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
-                && SlotBorrowArguments.TypeDiffers(declared, parameterType))
+            if(SlotBorrowArguments.OfChain(root) is { } site)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
-                    new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
-                    new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
+                CheckBorrow(context, site);
             }
+        }
+    }
+
+    private static void CheckBorrow(AnalysisContext context, SlotBorrowSite site)
+    {
+        var location = SlotBorrowArguments.Location(site.Argument);
+        if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
+            && SlotBorrowArguments.TypeDiffers(declared, parameterType))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
+                new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
+                new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
         }
     }
 

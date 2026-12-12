@@ -24,7 +24,7 @@ internal sealed partial class SlotBases
 
         foreach(var root in SourceBodies.Of(model))
         {
-            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
+            foreach(var node in WithRefinements(root.Root))
             {
                 if(BaseMembers.Of(node) is { } reach)
                 {
@@ -143,6 +143,22 @@ internal sealed partial class SlotBases
             [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
             forwarded,
             matched);
+    }
+
+    internal static IEnumerable<object> WithRefinements(object root)
+    {
+        foreach(var node in BodyWalker.DescendantsAndSelf(root))
+        {
+            yield return node;
+
+            if(node is TypeTestPattern { Refinement: { } refinement })
+            {
+                foreach(var descendant in WithRefinements(refinement))
+                {
+                    yield return descendant;
+                }
+            }
+        }
     }
 
     private static void RecordPropertyWrites(Expression target, HashSet<(MemberType Definition, Property Property)> written)

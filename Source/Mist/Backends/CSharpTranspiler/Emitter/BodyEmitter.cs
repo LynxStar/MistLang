@@ -1843,8 +1843,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var retainOptional = copyOptional && RetainsOptionalSubject(pattern);
-        var (members, original) = OptionalReceiverPatterns(pattern, retainOptional);
+        var retainOptional = copyOptional && RetainsOptionalSubject(pattern, held);
+        var (members, original, guardReceiver) = OptionalReceiverPatterns(pattern, held, retainOptional);
         if(owned.Count > 0)
         {
             writer.Append("(");
@@ -1852,7 +1852,7 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (text, tests) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
+            var (text, tests) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
             writer.Append($" && {bound} is {OptionalReceiverText(original, text)}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
@@ -1860,7 +1860,7 @@ internal static partial class BodyEmitter
         }
 
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
-        var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
+        var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
 
         // Parenthesized only when there are hoisted tests to need it, so an `is` without them keeps the
         // shape and the precedence the surrounding expression was emitted against. With them the whole
@@ -1891,12 +1891,12 @@ internal static partial class BodyEmitter
     /// breaks a line -- it only appends.
     /// </summary>
     private static (string Text, List<HoistedTest> Hoisted) RenderPattern(
-        Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null, bool copyBindings = false)
+        Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null, bool copyBindings = false, string? optionalGuardReceiver = null)
     {
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
         // Bind independent snapshots after structural reads and before the guards that can use them.
-        using var bindings = copyBindings ? new BindingCopies(hoisted) : null;
+        using var bindings = copyBindings ? new BindingCopies(hoisted, optionalGuardReceiver) : null;
 
         if(carrier is null)
         {
@@ -1988,7 +1988,7 @@ internal static partial class BodyEmitter
         var hoisted = new List<HoistedTest>();
         var evaluating = owned.Count > 0 ? TemporaryName() : null;
         var head = evaluating is null ? writer : new CSharpWriter();
-        var (members, original) = OptionalReceiverPatterns(arm.Pattern, retainOptional);
+        var (members, original, guardReceiver) = OptionalReceiverPatterns(arm.Pattern, subject, retainOptional);
         var optionalEnd = original is null ? "" : ")";
 
         if(original is not null)
@@ -2021,7 +2021,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings);
+            var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
             head.Append(original is not null && members is CatchAllPattern { Binding: null } ? "_" : patternText);
             hoisted.AddRange(nested);
         }
@@ -2215,7 +2215,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if((pattern is ConjunctionPattern or PropertyPattern) && EmitBoxedMemberPattern(pattern, hoisted, writer, diagnostics))
+        if((pattern is ConjunctionPattern or PropertyPattern or TypeTestPattern { Refinement: not null }) && EmitBoxedMemberPattern(pattern, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2352,6 +2352,7 @@ internal static partial class BodyEmitter
             // The predicate's own hoists travel OUT of the pattern with everything else's. A
             // refinement whose predicate is a regex has no pattern form at all, so dropping them
             // here would leave the type test alone -- true of every value of the base type.
+            using var subject = Subject(patternSubject, typeTest.NarrowedType);
             EmitPattern(predicate, ConjunctionPrecedence, hoisted, writer, diagnostics);
 
             if(bound is not null)

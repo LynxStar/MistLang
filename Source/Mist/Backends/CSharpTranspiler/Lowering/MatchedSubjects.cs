@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
@@ -94,6 +95,11 @@ internal sealed class MatchedSubjects(Dictionary<Pattern, IMistType> matched, Ha
                         && !BaseMembers.PatternCanReadFrom(Definition(subject), property)
                         ? property.NarrowedType
                         : subject;
+                }
+
+                if(!inGuard && OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject ?? held))) is { } present)
+                {
+                    return present;
                 }
 
                 break;

@@ -68,14 +68,20 @@ internal static class BooleanPatternConditions
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
-            ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) => structural(conjunction, value),
-            ConjunctionPattern conjunction when BodyEmitter.UnboxesForMemberReads(conjunction, subject) => structural(conjunction, value),
+            ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
+                => match(conjunction, value),
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
-            TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType) => Refined(typeTest, refinement, value, structural, expression, tested),
-            PropertyPattern { TypeTest: null } property => structural(property, PropertySubject(property, value, subject)),
-            _ => structural(pattern, value),
+            TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType)
+                => Refined(typeTest, refinement, BodyEmitter.BooleanPatternReceiver(typeTest, value, subject), structural, expression, tested),
+            PropertyPattern { TypeTest: null } property => match(property, PropertySubject(property, value, subject)),
+            _ => match(pattern, value),
         };
+
+        string match(Pattern nested, string receiver)
+        {
+            return structural(nested, BodyEmitter.BooleanPatternReceiver(nested, receiver, subject));
+        }
     }
 
     private static string PropertySubject(PropertyPattern property, string value, IMistType? subject)

@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -21,7 +20,7 @@ internal static partial class BodyEmitter
         if(IsOptionalBoxedStruct(subject))
         {
             var copy = selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern));
-            return (false, copy, copy, copy && selection.Arms.Any(arm => RetainsOptionalSubject(arm.Pattern)));
+            return (false, copy, copy, copy && selection.Arms.Any(arm => RetainsOptionalSubject(arm.Pattern, subject)));
         }
 
         if(!IsBoxedStruct(subject) || !selection.Arms.Any(arm => ReadsPatternMembers(arm.Pattern)))
@@ -105,8 +104,7 @@ internal static partial class BodyEmitter
 
     private static bool ReadsPatternMembers(Pattern pattern)
     {
-        return BodyWalker.DescendantsAndSelf(pattern).Any(node => node is PropertyPattern { Subpatterns.Count: > 0 }
-            || (node is TypeTestPattern { Refinement: { } refinement } && ReadsPatternMembers(refinement)));
+        return SlotBases.WithRefinements(pattern).Any(node => node is PropertyPattern { Subpatterns.Count: > 0 });
     }
 
     private static bool IsBoxedStruct(IMistType? type)
@@ -114,14 +112,20 @@ internal static partial class BodyEmitter
         return SlotBases.Answered(type) is { } based && SlotBases.IsCopied(based);
     }
 
-    private static bool IsOptionalBoxedStruct(IMistType type)
+    private static bool IsOptionalBoxedStruct(IMistType? type)
     {
-        return IsBoxedStruct(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type))));
+        return type is not null && IsBoxedStruct(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type))));
     }
 
-    private static bool RetainsOptionalSubject(Pattern pattern)
+    private static bool RetainsOptionalSubject(Pattern pattern, IMistType subject)
     {
-        return Conjuncts(pattern).Any(BindsOptionalSubject);
+        return GuardsOptionalReceiver(pattern, subject) || Conjuncts(pattern).Any(BindsOptionalSubject);
+    }
+
+    private static bool GuardsOptionalReceiver(Pattern pattern, IMistType subject)
+    {
+        return Conjuncts(pattern).Any(operand => IsOptionalBoxedStruct(SlotBases.NarrowedSubject(operand) ?? subject)
+            && BooleanPatternConditions.Requires(operand, subject, subject) && ReadsPatternMembers(operand));
     }
 
     private static bool BindsOptionalSubject(Pattern pattern)
@@ -129,18 +133,19 @@ internal static partial class BodyEmitter
         return pattern is CatchAllPattern { Binding: { } binding } && !binding.IsDiscard && IsOptionalBoxedStruct(binding.Type);
     }
 
-    private static (Pattern Members, string? Original) OptionalReceiverPatterns(Pattern pattern, bool retain)
+    private static (Pattern Members, string? Original, string? GuardReceiver) OptionalReceiverPatterns(Pattern pattern, IMistType subject, bool retain)
     {
         if(!retain)
         {
-            return (pattern, null);
+            return (pattern, null, null);
         }
 
         var operands = Conjuncts(pattern).ToArray();
-        var original = operands.Where(BindsOptionalSubject).Select(operand => $"var {LocalNames.Of(operand.Binding!)}").ToArray();
-        if(original.Length == 0)
+        var original = operands.Where(BindsOptionalSubject).Select(operand => $"var {LocalNames.Of(operand.Binding!)}").ToList();
+        var guardReceiver = GuardsOptionalReceiver(pattern, subject) ? TemporaryName() : null;
+        if(guardReceiver is not null)
         {
-            return (pattern, "_");
+            original.Add($"var {guardReceiver}");
         }
 
         var members = operands.Where(operand => !BindsOptionalSubject(operand)).ToArray();
@@ -148,8 +153,9 @@ internal static partial class BodyEmitter
         {
             0 => new CatchAllPattern(pattern.Node, pattern.NarrowedType, null),
             1 => members[0],
+            _ when members.Length == operands.Length => pattern,
             _ => new ConjunctionPattern(pattern.Node, pattern.NarrowedType, members),
-        }, string.Join(" and ", original));
+        }, original.Count == 0 ? "_" : string.Join(" and ", original), guardReceiver);
     }
 
     internal static bool UnboxesForMemberReads(ConjunctionPattern pattern, IMistType? subject)
@@ -217,11 +223,20 @@ internal static partial class BodyEmitter
     private static HoistedTest RenderBooleanPatternGuard(Pattern pattern, string bound, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
         var subject = SlotBases.NarrowedSubject(pattern) ?? matchedSubject;
-        var snapshot = !copiedOptionalSubject && ReferenceEquals(bindingCopies?.Tests, hoisted) && IsBoxedStruct(subject) ? TemporaryName() : null;
-        var condition = BooleanPatternConditions.Render(pattern, snapshot ?? bound, subject,
+        var optional = IsOptionalBoxedStruct(subject);
+        var copies = ReferenceEquals(bindingCopies?.Tests, hoisted) ? bindingCopies : null;
+        var snapshot = !copiedOptionalSubject && copies is not null && IsBoxedStruct(subject) ? TemporaryName() : null;
+        var receiver = optional ? copies?.OptionalGuardReceiver ?? bound : snapshot ?? bound;
+        var condition = BooleanPatternConditions.Render(pattern, receiver, subject,
             (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
             typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
         return new HoistedTest(snapshot is null ? condition : $"({bound}.{SlotBases.Copy} is var {snapshot} && {condition})");
+    }
+
+    // A separate test of a nullable struct unwraps a fresh value, while one structural pattern shares its unwrapped receiver.
+    internal static string BooleanPatternReceiver(Pattern pattern, string value, IMistType? subject)
+    {
+        return IsOptionalBoxedStruct(subject) && ReadsPatternMembers(pattern) ? $"{value}?.{SlotBases.Copy}" : value;
     }
 
     private static string? DeferPatternCopy(LocalVariable? binding, List<HoistedTest>? hoisted, string declaration = "var")
@@ -241,13 +256,16 @@ internal static partial class BodyEmitter
         private readonly BindingCopies? previous = bindingCopies;
         private readonly List<HoistedTest> copies = [];
 
-        public BindingCopies(List<HoistedTest> tests)
+        public BindingCopies(List<HoistedTest> tests, string? optionalGuardReceiver = null)
         {
+            OptionalGuardReceiver = optionalGuardReceiver;
             Tests = tests;
             bindingCopies = this;
         }
 
         public List<HoistedTest> Tests { get; }
+
+        public string? OptionalGuardReceiver { get; }
 
         public void Add(HoistedTest copy)
         {

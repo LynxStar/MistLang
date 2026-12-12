@@ -390,6 +390,7 @@ internal sealed partial class SlotBases : IDisposable
         var named = node switch
         {
             TypeTestPattern test => test.NarrowedType,
+            PropertyPattern { Subpatterns.Count: > 0 } property => property.NarrowedType,
             AsExpression cast => cast.TargetType,
             MemberAccessExpression access when InstanceSlotReads.Through(access) is var (closing, _) => closing,
             _ => null,

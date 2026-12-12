@@ -14,7 +14,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-public sealed class NominalBasePropertyPatternTests
+public sealed partial class NominalBasePropertyPatternTests
 {
     private readonly HandBuiltSlots slots = new();
     private readonly StructType root;

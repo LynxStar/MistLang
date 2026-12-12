@@ -325,13 +325,27 @@ internal static partial class DropInsertion
     }
 
     /// <summary>
-    /// A statement that PRODUCES a task and keeps it nowhere. An assignment is not one however
-    /// task-typed it is -- `this.Pending = task;` hands the task to a field, which takes the
-    /// obligation with it, and hoisting it would await a value the type is still holding.
+    /// A statement whose discarded task must complete at scope exit. A sync conditional call
+    /// completes at the statement even though the model still carries the optional task. An
+    /// assignment such as `this.Pending = task;` transfers the obligation to the field.
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+    }
+
+    public static bool CompletesConditionalTaskImmediately(Expression expression)
+    {
+        return expression is InvocationExpression
+        {
+            InAsyncContext: false,
+            Receiver: MemberAccessExpression { IsConditional: true },
+            Method: { } method,
+        }
+            && TaskResult.IsTask(method.ReturnType)
+            && !TaskResult.IsDrop(method)
+            && OptionalUnion.InnerType(expression.Type) is { } inner
+            && TaskResult.IsTask(inner);
     }
 
     public static bool IsAwaitable(IMistType type)

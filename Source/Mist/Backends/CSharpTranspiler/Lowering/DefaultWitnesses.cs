@@ -51,8 +51,11 @@ internal static class DefaultWitnesses
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
         arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
-        arguments.AddRange(closed is not null && method.Modifiers.IsStatic && method.DeclaringType is ConcreteType declaring
-            ? ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaring), closed) : []);
+        if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
+        {
+            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
+        }
+
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(method.TypeParametersList, typeArguments));
@@ -81,14 +84,14 @@ internal static class DefaultWitnesses
     public static List<string>? FactoryArguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(declaration, type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
     }
 
     public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(ConstructionOf(declaration), type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
     }
 
@@ -155,7 +158,8 @@ internal static class DefaultWitnesses
     /// </summary>
     public static bool Deferred(Expression expression, MemberType? declaring)
     {
-        return SlotRoutes.Carried(declaring).Count > 0 || Deferred(expression);
+        return SlotRoutes.Carried(declaring).Count > 0 || Deferred(expression)
+            || (declaring is ConcreteType owner && BodyEmitter.ReadsStoredFactories(expression, owner));
     }
 
     public static bool Deferred(Expression expression)
@@ -163,11 +167,8 @@ internal static class DefaultWitnesses
         return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => node switch
         {
             DefaultExpression { Type: TypeParameter parameter } => IsWitnessed(parameter),
-            NewExpression { Type: TypeParameter parameter } allocation => ConstructorWitnesses.For(parameter, allocation.Arguments.Select(argument => argument.Type).ToList()) is not null,
             NewExpression allocation when Defaultability.DeclarationOf(TypeNameEmitter.Closed(allocation.Type)) is { } declaration
-                => (ConstructionOf(declaration).Count > 0 && TypeParameterReach.Collect(TypeNameEmitter.Closed(allocation.Type)).Any(IsWitnessed))
-                    || (ConstructorWitnesses.Stored(declaration).Count > 0
-                        && TypeParameterReach.Collect(TypeNameEmitter.Closed(allocation.Type)).Any(parameter => ConstructorWitnesses.Of([parameter]).Count > 0)),
+                => ConstructionOf(declaration).Count > 0 && TypeParameterReach.Collect(TypeNameEmitter.Closed(allocation.Type)).Any(IsWitnessed),
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
                 .Any(parameter => IsWitnessed(parameter) || ConstructorWitnesses.Of([parameter]).Count > 0)),
             MemberAccessExpression access => access.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)

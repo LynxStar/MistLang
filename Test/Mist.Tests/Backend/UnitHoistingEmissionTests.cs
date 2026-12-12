@@ -121,6 +121,16 @@ public sealed class UnitHoistingEmissionTests
         Assert.Empty(diagnostics);
     }
 
+    [Theory]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentValueType)]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentOptionalValueType)]
+    public void AConditionalCoalescingGuardTestsTheLiftedValueOfTheMember(UnitHoistingScenario scenario)
+    {
+        Assert.Contains("global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif ((int?)__e2.Count is null)\n{\nglobal::Probe.Log.F();\n__e2.Count = global::Probe.Log.Next(global::Standard.Void.Instance, 7);\n}\n}",
+            EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {

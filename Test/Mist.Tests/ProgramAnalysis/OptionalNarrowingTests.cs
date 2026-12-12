@@ -196,6 +196,47 @@ public sealed class OptionalNarrowingTests
         }
     }
 
+    [Theory]
+    [InlineData("lambda", true)]
+    [InlineData("local function", true)]
+    [InlineData("async block", true)]
+    [InlineData("direct write", true)]
+    [InlineData("absent", false)]
+    [InlineData("unreachable lambda", false)]
+    public void AReceiverThatCanBeFilledMayRunTheConditionalClearingWrite(string form, bool refused)
+    {
+        var f = new Fixture();
+        var sink = HandBuiltModel.Class("Sink");
+        var unit = f.Types.Built.Type("Void");
+        var optionalSink = f.Types.Built.Interner.GetOrCreateUnionType([sink, unit]);
+        var receiver = HandBuiltRefinements.Local(optionalSink, "sink");
+        var initialize = HandBuiltRefinements.Give(receiver, new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optionalSink));
+        var make = new NewExpression(HandBuiltModel.Node(), sink, [], null, [], []);
+        var open = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(receiver, make));
+        var body = HandBuiltModel.Block(open);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, new FunctionType([], unit));
+        var function = new Method("Open", unit, [], new MemberModifiers()) { Body = body };
+        var functionReference = new MethodReferenceExpression(HandBuiltModel.Node(), function);
+        var change = form switch
+        {
+            "lambda" => HandBuiltModel.Block(HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), lambda, [], unit, null, []))),
+            "local function" => HandBuiltModel.Block(new LocalFunctionStatement(function, []),
+                HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), functionReference, [], unit, function, []))),
+            "async block" => HandBuiltModel.Block(HandBuiltRefinements.Evaluate(new AsyncBlockExpression(HandBuiltModel.Node(), body, f.Types.Built.Type("Task"), false))),
+            "direct write" => HandBuiltModel.Block(open),
+            "absent" => HandBuiltModel.Block(),
+            "unreachable lambda" => HandBuiltModel.Block(HandBuiltRefinements.If(f.Types.Literal(false), HandBuiltRefinements.Evaluate(lambda))),
+            _ => throw new ArgumentOutOfRangeException(nameof(form)),
+        };
+
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Take", f.Optional, isConditional: true) { BoundReceiverType = sink };
+        var call = new InvocationExpression(HandBuiltModel.Node(), member, [f.Store(f.Absence)], f.Optional, null, [f.Optional]);
+        var condition = HandBuiltRefinements.Local(f.Types.Bool, "again");
+        var loop = new WhileStatement(condition, HandBuiltModel.Block(f.Read, HandBuiltRefinements.Evaluate(call)));
+
+        f.Check(refused, initialize, change, f.Declare, f.Fill, loop);
+    }
+
     [Fact]
     public void AConditionalCallOnAnAmbientReceiverMaySkipTheRefill()
     {

@@ -16,15 +16,14 @@ internal sealed partial class FactFlow
     public static bool MayBeVoid(Expression expression, FactState? state = null)
     {
         state ??= Nothing;
-        return PresenceOf(state, expression) is not { } presence
-            || (presence.Variables is [var value] ? !state.Intervals(value).Equals(Present) : presence.Constant != 1);
+        return !ProvesPresent(state, PresenceOf(state, expression));
     }
 
-    private static Term? PresenceOf(FactState state, Expression expression)
+    private static Term? PresenceOf(FactState state, Expression expression, IReadOnlySet<object>? unseenFills = null)
     {
         if(expression is ImplicitConversionExpression { Operator: null } conversion)
         {
-            return PresenceOf(state, conversion.Operand);
+            return PresenceOf(state, conversion.Operand, unseenFills);
         }
 
         if(expression is VoidLiteralExpression || OptionalUnion.IsVoid(expression.Type))
@@ -37,7 +36,12 @@ internal sealed partial class FactFlow
             return new Term(1);
         }
 
-        return expression is LocalReferenceExpression read && state.Bindings.Get(new Presence(read.Local)) is { } known ? new Term(known) : null;
+        if(expression is not LocalReferenceExpression read || state.Bindings.Get(new Presence(read.Local)) is not { } known)
+        {
+            return null;
+        }
+
+        return unseenFills?.Contains(read.Local) == true && !state.Intervals(known).Equals(Present) ? null : new Term(known);
     }
 
     private FactState StorePresence(FactState state, object? target, Expression? value, bool throughAlias = true, FactState? before = null)
@@ -47,13 +51,17 @@ internal sealed partial class FactFlow
             return state;
         }
 
-        var presence = value is null ? null : PresenceOf(before ?? state, value);
+        var presence = value is null ? null : PresenceOf(before ?? state, value, holders.UnseenOptionalFills);
         foreach(var storage in throughAlias ? holders.SameStorage(local).OfType<LocalVariable>() : [local])
         {
-            if(!holders.UnseenOptional.Contains(storage))
+            if(holders.UnseenOptional.Contains(storage))
             {
-                state = SetPresence(state, storage, presence);
+                continue;
             }
+
+            // An unseen fill can invalidate absence, but a later clearing store must still be visible to the capture analysis.
+            var stable = !holders.UnseenOptionalFills.Contains(storage) || ProvesPresent(before ?? state, presence);
+            state = SetPresence(state, storage, stable ? presence : null);
         }
 
         return state;
@@ -76,7 +84,7 @@ internal sealed partial class FactFlow
     {
         if(operand is LocalReferenceExpression { Local: var local } && OptionalUnion.ContainsVoid(local.Type))
         {
-            if(holders.UnseenOptional.Contains(local))
+            if(holders.UnseenOptional.Contains(local) || (!present && holders.UnseenOptionalFills.Contains(local) && !ProvesPresent(state, local)))
             {
                 return state;
             }
@@ -86,7 +94,8 @@ internal sealed partial class FactFlow
                 : SetPresence(state, local, new Term(present ? 1 : 0));
         }
 
-        return (OptionalUnion.ContainsVoid(operand.Type) || OptionalUnion.IsVoid(operand.Type)) && PresenceOf(state, operand) is { } presence
+        return (OptionalUnion.ContainsVoid(operand.Type) || OptionalUnion.IsVoid(operand.Type))
+            && PresenceOf(state, operand, holders.UnseenOptionalFills) is { } presence
             ? state with { Bag = state.Bag.Add(new Fact(presence.Subtract(new Term(present ? 1 : 0)), Relation.Equal)) }
             : state;
     }
@@ -100,5 +109,10 @@ internal sealed partial class FactFlow
     {
         return !holders.UnseenOptional.Contains(local) && state.Bindings.Get(new Presence(local)) is { } presence
             && state.Intervals(presence).Equals(Present);
+    }
+
+    private static bool ProvesPresent(FactState state, Term? presence)
+    {
+        return presence is not null && (presence.Variables is [var value] ? state.Intervals(value).Equals(Present) : presence.Constant == 1);
     }
 }

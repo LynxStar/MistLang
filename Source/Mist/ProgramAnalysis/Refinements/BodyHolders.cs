@@ -49,20 +49,27 @@ internal sealed class BodyHolders
 
     public IReadOnlySet<object> UnseenOptional { get; private init; }
 
-    public BodyHolders WithOptionalWrites(object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing)
+    public IReadOnlySet<object> UnseenOptionalFills { get; private init; } = UnseenWrites.None;
+
+    public BodyHolders WithOptionalWrites(object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
+        IReadOnlyDictionary<object, HashSet<Expression>> filling)
     {
-        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, clearing), ReferenceEqualityComparer.Instance));
+        var fills = new HashSet<object>(UnseenWrites.Of(root, filling), ReferenceEqualityComparer.Instance);
+        ExpandUnseen(fills, aliases, reached);
+        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, clearing), ReferenceEqualityComparer.Instance), fills);
     }
 
     public BodyHolders WithOutsideOptionalWrites(IReadOnlySet<LocalVariable> writes)
     {
-        return writes.Count == 0 ? this : WithUnseenOptional(new HashSet<object>(UnseenOptional.Concat(writes), ReferenceEqualityComparer.Instance));
+        return writes.Count == 0 ? this
+            : WithUnseenOptional(new HashSet<object>(UnseenOptional.Concat(writes), ReferenceEqualityComparer.Instance), UnseenOptionalFills);
     }
 
-    private BodyHolders WithUnseenOptional(HashSet<object> unseen)
+    private BodyHolders WithUnseenOptional(HashSet<object> unseen, IReadOnlySet<object> fills)
     {
         ExpandUnseen(unseen, aliases, reached);
-        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls) { UnseenOptional = unseen };
+        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
+        { UnseenOptional = unseen, UnseenOptionalFills = fills };
     }
 
     public IEnumerable<object> SameStorage(object holder)

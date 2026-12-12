@@ -16,7 +16,8 @@ internal sealed partial class FactFlow
         var bodies = new OptionalBodies(graph, holders, lifted, effects, parameters);
         if(holders.Unseen.OfType<LocalVariable>().Any(local => OptionalUnion.ContainsVoid(local.Type)))
         {
-            holders = holders.WithOptionalWrites(root, bodies.ClearingWrites());
+            var (clearing, filling) = bodies.OptionalWrites();
+            holders = holders.WithOptionalWrites(root, clearing, filling);
         }
 
         CheckOptionalReads(graph, holders, lifted, effects, parameters, bodies, Nothing, refuse);

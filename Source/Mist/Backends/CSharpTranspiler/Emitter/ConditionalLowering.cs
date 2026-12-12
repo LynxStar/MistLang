@@ -150,7 +150,9 @@ internal static class ConditionalLowering
             var member = new MemberAccessExpression(access.Node, new LocalReferenceExpression(access.Receiver.Node, local),
                 access.MemberName, access.Type, access.TypeArguments, member: access.Member);
             var target = BodyEmitter.Render(member, diagnostics);
-            writer.WriteLine($"if ({TaggedOptional.AbsenceTest(access.Type, target)})");
+            var tested = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Type)) is { } inner && TypeNameEmitter.IsValueKind(inner)
+                ? $"({TypeNameEmitter.EmitInferable(access.Type)}){target}" : target;
+            writer.WriteLine($"if ({TaggedOptional.AbsenceTest(access.Type, tested)})");
             using(writer.Block())
             {
                 BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: access.Type);

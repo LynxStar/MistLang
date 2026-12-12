@@ -30,18 +30,25 @@ internal sealed partial class FactFlow
             Index(root);
         }
 
-        public Dictionary<object, HashSet<Expression>> ClearingWrites()
+        public (Dictionary<object, HashSet<Expression>> Clearing, Dictionary<object, HashSet<Expression>> Filling) OptionalWrites()
         {
-            var writes = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
+            var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
+            var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             foreach(var body in ReachableClosures(root).Select(closure => nested[closure]))
             {
-                foreach(var (node, targets) in Reached(body).ClearingWrites)
+                var effects = Reached(body);
+                foreach(var (node, targets) in effects.ClearingWrites)
                 {
-                    writes[node] = targets;
+                    clearing[node] = targets;
+                }
+
+                foreach(var (node, targets) in effects.FillingWrites)
+                {
+                    filling[node] = targets;
                 }
             }
 
-            return writes;
+            return (clearing, filling);
         }
 
         public Dictionary<object, List<object>> ClosureSites(FlowGraph graph, Dictionary<object, HashSet<LocalVariable>> captures)
@@ -123,6 +130,7 @@ internal sealed partial class FactFlow
 
             var closures = new HashSet<object>(ReferenceEqualityComparer.Instance);
             var clearing = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
+            var filling = new Dictionary<object, HashSet<Expression>>(ReferenceEqualityComparer.Instance);
             new FactFlow(holders, lifted, effects, graph).Solve(graph, Nothing, ReferenceEquals(graph, root) ? parameters : []).Replay((state, step) =>
             {
                 if(state.Bag.Unreachable || (step.Kind is not (FlowStepKind.Evaluate or FlowStepKind.Declare)
@@ -138,23 +146,22 @@ internal sealed partial class FactFlow
 
                 foreach(var (target, value) in UnseenWrites.Stores(step.Node))
                 {
-                    if(value is null || MayBeVoid(value, state))
+                    var writes = value is null || MayBeVoid(value, state) ? clearing : filling;
+                    if(!writes.TryGetValue(step.Node, out var targets))
                     {
-                        if(!clearing.TryGetValue(step.Node, out var targets))
-                        {
-                            clearing.Add(step.Node, targets = new HashSet<Expression>(ReferenceEqualityComparer.Instance));
-                        }
-
-                        _ = targets.Add(target);
+                        writes.Add(step.Node, targets = new HashSet<Expression>(ReferenceEqualityComparer.Instance));
                     }
+
+                    _ = targets.Add(target);
                 }
             });
 
-            var summary = new BodyEffects(closures, clearing);
+            var summary = new BodyEffects(closures, clearing, filling);
             reached.Add(graph, summary);
             return summary;
         }
 
-        private sealed record BodyEffects(HashSet<object> Closures, Dictionary<object, HashSet<Expression>> ClearingWrites);
+        private sealed record BodyEffects(HashSet<object> Closures, Dictionary<object, HashSet<Expression>> ClearingWrites,
+            Dictionary<object, HashSet<Expression>> FillingWrites);
     }
 }

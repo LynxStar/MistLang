@@ -16,7 +16,7 @@ internal static class UnseenWrites
 {
     public static readonly IReadOnlySet<object> None = new HashSet<object>();
 
-    public static IReadOnlySet<object> Of(object root, IReadOnlyDictionary<object, HashSet<Expression>>? clearing = null)
+    public static IReadOnlySet<object> Of(object root, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var unseen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
@@ -25,15 +25,15 @@ internal static class UnseenWrites
             switch(node)
             {
                 case LambdaExpression lambda:
-                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), clearing);
+                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), writes);
                     break;
 
                 case LocalFunctionStatement function:
-                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), clearing);
+                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), writes);
                     break;
 
                 case AsyncBlockExpression block:
-                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), clearing);
+                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), writes);
                     break;
 
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
@@ -69,16 +69,16 @@ internal static class UnseenWrites
     }
 
     private static void AddCapturedWrites(
-        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? clearing)
+        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
     {
-        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, clearing));
+        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, writes));
     }
 
-    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? clearing = null)
+    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
-        var targets = clearing is null
+        var targets = writes is null
             ? inside.SelectMany(node => Stores(node).Select(store => store.Target))
-            : inside.SelectMany(node => clearing.GetValueOrDefault(node) ?? []);
+            : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
 
         return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
     }

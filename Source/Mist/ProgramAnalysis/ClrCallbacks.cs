@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -15,7 +16,35 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ClrCallbacks
 {
-    public static Method? FormatterOf(IMistType receiver)
+    public static Method? ObjectFormatterOf(IMistType receiver, TypeInterner interner)
+    {
+        foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(Ancestry.Unwrap(receiver)))
+        {
+            if(!owner.IsIntrinsic && owner.MethodsList.Exists(method => method.ImplementedClosing is null && IsParameterlessToString(method))
+                && NativeSlotFills.Of(owner, interner).FirstOrDefault(fill => fill.Slot.Member is Method slot && IsObjectToStringSlot(slot, fill.Ancestor))
+                    is { Filler.Member: Method answer })
+            {
+                return answer;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsObjectToStringSlot(Method slot, ConcreteType declaring)
+    {
+        return IsParameterlessToString(slot)
+            && ConformanceAnalyzer.ReceiverChain(declaring).Select(entry => entry.Type)
+                .FirstOrDefault(type => type.MethodsList.Exists(method => method.IsNativeNewSlot && IsParameterlessToString(method)))
+                ?.FullyQualifiedName == "System.Object";
+    }
+
+    private static bool IsParameterlessToString(Method method)
+    {
+        return method is { Name: "ToString", Modifiers.IsStatic: false, ParametersList.Count: 0, TypeParametersList.Count: 0 };
+    }
+
+    public static Method? FormattableImplementation(IMistType receiver)
     {
         receiver = Ancestry.Unwrap(receiver);
         if(PurityJudge.DefinitionOf(receiver) is not ConcreteType concrete)

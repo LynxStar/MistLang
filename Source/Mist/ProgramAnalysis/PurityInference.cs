@@ -76,7 +76,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
     {
     }
 
-    public FormattingCallbacks Formatting { get; } = new();
+    public FormattingCallbacks Formatting { get; } = new(interner);
 
     private CloneDerivation Clones { get; } = clones ?? new CloneDerivation(seeded.Types);
 

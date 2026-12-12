@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -16,6 +17,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ReadonlyLocalImplicitCallTests
 {
     private readonly OwnedSlotFragments f = new();
+    private readonly FormattingCallbacks formatting = new();
 
     [Theory]
     [InlineData("property", "P")]
@@ -46,6 +48,17 @@ public sealed class ReadonlyLocalImplicitCallTests
 
         AssertCall(refusal, member, "readonly local variable 'value'");
         Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(site, receiver, _ => true, _ => true, _ => true));
+    }
+
+    [Fact]
+    public void DiscardedPropertyDoesNotCallItsGetter()
+    {
+        var receiver = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
+        var property = new Property("P", f.Int32, default) { Getter = new PropertyAccessor() };
+        var discard = new CatchAllPattern(receiver.Node, f.Int32, null);
+        var subpattern = new PropertySubpattern(receiver.Node, property.Name, discard, f.Int32, new PropertyResult(property, f.Int32, []));
+
+        Assert.Null(ReadonlyLocalReceivers.MutableImplicitCall(subpattern, receiver, _ => false, _ => false, _ => false));
     }
 
     [Theory]
@@ -212,9 +225,51 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = readonlyReceiver });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => ReferenceEquals(method, formatter) == formatterReadonly);
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => ReferenceEquals(method, formatter) == formatterReadonly);
 
         if(readonlyReceiver && !formatterReadonly)
+        {
+            AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
+        }
+        else
+        {
+            Assert.Null(call);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void FormattingUsesTheObjectSlotWhenThereIsNoIFormattableSlot(bool implementsFormattable, bool readonlyFallback, bool refuses)
+    {
+        var slots = new NativeSlotFragments();
+        var native = new ClassType("Object", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        native.MethodsList.Add(new Method("ToString", slots.Text, [], DeclarationFragments.Public)
+        {
+            DeclaringType = native,
+            SlotKind = NativeSlotKind.Defaulted,
+            IsNativeNewSlot = true,
+        });
+        var parent = slots.Source("Parent", native);
+        var fallback = slots.Member(parent, "ToString", slots.Text);
+        var child = slots.Source("Child", parent);
+        _ = slots.Member(child, "ToString", slots.Text, parameters: slots.Int);
+        var (contract, slot) = FormattingFragments.Formattable(slots.Text);
+        var formatted = new Method(slot.Name, slot.ReturnType, slot.ParametersList, slot.Modifiers);
+        if(implementsFormattable)
+        {
+            child.BaseAbstractTypes.Add(contract);
+            child.MethodsList.Add(formatted);
+        }
+
+        var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
+        var receiver = Access(root, Hold(f.Int32, "Counter", child));
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting,
+            method => ReferenceEquals(method, readonlyFallback ? fallback : formatted));
+
+        if(refuses)
         {
             AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
         }
@@ -239,7 +294,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", memberType));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => !ReferenceEquals(method, slot));
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => !ReferenceEquals(method, slot));
 
         AssertCall(call, "ToString", "'value.Counter', reached through readonly local variable 'value'");
     }
@@ -264,7 +319,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, method => !ReferenceEquals(method, inherited));
+        var call = ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => !ReferenceEquals(method, inherited));
 
         if(reimplements)
         {
@@ -301,7 +356,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var root = Ref(new LocalVariable("value", f.Int32) { IsReadonly = true });
         var receiver = Access(root, Hold(f.Int32, "Counter", f.Counter));
 
-        AssertCall(ReadonlyLocalReceivers.MutableFormatter(receiver, method => method == ordinary),
+        AssertCall(ReadonlyLocalReceivers.MutableFormatter(receiver, formatting, method => method == ordinary),
             name, "'value.Counter', reached through readonly local variable 'value'");
     }
 

@@ -293,7 +293,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeGetter(extension.Property, extension, frame, context, inference);
                 break;
 
-            case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: { } tested } } subpattern when frame.IsReadonly:
+            case PropertySubpattern subpattern when frame.IsReadonly && PatternCalls.GetterOf(subpattern) is { } tested:
                 if(!inference.IsReadonlyGetter(tested))
                 {
                     context.Report(
@@ -359,7 +359,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static string? MutableRead(ListPattern list, PurityInference inference)
     {
-        return ListPatternCalls.Of(list).Select(accessor => accessor switch
+        return PatternCalls.Of(list).Select(accessor => accessor switch
         {
             Property count when !inference.IsReadonlyGetter(count) => count.Name,
             Indexer indexer when !inference.IsReadonlyGetter(indexer) => "this[]",

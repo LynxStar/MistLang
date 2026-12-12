@@ -1,7 +1,6 @@
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -41,8 +40,8 @@ internal static partial class ReadonlyLocalReceivers
 
         return site switch
         {
-            PropertySubpattern { IsMemberFailed: false, Member: PropertyResult property } => check(scrutinee, property.Property),
-            ListPattern list => ListPatternCalls.Of(list).Select(member => check(scrutinee, member)).FirstOrDefault(call => call.HasValue),
+            PropertySubpattern property => check(scrutinee, PatternCalls.GetterOf(property)),
+            ListPattern list => PatternCalls.Of(list).Select(member => check(scrutinee, member)).FirstOrDefault(call => call.HasValue),
             FunctionReferenceExpression bound => check(bound.Receiver, bound.Method),
             ForEachStatement { GetEnumerator: { } get } loop => check(loop.Collection, get)
                 ?? (get.Modifiers.IsRef ? check(loop.Collection, loop.MoveNext)
@@ -52,10 +51,11 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    public static ReadonlyCall? MutableFormatter(Expression receiver, Func<Method, bool> isReadonly)
+    public static ReadonlyCall? MutableFormatter(
+        Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
     {
         return IsReadonlyPath(receiver)
-            ? FormattingCallbacks.DirectFormatters(receiver.Type)
+            ? callbacks.DirectFormatters(receiver.Type)
                 .Select(formatter => MutableMember(receiver, formatter, isReadonly, formatter.Name))
                 .FirstOrDefault(call => call.HasValue)
             : null;

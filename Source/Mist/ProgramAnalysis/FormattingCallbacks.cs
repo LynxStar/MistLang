@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,16 +15,17 @@ internal readonly record struct FormatStep(TypeParameter? Open, IMistType Format
 internal readonly record struct FormatUse(object Callee, MemberModifiers Declared, MistType? Scope, Expression At, TypeSubstitution Closing);
 
 /// <summary>
-/// Runtime formatting reaches Mist IFormattable.ToString through tuple elements and optional
-/// values; wider unions format their carrier. Generic callbacks require a least fixed point
+/// Runtime formatting reaches Mist implementations of IFormattable.ToString or object.ToString, including
+/// through tuple elements and optional values. Wider unions format their carrier. Generic callbacks require a least fixed point
 /// over callees and their closings. Follow only the member's in-scope type parameters and
 /// Mist static types. Stop at declared readonly promises, which are judged at their closings;
 /// following their bodies here would report the same mistake twice.
 /// </summary>
-internal sealed class FormattingCallbacks
+internal sealed class FormattingCallbacks(TypeInterner? interner = null)
 {
     private static readonly IReadOnlySet<TypeParameter> None = new HashSet<TypeParameter>();
 
+    private readonly TypeInterner types = interner ?? new();
     private readonly Dictionary<object, IReadOnlySet<TypeParameter>> settled = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<TypeParameter>> settling = new(ReferenceEqualityComparer.Instance);
 
@@ -107,10 +109,10 @@ internal sealed class FormattingCallbacks
         return Reach(formatted, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    public static IEnumerable<Method> DirectFormatters(IMistType formatted)
+    public IEnumerable<Method> DirectFormatters(IMistType formatted)
     {
         return Leaves(formatted)
-            .Select(ClrCallbacks.FormatterOf)
+            .Select(leaf => Formatter(leaf).Method)
             .OfType<Method>();
     }
 
@@ -167,12 +169,16 @@ internal sealed class FormattingCallbacks
             yield break;
         }
 
-        if(!ClrCallbacks.Implements(formatted, "System.IFormattable") || !visited.Add(formatted))
+        if(!visited.Add(formatted))
         {
             yield break;
         }
 
-        var toString = ClrCallbacks.FormatterOf(formatted);
+        var (invokes, toString) = Formatter(formatted);
+        if(!invokes)
+        {
+            yield break;
+        }
 
         yield return new FormatStep(null, formatted, toString);
 
@@ -181,7 +187,7 @@ internal sealed class FormattingCallbacks
             yield break;
         }
 
-        var closing = TypeSubstitution.ForReceiver(Constructed(formatted));
+        var closing = Inherited(formatted, toString.DeclaringType);
 
         foreach(var parameter in Of(toString, toString.DeclaringType))
         {
@@ -190,6 +196,18 @@ internal sealed class FormattingCallbacks
                 yield return step;
             }
         }
+    }
+
+    private (bool Invokes, Method? Method) Formatter(IMistType formatted)
+    {
+        var formattable = ClrCallbacks.FormattableImplementation(formatted);
+        if(formattable is not null || ClrCallbacks.Implements(formatted, "System.IFormattable"))
+        {
+            return (true, formattable);
+        }
+
+        var fallback = ClrCallbacks.ObjectFormatterOf(formatted, types);
+        return (fallback is not null, fallback);
     }
 
     private IReadOnlySet<TypeParameter> Settle(object member, MistType? scope)
@@ -245,7 +263,7 @@ internal sealed class FormattingCallbacks
         return settled[member];
     }
 
-    private static Edges EdgesOf(object member, MistType? scope)
+    private Edges EdgesOf(object member, MistType? scope)
     {
         var opens = new HashSet<TypeParameter>();
         var uses = new List<FormatUse>();
@@ -263,10 +281,9 @@ internal sealed class FormattingCallbacks
                             _ = opens.Add(open);
                         }
                     }
-                    else if(ClrCallbacks.Implements(leaf, "System.IFormattable")
-                        && ClrCallbacks.FormatterOf(leaf) is { Modifiers.IsReadonly: false } toString)
+                    else if(Formatter(leaf).Method is { Modifiers.IsReadonly: false } toString)
                     {
-                        uses.Add(new FormatUse(toString, toString.Modifiers, toString.DeclaringType, formatted, TypeSubstitution.ForReceiver(Constructed(leaf))));
+                        uses.Add(new FormatUse(toString, toString.Modifiers, toString.DeclaringType, formatted, Inherited(leaf, toString.DeclaringType)));
                     }
                 }
             }

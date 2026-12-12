@@ -400,7 +400,7 @@ internal static partial class PatternBinder
         BuilderContext context, bool scrutineeFailed)
     {
         var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        var choice = Indexability.SelectPosition(matched, node, context);
+        var choice = Indexability.SelectPosition(matched, ctx.Scope, context);
         var elementType = Indexability.ArrayElement(matched) ?? (choice is { Selected: { } selected }
             ? Indexability.IndexerType(selected, choice.Substitution, context)
             : ErrorType.Instance);
@@ -432,7 +432,7 @@ internal static partial class PatternBinder
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(matched));
             }
-            else if(!Indexability.IsIndex(position))
+            else if(!Indexability.IsIndex(ConversionRelation.Unrefined(position)))
             {
                 reads = new CountedIndexer(positionalIndexer, position, count.Property);
             }

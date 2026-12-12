@@ -93,6 +93,7 @@ internal static class MethodProjector
             Scope = methodScope,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
             IsProjectedRangeSlice = IsRangeSlice(method),
+            IsNativeNewSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0,
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method),
         };

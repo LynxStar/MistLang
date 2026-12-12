@@ -111,6 +111,11 @@ internal static partial class BodyEmitter
 
     private static void EmitLocation(Expression argument, LentLocation location, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
+        if(BoundPart(argument, writer))
+        {
+            return;
+        }
+
         if(UnitHoisting.Substitution(argument) is { } substituted)
         {
             writer.Append(argument is ResultPropagationExpression ? RenderTemporaryLocation(argument, substituted, diagnostics) : substituted);

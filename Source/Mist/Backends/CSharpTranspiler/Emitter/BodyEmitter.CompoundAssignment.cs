@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
         return $"({target} switch {{ var {old} => ({target} = {Operation(compound, operand, diagnostics)}, {old}).Item2 }})";
     }
 
-    private static bool ReturnsLocation(Expression target)
+    internal static bool ReturnsLocation(Expression target)
     {
         return target is InvocationExpression { Signature.Modifiers.IsRef: true }
             or PropertyReferenceExpression { Property.Modifiers.IsRef: true }

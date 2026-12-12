@@ -42,6 +42,43 @@ public sealed class ContextualTupleArgumentTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public void ABoundTupleResultWinsAnOverloadThroughSwitchArms(bool useBoundLocal, bool nested, bool incompatibleAlternative)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Api");
+        var integer = f.Built.Type("Int32");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        _ = f.Local("api", owner);
+        _ = f.Local("value", useBoundLocal ? bound : source);
+        _ = f.Local("number", integer);
+        _ = f.Local("flag", f.Built.Type("Boolean"));
+        var interner = f.Built.Interner;
+        var target = interner.GetOrCreateTupleType([bound, incompatibleAlternative ? f.Built.Type("Int64") : integer]);
+        var other = interner.GetOrCreateTupleType([incompatibleAlternative ? f.Built.Type("String") : UnknownType.Instance, integer]);
+        _ = Member(owner, "Pick", integer, interner.GetOrCreateFunctionType([], other));
+        var method = Member(owner, "Pick", integer, interner.GetOrCreateFunctionType([], target));
+        var tuple = Tuple(Expression(Identifier("value")), Expression(Identifier("number")));
+        var selection = Switch(nested ? Switch(tuple, tuple) : tuple, tuple);
+        var lambda = Lambda(selection);
+        lambda.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+
+        var call = Assert.IsType<InvocationExpression>(f.Bind(Identifier("api"), Call(new LambdaFormExpressionNode { Lambda = lambda })));
+
+        Assert.Same(method, call.Method);
+        var callback = Assert.IsType<LambdaExpression>(Assert.Single(call.Arguments));
+        Assert.Same(target, Assert.IsType<SwitchExpression>(callback.Result).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AnExactTupleElementBeatsAConstantNarrowing(bool useBoundLocal)
@@ -504,6 +541,29 @@ public sealed class ContextualTupleArgumentTests
         tuple.Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second };
         tuple.TupleLiteralElements = [];
         return Expression(tuple);
+    }
+
+    private static ExpressionNode Switch(ExpressionNode first, ExpressionNode second)
+    {
+        var suffix = At<SwitchExpressionSuffixPostfixSuffixNode>();
+        suffix.Arms = new SwitchArmListNode
+        {
+            SwitchArm = Arm(new ConstantPatternPrimaryPatternNode { Literal = At<TrueConstantConstantLiteralNode>() }, first),
+            SwitchArms = [Arm(new DiscardPatternPrimaryPatternNode(), second)],
+        };
+        return Expression(Identifier("flag"), suffix);
+    }
+
+    private static SwitchArmNode Arm(PrimaryPatternNode pattern, ExpressionNode result)
+    {
+        return new SwitchArmNode
+        {
+            Pattern = new PatternNode
+            {
+                OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = pattern } } },
+            },
+            Result = result,
+        };
     }
 
     [Theory]

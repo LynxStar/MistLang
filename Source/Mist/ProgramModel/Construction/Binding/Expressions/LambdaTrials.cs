@@ -137,7 +137,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
         }
 
         var better = 0;
-        foreach(var result in Results(lambda))
+        foreach(var result in Results(lambda).SelectMany(ResultLeaves))
         {
             if(result is not TupleLiteralExpression tuple)
             {
@@ -240,10 +240,24 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             return true;
         }
 
-        return Results(lambda).All(value => value is ImplicitConversionExpression
+        return Results(lambda).All(value => ConvertsResult(value, expected, interner));
+    }
+
+    private static bool ConvertsResult(Expression value, IMistType expected, TypeInterner interner)
+    {
+        if(value is SwitchExpression)
+        {
+            var leaves = ResultLeaves(value).ToList();
+            if(leaves.All(leaf => leaf is TupleLiteralExpression))
+            {
+                return leaves.All(leaf => ConvertsResult(leaf, expected, interner));
+            }
+        }
+
+        return value is ImplicitConversionExpression
             || (value.Type is not ErrorType && ConversionClassifier.IsImplicit(value.Type, expected, interner))
             || ConstantConversion.Fits(value, expected)
-            || TupleLiteralConversion.Fits(value, expected, interner));
+            || TupleLiteralConversion.Fits(value, expected, interner);
     }
 
     private static IMistType ResultTarget(LambdaExpression lambda, IMistType returnType)
@@ -256,5 +270,12 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
         return lambda.Result is { } result
             ? [result]
             : LambdaBinder.Returns(lambda.Body!).Select(returned => returned.Value).OfType<Expression>();
+    }
+
+    private static IEnumerable<Expression> ResultLeaves(Expression result)
+    {
+        return result is SwitchExpression selection
+            ? selection.Arms.SelectMany(arm => ResultLeaves(arm.Result))
+            : [result];
     }
 }

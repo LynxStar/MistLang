@@ -125,6 +125,13 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeEntry(entry, frame, context, inference);
                 break;
 
+            case Expression expression when expression is InvocationExpression { Method: not null } or IndexExpression { Slice.Method: not null }
+                && ReadonlyLocalReceivers.MutableCall(expression, inference.IsReadonly) is { } localCall:
+                context.Report(
+                    localCall.Diagnostic, expression.Node, [expression],
+                    new NameValue(localCall.Method.Name), new NameValue(localCall.Receiver));
+                break;
+
             case InvocationExpression { Method: null } call when frame.IsReadonly:
                 if(call.Receiver.Type is not IFunctionType { IsPure: true }
                     && !(call.Receiver is LocalReferenceExpression { Local: var holder } && frame.Origins.LambdaHeldBy(holder) is { } held && inference.Of(held).Readonly))

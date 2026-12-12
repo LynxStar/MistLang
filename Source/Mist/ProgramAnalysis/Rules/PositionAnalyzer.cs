@@ -71,7 +71,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case AssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
+                case AssignmentExpression { Target: var target } assignment
+                    when(HolderOf(context, target, level) ?? ReadonlyLocalReceivers.WriteOf(assignment)) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -89,7 +90,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
+                case CompoundAssignmentExpression { Target: var target } compound
+                    when(HolderOf(context, target, level) ?? ReadonlyLocalReceivers.WriteOf(compound)) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -169,7 +171,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else
         {
-            HolderOf(context, written, level)?.Report(context, action);
+            (HolderOf(context, written, level) ?? ReadonlyLocalReceivers.WriteThrough(written))?.Report(context, action);
         }
     }
 

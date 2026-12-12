@@ -57,7 +57,7 @@ internal static partial class BodyEmitter
         hoisted.AddRange(tests);
         if(subpatterns.Count > 0)
         {
-            EmitTuplePropertyTest(value, subpatterns, binding, hoisted, diagnostics);
+            EmitTuplePropertyTest(value, property, binding, hoisted, diagnostics);
         }
         else if(binding is not null)
         {
@@ -99,7 +99,7 @@ internal static partial class BodyEmitter
         result.Append(needsValue ? "_ => null })" : "_ => false })");
         if(needsValue)
         {
-            EmitTuplePropertyTest(result.ToString(), subpatterns, binding, hoisted, diagnostics);
+            EmitTuplePropertyTest(result.ToString(), property, binding, hoisted, diagnostics);
         }
         else
         {
@@ -114,13 +114,13 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitTuplePropertyTest(
-        string value, IReadOnlyList<PropertySubpattern> subpatterns, LocalVariable? binding,
+        string value, PropertyPattern? property, LocalVariable? binding,
         List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
         var clause = new CSharpWriter();
         var nested = new List<HoistedTest>();
         var bound = binding is null ? null : LocalNames.Of(binding);
-        EmitPropertyClause(subpatterns, [], bound, nested, clause, diagnostics);
+        EmitPropertyClause(property, [], bound, nested, clause, diagnostics);
         hoisted.Add(new HoistedTest($"({value} is {clause})"));
         hoisted.AddRange(nested);
     }

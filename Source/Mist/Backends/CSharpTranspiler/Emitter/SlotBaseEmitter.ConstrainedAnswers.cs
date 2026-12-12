@@ -55,7 +55,7 @@ internal static partial class SlotBaseEmitter
 
                 using(writer.Block())
                 {
-                    EmitConstrainedAccessors(property.Getter is not null, property.Setter is not null,
+                    EmitConstrainedAccessors(property.Getter is not null, forward.WritesProperty,
                         read, access, Cast(type, forward, property.Type), carrier, writer);
                 }
 

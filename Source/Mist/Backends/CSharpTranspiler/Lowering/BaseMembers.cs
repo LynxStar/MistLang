@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -12,9 +13,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How a member reached through a closing that holds <c>unknown</c> is reached statically through the nominal base
 /// <see cref="SlotBases"/> gives its declaration (runtime-dependent-values design, <em>Two routes</em>). A member
-/// the declaration inherits from a type whose closing the receiver fixes is reached on that type, as on any value
-/// of it; any other member is answered through the base by a forwarder each carrier type implements, its types
-/// read with the declaration's dependent parameters unknown. A field is forwarded as the reference to it, so it
+/// a class or an abstract inherits from a type whose closing the receiver fixes is reached on that type, as on any
+/// value of it; any other member is answered through the base by a forwarder each carrier type implements, its types
+/// read with the declaration's dependent parameters unknown. A struct holds every member it inherits itself and its
+/// box is no ancestor struct, so all of a struct's members are forwarded. A field is forwarded as the reference to it, so it
 /// is read, written and lent by location as a field is, unless its type names a dependent parameter, which no
 /// reference the base declares can spell; that field is forwarded as a value.
 /// </summary>
@@ -44,6 +46,57 @@ internal static class BaseMembers
         };
     }
 
+    public static Reach? PatternRead(IMistType matched, PropertySubpattern subpattern)
+    {
+        if(SlotBases.Asked(matched) is not { Definition: MemberType definition } closing
+            || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
+        {
+            return null;
+        }
+
+        return subpattern.Member switch
+        {
+            FieldResult { Field.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Field), found.BaseConstructions),
+            PropertyResult { Property.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Property), found.BaseConstructions),
+            _ => null,
+        };
+    }
+
+    public static bool PatternCanReadFrom(IMistType definition, PropertyPattern property)
+    {
+        return property.Subpatterns.All(subpattern => subpattern.Member switch
+        {
+            FieldResult field => onPath(field.DeclaringType, field.BaseConstructions),
+            PropertyResult member => onPath(member.DeclaringType, member.BaseConstructions),
+            _ => true,
+        });
+
+        bool onPath(IMistType owner, IReadOnlyList<ConstructedType> path)
+        {
+            return ReferenceEquals(owner, definition) || path.Any(step => ReferenceEquals(step.Definition, definition));
+        }
+    }
+
+    private static Reach PatternReach(ConstructedType closing, object member, IReadOnlyList<ConstructedType> path)
+    {
+        if(ReferenceEquals(DeclaringType(member), closing.Definition))
+        {
+            return new Reach(member, closing, null, InPattern: true);
+        }
+
+        // Binding can keep the derived type in a conjunction, so its member path may start above the tested base.
+        var relative = path.ToList().FindIndex(step => ReferenceEquals(step.Definition, closing.Definition));
+        return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList(), InPattern: true);
+    }
+
+    public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
+    {
+        return PatternRead(SlotBases.Matched(pattern), subpattern) is { } reach
+            && SlotBases.Has((MemberType)reach.Closing.Definition)
+                ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
+                : null;
+    }
+
     private static Reach? Reached(object member, IMistType? receiver, IReadOnlyList<ConstructedType> path)
     {
         if(receiver is not null && ConversionRelation.Unrefined(receiver) is TypeParameter && path.Count > 0)
@@ -59,7 +112,7 @@ internal static class BaseMembers
     {
         var definition = (MemberType)reach.Closing.Definition;
 
-        if((reach.ThroughConstraint && definition is AbstractType)
+        if(reach.InPattern || definition is StructType || (reach.ThroughConstraint && definition is AbstractType)
             || DeclaringType(reach.Member) is not { } owner || ReferenceEquals(owner, definition))
         {
             return null;
@@ -178,4 +231,5 @@ internal static class BaseMembers
     }
 }
 
-internal sealed record Reach(object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool ThroughConstraint = false);
+internal sealed record Reach(
+    object Member, ConstructedType Closing, IReadOnlyList<ConstructedType>? Path, bool InPattern = false, bool ThroughConstraint = false);

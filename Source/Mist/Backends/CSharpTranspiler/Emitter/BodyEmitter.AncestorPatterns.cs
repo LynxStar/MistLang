@@ -99,10 +99,12 @@ internal static partial class BodyEmitter
         var held = TemporaryName();
         var rest = new CSharpWriter();
         var nested = new List<HoistedTest>();
+        var operands = conjunction.Operands.Skip(at).ToList();
 
         using(Subject(ancestor.Closing))
+        using(IsBoxedStruct(ancestor.Closing) && operands.Any(ReadsPatternMembers) ? new BindingCopies(nested) : null)
         {
-            EmitList.Separated(conjunction.Operands.Skip(at).ToList(), " and ", rest, operand =>
+            EmitList.Separated(operands, " and ", rest, operand =>
                 EmitPattern(operand, ConjunctionPrecedence, nested, rest, diagnostics));
         }
 

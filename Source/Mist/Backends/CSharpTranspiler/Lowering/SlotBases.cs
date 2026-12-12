@@ -31,7 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// top of the test gets the base, and only of a declaration whose shape the base can answer; any other closing
 /// holding <c>unknown</c> keeps the route <see cref="SlotRoutes"/> gives it.
 /// </summary>
-internal sealed class SlotBases : IDisposable
+internal sealed partial class SlotBases : IDisposable
 {
     [ThreadStatic]
     private static SlotBases? current;
@@ -43,6 +43,7 @@ internal sealed class SlotBases : IDisposable
     private readonly HashSet<LocalVariable> bound;
     private readonly HashSet<LocalVariable> held;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded;
+    private readonly IReadOnlyDictionary<Pattern, IMistType> matched;
 
     private SlotBases(
         HashSet<MemberType> based,
@@ -51,7 +52,8 @@ internal sealed class SlotBases : IDisposable
         HashSet<LocalVariable> copied,
         HashSet<LocalVariable> bound,
         HashSet<LocalVariable> held,
-        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded)
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded,
+        IReadOnlyDictionary<Pattern, IMistType> matched)
     {
         this.based = based;
         this.answering = answering;
@@ -60,12 +62,13 @@ internal sealed class SlotBases : IDisposable
         this.bound = bound;
         this.held = held;
         this.forwarded = forwarded;
+        this.matched = matched;
     }
 
     public static IDisposable Enter(ProgramModelClass model)
     {
         var discovered = Discover(model);
-        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded);
+        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded, discovered.Matched);
 
         foreach(var (definition, forwards) in discovered.Forwarded)
         {
@@ -94,7 +97,8 @@ internal sealed class SlotBases : IDisposable
         IEnumerable<LocalVariable>? copied = null,
         IEnumerable<LocalVariable>? bound = null,
         IEnumerable<LocalVariable>? held = null,
-        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null)
+        IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null,
+        IReadOnlyDictionary<Pattern, IMistType>? matched = null)
     {
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
@@ -103,7 +107,8 @@ internal sealed class SlotBases : IDisposable
             new HashSet<LocalVariable>(copied ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? [], .. held ?? []], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>(held ?? [], ReferenceEqualityComparer.Instance),
-            forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance));
+            forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance),
+            matched ?? new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance));
         return current;
     }
 
@@ -159,6 +164,16 @@ internal sealed class SlotBases : IDisposable
     public static IReadOnlyList<Forwarded> Forwards(MemberType type)
     {
         return Has(type) && current!.forwarded.TryGetValue(type, out var found) ? found : [];
+    }
+
+    public static IMistType Matched(PropertyPattern pattern)
+    {
+        return NarrowedSubject(pattern) ?? pattern.NarrowedType;
+    }
+
+    public static IMistType? NarrowedSubject(Pattern pattern)
+    {
+        return current?.matched.GetValueOrDefault(pattern);
     }
 
     public static string Forwarder(MemberType type, object member)
@@ -386,6 +401,7 @@ internal sealed class SlotBases : IDisposable
         var named = node switch
         {
             TypeTestPattern test => test.NarrowedType,
+            PropertyPattern { Subpatterns.Count: > 0 } property => property.NarrowedType,
             AsExpression cast => cast.TargetType,
             MemberAccessExpression access when InstanceSlotReads.Through(access) is var (closing, _) => closing,
             _ => null,
@@ -399,114 +415,6 @@ internal sealed class SlotBases : IDisposable
         return node is Expression { Type: { } type } && Asked(type) is { Definition: MemberType definition } closing && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
             ? closing
             : null;
-    }
-
-    public static Discovered Discover(ProgramModelClass model)
-    {
-        var asked = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
-        var answering = new HashSet<MemberType>(ReferenceEqualityComparer.Instance);
-        var bindings = new List<(LocalVariable Local, MemberType Definition, bool Copied)>();
-        var reaches = new List<(Reach Reach, IMistType? Type, bool MethodGroup)>();
-        var lent = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
-
-        foreach(var root in SourceBodies.Of(model))
-        {
-            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
-            {
-                if(BaseMembers.Of(node) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
-                {
-                    _ = asked.Add(reached);
-                    reaches.Add((reach, (node as Expression)?.Type, node is FunctionReferenceExpression));
-                }
-
-                lent.UnionWith(LentWhole(node));
-
-                if(Placed(node) is { Definition: MemberType placed })
-                {
-                    _ = asked.Add(placed);
-                }
-
-                foreach(var named in Named(node))
-                {
-                    if(Asked(named) is not { Definition: MemberType definition } closing || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
-                    {
-                        continue;
-                    }
-
-                    _ = asked.Add(definition);
-
-                    if(NeedsGetters(node, closing))
-                    {
-                        _ = answering.Add(definition);
-                    }
-
-                    if(node is TypeTestPattern { Binding: { } local })
-                    {
-                        bindings.Add((local, definition, IsCopied(closing)));
-                    }
-                }
-            }
-        }
-
-        while(reaches.Any(each => asked.Contains(each.Reach.Closing.Definition)
-            && Asked(each.Type) is { Definition: MemberType next }
-            && !next.TypeParametersList.Exists(SlotRoutes.IsValueRouted)
-            && asked.Add(next)))
-        {
-        }
-
-        var aggregates = new Dictionary<MemberType, IReadOnlyList<Aggregate>>(ReferenceEqualityComparer.Instance);
-
-        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
-        {
-            var found = AnsweredTwice(type, asked, model.TypeInterner).ToList();
-
-            if(found.Count > 0)
-            {
-                aggregates[type] = found;
-            }
-        }
-
-        foreach(var unanswerable in aggregates.Values.SelectMany(found => found).Where(each => !each.Closings.All(Answerable)).Select(each => each.Abstract).ToList())
-        {
-            _ = asked.Remove(unanswerable);
-
-            foreach(var type in aggregates.Keys.ToList())
-            {
-                aggregates[type] = [.. aggregates[type].Where(each => !ReferenceEquals(each.Abstract, unanswerable))];
-            }
-        }
-
-        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance);
-
-        foreach(var (reach, _, methodGroup) in reaches.Where(each => asked.Contains(each.Reach.Closing.Definition) && BaseMembers.Owner(each.Reach) is null))
-        {
-            var definition = (MemberType)reach.Closing.Definition;
-            var forwards = forwarded.TryGetValue(definition, out var found) ? found : [];
-
-            var existing = forwards.FirstOrDefault(each => ReferenceEquals(each.Member, reach.Member));
-            if(existing is null)
-            {
-                forwarded[definition] = [.. forwards, new Forwarded(reach.Member, reach.Path, reach.ThroughConstraint, methodGroup)];
-            }
-            else if((reach.ThroughConstraint && !existing.ThroughConstraint) || (methodGroup && !existing.MethodGroup))
-            {
-                forwarded[definition] = [.. forwards.Select(each => ReferenceEquals(each, existing)
-                    ? each with { ThroughConstraint = each.ThroughConstraint || reach.ThroughConstraint, MethodGroup = each.MethodGroup || methodGroup }
-                    : each)];
-            }
-        }
-
-        var based = bindings.Where(binding => asked.Contains(binding.Definition)).ToList();
-
-        return new Discovered(
-            asked,
-            answering,
-            aggregates.Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value, (IEqualityComparer<MemberType>)ReferenceEqualityComparer.Instance),
-            [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
-            [.. based.Select(binding => binding.Local)],
-            [.. based.Where(binding => lent.Contains(binding.Local)).Select(binding => binding.Local)],
-            forwarded);
     }
 
     // A binding lent whole by location is declared as the object its parameter's place holds.
@@ -627,8 +535,11 @@ internal sealed record Discovered(
     IReadOnlyList<LocalVariable> Copied,
     IReadOnlyList<LocalVariable> Bound,
     IReadOnlyList<LocalVariable> Held,
-    IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded);
+    IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> Forwarded,
+    IReadOnlyDictionary<Pattern, IMistType> Matched);
 
-internal sealed record Forwarded(object Member, IReadOnlyList<ConstructedType>? Path, bool ThroughConstraint = false, bool MethodGroup = false);
+internal sealed record Forwarded(
+    object Member, IReadOnlyList<ConstructedType>? Path, bool WritesProperty = false,
+    bool ThroughConstraint = false, bool MethodGroup = false, bool ReadInPattern = false);
 
 internal sealed record Converted(ConstructedType Target, ConstructedType? Source, string? Slicer, IMistType? Ancestor);

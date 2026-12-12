@@ -86,6 +86,22 @@ public sealed class AncestorPatternEmissionTests
         Assert.Equal("(k is { } __e1 && (((Root)__e1) is Root { Id: 0 }))", PropertyPatternEmissionTests.Emit(Is(leaf, property)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APropertyConjunctTestsTheConvertedCopyInsideABooleanBranch(bool negated)
+    {
+        var comparison = new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 0));
+        var member = new PropertySubpattern(HandBuiltModel.Node(), "Id", comparison, slots.Int, new NotFoundResult());
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), leaf,
+            [new TypeTestPattern(HandBuiltModel.Node(), root, null), new PropertyPattern(HandBuiltModel.Node(), leaf, [member])]);
+        Pattern branch = negated
+            ? new NegatedPattern(HandBuiltModel.Node(), leaf, conjunction)
+            : new DisjunctionPattern(HandBuiltModel.Node(), leaf, [conjunction, new CatchAllPattern(HandBuiltModel.Node(), leaf, null)]);
+
+        Assert.Contains("is Root and { Id: 0 }", PropertyPatternEmissionTests.Emit(Is(leaf, branch)));
+    }
+
     [Fact]
     public void ATuplesElementIsTestedAtTheElementsOwnStruct()
     {

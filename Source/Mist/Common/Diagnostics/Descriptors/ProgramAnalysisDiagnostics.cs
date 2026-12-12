@@ -98,7 +98,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0157"),
         Title: "No implicit conversion",
         Template: "Cannot implicitly convert type '{source}' to '{target}'.",
-        Description: "The source type does not convert to the target type implicitly and no explicit cast exists either. Give the expression a value of the target type, or declare a cast operator between the two types.",
+        Description: "This use requires a conversion that the compiler cannot apply implicitly. A 'ref' or 'out' argument must be a location of exactly the parameter's type. For a by-value conversion, give the expression a value of the target type or declare a cast operator between the two types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

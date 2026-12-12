@@ -25,7 +25,7 @@ internal static class ArgumentBinder
     /// for the rules that judge what was written; emission reads the keyword back off the parameter
     /// that was chosen.
     /// </summary>
-    internal static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
+    private static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
     {
         if(argumentList is null)
         {
@@ -51,7 +51,7 @@ internal static class ArgumentBinder
     internal static IReadOnlyList<Expression> Bind(
         ArgumentListNode? argumentList, BindingContext ctx, BuilderContext context)
     {
-        return BindTargeted(argumentList, targets: null, ctx, context);
+        return BindTargeted(argumentList, targets: null, ctx, context).Arguments;
     }
 
     /// <summary>
@@ -59,7 +59,7 @@ internal static class ArgumentBinder
     /// than declared parameters: invoking a function-typed value has a signature but no
     /// <see cref="Parameter"/> objects to read one off.
     /// </summary>
-    internal static IReadOnlyList<Expression> BindTargeted(
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) BindTargeted(
         ArgumentListNode? argumentList,
         IReadOnlyList<IMistType>? targets,
         BindingContext ctx,
@@ -73,24 +73,27 @@ internal static class ArgumentBinder
     {
         if(argumentList is null)
         {
-            return [];
+            return ([], []);
         }
 
         var expressions = argumentList.GetAllExpressions();
         var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
+        var boundRefs = new List<bool>(expressions.Length);
 
         for(var i = 0; i < expressions.Length; i++)
         {
             if(defersLambdas && expressions[i] is LambdaFormExpressionNode { Lambda: { } lambda })
             {
                 bound.Add(new UnboundLambdaExpression(lambda));
+                boundRefs.Add(written[i]);
                 continue;
             }
 
             if(defersContextual && !(targetFailures is not null && i < targetFailures.Count && targetFailures[i]) && NeedsTarget(expressions[i]))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
+                boundRefs.Add(written[i]);
                 continue;
             }
 
@@ -112,10 +115,11 @@ internal static class ArgumentBinder
                 Add(
                     written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
+                boundRefs.AddRange(Enumerable.Repeat(written[i], bound.Count - boundRefs.Count));
             }
         }
 
-        return bound;
+        return (bound, boundRefs);
     }
 
     /// <summary>
@@ -316,7 +320,7 @@ internal static class ArgumentBinder
     /// homogeneous params slot targets what it collects with its ELEMENT type: every argument once the
     /// count says the call is in expanded form, and a lambda always, since a lambda is never the array.
     /// </summary>
-    internal static IReadOnlyList<Expression> Bind<T>(
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) Bind<T>(
         ArgumentListNode? argumentList,
         IReadOnlyList<T> candidates,
         BindingContext ctx,

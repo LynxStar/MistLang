@@ -43,11 +43,12 @@ public sealed class ReadonlyAllocationAndParameterRefusalTests
     }
 
     [Theory]
-    [InlineData(false, "MIST0253: Cannot call 'Slice' on readonly parameter 's': it is not readonly.")]
-    [InlineData(true, "MIST0253: Cannot call 'Slice' on 's.Inner', reached through readonly parameter 's': it is not readonly.")]
-    public void ASliceOfAReadonlyParameterThroughAMutableSliceIsRefusedAtTheSliceNamingTheReceiver(bool throughInner, string expected)
+    [InlineData(ParameterKind.Readonly, false, "MIST0253: Cannot call 'Slice' on readonly parameter 's': it is not readonly.")]
+    [InlineData(ParameterKind.Readonly, true, "MIST0253: Cannot call 'Slice' on 's.Inner', reached through readonly parameter 's': it is not readonly.")]
+    [InlineData(ParameterKind.ReadonlyRef, false, "MIST0253: Cannot call 'Slice' on readonly parameter 's': it is not readonly.")]
+    public void ASliceOfAReadonlyParameterThroughAMutableSliceIsRefusedAtTheSliceNamingTheReceiver(ParameterKind kind, bool throughInner, string expected)
     {
-        var finding = Assert.Single(AnalyzeSlice(ParameterKind.Readonly, mutableSlice, throughInner, readonlyMember: false));
+        var finding = Assert.Single(AnalyzeSlice(kind, mutableSlice, throughInner, readonlyMember: false));
 
         Assert.Equal(expected, $"{finding.Number.Value}: {finding.Message}");
         Assert.Equal(38, finding.Position().Start.Column);
@@ -55,7 +56,7 @@ public sealed class ReadonlyAllocationAndParameterRefusalTests
 
     [Theory]
     [InlineData(ParameterKind.Plain, false)]
-    [InlineData(ParameterKind.ReadonlyRef, false)]
+    [InlineData(ParameterKind.ReadonlyRef, true)]
     [InlineData(ParameterKind.Readonly, true)]
     public void ASliceTheReadonlyParameterRuleDoesNotOwnIsAdmitted(ParameterKind kind, bool sliceIsReadonly)
     {

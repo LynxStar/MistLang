@@ -15,6 +15,9 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool returnsUnit;
 
+    [ThreadStatic]
+    private static ConstructorExit? activeConstructorExit;
+
     private const string UnitReturn = "return Standard.Void.Instance;";
 
     private static bool YieldsUnit(LambdaExpression lambda)
@@ -25,7 +28,9 @@ internal static partial class BodyEmitter
     private static void EmitReturningUnit(bool unit, Block body, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var enclosing = returnsUnit;
+        var enclosingExit = activeConstructorExit;
         returnsUnit = unit;
+        activeConstructorExit = null;
 
         try
         {
@@ -34,6 +39,7 @@ internal static partial class BodyEmitter
         finally
         {
             returnsUnit = enclosing;
+            activeConstructorExit = enclosingExit;
         }
 
         if(unit && body.Statements is not [.., ReturnStatement])
@@ -44,7 +50,20 @@ internal static partial class BodyEmitter
 
     private static string BareReturn()
     {
+        if(activeConstructorExit is { } exit)
+        {
+            exit.Used = true;
+            return $"goto {exit.Label};";
+        }
+
         return returnsUnit ? UnitReturn : "return;";
+    }
+
+    internal sealed class ConstructorExit(int index)
+    {
+        public string Label { get; } = $"ǀEndStaticConstructorǀ{index}";
+
+        public bool Used { get; set; }
     }
 
     private static bool EmitUnitResult(

@@ -84,6 +84,14 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<SlotCapture> UncarriedReads(object node)
     {
+        if(node is Expression expression)
+        {
+            foreach(var capture in StaticDispatchCaptures(expression))
+            {
+                yield return capture;
+            }
+        }
+
         switch(node)
         {
             case InvocationExpression invocation when CallTypeArguments(invocation) is var (arguments, parameters, _):
@@ -132,7 +140,8 @@ internal static partial class BodyEmitter
 
                 break;
 
-            case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held when HeldOwner(held) is { } holderOwner:
+            case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held
+                when HeldTarget(held) is { IsCopy: false, Owner: var holderOwner }:
                 foreach(var capture in ReadTwice(WrittenClosing(holderOwner, heldThrough)))
                 {
                     yield return capture;

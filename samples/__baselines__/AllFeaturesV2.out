@@ -3051,10 +3051,10 @@ coalesced blit through both switch arms: 9, 10
 receiver slot through optional and switch (False): 15, 15
 constructor and field relation: 15, 15
 receiver own slot and exact method group: 4, 0, 5
-narrowed optional across await: 9, 5
-narrowed optional in async lambda: 11, 5
+narrowed optional across await: 9, 9
+narrowed optional in async lambda: 11, 11
 narrowed optional in synchronous lambda: 13, 13
-narrowed optional in async lift: 17, 13
+narrowed optional in async lift: 17, 17
 synchronous lambda beside await: 21, 19
 element capture before array length: slot length (2, 15, 15)
 hoisted unit call capture: slot touch use

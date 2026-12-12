@@ -349,7 +349,8 @@ internal static class UnitHoisting
                 return true;
             }
 
-            if(slotCall is null && (!isValue || expression is not InvocationExpression call || !YieldsNothing(call)))
+            if(slotCall is null && (expression is not InvocationExpression call || !YieldsNothing(call)
+                || (!isValue && !BodyEmitter.BranchesForUnitCall(call))))
             {
                 return hoisted;
             }

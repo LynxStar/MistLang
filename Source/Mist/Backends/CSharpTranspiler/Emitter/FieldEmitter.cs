@@ -15,11 +15,11 @@ internal static class FieldEmitter
     }
 
     public static void Emit(
-        FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics)
+        FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer = false)
     {
         var modifiers = field.Field.Modifiers with { Accessibility = field.Accessibility };
         using var inherited = TypeEmitter.Substituting(field.Path);
-        Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics);
+        Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics, deferInitializer);
     }
 
     private static void Emit(
@@ -28,7 +28,8 @@ internal static class FieldEmitter
         MemberModifiers modifiers,
         bool inReadonlyType,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        bool deferInitializer = false)
     {
         if(modifiers.IsRef)
         {
@@ -46,7 +47,7 @@ internal static class FieldEmitter
             modifiers, emitReadonly: modifiers.IsReadonly || inReadonlyType);
         var typeName = TypeNameEmitter.Emit(type);
 
-        if(field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))
+        if(deferInitializer || field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))
         {
             // AllowNull admits CLR-zero storage without an initializer that can reset earlier static writes.
             if(field.Initializer is null && field.DeclaringType is ClassType
@@ -56,7 +57,7 @@ internal static class FieldEmitter
                 writer.WriteLine("[System.Diagnostics.CodeAnalysis.AllowNull]");
             }
 
-            var stamp = modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;
+            var stamp = !deferInitializer && modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;
             writer.WriteLine($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)}{(stamp is null ? "" : $" = {stamp}")};");
             return;
         }

@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -59,11 +58,8 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var nested = BodyWalker.DescendantsAndSelf(body, false,
-                static (node, nested) => nested || node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression)
-            .Where(entry => entry.State)
-            .Select(entry => entry.Node);
-        return StoredFactoryReads(nested, stored);
+        var nested = SlotReach.StructClosureNodes(body);
+        return StoredFactoryReads(nested, stored, owner);
     }
 
     internal static bool ReadsStoredFactories(Expression expression, ConcreteType owner)
@@ -73,9 +69,12 @@ internal static partial class BodyEmitter
     }
 
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
-        IEnumerable<object> nodes, IReadOnlyList<ConstructorFactoryWitness> stored)
+        IEnumerable<object> nodes, IReadOnlyList<ConstructorFactoryWitness> stored, StructType? owner = null)
     {
-        var reads = nodes.SelectMany(FactoryReads).Select(read => (read.Parameter, read.Index)).ToHashSet();
+        var reads = nodes.SelectMany(node => owner is not null && StaticHolders.ImplicitCallHolder(node, owner) is { } holder
+                ? FactoryReads(node).Concat(StaticHolders.AbsorbingFactories(holder))
+                : FactoryReads(node))
+            .Select(read => (read.Parameter, read.Index)).ToHashSet();
         return [.. stored.Where(factory => reads.Contains((factory.Parameter, factory.Index)))];
     }
 
@@ -135,7 +134,8 @@ internal static partial class BodyEmitter
     internal static string ReadFactory(ConstructorFactoryWitness factory)
     {
         var name = ConstructorWitnesses.Name(factory);
-        return capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name;
+        return SlotReach.AbsorbingFactory(factory)
+            ?? (capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name);
     }
 
     private static string FactoryLocal(string name)

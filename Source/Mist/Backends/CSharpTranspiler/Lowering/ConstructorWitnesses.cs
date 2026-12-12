@@ -69,7 +69,18 @@ internal static class ConstructorWitnesses
 
     public static string Parameter(ConstructorFactoryWitness witness)
     {
-        return $"{DelegateType(witness.Parameter, witness.Signature)} {Name(witness)}";
+        return Parameter(witness, Name(witness));
+    }
+
+    public static string Parameter(ConstructorFactoryWitness witness, string name)
+    {
+        return $"{DelegateType(witness.Parameter, witness.Signature)} {name}";
+    }
+
+    public static string ArgumentType(ConstructorFactoryWitness witness, IMistType receiver)
+    {
+        var (product, signature, _) = Bind(witness, TypeSubstitution.ForReceiver(ClosedProduct(receiver) as ConstructedType));
+        return DelegateType(product, signature);
     }
 
     private static string DelegateType(IMistType product, IReadOnlyList<IMistType> signature)

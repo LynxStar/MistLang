@@ -28,20 +28,17 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static string CaptureLocationRoot(Expression root, bool readOnly, DiagnosticBag diagnostics)
+    private static CapturedLocation CaptureLocationRoot(Expression root, bool readOnly, DiagnosticBag diagnostics)
     {
-        if(StaticLocationField(root) is { } fieldStorage)
+        if(StaticLocationField(root) is { } field)
         {
-            var receiver = (root as MemberAccessExpression)?.Receiver;
-            return HeldOwner(fieldStorage, receiver) is { } owner
-                ? Holder(owner, receiver, diagnostics)
-                // Taking the address triggers type initialization without copying the field or retaining a reference.
-                : $"global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in {RenderBoundLocation(root, readOnly: true, diagnostics)})";
+            return CaptureStaticLocation(root, field, readOnly, diagnostics);
         }
 
-        if(root is MemberAccessExpression field)
+        if(root is MemberAccessExpression member)
         {
-            return $"({RenderAt(field.Receiver, CoalescePrecedence + 1, diagnostics)} ?? throw new global::System.NullReferenceException())";
+            var saved = $"({RenderAt(member.Receiver, CoalescePrecedence + 1, diagnostics)} ?? throw new global::System.NullReferenceException())";
+            return new CapturedLocation(saved, member.Receiver, storage => storage);
         }
 
         var index = (IndexExpression)root;
@@ -57,30 +54,60 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(")");
-        return writer.ToString();
+        return new CapturedLocation(writer.ToString(), root, storage => $"{storage}.Array[{storage}.Index]");
     }
 
-    private static string RestoreLocation(Expression location, Expression root, string storage, bool readOnly, DiagnosticBag diagnostics)
+    private static CapturedLocation CaptureStaticLocation(Expression root, Field field, bool readOnly, DiagnosticBag diagnostics)
     {
-        var (operand, replacement) = root switch
+        var receiver = (root as MemberAccessExpression)?.Receiver;
+        if(RuntimeStaticCopy(root) is not { } route)
         {
-            _ when StaticLocationField(root) is { } field
-                => (root, HeldOwner(field, (root as MemberAccessExpression)?.Receiver) is null
-                    ? RenderBoundLocation(root, readOnly, diagnostics)
-                    : $"{storage}.{IdentifierSpelling.Of(field.Name)}"),
-            MemberAccessExpression member => (member.Receiver, storage),
-            _ => (root, $"{storage}.Array[{storage}.Index]"),
-        };
-        using var restored = new BoundCallScope(new() { [operand] = replacement });
-        return RenderBoundLocation(location, readOnly, diagnostics);
+            var direct = capture();
+            return new CapturedLocation(direct.Saved, root, direct.Restore);
+        }
+
+        var condition = route.Condition(diagnostics);
+        var matches = TemporaryName();
+        var copied = default(StaticLocationCapture);
+        var original = default(StaticLocationCapture);
+        route.EmitAlternatives(isCopy =>
+        {
+            if(isCopy)
+            {
+                copied = capture();
+            }
+            else
+            {
+                original = capture();
+            }
+        });
+
+        // Only the chosen holder is initialized before the await, and its presence remembers the closing.
+        var saved = $"({condition} switch {{ var {matches} => (Copy: {matches} ? {copied.Saved} : {copied.Absent}, "
+            + $"Original: {matches} ? {original.Absent} : {original.Saved}) }})";
+        return new CapturedLocation(saved, root, storage =>
+            $"({storage}.Copy is not null ? ref {copied.Restore($"{storage}.Copy!")} : ref {original.Restore($"{storage}.Original!")})");
+
+        StaticLocationCapture capture()
+        {
+            if(HeldTarget(field, receiver) is { } target)
+            {
+                return new StaticLocationCapture(Holder(target, receiver, diagnostics), "null",
+                    storage => $"{storage}.{IdentifierSpelling.Of(field.Name)}");
+            }
+
+            var address = RenderBoundLocation(root, readOnly: true, diagnostics);
+            var access = readOnly ? address : RenderBoundLocation(root, readOnly, diagnostics);
+            return new StaticLocationCapture($"global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in {address})", "(bool?)null", _ => access);
+        }
     }
 
     private static string BindResumableLocation(Expression location, Expression root, bool readOnly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var saved = CaptureLocationRoot(root, readOnly, diagnostics);
         var storage = TemporaryName();
-        writer.WriteLine($"var {storage} = {saved};");
-        return RestoreLocation(location, root, storage, readOnly, diagnostics);
+        writer.WriteLine($"var {storage} = {saved.Value};");
+        return saved.Restore(location, storage, readOnly, diagnostics);
     }
 
     private static Field? StaticLocationField(Expression root)
@@ -91,5 +118,16 @@ internal static partial class BodyEmitter
             MemberAccessExpression { IsConditional: false, Receiver: TypeReferenceExpression, Member: FieldResult { Field: { Modifiers.IsStatic: true } field } } => field,
             _ => null,
         };
+    }
+
+    private readonly record struct StaticLocationCapture(string Saved, string Absent, Func<string, string> Restore);
+
+    private sealed record CapturedLocation(string Value, Expression Operand, Func<string, string> Access)
+    {
+        public string Restore(Expression location, string storage, bool readOnly, DiagnosticBag diagnostics)
+        {
+            using var restored = new BoundCallScope(new() { [Operand] = Access(storage) });
+            return RenderBoundLocation(location, readOnly, diagnostics);
+        }
     }
 }

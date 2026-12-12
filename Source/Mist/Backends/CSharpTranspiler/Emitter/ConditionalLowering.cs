@@ -164,10 +164,28 @@ internal static class ConditionalLowering
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
         }
 
+        EmitArms(switchExpression, emitResult, writer, diagnostics);
+        return result;
+
+        void emitResult(SwitchArm arm)
+        {
+            if(location)
+            {
+                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+            }
+        }
+    }
+
+    internal static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(BodyEmitter.SwitchOwns(switchExpression))
         {
             BodyEmitter.EmitOwningSwitch(switchExpression, emitResult, writer, diagnostics);
-            return result;
+            return;
         }
 
         writer.Write("switch (");
@@ -195,20 +213,6 @@ internal static class ConditionalLowering
             writer.Indent();
             writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
             writer.Dedent();
-        }
-
-        return result;
-
-        void emitResult(SwitchArm arm)
-        {
-            if(location)
-            {
-                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
-            }
-            else
-            {
-                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
-            }
         }
     }
 

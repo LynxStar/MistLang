@@ -83,10 +83,29 @@ internal static class UnitHoisting
             : OptionalUnion.IsVoid(call.Method?.ReturnType ?? call.Type);
     }
 
-    private static bool TakesUnit(Expression expression)
+    private static bool NeedsSequencing(Expression expression)
     {
+        var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
-            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any() || Operands(expression).Any(operand => TakesUnit(operand.Expression));
+            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
+            || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
+    }
+
+    private static int SuspensionIndex(List<Operand> operands)
+    {
+        if(!operands.Exists(operand => operand.Reading == Reading.Location))
+        {
+            return -1;
+        }
+
+        var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
+        return lastAwait >= 0 && operands.Exists(NeedsPreparation) ? lastAwait : -1;
+    }
+
+    private static bool NeedsPreparation(Operand operand)
+    {
+        return operand.Reading == Reading.Location && Substitution(operand.Expression) is null
+            && BodyEmitter.NeedsLocationPreparation(operand.Expression);
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -322,12 +341,13 @@ internal static class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
-            var hoisted = VisitAll(operands);
+            var suspension = SuspensionIndex(operands);
+            var hoisted = VisitAll(operands, suspension);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
-                || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
+                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && NeedsPreparation(operand)))))
             {
                 return Lower(expression, operands, isValue, reading) || hoisted;
             }
@@ -349,18 +369,21 @@ internal static class UnitHoisting
 
         public bool VisitAll(List<Operand> operands)
         {
-            var hoisted = false;
+            return VisitAll(operands, SuspensionIndex(operands));
+        }
+
+        private bool VisitAll(List<Operand> operands, int suspension)
+        {
             var starts = new int[operands.Count + 1];
             var last = -1;
 
             for(var i = 0; i < operands.Count; i++)
             {
                 starts[i] = Steps.Count;
-
-                if(!operands[i].Conditional && Visit(operands[i].Expression, isValue: true, operands[i].Reading))
+                var operand = operands[i];
+                if(!operand.Conditional && VisitOperand(operand, i, suspension))
                 {
                     last = i;
-                    hoisted = true;
                 }
             }
 
@@ -371,11 +394,31 @@ internal static class UnitHoisting
                 var operand = operands[i];
                 var following = operands.Skip(i + 1);
                 var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
-                var captureLocal = acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                var captureLocal = i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 Steps.InsertRange(starts[i + 1], Spills(operand, captureLocal, acrossAwait));
             }
 
-            return hoisted;
+            return last >= 0;
+        }
+
+        private bool VisitOperand(Operand operand, int index, int suspension)
+        {
+            var expression = operand.Expression;
+            if(index <= suspension && NeedsPreparation(operand))
+            {
+                _ = spilled.Add(expression);
+                Steps.Add(new Step(expression, StepKind.PrepareLocation));
+                return true;
+            }
+
+            var hoisted = Visit(expression, isValue: true, operand.Reading);
+            if(index != suspension || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
+            {
+                return hoisted;
+            }
+
+            Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: operand.Reading == Reading.Location));
+            return true;
         }
 
         private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading)
@@ -392,8 +435,8 @@ internal static class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
-                var captureLocal = expression is AssignmentExpression { IsCoalescing: true } assignment
-                    && TaggedOptional.VoidArm(assignment.Target.Type) is not null;
+                var captureLocal = (expression is AssignmentExpression { IsCoalescing: true } assignment
+                    && TaggedOptional.VoidArm(assignment.Target.Type) is not null) || SuspensionIndex(operands) >= 0;
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
                     Steps.AddRange(Spills(operand, captureLocal));
@@ -410,7 +453,7 @@ internal static class UnitHoisting
         private string? Refusal(Expression expression)
         {
             if(expression is SwitchExpression switchExpression && !BodyEmitter.SwitchOwns(switchExpression)
-                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && TakesUnit(guard)))
+                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && NeedsSequencing(guard)))
             {
                 return "in a switch arm's guard, which C# evaluates in a case label that holds no statement";
             }
@@ -497,6 +540,7 @@ internal static class UnitHoisting
         Lower,
         LowerLocation,
         SpillLocation,
+        PrepareLocation,
     }
 
     private enum Reading

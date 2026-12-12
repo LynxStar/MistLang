@@ -109,6 +109,12 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
+            {
+                hoisting.Bind(step, PrepareLocation(step.Expression, writer, diagnostics));
+                continue;
+            }
+
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
                 var location = TemporaryName();

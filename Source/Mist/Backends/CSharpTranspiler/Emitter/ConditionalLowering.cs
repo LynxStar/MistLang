@@ -139,6 +139,12 @@ internal static class ConditionalLowering
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(call.Type)} {result} = default;");
         }
 
+        if(BodyEmitter.NeedsConditionalBranch(call))
+        {
+            BodyEmitter.EmitConditionalBranch(call, writer, diagnostics, Assigning(result), call.Type);
+            return result;
+        }
+
         writer.WriteLine($"if ({BodyEmitter.RenderAt(receiver, BodyEmitter.RelationalPrecedence, diagnostics)} is not null)");
 
         using(writer.Block())

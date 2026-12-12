@@ -185,7 +185,7 @@ internal static class StatementBinder
         }
 
         var block = BodyBinder.BindStatementList(bodyNode, body, scope, ctx, context);
-        return new WithBlockStatement(value, block, local, keyType?.Type) { Captures = written?.Captures ?? [] };
+        return new WithBlockStatement(value, block, local, keyType?.Type) { Captures = written?.Captures ?? [], DeclarationNode = declaration };
     }
 
     private static (TypeResolution Resolution, IReadOnlyList<SlotCapture> Captures) WrittenKey(TypeReferenceNode type, BindingContext ctx, BuilderContext context)
@@ -407,6 +407,7 @@ internal static class StatementBinder
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
+                DeclarationNode = elementNodes[i],
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -648,7 +649,13 @@ internal static class StatementBinder
 
         // Read-only as C#'s iteration variable is. A loop whose element converts emits its variable as an
         // ordinary local, so Roslyn cannot be the one to refuse a reassignment.
-        var variable = new LocalVariable(variableName.Lexeme, variableType) { IsDiscard = variableName.Lexeme == "_", IsReadonly = true, IsFailed = failed };
+        var variable = new LocalVariable(variableName.Lexeme, variableType)
+        {
+            DeclarationNode = node,
+            IsDiscard = variableName.Lexeme == "_",
+            IsReadonly = true,
+            IsFailed = failed,
+        };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);
 
         var body = new Block(bodyNode);

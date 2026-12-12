@@ -347,70 +347,6 @@ internal static partial class BodyEmitter
             : SlotReach.Read(slot));
     }
 
-    internal static List<Expression> SlotBindings(InvocationExpression invocation)
-    {
-        var bindings = new List<Expression>();
-
-        if(CallTypeArguments(invocation) is not var (typeArguments, parameters, method))
-        {
-            return bindings;
-        }
-
-        var carriers = new List<Expression>();
-
-        if(invocation.Receiver is MemberAccessExpression { Receiver: var dispatched and not TypeReferenceExpression } && AbstractDispatch.ReadsReceiver(method, dispatched))
-        {
-            carriers.Add(dispatched);
-        }
-
-        foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
-        {
-            if(Carrier(invocation, slot, argument) is { } carrier && !carriers.Contains(carrier))
-            {
-                carriers.Add(carrier);
-            }
-        }
-
-        foreach(var captured in WitnessedCallSlots(typeArguments, parameters).SelectMany(witnessed => WitnessCaptures(witnessed.Argument)))
-        {
-            if(!invocation.Captures.Contains(captured.Capture) && CarryingArgument(invocation, captured)?.Argument is { } carrier && !carriers.Contains(carrier))
-            {
-                carriers.Add(carrier);
-            }
-        }
-
-        if(carriers.Count == 0)
-        {
-            return bindings;
-        }
-
-        var held = method.Modifiers.IsStatic ? null : (invocation.Receiver as MemberAccessExpression)?.Receiver;
-
-        if(held is not (null or TypeReferenceExpression))
-        {
-            bindings.AddRange(carriers.Contains(held) && RunsInPlace(held) ? [held] : BoundAhead(held, Held(held)));
-        }
-
-        var last = carriers.Max(carrier => invocation.Arguments.ToList().FindIndex(argument => ReferenceEquals(argument, carrier)));
-
-        for(var i = 0; i <= last; i++)
-        {
-            var byReference = invocation.Parameters is { } declared && i < declared.Count && ArgumentKeywords.For(declared[i]).Length > 0;
-
-            bindings.AddRange(BoundAhead(invocation.Arguments[i], byReference ? Reading.Reference : Reading.Value).Where(part => !bindings.Contains(part)));
-        }
-
-        foreach(var carrier in carriers)
-        {
-            if(!ReferenceEquals(carrier, held) && !IsPlainRead(carrier) && !bindings.Contains(carrier) && boundParts?.ContainsKey(carrier) != true)
-            {
-                bindings.Add(carrier);
-            }
-        }
-
-        return bindings;
-    }
-
     private static string? ReadThroughReceiver(InvocationExpression invocation, TypeParameter slot)
     {
         return ReceiverRead(invocation, slot) is var (receiver, member) ? $"{RenderAt(receiver, PostfixPrecedence, new DiagnosticBag())}.{member}" : null;
@@ -626,32 +562,6 @@ internal static partial class BodyEmitter
         return KeptLocal(capture) is null
             ? null
             : parts.FirstOrDefault(part => BodyWalker.DescendantsAndSelf(part).Any(node => SlotCapture.Of(node).Contains(capture)));
-    }
-
-    private static void EmitBoundCall(List<Expression> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var precedence = bindings.Count == 1 ? SwitchPrecedence + 1 : AssignmentPrecedence;
-        var parts = bindings.Select(part => (Rendered: RenderAt(part, precedence, diagnostics), Name: TemporaryName())).ToList();
-        var enclosing = boundParts;
-        boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
-
-        try
-        {
-            for(var i = 0; i < bindings.Count; i++)
-            {
-                boundParts[bindings[i]] = parts[i].Name;
-            }
-
-            writer.Append(parts.Count == 1
-                ? $"({parts[0].Rendered} switch {{ var {parts[0].Name} => "
-                : $"(({string.Join(", ", parts.Select(part => part.Rendered))}) switch {{ ({string.Join(", ", parts.Select(part => "var " + part.Name))}) => ");
-            emit();
-            writer.Append(" })");
-        }
-        finally
-        {
-            boundParts = enclosing;
-        }
     }
 
     internal static bool IsPlainRead(Expression expression)

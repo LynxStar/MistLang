@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Program
     {
         (int, int) pair = (10, 20);
         int result = Add2(pair.Item1, pair.Item2);
-        System.Console.WriteLine(System.FormattableString.Invariant($"result={result}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"result={result}"));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     public static void Needs(int low, int high)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"{low} < {high}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{low} < {high}"));
     }
 
     public static void Pick(bool small)

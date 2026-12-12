@@ -1,6 +1,6 @@
-using Standard;
+using global::Standard;
 
-Standard.Void a = Standard.Void.Instance;
-Standard.Void b = Standard.Void.Instance;
-System.Console.WriteLine($"void == void: {a == b}");
-System.Console.WriteLine($"void != void: {a != b}");
+global::Standard.Void a = global::Standard.Void.Instance;
+global::Standard.Void b = global::Standard.Void.Instance;
+global::System.Console.WriteLine($"void == void: {a == b}");
+global::System.Console.WriteLine($"void != void: {a != b}");

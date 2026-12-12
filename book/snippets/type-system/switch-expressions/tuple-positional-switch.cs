@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -13,20 +13,20 @@ public sealed record class Season(byte Value)
 
     public static explicit operator Season?(byte value)
     {
-        if(Equals(value, Season.Spring.Value)) return Season.Spring;
-        if(Equals(value, Season.Summer.Value)) return Season.Summer;
-        if(Equals(value, Season.Autumn.Value)) return Season.Autumn;
-        if(Equals(value, Season.Winter.Value)) return Season.Winter;
+        if(Equals(value, global::Snippet.Season.Spring.Value)) return global::Snippet.Season.Spring;
+        if(Equals(value, global::Snippet.Season.Summer.Value)) return global::Snippet.Season.Summer;
+        if(Equals(value, global::Snippet.Season.Autumn.Value)) return global::Snippet.Season.Autumn;
+        if(Equals(value, global::Snippet.Season.Winter.Value)) return global::Snippet.Season.Winter;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, Season.Spring)) return "Spring";
-        if(ReferenceEquals(this, Season.Summer)) return "Summer";
-        if(ReferenceEquals(this, Season.Autumn)) return "Autumn";
-        if(ReferenceEquals(this, Season.Winter)) return "Winter";
-        return Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if(ReferenceEquals(this, global::Snippet.Season.Spring)) return "Spring";
+        if(ReferenceEquals(this, global::Snippet.Season.Summer)) return "Summer";
+        if(ReferenceEquals(this, global::Snippet.Season.Autumn)) return "Autumn";
+        if(ReferenceEquals(this, global::Snippet.Season.Winter)) return "Winter";
+        return Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
     }
 }
 
@@ -34,10 +34,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Season weather = Snippet.Season.Winter;
-        Snippet.Season region = Snippet.Season.Summer;
-        string advisory = (weather, region) switch { (var __e1, var __e2) when __e1 == Snippet.Season.Winter && __e2 == Snippet.Season.Winter => "stay indoors", (var __e3, var __e4) when __e3 == Snippet.Season.Summer && __e4 == Snippet.Season.Summer => "stay hydrated", (var __e5, var _) when __e5 == Snippet.Season.Winter => "pack warm layers", (var _, var __e6) when __e6 == Snippet.Season.Winter => "expect cold snap", var _ => "no advisory" };
-        System.Console.WriteLine($"advisory: {advisory}");
+        global::Snippet.Season weather = global::Snippet.Season.Winter;
+        global::Snippet.Season region = global::Snippet.Season.Summer;
+        string advisory = (weather, region) switch { (var __e1, var __e2) when __e1 == global::Snippet.Season.Winter && __e2 == global::Snippet.Season.Winter => "stay indoors", (var __e3, var __e4) when __e3 == global::Snippet.Season.Summer && __e4 == global::Snippet.Season.Summer => "stay hydrated", (var __e5, var _) when __e5 == global::Snippet.Season.Winter => "pack warm layers", (var _, var __e6) when __e6 == global::Snippet.Season.Winter => "expect cold snap", var _ => "no advisory" };
+        global::System.Console.WriteLine($"advisory: {advisory}");
     }
 
     public Program()

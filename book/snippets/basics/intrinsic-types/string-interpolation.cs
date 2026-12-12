@@ -1,7 +1,7 @@
-using Standard;
+using global::Standard;
 
 int i = 42;
-string interp = System.FormattableString.Invariant($"The answer is {i}");
-string interpExpr = System.FormattableString.Invariant($"Doubled: {i * 2}");
-System.Console.WriteLine(interp);
-System.Console.WriteLine(interpExpr);
+string interp = global::System.FormattableString.Invariant($"The answer is {i}");
+string interpExpr = global::System.FormattableString.Invariant($"Doubled: {i * 2}");
+global::System.Console.WriteLine(interp);
+global::System.Console.WriteLine(interpExpr);

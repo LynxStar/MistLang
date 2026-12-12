@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,11 +8,11 @@ public class Program
     {
         (int, object) source = (7, "seven");
         (int num, object data) = source;
-        System.Console.WriteLine(System.FormattableString.Invariant($"num={num}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"num={num}"));
         {
             if (data is string ds)
             {
-                System.Console.WriteLine($"data narrowed to string: {ds}");
+                global::System.Console.WriteLine($"data narrowed to string: {ds}");
             }
         }
     }

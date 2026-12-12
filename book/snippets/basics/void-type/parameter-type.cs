@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
-static string DescribeVoid(Standard.Void v)
+static string DescribeVoid(global::Standard.Void v)
 {
     return "received void";
 }
-string desc = DescribeVoid(Standard.Void.Instance);
-System.Console.WriteLine($"DescribeVoid: {desc}");
+string desc = DescribeVoid(global::Standard.Void.Instance);
+global::System.Console.WriteLine($"DescribeVoid: {desc}");

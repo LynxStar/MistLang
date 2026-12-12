@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Connection
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"{this.Host}:{this.Port}");
+        return global::System.FormattableString.Invariant($"{this.Host}:{this.Port}");
     }
 }
 
@@ -25,8 +25,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Connection conn = new Snippet.Connection("localhost", 8080);
-        System.Console.WriteLine(conn.Describe());
+        global::Snippet.Connection conn = new global::Snippet.Connection("localhost", 8080);
+        global::System.Console.WriteLine(conn.Describe());
     }
 
     public Program()

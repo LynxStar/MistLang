@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -21,10 +21,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Rectangle rect = new Snippet.Rectangle(4, 4);
+        global::Snippet.Rectangle rect = new global::Snippet.Rectangle(4, 4);
         if (rect is { Width: >= 1 and <= 10, Height: >= 1 and <= 10 })
         {
-            System.Console.WriteLine("Small rectangle (both sides 1-10)");
+            global::System.Console.WriteLine("Small rectangle (both sides 1-10)");
         }
     }
 

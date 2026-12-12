@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -22,12 +22,12 @@ public class Logger
             return;
         }
         this.Flushed = true;
-        System.Console.WriteLine($"Logger({this.Name}) flushed");
+        global::System.Console.WriteLine($"Logger({this.Name}) flushed");
     }
 
     public void Log(string msg)
     {
-        System.Console.WriteLine($"[{this.Name}] {msg}");
+        global::System.Console.WriteLine($"[{this.Name}] {msg}");
     }
 }
 
@@ -35,10 +35,10 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.Logger logger = new Snippets.Logger("app");
+        global::Snippets.Logger logger = new global::Snippets.Logger("app");
         try
         {
-            Snippets.Logger alias = logger;
+            global::Snippets.Logger alias = logger;
             try
             {
                 alias.Log("hello");

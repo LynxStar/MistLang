@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,6 +17,6 @@ public class GameState
 
     public string Summary()
     {
-        return System.FormattableString.Invariant($"Level: {this.level}, Active: {this.active}");
+        return global::System.FormattableString.Invariant($"Level: {this.level}, Active: {this.active}");
     }
 }

@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-public class GuideDog : Snippet.Dog
+public class GuideDog : global::Snippet.Dog
 {
     private string handler;
 

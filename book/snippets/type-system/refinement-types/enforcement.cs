@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,11 +9,11 @@ public class Program
         {
             if (userInput is int and >= 18 and var validAge)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Valid adult age: {validAge}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Valid adult age: {validAge}"));
             }
             else
             {
-                System.Console.WriteLine("Not an adult age");
+                global::System.Console.WriteLine("Not an adult age");
             }
         }
     }

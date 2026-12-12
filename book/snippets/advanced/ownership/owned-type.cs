@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -27,7 +27,7 @@ public class UniqueHandle
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"UniqueHandle(Id={this.Id}, RefCount={this.RefCount})");
+        return global::System.FormattableString.Invariant($"UniqueHandle(Id={this.Id}, RefCount={this.RefCount})");
     }
 }
 
@@ -35,9 +35,9 @@ public class OwnedTypeDemo
 {
     public static void Run()
     {
-        Snippet.UniqueHandle h = new Snippet.UniqueHandle(42);
+        global::Snippet.UniqueHandle h = new global::Snippet.UniqueHandle(42);
         h.Touch();
-        System.Console.WriteLine($"handle={h.Describe()}");
+        global::System.Console.WriteLine($"handle={h.Describe()}");
     }
 
     public OwnedTypeDemo()

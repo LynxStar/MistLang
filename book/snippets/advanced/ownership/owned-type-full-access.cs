@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -19,7 +19,7 @@ public class Accumulator
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Accumulator(Total={this.Total})");
+        return global::System.FormattableString.Invariant($"Accumulator(Total={this.Total})");
     }
 }
 
@@ -27,10 +27,10 @@ public class OwnedTypeFullAccessDemo
 {
     public static void Main()
     {
-        Snippet.Accumulator a = new Snippet.Accumulator(100);
+        global::Snippet.Accumulator a = new global::Snippet.Accumulator(100);
         a.Add(5);
         a.Add(20);
-        System.Console.WriteLine($"owned type={a.Describe()}");
+        global::System.Console.WriteLine($"owned type={a.Describe()}");
     }
 
     public OwnedTypeFullAccessDemo()

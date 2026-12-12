@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,19 +9,19 @@ public class Program
         {
             if (value.AsInt32OrNull is int n)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"  int: {n}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"  int: {n}"));
             }
         }
         {
             if (value.AsStringOrNull is string s)
             {
-                System.Console.WriteLine($"  string: {s}");
+                global::System.Console.WriteLine($"  string: {s}");
             }
         }
         {
             if (value.AsBooleanOrNull is bool b)
             {
-                System.Console.WriteLine($"  bool: {b}");
+                global::System.Console.WriteLine($"  bool: {b}");
             }
         }
     }
@@ -31,9 +31,9 @@ public class Program
         Union_Boolean_Int32_String tri1 = 99;
         Union_Boolean_Int32_String tri2 = "triple";
         Union_Boolean_Int32_String tri3 = true;
-        Snippet.Program.DescribeTriple(tri1);
-        Snippet.Program.DescribeTriple(tri2);
-        Snippet.Program.DescribeTriple(tri3);
+        global::Snippet.Program.DescribeTriple(tri1);
+        global::Snippet.Program.DescribeTriple(tri2);
+        global::Snippet.Program.DescribeTriple(tri3);
     }
 
     public Program()

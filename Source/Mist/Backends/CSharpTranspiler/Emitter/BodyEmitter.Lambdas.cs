@@ -70,7 +70,7 @@ internal static partial class BodyEmitter
 
         writer.Append(lambda.IsAsync ? "async " : "");
         writer.Append(lambda.IsStatic ? "static (" : "(");
-        writer.Append($"{string.Join(", ", parameters)}) => ");
+        writer.Append($"{string.Join(", ", parameters)}) =>");
 
         if(lambda.Result is { } result)
         {
@@ -84,6 +84,7 @@ internal static partial class BodyEmitter
 
             if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
+                writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);
                 return;
             }

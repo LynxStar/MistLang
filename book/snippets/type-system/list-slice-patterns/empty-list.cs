@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -10,15 +10,15 @@ public class Program
         int[] empty = numbers[0..0];
         if (empty is [])
         {
-            System.Console.WriteLine("empty matched");
+            global::System.Console.WriteLine("empty matched");
         }
         if (numbers is [])
         {
-            System.Console.WriteLine("unreachable");
+            global::System.Console.WriteLine("unreachable");
         }
         else
         {
-            System.Console.WriteLine("numbers is not empty");
+            global::System.Console.WriteLine("numbers is not empty");
         }
     }
 

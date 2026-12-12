@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,8 +9,8 @@ public class Program
         int? x = null;
         x ??= 100;
         int narrowed = x.Value;
-        System.Console.WriteLine(System.FormattableString.Invariant($"x={x.Value}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"narrowed={narrowed}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"x={x.Value}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"narrowed={narrowed}"));
     }
 
     public Program()

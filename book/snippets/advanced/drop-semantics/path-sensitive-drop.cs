@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class Lease
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({this.Id}) released"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Lease({this.Id}) released"));
     }
 
     public int GetId()
@@ -27,13 +27,13 @@ public class Program
 {
     public static void Settle(bool early)
     {
-        Snippets.Lease lease = new Snippets.Lease(1);
+        global::Snippets.Lease lease = new global::Snippets.Lease(1);
         var __e1 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e1).Drop();
+                global::MistOwnership.Handed(lease, ref __e1).Drop();
             }
         }
         finally
@@ -45,17 +45,17 @@ public class Program
         }
     }
 
-    public static Snippets.Lease KeepOrReplace(bool keep)
+    public static global::Snippets.Lease KeepOrReplace(bool keep)
     {
-        Snippets.Lease lease = new Snippets.Lease(2);
+        global::Snippets.Lease lease = new global::Snippets.Lease(2);
         var __e2 = true;
         try
         {
             if (keep)
             {
-                return MistOwnership.Handed(lease, ref __e2);
+                return global::MistOwnership.Handed(lease, ref __e2);
             }
-            return new Snippets.Lease(3);
+            return new global::Snippets.Lease(3);
         }
         finally
         {
@@ -68,22 +68,22 @@ public class Program
 
     public static void Main()
     {
-        Snippets.Lease first = new Snippets.Lease(4);
-        Snippets.Lease second = first;
+        global::Snippets.Lease first = new global::Snippets.Lease(4);
+        global::Snippets.Lease second = first;
         try
         {
             Settle(false);
             Settle(true);
-            Snippets.Lease kept = KeepOrReplace(false);
+            global::Snippets.Lease kept = KeepOrReplace(false);
             try
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Kept Lease({kept.GetId()})"));
-                Snippets.Lease renewed = new Snippets.Lease(5);
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Kept Lease({kept.GetId()})"));
+                global::Snippets.Lease renewed = new global::Snippets.Lease(5);
                 var __e3 = true;
                 try
                 {
-                    MistOwnership.Handed(renewed, ref __e3).Drop();
-                    MistOwnership.Taken(renewed = new Snippets.Lease(6), ref __e3);
+                    global::MistOwnership.Handed(renewed, ref __e3).Drop();
+                    global::MistOwnership.Taken(renewed = new global::Snippets.Lease(6), ref __e3);
                 }
                 finally
                 {

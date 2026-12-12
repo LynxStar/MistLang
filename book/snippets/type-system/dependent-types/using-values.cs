@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Matrix<TRows, TCols>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Matrix<{((int)TRows.Value)},{((int)TCols.Value)}>");
+        return global::System.FormattableString.Invariant($"Matrix<{((int)TRows.Value)},{((int)TCols.Value)}>");
     }
 
     public Matrix()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -19,9 +19,9 @@ internal class Animal
 }
 
 internal class AnimalHandler<T>
-    where T : Snippet.Animal
+    where T : global::Snippet.Animal
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T Animal;
 
     public AnimalHandler(T animal)

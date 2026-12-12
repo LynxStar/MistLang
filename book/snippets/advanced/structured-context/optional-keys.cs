@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,13 +6,13 @@ public class Program
 {
     public static string Required()
     {
-        var s = (string)MistContext.Peek<string>();
+        var s = (string)global::MistContext.Peek<string>();
         return s;
     }
 
     public static string? Optional()
     {
-        var s = (string?)MistContext.Peek<MistContext.Optional<string>>();
+        var s = (string?)global::MistContext.Peek<global::MistContext.Optional<string>>();
         return s;
     }
 
@@ -20,42 +20,42 @@ public class Program
     {
         {
             var __e1 = "outer";
-            MistContext.Push<string>(__e1);
+            global::MistContext.Push<string>(__e1);
             try
             {
                 string? absent = null;
                 {
                     var __e2 = absent;
-                    MistContext.Push<MistContext.Optional<string>>(__e2);
+                    global::MistContext.Push<global::MistContext.Optional<string>>(__e2);
                     try
                     {
-                        System.Console.WriteLine(Required());
-                        System.Console.WriteLine(Optional() ?? "absent");
+                        global::System.Console.WriteLine(Required());
+                        global::System.Console.WriteLine(Optional() ?? "absent");
                         string? present = "inner";
                         {
                             var __e3 = present;
-                            MistContext.Push<MistContext.Optional<string>>(__e3);
+                            global::MistContext.Push<global::MistContext.Optional<string>>(__e3);
                             try
                             {
-                                System.Console.WriteLine(Optional());
+                                global::System.Console.WriteLine(Optional());
                             }
                             finally
                             {
-                                MistContext.Pop<MistContext.Optional<string>>();
+                                global::MistContext.Pop<global::MistContext.Optional<string>>();
                             }
                         }
-                        System.Console.WriteLine(Optional() ?? "absent");
+                        global::System.Console.WriteLine(Optional() ?? "absent");
                     }
                     finally
                     {
-                        MistContext.Pop<MistContext.Optional<string>>();
+                        global::MistContext.Pop<global::MistContext.Optional<string>>();
                     }
                 }
-                System.Console.WriteLine(Required());
+                global::System.Console.WriteLine(Required());
             }
             finally
             {
-                MistContext.Pop<string>();
+                global::MistContext.Pop<string>();
             }
         }
     }

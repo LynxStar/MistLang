@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public interface IDescribable
     string Describe();
 }
 
-public class Person : Snippet.IDescribable
+public class Person : global::Snippet.IDescribable
 {
     private string name;
     private int age;
@@ -22,6 +22,6 @@ public class Person : Snippet.IDescribable
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Person: {this.name}, age {this.age}");
+        return global::System.FormattableString.Invariant($"Person: {this.name}, age {this.age}");
     }
 }

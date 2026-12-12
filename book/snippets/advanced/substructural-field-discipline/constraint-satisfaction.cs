@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -19,7 +19,7 @@ public class Connection
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Connection({this.Id}).Drop()"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Connection({this.Id}).Drop()"));
     }
 }
 
@@ -43,13 +43,13 @@ public class Subscription
             return;
         }
         this.Dropped = true;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
     }
 }
 
 public class AffineHolder<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T Value;
 
     public AffineHolder(T value)
@@ -61,18 +61,18 @@ public class AffineHolder<T>
     {
         try
         {
-            System.Console.WriteLine("AffineHolder<T>.Drop()");
+            global::System.Console.WriteLine("AffineHolder<T>.Drop()");
         }
         finally
         {
-            MistOwnership.Released(this.Value);
+            global::MistOwnership.Released(this.Value);
         }
     }
 }
 
 public class RelevantHolder<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T Value;
     private bool Dropped;
 
@@ -92,11 +92,11 @@ public class RelevantHolder<T>
                 return;
             }
             this.Dropped = true;
-            System.Console.WriteLine("RelevantHolder<T>.Drop()");
+            global::System.Console.WriteLine("RelevantHolder<T>.Drop()");
         }
         finally
         {
-            MistOwnership.Released(this.Value);
+            global::MistOwnership.Released(this.Value);
         }
     }
 }
@@ -106,22 +106,22 @@ public class Program
     public static void Main()
     {
         {
-            var __e1 = new Snippets.AffineHolder<Snippets.Connection>(new Snippets.Connection(1));
-            MistContext.Push<Snippets.AffineHolder<Snippets.Connection>>(__e1);
+            var __e1 = new global::Snippets.AffineHolder<global::Snippets.Connection>(new global::Snippets.Connection(1));
+            global::MistContext.Push<global::Snippets.AffineHolder<global::Snippets.Connection>>(__e1);
             try
             {
-                System.Console.WriteLine("Linear type in affine box");
+                global::System.Console.WriteLine("Linear type in affine box");
             }
             finally
             {
-                MistContext.Pop<Snippets.AffineHolder<Snippets.Connection>>();
+                global::MistContext.Pop<global::Snippets.AffineHolder<global::Snippets.Connection>>();
                 __e1.Drop();
             }
         }
-        Snippets.RelevantHolder<Snippets.Subscription> r = new Snippets.RelevantHolder<Snippets.Subscription>(new Snippets.Subscription(2));
+        global::Snippets.RelevantHolder<global::Snippets.Subscription> r = new global::Snippets.RelevantHolder<global::Snippets.Subscription>(new global::Snippets.Subscription(2));
         try
         {
-            System.Console.WriteLine("Relevant type in relevant box");
+            global::System.Console.WriteLine("Relevant type in relevant box");
         }
         finally
         {

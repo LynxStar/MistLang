@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,12 +6,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.GenericBox<int> box = new Snippet.GenericBox<int>(42);
-        System.Console.WriteLine(box.GetItem().ToString(System.Globalization.CultureInfo.InvariantCulture));
-        string result = Snippet.Utilities.Identity<string>("hello");
-        System.Console.WriteLine(result);
-        Snippet.IGenericContainer<int> container = new Snippet.GenericBox<int>(99);
-        System.Console.WriteLine(container.GetItem().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        global::Snippet.GenericBox<int> box = new global::Snippet.GenericBox<int>(42);
+        global::System.Console.WriteLine(box.GetItem().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        string result = global::Snippet.Utilities.Identity<string>("hello");
+        global::System.Console.WriteLine(result);
+        global::Snippet.IGenericContainer<int> container = new global::Snippet.GenericBox<int>(99);
+        global::System.Console.WriteLine(container.GetItem().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -18,8 +18,8 @@ public class Counter
 
     public static void Main(string[] args)
     {
-        Snippet.Counter c1 = new Snippet.Counter();
-        Snippet.Counter c2 = new Snippet.Counter();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total: {Snippet.Counter.GetTotalCreated()}"));
+        global::Snippet.Counter c1 = new global::Snippet.Counter();
+        global::Snippet.Counter c2 = new global::Snippet.Counter();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Total: {(global::Snippet.Counter.GetTotalCreated())}"));
     }
 }

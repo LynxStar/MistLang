@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class Transaction
 
     public void Drop()
     {
-        System.Console.WriteLine($"Transaction({this.Id}) committed");
+        global::System.Console.WriteLine($"Transaction({this.Id}) committed");
     }
 
     public string GetId()
@@ -28,20 +28,20 @@ public class Program
     public static void Main()
     {
         {
-            var __e1 = new Snippets.Transaction("tx-001");
-            MistContext.Push<Snippets.Transaction>(__e1);
+            var __e1 = new global::Snippets.Transaction("tx-001");
+            global::MistContext.Push<global::Snippets.Transaction>(__e1);
             try
             {
-                System.Console.WriteLine("Inside transaction");
+                global::System.Console.WriteLine("Inside transaction");
             }
             finally
             {
-                MistContext.Pop<Snippets.Transaction>();
+                global::MistContext.Pop<global::Snippets.Transaction>();
                 __e1.Drop();
             }
         }
-        Snippets.Transaction token = new Snippets.Transaction("tx-002");
-        System.Console.WriteLine($"Created {token.GetId()}, not dropping");
+        global::Snippets.Transaction token = new global::Snippets.Transaction("tx-002");
+        global::System.Console.WriteLine($"Created {token.GetId()}, not dropping");
     }
 
     public Program()

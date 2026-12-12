@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public interface INamed<T>
     string Name();
 }
 
-public class Mixed : Snippet.INamed<int>, Snippet.INamed<string>
+public class Mixed : global::Snippet.INamed<int>, global::Snippet.INamed<string>
 {
     public string Name()
     {
@@ -19,7 +19,7 @@ public class Mixed : Snippet.INamed<int>, Snippet.INamed<string>
         return "qualified for int";
     }
 
-    string Snippet.INamed<int>.Name() => this.__Name_Mixed0();
+    string global::Snippet.INamed<int>.Name() => this.__Name_Mixed0();
 
     public Mixed()
     {
@@ -35,10 +35,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Mixed mixed = new Snippet.Mixed();
-        Snippet.INamed<int> ints = mixed;
-        Snippet.INamed<string> strings = mixed;
-        System.Console.WriteLine($"{mixed.Name()}, {ints.Name()}, {strings.Name()}");
+        global::Snippet.Mixed mixed = new global::Snippet.Mixed();
+        global::Snippet.INamed<int> ints = mixed;
+        global::Snippet.INamed<string> strings = mixed;
+        global::System.Console.WriteLine($"{mixed.Name()}, {ints.Name()}, {strings.Name()}");
     }
 
     public Program()

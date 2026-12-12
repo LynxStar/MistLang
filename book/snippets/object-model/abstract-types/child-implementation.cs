@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-public class Robot : Snippet.IFullyDescribable
+public class Robot : global::Snippet.IFullyDescribable
 {
     private string model;
     private int version;
@@ -17,11 +17,11 @@ public class Robot : Snippet.IFullyDescribable
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Robot: {this.model} v{this.version}");
+        return global::System.FormattableString.Invariant($"Robot: {this.model} v{this.version}");
     }
 
     public string DetailedDescribe()
     {
-        return System.FormattableString.Invariant($"Robot model {this.model}, version {this.version}, fully operational");
+        return global::System.FormattableString.Invariant($"Robot model {this.model}, version {this.version}, fully operational");
     }
 }

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,10 +8,10 @@ public class Program
     {
         int code = 99;
         string meaning = code switch { 0 => "Zero", 1 => "One", var _ => "Other" };
-        System.Console.WriteLine(System.FormattableString.Invariant($"Code {code} => {meaning}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Code {code} => {meaning}"));
         int code2 = 50;
         string meaning2 = code2 switch { 0 => "Zero", 1 => "One", var _ => "Other" };
-        System.Console.WriteLine(System.FormattableString.Invariant($"Code {code2} => {meaning2}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Code {code2} => {meaning2}"));
     }
 
     public Program()

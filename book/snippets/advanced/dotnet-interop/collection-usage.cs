@@ -1,5 +1,5 @@
-using Standard;
-using System.Collections.Generic;
+using global::Standard;
+using global::System.Collections.Generic;
 
 namespace Snippet;
 
@@ -7,15 +7,15 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Collections.Generic.List<int> list = new System.Collections.Generic.List<int>();
+        global::System.Collections.Generic.List<int> list = new global::System.Collections.Generic.List<int>();
         list.Add(10);
         list.Add(20);
         list.Add(30);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Count={list.Count}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"First={list[0]}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Count={list.Count}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"First={list[0]}"));
         foreach (int item in list)
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Item={item}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Item={item}"));
         }
     }
 

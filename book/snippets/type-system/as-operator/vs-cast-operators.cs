@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Celsius
 {
     public double Degrees;
@@ -13,23 +13,23 @@ public struct Celsius
         this.Degrees = degrees;
     }
 
-    private Celsius(double p0, Mist.Emission.CSharp.__StructInit marker)
+    private Celsius(double p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Degrees = p0;
     }
 
-    internal static Celsius __FromParts(double p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Celsius __FromParts(double p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Celsius(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Celsius(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
-    public static explicit operator Snippet.Fahrenheit(Snippet.Celsius c)
+    public static explicit operator global::Snippet.Fahrenheit(global::Snippet.Celsius c)
     {
-        return new Snippet.Fahrenheit(c.Degrees * 9.0 / 5.0 + 32.0);
+        return new global::Snippet.Fahrenheit(c.Degrees * 9.0 / 5.0 + 32.0);
     }
 }
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Fahrenheit
 {
     public double Degrees;
@@ -40,14 +40,14 @@ public struct Fahrenheit
         this.Degrees = degrees;
     }
 
-    private Fahrenheit(double p0, Mist.Emission.CSharp.__StructInit marker)
+    private Fahrenheit(double p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Degrees = p0;
     }
 
-    internal static Fahrenheit __FromParts(double p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Fahrenheit __FromParts(double p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Fahrenheit(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Fahrenheit(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 }
 
@@ -55,9 +55,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Celsius boiling = new Snippet.Celsius(100.0);
-        Snippet.Fahrenheit f = ((Snippet.Fahrenheit)(boiling));
-        System.Console.WriteLine(System.FormattableString.Invariant($"{f.Degrees} F"));
+        global::Snippet.Celsius boiling = new global::Snippet.Celsius(100.0);
+        global::Snippet.Fahrenheit f = ((global::Snippet.Fahrenheit)(boiling));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{f.Degrees} F"));
     }
 
     public Program()

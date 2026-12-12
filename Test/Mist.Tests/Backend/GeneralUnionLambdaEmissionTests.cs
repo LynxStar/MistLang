@@ -9,7 +9,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class GeneralUnionLambdaEmissionTests
 {
     [Theory]
@@ -30,7 +30,8 @@ public sealed class GeneralUnionLambdaEmissionTests
 
         var emitted = BodyEmitter.Render(lambda, new DiagnosticBag());
 
-        Assert.StartsWith("(global::System.Func<string, string>)((string text) => ", emitted);
+        var start = block ? "\n{" : " text";
+        Assert.StartsWith($"(global::System.Func<string, string>)((string text) =>{start}", emitted.ReplaceLineEndings("\n"));
         Assert.EndsWith(")", emitted);
     }
 

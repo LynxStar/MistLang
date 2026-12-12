@@ -1,6 +1,6 @@
-using MyProject.Models;
-using MyProject.Services;
-using Standard;
+using global::MyProject.Models;
+using global::MyProject.Services;
+using global::Standard;
 
 namespace MyProject;
 
@@ -8,9 +8,9 @@ internal class Program
 {
     public static void Main()
     {
-        MyProject.Models.User user = new MyProject.Models.User("Alice");
-        MyProject.Services.UserService service = new MyProject.Services.UserService();
-        System.Console.WriteLine(service.Greet(user));
+        global::MyProject.Models.User user = new global::MyProject.Models.User("Alice");
+        global::MyProject.Services.UserService service = new global::MyProject.Services.UserService();
+        global::System.Console.WriteLine(service.Greet(user));
     }
 
     public Program()

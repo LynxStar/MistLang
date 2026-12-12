@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Greeter
 {
     public static string GetGreeting()
     {
-        var message = (string)MistContext.Peek<string>();
+        var message = (string)global::MistContext.Peek<string>();
         return message;
     }
 
@@ -26,16 +26,16 @@ public class Program
     {
         {
             var greeting = "hello";
-            MistContext.Push<string>(greeting);
+            global::MistContext.Push<string>(greeting);
             try
             {
-                System.Console.WriteLine(greeting);
-                string result = Snippet.Greeter.GetGreeting();
-                System.Console.WriteLine(result);
+                global::System.Console.WriteLine(greeting);
+                string result = global::Snippet.Greeter.GetGreeting();
+                global::System.Console.WriteLine(result);
             }
             finally
             {
-                MistContext.Pop<string>();
+                global::MistContext.Pop<string>();
             }
         }
     }

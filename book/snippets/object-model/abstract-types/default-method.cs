@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -12,7 +12,7 @@ public interface IGreetable
     }
 }
 
-public class FriendlyDog : Snippet.IGreetable
+public class FriendlyDog : global::Snippet.IGreetable
 {
     private string dogName;
 

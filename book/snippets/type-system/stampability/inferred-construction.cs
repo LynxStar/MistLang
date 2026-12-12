@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace StampableInference;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Box<T>
 {
     public T Item;
@@ -13,14 +13,14 @@ public struct Box<T>
         this.Item = item;
     }
 
-    private Box(T p0, Mist.Emission.CSharp.__StructInit marker)
+    private Box(T p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Item = p0;
     }
 
-    internal static Box<T> __FromParts(T p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Box<T> __FromParts(T p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Box<T>(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Box<T>(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 }
 
@@ -28,10 +28,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        StampableInference.Box<int>[] numbers = new StampableInference.Box<int>[2];
-        System.Console.WriteLine(System.FormattableString.Invariant($"numbers[0].Item={numbers[0].Item}"));
-        StampableInference.Box<string> text = new StampableInference.Box<string>("ready");
-        System.Console.WriteLine($"text.Item={text.Item}");
+        global::StampableInference.Box<int>[] numbers = new global::StampableInference.Box<int>[2];
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"numbers[0].Item={numbers[0].Item}"));
+        global::StampableInference.Box<string> text = new global::StampableInference.Box<string>("ready");
+        global::System.Console.WriteLine($"text.Item={text.Item}");
     }
 
     public Program()

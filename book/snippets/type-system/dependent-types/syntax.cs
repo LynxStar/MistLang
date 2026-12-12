@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class FixedBuffer<TSize>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"FixedBuffer<{((int)TSize.Value)}>");
+        return global::System.FormattableString.Invariant($"FixedBuffer<{((int)TSize.Value)}>");
     }
 
     public FixedBuffer()

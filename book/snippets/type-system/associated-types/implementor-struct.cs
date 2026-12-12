@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,11 +8,11 @@ public interface IIterator<Cursor>
     Cursor CreateCursor(int pos);
 }
 
-internal class RangeIterator : Snippet.IIterator<Snippet.RangeIterator.Cursor>
+internal class RangeIterator : global::Snippet.IIterator<global::Snippet.RangeIterator.Cursor>
 {
-    public Snippet.RangeIterator.Cursor CreateCursor(int pos)
+    public global::Snippet.RangeIterator.Cursor CreateCursor(int pos)
     {
-        return new Snippet.RangeIterator.Cursor(pos);
+        return new global::Snippet.RangeIterator.Cursor(pos);
     }
 
     public RangeIterator()
@@ -24,7 +24,7 @@ internal class RangeIterator : Snippet.IIterator<Snippet.RangeIterator.Cursor>
         return new RangeIterator();
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
     public struct Cursor
     {
         public int Position;
@@ -35,14 +35,14 @@ internal class RangeIterator : Snippet.IIterator<Snippet.RangeIterator.Cursor>
             this.Position = pos;
         }
 
-        private Cursor(int p0, Mist.Emission.CSharp.__StructInit marker)
+        private Cursor(int p0, global::Mist.Emission.CSharp.__StructInit marker)
         {
             this.Position = p0;
         }
 
-        internal static Cursor __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
+        internal static Cursor __FromParts(int p0, global::Mist.Emission.CSharp.__StructInit marker)
         {
-            return new Cursor(p0, default(Mist.Emission.CSharp.__StructInit));
+            return new Cursor(p0, default(global::Mist.Emission.CSharp.__StructInit));
         }
     }
 }
@@ -51,9 +51,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.RangeIterator iter = new Snippet.RangeIterator();
-        Snippet.RangeIterator.Cursor cursor = iter.CreateCursor(42);
-        System.Console.WriteLine(System.FormattableString.Invariant($"cursor.Position={cursor.Position}"));
+        global::Snippet.RangeIterator iter = new global::Snippet.RangeIterator();
+        global::Snippet.RangeIterator.Cursor cursor = iter.CreateCursor(42);
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"cursor.Position={cursor.Position}"));
     }
 
     public Program()

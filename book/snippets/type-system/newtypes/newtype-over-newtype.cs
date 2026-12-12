@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -23,33 +23,33 @@ internal class Cash
 
     public int Amount { get; }
 
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator Snippet.Money?(Snippet.Cash? value)
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator global::Snippet.Money?(global::Snippet.Cash? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Money)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Money));
+        var copy = (global::Snippet.Money)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Money));
         __Snippet_Money_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
         return copy;
     }
 
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(Snippet.Cash target);
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Money_Amount_BackingField(Snippet.Money target);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Cash_Amount_BackingField(global::Snippet.Cash target);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Money_Amount_BackingField(global::Snippet.Money target);
 
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Snippet.Cash?(Snippet.Money? value)
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator global::Snippet.Cash?(global::Snippet.Money? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Cash));
+        var copy = (global::Snippet.Cash)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Cash));
         __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Money_Amount_BackingField(value);
         return copy;
     }
@@ -65,41 +65,41 @@ internal class Coins
 
     public int Amount { get; }
 
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator Snippet.Cash?(Snippet.Coins? value)
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator global::Snippet.Cash?(global::Snippet.Coins? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Cash));
+        var copy = (global::Snippet.Cash)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Cash));
         __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Coins_Amount_BackingField(value);
         return copy;
     }
 
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Coins_Amount_BackingField(Snippet.Coins target);
-    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(Snippet.Cash target);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Coins_Amount_BackingField(global::Snippet.Coins target);
+    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Cash_Amount_BackingField(global::Snippet.Cash target);
 
-    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Snippet.Coins?(Snippet.Cash? value)
+    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator global::Snippet.Coins?(global::Snippet.Cash? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Coins)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Coins));
+        var copy = (global::Snippet.Coins)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Coins));
         __Snippet_Coins_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
         return copy;
     }
 }
 
 #pragma warning disable CS0660, CS0661
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Age : Standard.IClonable<Snippet.Age>
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+internal readonly struct Age : global::Standard.IClonable<global::Snippet.Age>
 {
     public readonly int Value;
 
@@ -108,99 +108,99 @@ internal readonly struct Age : Standard.IClonable<Snippet.Age>
         Value = value;
     }
 
-    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
 
-    private Age(int p0, Mist.Emission.CSharp.__StructInit marker)
+    private Age(int p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Value = p0;
     }
 
-    internal static Age __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Age __FromParts(int p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Age(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Age(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
-    public Snippet.Age Clone()
-        => new Snippet.Age(Value);
+    public global::Snippet.Age Clone()
+        => new global::Snippet.Age(Value);
 
     public bool IsEven()
     {
         return this % 2 == 0;
     }
 
-    public static implicit operator long(Snippet.Age value)
+    public static implicit operator long(global::Snippet.Age value)
         => (long)(value.Value);
 
-    public static implicit operator float(Snippet.Age value)
+    public static implicit operator float(global::Snippet.Age value)
         => (float)(value.Value);
 
-    public static implicit operator double(Snippet.Age value)
+    public static implicit operator double(global::Snippet.Age value)
         => (double)(value.Value);
 
-    public static implicit operator decimal(Snippet.Age value)
+    public static implicit operator decimal(global::Snippet.Age value)
         => (decimal)(value.Value);
 
-    public static implicit operator int(Snippet.Age value)
+    public static implicit operator int(global::Snippet.Age value)
         => value.Value;
 
-    public static explicit operator Snippet.Age(int value)
-        => new Snippet.Age(value);
+    public static explicit operator global::Snippet.Age(int value)
+        => new global::Snippet.Age(value);
 
-    public static Snippet.Age operator +(Snippet.Age a, Snippet.Age b)
-        => new Snippet.Age((a.Value + b.Value));
+    public static global::Snippet.Age operator +(global::Snippet.Age a, global::Snippet.Age b)
+        => new global::Snippet.Age((a.Value + b.Value));
 
-    public static Snippet.Age operator -(Snippet.Age a, Snippet.Age b)
-        => new Snippet.Age((a.Value - b.Value));
+    public static global::Snippet.Age operator -(global::Snippet.Age a, global::Snippet.Age b)
+        => new global::Snippet.Age((a.Value - b.Value));
 
-    public static Snippet.Age operator *(Snippet.Age a, Snippet.Age b)
-        => new Snippet.Age((a.Value * b.Value));
+    public static global::Snippet.Age operator *(global::Snippet.Age a, global::Snippet.Age b)
+        => new global::Snippet.Age((a.Value * b.Value));
 
-    public static Standard.Result__Snippet_Age__Standard_DivisionError operator /(Snippet.Age a, Snippet.Age b)
+    public static global::Standard.Result__Snippet_Age__Standard_DivisionError operator /(global::Snippet.Age a, global::Snippet.Age b)
     {
-        var inspected = Standard.ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
+        var inspected = global::Standard.ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
         if (inspected.IsTuple_2_Boolean_DivisionError)
         {
-            return Standard.Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return global::Standard.Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
         }
-        return Standard.Result__Snippet_Age__Standard_DivisionError.Success(new Snippet.Age(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return global::Standard.Result__Snippet_Age__Standard_DivisionError.Success(new global::Snippet.Age(inspected.AsTuple_2_Boolean_Int32.Item2));
     }
 
-    public static Standard.Result__Snippet_Age__Standard_DivisionError operator %(Snippet.Age a, Snippet.Age b)
+    public static global::Standard.Result__Snippet_Age__Standard_DivisionError operator %(global::Snippet.Age a, global::Snippet.Age b)
     {
-        var inspected = Standard.ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
+        var inspected = global::Standard.ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
         if (inspected.IsTuple_2_Boolean_DivisionError)
         {
-            return Standard.Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return global::Standard.Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
         }
-        return Standard.Result__Snippet_Age__Standard_DivisionError.Success(new Snippet.Age(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return global::Standard.Result__Snippet_Age__Standard_DivisionError.Success(new global::Snippet.Age(inspected.AsTuple_2_Boolean_Int32.Item2));
     }
 
-    public static bool operator <(Snippet.Age a, Snippet.Age b)
+    public static bool operator <(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value < b.Value);
 
-    public static bool operator >(Snippet.Age a, Snippet.Age b)
+    public static bool operator >(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(Snippet.Age a, Snippet.Age b)
+    public static bool operator <=(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(Snippet.Age a, Snippet.Age b)
+    public static bool operator >=(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(Snippet.Age a, Snippet.Age b)
+    public static bool operator ==(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(Snippet.Age a, Snippet.Age b)
+    public static bool operator !=(global::Snippet.Age a, global::Snippet.Age b)
         => (a.Value != b.Value);
 
-    public static Snippet.Age operator -(Snippet.Age a)
-        => new Snippet.Age((-a.Value));
+    public static global::Snippet.Age operator -(global::Snippet.Age a)
+        => new global::Snippet.Age((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
 #pragma warning disable CS0660, CS0661
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Years : Standard.IClonable<Snippet.Years>
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+internal readonly struct Years : global::Standard.IClonable<global::Snippet.Years>
 {
     public readonly int Value;
 
@@ -209,93 +209,93 @@ internal readonly struct Years : Standard.IClonable<Snippet.Years>
         Value = value;
     }
 
-    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
 
-    private Years(int p0, Mist.Emission.CSharp.__StructInit marker)
+    private Years(int p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Value = p0;
     }
 
-    internal static Years __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Years __FromParts(int p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Years(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Years(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
-    public Snippet.Years Clone()
-        => new Snippet.Years(Value);
+    public global::Snippet.Years Clone()
+        => new global::Snippet.Years(Value);
 
     public bool IsEven()
     {
-        return ((Snippet.Age)((Snippet.Years)(this))) % 2 == 0;
+        return ((global::Snippet.Age)((global::Snippet.Years)(this))) % 2 == 0;
     }
 
-    public static implicit operator long(Snippet.Years value)
+    public static implicit operator long(global::Snippet.Years value)
         => (long)(value.Value);
 
-    public static implicit operator float(Snippet.Years value)
+    public static implicit operator float(global::Snippet.Years value)
         => (float)(value.Value);
 
-    public static implicit operator double(Snippet.Years value)
+    public static implicit operator double(global::Snippet.Years value)
         => (double)(value.Value);
 
-    public static implicit operator decimal(Snippet.Years value)
+    public static implicit operator decimal(global::Snippet.Years value)
         => (decimal)(value.Value);
 
-    public static implicit operator Snippet.Age(Snippet.Years value)
-        => (Snippet.Age)(value.Value);
+    public static implicit operator global::Snippet.Age(global::Snippet.Years value)
+        => (global::Snippet.Age)(value.Value);
 
-    public static explicit operator Snippet.Years(Snippet.Age value)
-        => new Snippet.Years((int)(value));
+    public static explicit operator global::Snippet.Years(global::Snippet.Age value)
+        => new global::Snippet.Years((int)(value));
 
-    public static Snippet.Years operator +(Snippet.Years a, Snippet.Years b)
-        => new Snippet.Years((a.Value + b.Value));
+    public static global::Snippet.Years operator +(global::Snippet.Years a, global::Snippet.Years b)
+        => new global::Snippet.Years((a.Value + b.Value));
 
-    public static Snippet.Years operator -(Snippet.Years a, Snippet.Years b)
-        => new Snippet.Years((a.Value - b.Value));
+    public static global::Snippet.Years operator -(global::Snippet.Years a, global::Snippet.Years b)
+        => new global::Snippet.Years((a.Value - b.Value));
 
-    public static Snippet.Years operator *(Snippet.Years a, Snippet.Years b)
-        => new Snippet.Years((a.Value * b.Value));
+    public static global::Snippet.Years operator *(global::Snippet.Years a, global::Snippet.Years b)
+        => new global::Snippet.Years((a.Value * b.Value));
 
-    public static Standard.Result__Snippet_Years__Standard_DivisionError operator /(Snippet.Years a, Snippet.Years b)
+    public static global::Standard.Result__Snippet_Years__Standard_DivisionError operator /(global::Snippet.Years a, global::Snippet.Years b)
     {
-        var inspected = Standard.ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
+        var inspected = global::Standard.ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
         if (inspected.IsTuple_2_Boolean_DivisionError)
         {
-            return Standard.Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return global::Standard.Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
         }
-        return Standard.Result__Snippet_Years__Standard_DivisionError.Success(new Snippet.Years(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return global::Standard.Result__Snippet_Years__Standard_DivisionError.Success(new global::Snippet.Years(inspected.AsTuple_2_Boolean_Int32.Item2));
     }
 
-    public static Standard.Result__Snippet_Years__Standard_DivisionError operator %(Snippet.Years a, Snippet.Years b)
+    public static global::Standard.Result__Snippet_Years__Standard_DivisionError operator %(global::Snippet.Years a, global::Snippet.Years b)
     {
-        var inspected = Standard.ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
+        var inspected = global::Standard.ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
         if (inspected.IsTuple_2_Boolean_DivisionError)
         {
-            return Standard.Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return global::Standard.Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
         }
-        return Standard.Result__Snippet_Years__Standard_DivisionError.Success(new Snippet.Years(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return global::Standard.Result__Snippet_Years__Standard_DivisionError.Success(new global::Snippet.Years(inspected.AsTuple_2_Boolean_Int32.Item2));
     }
 
-    public static bool operator <(Snippet.Years a, Snippet.Years b)
+    public static bool operator <(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value < b.Value);
 
-    public static bool operator >(Snippet.Years a, Snippet.Years b)
+    public static bool operator >(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(Snippet.Years a, Snippet.Years b)
+    public static bool operator <=(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(Snippet.Years a, Snippet.Years b)
+    public static bool operator >=(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(Snippet.Years a, Snippet.Years b)
+    public static bool operator ==(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(Snippet.Years a, Snippet.Years b)
+    public static bool operator !=(global::Snippet.Years a, global::Snippet.Years b)
         => (a.Value != b.Value);
 
-    public static Snippet.Years operator -(Snippet.Years a)
-        => new Snippet.Years((-a.Value));
+    public static global::Snippet.Years operator -(global::Snippet.Years a)
+        => new global::Snippet.Years((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
@@ -303,16 +303,16 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Coins coins = new Snippet.Coins(5);
-        Snippet.Cash cash = coins;
-        Snippet.Money money = ((Snippet.Cash)(coins));
-        Snippet.Coins fromCash = ((Snippet.Coins)(cash));
-        Snippet.Coins fromMoney = ((Snippet.Coins)(((Snippet.Cash)(money))));
-        Snippet.Years years = ((Snippet.Years)(((Snippet.Age)(30))));
-        Snippet.Age age = years;
-        int raw = ((Snippet.Age)(years));
-        System.Console.WriteLine(System.FormattableString.Invariant($"cash={cash.Amount} money={money.Amount} fromCash={fromCash.Amount} fromMoney={fromMoney.Amount}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"years={years} age={age} raw={raw}"));
+        global::Snippet.Coins coins = new global::Snippet.Coins(5);
+        global::Snippet.Cash cash = coins;
+        global::Snippet.Money money = ((global::Snippet.Cash)(coins));
+        global::Snippet.Coins fromCash = ((global::Snippet.Coins)(cash));
+        global::Snippet.Coins fromMoney = ((global::Snippet.Coins)(((global::Snippet.Cash)(money))));
+        global::Snippet.Years years = ((global::Snippet.Years)(((global::Snippet.Age)(30))));
+        global::Snippet.Age age = years;
+        int raw = ((global::Snippet.Age)(years));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"cash={cash.Amount} money={money.Amount} fromCash={fromCash.Amount} fromMoney={fromMoney.Amount}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"years={years} age={age} raw={raw}"));
     }
 
     public Program()

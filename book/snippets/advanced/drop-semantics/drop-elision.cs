@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class Connection
 
     public void Drop()
     {
-        System.Console.WriteLine($"Connection({this.Host}) closed");
+        global::System.Console.WriteLine($"Connection({this.Host}) closed");
     }
 
     public string GetHost()
@@ -25,11 +25,11 @@ public class Connection
 
 public class Program
 {
-    public static void Send(Snippets.Connection conn)
+    public static void Send(global::Snippets.Connection conn)
     {
         try
         {
-            System.Console.WriteLine($"Sending on {conn.GetHost()}");
+            global::System.Console.WriteLine($"Sending on {conn.GetHost()}");
         }
         finally
         {
@@ -37,13 +37,13 @@ public class Program
         }
     }
 
-    public static Snippets.Connection Upgrade(Snippets.Connection conn)
+    public static global::Snippets.Connection Upgrade(global::Snippets.Connection conn)
     {
         var __e1 = true;
         try
         {
-            System.Console.WriteLine($"Upgrading {conn.GetHost()}");
-            return MistOwnership.Handed(conn, ref __e1);
+            global::System.Console.WriteLine($"Upgrading {conn.GetHost()}");
+            return global::MistOwnership.Handed(conn, ref __e1);
         }
         finally
         {
@@ -56,10 +56,10 @@ public class Program
 
     public static void Main()
     {
-        Snippets.Connection c = new Snippets.Connection("example.com");
+        global::Snippets.Connection c = new global::Snippets.Connection("example.com");
         Send(c);
-        Snippets.Connection c2 = new Snippets.Connection("other.com");
-        Snippets.Connection c3 = Upgrade(c2);
+        global::Snippets.Connection c2 = new global::Snippets.Connection("other.com");
+        global::Snippets.Connection c3 = Upgrade(c2);
         try
         {
         }

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class Resource
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Resource({this.Id})");
+        return global::System.FormattableString.Invariant($"Resource({this.Id})");
     }
 
     public void Update(int id)
@@ -25,20 +25,20 @@ public class Resource
 
 public class OwnershipScopeDemo
 {
-    public static void ReadOnly(Snippet.Resource r)
+    public static void ReadOnly(global::Snippet.Resource r)
     {
-        System.Console.WriteLine($"frozen view: {r.Describe()}");
+        global::System.Console.WriteLine($"frozen view: {r.Describe()}");
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Resource res = new Snippet.Resource(1);
+        global::Snippet.Resource res = new global::Snippet.Resource(1);
         {
-            Snippet.Resource view = res;
+            global::Snippet.Resource view = res;
             ReadOnly(view);
         }
         res.Update(2);
-        System.Console.WriteLine($"after update: {res.Describe()}");
+        global::System.Console.WriteLine($"after update: {res.Describe()}");
     }
 
     public OwnershipScopeDemo()

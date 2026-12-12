@@ -27,6 +27,7 @@ internal static class ConditionalAsyncCalls
             OptionalUnion.InnerType(call.Type) ?? call.Type, call.Method, call.ParameterTypes)
         {
             CatchAdapter = call.CatchAdapter,
+            DefaultClosing = call.DefaultClosing,
             ContextTypes = call.ContextTypes,
             InvokeMethod = call.InvokeMethod,
             IsImplicit = call.IsImplicit,

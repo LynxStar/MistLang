@@ -24,6 +24,8 @@ internal sealed class FunctionReferenceExpression(
 
     public Method Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
     public ClrCatchAdapter? CatchAdapter { get; init; }
 
     public IReadOnlyList<IMistType> TypeArguments { get; init; } = [];

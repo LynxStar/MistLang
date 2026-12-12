@@ -199,6 +199,20 @@ internal static class MethodEmitter
         return ConstraintEmitter.Lines(Declared(method), liftSlots: true);
     }
 
+    internal static IEnumerable<IMistType> SignatureTypes(Method method)
+    {
+        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
+            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+    }
+
+    internal static Accessibility ClosedSignatureAccessibility(Method method)
+    {
+        return SignatureTypes(method).Select(TypeNameEmitter.Closed).Select(Declarations.Effective)
+            .Aggregate(Accessibility.Public, Declarations.Narrowest);
+    }
+
     private static List<TypeParameter> Declared(Method method)
     {
         return Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)

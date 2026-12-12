@@ -420,9 +420,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static IEnumerable<Filler> Fillers(ConcreteType concrete)
+    internal static IEnumerable<Filler> Fillers(IMistType receiver)
     {
-        foreach(var (type, _, substitution) in ReceiverChain(concrete))
+        foreach(var (type, _, substitution) in ReceiverChain(receiver))
         {
             foreach(var method in type.MethodsList.Where(method => IsPublicInstance(method.Modifiers)))
             {

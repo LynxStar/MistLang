@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -11,44 +12,40 @@ internal static class HiddenBaseCall
 {
     public static IMistType? ReceiverType(IMistType receiver, Method? selected)
     {
-        if(selected is not { DeclaringType: ClassType owner }
-            || selected.Modifiers.IsIntrinsic || selected.Modifiers.IsClrProjected)
+        if(selected is not { DeclaringType: ClassType owner } || selected.Modifiers.IsIntrinsic)
         {
             return null;
         }
 
-        var hidden = false;
-        for(var current = OptionalUnion.InnerType(receiver) ?? receiver; current is not null; current = BaseOf(current))
+        var start = OptionalUnion.InnerType(receiver) ?? receiver;
+        var concrete = DefaultSlots.ConcreteReceiver(start);
+        var checkDeclarations = !selected.Modifiers.IsClrProjected && ReferenceEquals(concrete, start);
+        var hiddenByDeclaration = false;
+        var hiddenByDefault = false;
+
+        foreach(var (candidate, reached, _) in ConformanceAnalyzer.ReceiverChain(concrete))
         {
-            if(ReferenceEquals(Definition(current), owner))
+            if(ReferenceEquals(candidate, owner))
             {
-                return hidden ? TypeNameEmitter.Closed(current) : null;
+                return hiddenByDeclaration || (hiddenByDefault && ConformanceAnswers.FillsSlot(concrete, selected))
+                    ? TypeNameEmitter.Closed(reached) : null;
             }
 
-            if(Definition(current) is ClassType candidate)
+            if(checkDeclarations)
             {
-                hidden |= candidate.MethodsList.Exists(method => method.Name == selected.Name)
+                hiddenByDeclaration |= candidate.MethodsList.Exists(method => method.Name == selected.Name)
                     || candidate.PropertiesList.Exists(property => property.Name == selected.Name)
                     || candidate.FieldsList.Exists(field => field.Name == selected.Name);
+            }
+
+            if(!hiddenByDeclaration && !hiddenByDefault && !selected.Modifiers.IsStatic
+                && candidate is ClassType { Assembly.Kind: not MistAssemblyKind.Ambient, BaseAbstractTypes.Count: > 0 })
+            {
+                hiddenByDefault = DefaultMemberDuplication.For(candidate, candidate.MethodsList)
+                    .Exists(entry => !entry.Explicit && entry.Method.Name == selected.Name);
             }
         }
 
         return null;
-    }
-
-    private static IMistType? BaseOf(IMistType type)
-    {
-        return (type, Definition(type)) switch
-        {
-            (ConstructedType constructed, ConcreteType { BaseType: { } baseType })
-                => TypeSubstitution.ForReceiver(constructed).Apply(baseType, interner: null),
-            (_, ConcreteType { BaseType: var baseType }) => baseType,
-            _ => null,
-        };
-    }
-
-    private static IMistType Definition(IMistType type)
-    {
-        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 }

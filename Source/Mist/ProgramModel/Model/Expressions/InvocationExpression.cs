@@ -31,6 +31,8 @@ internal sealed class InvocationExpression(
     /// </summary>
     public Method? Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
     // A value call keeps Method null; its projected Invoke supplies only parameter and result metadata.
     public Method? InvokeMethod { get; init; }
 

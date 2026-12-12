@@ -161,8 +161,9 @@ internal static class TypeEmitter
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
 
+        var reimplemented = type is ClassType implementingClass ? InheritedDefaultConformances.ReimplementedBy(implementingClass).ToList() : [];
         writer.WriteLine(
-            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{EmitBaseList(type, closedConstraints)}");
+            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}");
         ConstraintEmitter.Emit(Parameters(type), writer);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
@@ -359,25 +360,33 @@ internal static class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
-            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods);
+            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
 
             foreach(var inherited in restated)
             {
                 using var through = Substituting(inherited.Path);
-                using var closing = QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var closing = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 SeparateMember(writer, ref anyEmitted);
-                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
+                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                    explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
             }
 
             if(concrete is not null)
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is ClassType conformer)
+                {
+                    InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
+                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
+                }
+
                 AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.ConvertAll(entry => entry.Method)], writer, ref anyEmitted);
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && entry.GeneratedName is null).Select(entry => entry.Method)],
+                    writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
@@ -468,60 +477,43 @@ internal static class TypeEmitter
         }
     }
 
-    internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    internal static void EmitRestatedDefault(
+        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
+        IMistType? explicitClosing = null, string? generatedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
-            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node,
-                "the abstract default has no storage cell for the implementing struct", diagnostics);
+            AsyncStructReceiver.RefuseDefault(method, method.DeclarationNode ?? method.Body!.Node, diagnostics);
             return;
         }
 
-        writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics)}");
-        using(writer.Block())
+        var accessibility = explicitClosing is null ? "public " : "";
+        if(generatedName is not null)
         {
-            EmitDefaultBody(method, writer, diagnostics, owner);
-        }
-    }
-
-    /// <summary>
-    /// The concrete base comes first because C# requires it to. Mist keeps the two apart --
-    /// <see cref="ConcreteType.BaseType"/> against <see cref="MemberType.BaseAbstractTypes"/> --
-    /// so the ordering does not depend on how the declaration was written.
-    /// </summary>
-    private static string EmitBaseList(MemberType type, IReadOnlyList<ConstructorWitness> closedConstraints)
-    {
-        var bases = new List<string>();
-
-        // A struct's base is flattened in, and naming it here would have C# read it as an
-        // interface for the struct to implement.
-        if(type is ConcreteType { BaseType: { } baseType } and not StructType)
-        {
-            bases.Add(TypeNameEmitter.Emit(baseType));
+            var access = MethodEmitter.ClosedSignatureAccessibility(method);
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
         }
 
-        foreach(var abstractRef in SlotLift.Reached(type))
+        var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
+            (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
+        var name = interfaceName is null ? generatedName : $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
+        writer.WriteLine($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}");
+        if(generatedName is not null)
         {
-            if(type is ConcreteType { DerivedCloneConformance: { } derived } concrete
-                && derived.FullyQualifiedName == abstractRef.FullyQualifiedName)
+            writer.Indent();
+            foreach(var constraint in MethodEmitter.ConstraintLines(method))
             {
-                if(DerivedCloneEmitter.IsEmitted(concrete))
-                {
-                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
-                }
-
-                continue;
+                writer.WriteLine(constraint);
             }
 
-            bases.Add(TypeNameEmitter.Emit(SlotLift.Base(abstractRef, type) ?? abstractRef));
+            writer.Dedent();
         }
 
-        foreach(var witness in closedConstraints)
+        using(writer.Block())
         {
-            bases.Add(ConstructorConstraintInterfaces.Closed(witness.Signature, witness.Factory, EmitTypeName(type)));
+            using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
+            EmitDefaultBody(method, writer, diagnostics, owner);
         }
-
-        return bases.Count > 0 ? $" : {string.Join(", ", bases)}" : "";
     }
 
     /// <summary>

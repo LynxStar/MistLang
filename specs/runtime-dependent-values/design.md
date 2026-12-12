@@ -2103,13 +2103,15 @@ example in one element of a tuple. Entry names distinguish purity where
 their ordinary names coincide. A union with a single purity variant keeps
 its printed name, and union widening preserves the admission tag.
 
-A function's parameter and return types also keep their slot arguments in
-the entry key. A delegate carries no slot that a test can read without
-calling it. Thus `func<Ring<5>> | func<Ring<7>>` keeps two admission tags
-even if both entries store the same CLR delegate type. Entry factories
-select the tags from the admitted signatures and narrowing uses those tags.
-This also applies when the function is nested in a tuple or another
-function signature.
+A function's parameter and return types keep their slot arguments and
+refinements in the entry and carrier layout keys. A delegate carries no slot
+that a test can read without calling it. Thus `func<Ring<5>> | func<Ring<7>>`
+keeps two admission tags even if both entries store the same CLR delegate
+type. Entry factories select the tags from the admitted signatures and
+narrowing uses those tags. The carriers for `func<Small> | string` and
+`func<Large> | string` also keep distinct layouts so widening can select
+the tag for the source signature. This applies when the function is nested
+in a tuple or another function signature.
 
 Widening prefers an exact destination constituent so it keeps the admission
 tag when both purity variants are present. If only the impure variant is

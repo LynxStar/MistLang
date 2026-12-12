@@ -35,6 +35,7 @@ internal sealed class BodyHolders
         Dictionary<Method, WriteReach> calls)
     {
         Unseen = unseen;
+        UnseenOptional = unseen;
         this.aliases = aliases;
         this.reached = reached;
         this.storage = storage;
@@ -45,6 +46,20 @@ internal sealed class BodyHolders
     }
 
     public IReadOnlySet<object> Unseen { get; }
+
+    public IReadOnlySet<object> UnseenOptional { get; private init; }
+
+    public BodyHolders WithOptionalWrites(object root, IReadOnlySet<object> reachedSteps)
+    {
+        var unseen = new HashSet<object>(UnseenWrites.Of(root, reachedSteps), ReferenceEqualityComparer.Instance);
+        ExpandUnseen(unseen, aliases, reached);
+        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls) { UnseenOptional = unseen };
+    }
+
+    public IEnumerable<object> SameStorage(object holder)
+    {
+        return aliases.TryGetValue(holder, out var group) ? group.Prepend(holder) : [holder];
+    }
 
     public WriteReach Called(Expression expression)
     {
@@ -162,6 +177,24 @@ internal sealed class BodyHolders
         var reached = Reached(nodes, aliases);
         var functions = Functions(nodes);
         var captured = new HashSet<LocalVariable>(functions.SelectMany(function => function.Reads), ReferenceEqualityComparer.Instance);
+        ExpandUnseen(unseen, aliases, reached);
+
+        var created = Created(nodes, unseen, value => value is NewExpression);
+        var owned = Created(nodes, unseen, value => value is ArrayCreationExpression).Concat(created)
+            .Concat(nodes.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local)
+                .Where(local => local is { IsRef: false, Parameter: null } && Requirement.Unrefined(local.Type) is StructType))
+            .Concat(nodes.OfType<LocalReferenceExpression>().Select(reference => reference.Local)
+                .Where(local => local is { IsRef: false, Parameter.Modifier: { IsRef: false, Direction: ByRefDirection.None } } && Requirement.Unrefined(local.Type) is StructType))
+            .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
+        var shared = Shared(nodes, functions, captured, aliases, reached);
+        var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
+            Calls(functions, shared));
+        holders.Store(nodes);
+        return holders;
+    }
+
+    private static void ExpandUnseen(HashSet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached)
+    {
         var pending = new Stack<object>(unseen);
         while(pending.TryPop(out var holder))
         {
@@ -180,19 +213,6 @@ internal sealed class BodyHolders
             _ = unseen.Add(opaque);
             unseen.UnionWith(aliases.TryGetValue(opaque, out var group) ? group : []);
         }
-
-        var created = Created(nodes, unseen, value => value is NewExpression);
-        var owned = Created(nodes, unseen, value => value is ArrayCreationExpression).Concat(created)
-            .Concat(nodes.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local)
-                .Where(local => local is { IsRef: false, Parameter: null } && Requirement.Unrefined(local.Type) is StructType))
-            .Concat(nodes.OfType<LocalReferenceExpression>().Select(reference => reference.Local)
-                .Where(local => local is { IsRef: false, Parameter.Modifier: { IsRef: false, Direction: ByRefDirection.None } } && Requirement.Unrefined(local.Type) is StructType))
-            .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
-        var shared = Shared(nodes, functions, captured, aliases, reached);
-        var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
-            Calls(functions, shared));
-        holders.Store(nodes);
-        return holders;
     }
 
     private void Store(List<object> nodes)

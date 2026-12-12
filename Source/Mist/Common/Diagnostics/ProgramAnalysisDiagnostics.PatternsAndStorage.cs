@@ -336,4 +336,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("element", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OptionalNarrowingInvalidated = new(
+        DiagnosticNumber.Mint("MIST0639"),
+        Title: "Optional narrowing invalidated",
+        Template: "A write can make '{local}' void before this read.",
+        Description: "This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("local", SlotKind.Name)]);
 }

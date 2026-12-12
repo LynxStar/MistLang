@@ -588,7 +588,7 @@ internal sealed partial class FlowGraphBuilder
 
         current.Steps.Add(Evaluate(assignment.Target));
         current.Steps.Add(Run(assignment));
-        var (present, absent) = Split(current);
+        var (present, absent) = Assumed(assignment, Split(current));
         absent = Expression(assignment.Value, absent);
         absent.Steps.Add(Evaluate(assignment));
         return Join(present, absent);
@@ -598,13 +598,24 @@ internal sealed partial class FlowGraphBuilder
     {
         return target switch
         {
-            MemberAccessExpression member when LocalStoragePath.Of(member) is not null || member.Type is ErrorType => current,
-            MemberAccessExpression member => Expression(member.Receiver, current),
+            MemberAccessExpression member when member.Type is ErrorType => current,
+            MemberAccessExpression member when LocalStoragePath.Of(member) is not null && !NarrowedReceiver(member) => current,
+            MemberAccessExpression member => Expression(member.Receiver, current, isStorageReceiver: LocalStoragePath.Of(member) is not null),
             IndexExpression index => Expression(index.Index, Expression(index.Receiver, current)),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
             TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),
             _ => current,
+        };
+    }
+
+    private static bool NarrowedReceiver(Expression expression)
+    {
+        return expression switch
+        {
+            LocalReferenceExpression local => local.IsNarrowed,
+            MemberAccessExpression member => NarrowedReceiver(member.Receiver),
+            _ => false,
         };
     }
 

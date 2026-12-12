@@ -309,6 +309,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0222 | Field read before assignment | The constructor reads a field on a path where it has not yet been assigned. Assign the field earlier in the constructor, or give it an initializer. | Error | Fixed | field: Name, constructor: Name | None |
 | MIST0223 | Field not definitely assigned | The field's type has no default and the field has no initializer, so the constructor must assign it on every path before completing, and some path does not. Assign it on every path, add an initializer, or use a defaultable type. | Error | Fixed | field: Name, constructor: Name, type: Type | None |
 | MIST0348 | Binding inside or/not pattern | A pattern nested under 'or' or 'not' declares a variable, but a disjunction only proves that some operand matched and a negation only proves its operand did not, so no value exists for the name to hold; allowing it would declare a local that no emitted pattern produces. Hoist the binding above the 'or' or 'not', or drop it. | Error | Fixed | name: Name | None |
+| MIST0639 | Optional narrowing invalidated | This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds. | Error | Fixed | local: Name | None |
 
 ## OWN
 

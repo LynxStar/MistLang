@@ -21,6 +21,16 @@ internal sealed class AsyncLentLocations
 
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
 
+    private Block? scope;
+    private HashSet<LocalVariable>? heldOverAwait;
+
+    public bool HeldOverAwait(LocalVariable local)
+    {
+        heldOverAwait ??= scope is null ? [] : [.. UnitHoisting.LocationsBeforeAwait(scope)
+            .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>().Select(reference => reference.Local)];
+        return heldOverAwait.Contains(local);
+    }
+
     public static Method? AsyncBody(Method? method)
     {
         var declaration = method is null ? null : AsyncPromotion.Declaration(method);
@@ -70,7 +80,7 @@ internal sealed class AsyncLentLocations
 
     public static AsyncLentLocations In(Block body, Method? method)
     {
-        var locations = new AsyncLentLocations();
+        var locations = new AsyncLentLocations { scope = body };
         locations.RegisterParameters(method);
         var selected = new Dictionary<LocalVariable, SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(body))

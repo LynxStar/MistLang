@@ -2,10 +2,12 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -42,6 +44,73 @@ public sealed class AbstractClosingCallFlowTests
         Assert.Equal("'IBoth' converts to 'IBase<N>' through more than one of its closings: 'IBase<1>', 'IBase<2>'.", refusal.Message);
         Assert.True(context.HasFailure(call));
         Assert.False(context.HasFailure(argument));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0631")]
+    [InlineData(false, "MIST0200")]
+    public void AnOperatorChecksAnIndexedReturnOnlyWhenTheCallCanBeUsed(bool ambiguous, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var model = slots.Refinements.Built;
+        var boolean = model.Type("Boolean");
+        var call = ReadFromAbstract(slots, slots.Closed(slots.Array, boolean, slots.Literal(2)), ambiguous);
+        var local = new LocalVariable("items", call.Type) { FailureSource = call };
+        var index = new IndexExpression(HandBuiltModel.Node(20), HandBuiltRefinements.Read(local), slots.Refinements.Literal(0), boolean);
+        var operand = slots.Refinements.Literal(1);
+        var dependent = new BinaryExpression(HandBuiltModel.Node(30), index, BinaryOperatorKind.Subtract, operand, ErrorType.Instance);
+        var independent = new BinaryExpression(HandBuiltModel.Node(40), HandBuiltModel.Literal(boolean), BinaryOperatorKind.Subtract, operand, ErrorType.Instance);
+        var root = HandBuiltModel.Block(new LocalDeclarationStatement(local, call), new ExpressionStatement(dependent), new ExpressionStatement(independent));
+        var diagnostics = new DiagnosticBag();
+        var failures = new ExpressionFailures();
+        var closing = new AbstractDefaultCallAnalyzer();
+        var operators = new OperatorAnalyzer();
+
+        closing.Analyze(model.Context(closing, diagnostics, root, failures: failures));
+        operators.Analyze(model.Context(operators, diagnostics, root, failures: failures));
+
+        Assert.Equal([expected, "MIST0200"], diagnostics.ToImmutableArray().Select(d => d.Number.Value));
+        Assert.True(failures.Of(independent));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0631")]
+    [InlineData(false, "MIST0301")]
+    public void ADeferredMemberFailureReportsOnlyWhenThereIsNoClosingRefusal(bool ambiguous, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var model = slots.Refinements.Built;
+        var call = ReadFromAbstract(slots, HandBuiltModel.Class("Right"), ambiguous);
+        var node = HandBuiltModel.Node(30);
+        var diagnostics = new DiagnosticBag(PipelineStage.SemanticModelConstruction);
+        var pending = diagnostics.Withhold(() => diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnresolvedMember, node, null,
+            DiagnosticSnapshot.Type(call.Type), new NameValue("Only")));
+        pending.Discard();
+        var independent = new ErrorExpression(HandBuiltModel.Node(25));
+        var root = new ErrorExpression(node, [call, independent], Assert.Single(pending.Occurrences), fallbackInputs: [call]);
+        var failures = new ExpressionFailures();
+        var closing = new AbstractDefaultCallAnalyzer();
+        var fallback = new FailedExpressionAnalyzer();
+
+        closing.Analyze(model.Context(closing, diagnostics, root, failures: failures));
+        fallback.Analyze(model.Context(fallback, diagnostics, root, failures: failures));
+
+        Assert.Equal(expected, Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    private static InvocationExpression ReadFromAbstract(HandBuiltSlots slots, IMistType returnType, bool ambiguous)
+    {
+        var definition = HandBuiltSlots.Generic(new AbstractType("IBase<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var first = slots.Closed(definition, slots.Literal(1));
+        var second = slots.Closed(definition, slots.Literal(2));
+        var both = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
+        both.BaseAbstractTypes.AddRange([first, second]);
+        var read = new Method("Read", returnType, [], default) { DeclaringType = definition, Body = HandBuiltModel.Block() };
+        definition.MethodsList.Add(read);
+        var receiver = HandBuiltModel.Literal(ambiguous ? both : second);
+        var node = HandBuiltModel.Node(10);
+        var group = new MethodGroupExpression(node, receiver, read.Name, [read], second);
+        return new InvocationExpression(node, group, [], returnType, read, []);
     }
 
     [Theory]

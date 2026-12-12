@@ -21,9 +21,29 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        foreach(var node in context.Nodes)
+        var visited = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var expression in context.Nodes.OfType<Expression>())
         {
-            var (method, receiver) = node switch
+            visit(expression);
+        }
+
+        void visit(Expression expression)
+        {
+            if(!visited.Add(expression))
+            {
+                return;
+            }
+
+            checkCall(expression);
+            foreach(var input in FailureDependency.Inputs(expression))
+            {
+                visit(input);
+            }
+        }
+
+        void checkCall(Expression expression)
+        {
+            var (method, receiver) = expression switch
             {
                 InvocationExpression { Method: { Modifiers.IsStatic: false } called } invocation => (called, Receiver(invocation.Receiver)),
                 FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } taken } reference => (taken, reference.Receiver),
@@ -32,10 +52,15 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
             if(method is null || (method.SourceDeclaration ?? method).DeclaringType is not AbstractType definition)
             {
-                continue;
+                return;
             }
 
-            var held = receiver is null or ThisExpression ? context.OwnerOf(node) ?? receiver?.Type : receiver.Type;
+            if(receiver is not null)
+            {
+                visit(receiver);
+            }
+
+            var held = receiver is null or ThisExpression ? context.OwnerOf(expression) ?? receiver?.Type : receiver.Type;
             IReadOnlyList<IMistType> closings;
             if(AbstractClosingCalls.Judge(method, held) is { } ambiguity)
             {
@@ -48,7 +73,6 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
 
             if(closings.Count > 1)
             {
-                var expression = (Expression)node;
                 var refused = expression is InvocationExpression call ? call.Receiver : expression;
                 context.Refuse(
                     refused, ProgramModelDiagnostics.AbstractClosingAmbiguous, [expression],

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -143,12 +144,13 @@ internal static class OverloadResolution
 
         var maximal = Maximal(applicable, arguments, interner, lambdas);
 
-        if(maximal.Count == 1 || !AreDistinguishable(Methods(maximal)))
+        var tied = Methods(maximal);
+        if(maximal.Count == 1 || (!AreDistinguishable(tied) && DefaultOverloads.TiedClosings(tied).Count < 2))
         {
             return Winner(maximal[0]);
         }
 
-        return new OverloadChoice<T> { Selected = null, Ambiguous = Methods(maximal) };
+        return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
     }
 
     private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default)
@@ -194,6 +196,7 @@ internal static class OverloadResolution
                         || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType))
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 
@@ -204,6 +207,12 @@ internal static class OverloadResolution
         }
 
         return kept;
+    }
+
+    private static bool DifferentDefaultClosings(IOverload left, IOverload right)
+    {
+        return left is Method { DefaultClosing: { } first } && right is Method { DefaultClosing: { } second }
+            && !ContextKeys.Same(first, second);
     }
 
     private static bool Derives(MemberType? derived, MemberType? ancestor)

@@ -38,11 +38,15 @@ internal static class Declarations
 
     public static Accessibility Effective(IMistType type)
     {
-        return type is DeclaredType declared
-            ? Narrowest(
+        if(type is DeclaredType declared)
+        {
+            return Narrowest(
                 ModifiersOf(declared)?.Accessibility ?? Accessibility.Public,
-                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public)
-            : Narrowest(Accessibility.Public, Parts(type).Select(Effective));
+                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public);
+        }
+
+        var enclosing = type is ConstructedType { Enclosing: { } construction } ? Effective(construction) : Accessibility.Public;
+        return Narrowest(enclosing, Parts(type).Select(Effective));
     }
 
     public static IEnumerable<IMistType> Parts(IMistType type)

@@ -66,12 +66,13 @@ internal static class MethodGroupConversion
         if(preferred is not [var match])
         {
             ambiguous = preferred.Count > 1;
-            return null;
+            return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
         }
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method, target)
+        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.DefaultDeclaration ?? match.Method, target)
         {
             CatchAdapter = match.Adapter,
+            DefaultClosing = match.Method.DefaultClosing,
             TypeArguments = match.Method.TypeParametersList.ConvertAll(parameter => match.Substitution.Apply(parameter, interner)),
             ContextTypes = ContextBinding.TypesOf(match.Method, type => match.Substitution.Apply(type, interner)),
         };
@@ -121,7 +122,10 @@ internal static class MethodGroupConversion
 
         if(converted is FunctionReferenceExpression reference)
         {
-            var closing = Receiver(group, reference.Method, context.ProgramModel.TypeInterner)
+            var receiver = reference.DefaultClosing is ConstructedType constructed
+                ? TypeSubstitution.ForReceiver(constructed)
+                : Receiver(group, reference.Method, context.ProgramModel.TypeInterner);
+            var closing = receiver
                 .Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments));
 
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage);
@@ -143,7 +147,7 @@ internal static class MethodGroupConversion
     internal static bool Accepts(MethodGroupExpression group, IMistType parameterType, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask = null)
     {
-        return Convert(group, parameterType, interner, out _, constructTask) is not null;
+        return Convert(group, parameterType, interner, out _, constructTask) is FunctionReferenceExpression;
     }
 
     internal static IReadOnlyList<Expression> Settle(

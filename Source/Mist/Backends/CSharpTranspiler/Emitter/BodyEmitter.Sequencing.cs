@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Write(lead ?? StatementLead(value));
-        if(!lendsResult || !CapturedReceivers.ValueCapableParameter(value.Type)
+        if(!lendsResult || !(CapturedReceivers.ValueCapableParameter(value.Type) || CapturedReceivers.CarriesReceiverStorage(value.Type))
             || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
         {
             EmitEntering(value, slot, writer, diagnostics);

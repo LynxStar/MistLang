@@ -118,14 +118,14 @@ internal static partial class BodyEmitter
         {
             writer.Append($"{CapturedReceivers.BoxType(alias)}.Rebind(ref {LocalNames.Of(alias)}, ");
         }
-        else if(CapturedReceivers.ArrayLocation(assignment.Target) is { } element
-            && CapturedReceivers.TracksReceiverType(element.Type))
+        else if(CapturedReceivers.ArrayLocation(assignment.Target, throughArgument: true) is { } element
+            && CapturedReceivers.CarriesReceiverStorage(element.Type))
         {
             writer.Append($"{CapturedReceivers.BoxType(element.Type)}.RebindElement(");
             EmitArrayLocation(element, writer, diagnostics);
             writer.Append(", ");
         }
-        else if(CapturedReceivers.TracksReceiverType(assignment.Target.Type)
+        else if(CapturedReceivers.CarriesReceiverStorage(assignment.Target.Type)
             && Unlocated(assignment.Target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsReadonly: false } }
                 or FieldReferenceExpression { Field.Modifiers.IsReadonly: false } or InvocationExpression { Signature.Modifiers.IsRef: true }
             && IsDirectLocation(Unlocated(assignment.Target)))

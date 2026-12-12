@@ -560,12 +560,16 @@ public sealed class SlotBaseDecisionTests
         var reach = new Reach(method, closing, [], ThroughConstraint: true);
         var byRef = new Parameter("borrowed", type, new(IsRef: true, Direction: ByRefDirection.Ref, IsReadonly: false, Ownership: default));
         var readOnly = new Parameter("held", type, new(IsRef: true, Direction: ByRefDirection.In, IsReadonly: true, Ownership: default));
+        var holder = HandBuiltModel.Struct("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("Value", 0, holder.Scope, holder));
+        var aggregate = new Parameter("holder", slots.Closed(holder, type), readOnly.Modifier);
         using var bases = SlotBases.Enter(carrierRouted ? [sized] : [], []);
 
         Assert.True(CapturedReceivers.Captures(new LocalVariable("value", type), reach));
         Assert.True(CapturedReceivers.Captures(new LocalVariable("borrowed", type) { IsRef = true, Parameter = byRef }, reach));
         Assert.True(CapturedReceivers.NeedsSharedStorage(byRef));
         Assert.True(CapturedReceivers.NeedsSharedStorage(readOnly));
+        Assert.True(CapturedReceivers.NeedsSharedStorage(aggregate));
         Assert.False(CapturedReceivers.Captures(new LocalVariable("alias", type) { IsRef = true }, reach));
         Assert.False(CapturedReceivers.Captures(new LocalVariable("direct", closing), reach));
         Assert.False(CapturedReceivers.Captures(new LocalVariable("ordinary", type), reach with { ThroughConstraint = false }));

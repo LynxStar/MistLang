@@ -112,13 +112,20 @@ internal sealed class CapturedReceivers : IDisposable
     public static bool NeedsSharedStorage(Parameter parameter)
     {
         return parameter.Modifier is { IsRef: true, Direction: not ByRefDirection.Out }
-            && TracksReceiverType(parameter.Type);
+            && CarriesReceiverStorage(parameter.Type);
     }
 
-    internal static bool TracksReceiverType(IMistType type)
+    private static bool TracksReceiverType(IMistType type)
     {
         return ValueCapableParameter(type)
             && SlotReads.Holdings(type).Any(closing => closing.Definition is AbstractType && SlotBases.Asked(closing) is not null);
+    }
+
+    internal static bool CarriesReceiverStorage(IMistType type)
+    {
+        return TracksReceiverType(type)
+            || (TypeNameEmitter.Closed(type) is ConstructedType { Definition: StructType { IsRef: false } } holder
+                && holder.TypeArguments.Any(CarriesReceiverStorage));
     }
 
     private void CaptureLocation(Expression location, List<LocalVariable> captures)
@@ -203,7 +210,7 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static bool CanRebindByRef(LocalVariable local)
     {
-        return ValueCapableParameter(local.Type)
+        return (ValueCapableParameter(local.Type) || CarriesReceiverStorage(local.Type))
             && (local.Parameter is { } parameter
                 ? parameter.Modifier is { IsRef: true, IsReadonly: false, Direction: not ByRefDirection.Out }
                 : local is { IsRef: true, IsReadonly: false });

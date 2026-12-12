@@ -35,7 +35,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(PatternConstituent(pattern) is not { } constituent)
+        var alternatives = HasTupleSlotAlternatives(pattern);
+        var constituent = PatternConstituent(pattern);
+        if(!alternatives && constituent is null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedUnionPattern, isPattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
@@ -43,7 +45,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var accessor = UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union);
+        var accessor = alternatives ? "" : $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent!), union)}";
+        var carrier = alternatives ? union : null;
 
         if(owned.Count > 0)
         {
@@ -52,14 +55,14 @@ internal static partial class BodyEmitter
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (narrowed, tests) = RenderPattern(pattern, diagnostics);
-            writer.Append($" && {bound}.{accessor} is {narrowed}");
+            var (narrowed, tests) = RenderPattern(pattern, diagnostics, carrier);
+            writer.Append($" && {bound}{accessor} is {narrowed}");
             EmitHoistedTests(tests, " && ", writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        var (text, hoisted) = RenderPattern(pattern, diagnostics);
+        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
 
         if(hoisted.Count > 0)
         {
@@ -67,7 +70,7 @@ internal static partial class BodyEmitter
         }
 
         EmitSubExpression(isPattern.Scrutinee, PrefixPrecedence, writer, diagnostics);
-        writer.Append($".{accessor} is {text}");
+        writer.Append($"{accessor} is {text}");
 
         if(hoisted.Count > 0)
         {
@@ -93,6 +96,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } tupleTest)
+        {
+            EmitTupleSlotAlternatives(tupleTest, pattern as PropertyPattern, union, hoisted, writer, diagnostics);
+            return;
+        }
+
         if(PatternConstituent(pattern) is not { } constituent)
         {
             diagnostics.ReportAtNodeTyped(
@@ -106,11 +115,28 @@ internal static partial class BodyEmitter
         writer.Append(" }");
     }
 
+    private static bool HasTupleSlotAlternatives(Pattern pattern)
+    {
+        return PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 };
+    }
+
     private static bool IsUnionCombination(Pattern pattern, UnionType union)
     {
         return pattern is NegatedPattern or DisjunctionPattern
-            && (UnionStorage.Members(union).Count < union.Constituents.Count || UnionStorage.DistinguishesPurity(union))
+            && (ContainsTupleSlotAlternatives(pattern) || UnionStorage.Members(union).Count < union.Constituents.Count
+                || UnionStorage.DistinguishesPurity(union))
             && CanRenderUnionCondition(pattern);
+    }
+
+    private static bool ContainsTupleSlotAlternatives(Pattern pattern)
+    {
+        return pattern switch
+        {
+            NegatedPattern negated => ContainsTupleSlotAlternatives(negated.Operand),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsTupleSlotAlternatives),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsTupleSlotAlternatives),
+            _ => HasTupleSlotAlternatives(pattern),
+        };
     }
 
     private static bool CanRenderUnionCondition(Pattern pattern)
@@ -121,7 +147,7 @@ internal static partial class BodyEmitter
             DisjunctionPattern disjunction => disjunction.Operands.All(CanRenderUnionCondition),
             ConjunctionPattern conjunction => conjunction.Operands.All(CanRenderUnionCondition),
             CatchAllPattern => true,
-            _ => PatternConstituent(pattern) is not null,
+            _ => HasTupleSlotAlternatives(pattern) || PatternConstituent(pattern) is not null,
         };
     }
 
@@ -132,6 +158,7 @@ internal static partial class BodyEmitter
             NegatedPattern negated => $"!({RenderUnionCondition(negated.Operand, value, union, diagnostics)})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => RenderUnionCondition(operand, value, union, diagnostics)))})",
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => RenderUnionCondition(operand, value, union, diagnostics)))})",
+            _ when HasTupleSlotAlternatives(pattern) => RenderPatternCondition(pattern, value, diagnostics, union),
             _ when PatternConstituent(pattern) is { } constituent
                 => RenderPatternCondition(pattern, $"{value}.{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}", diagnostics),
             _ => RenderPatternCondition(pattern, value, diagnostics),

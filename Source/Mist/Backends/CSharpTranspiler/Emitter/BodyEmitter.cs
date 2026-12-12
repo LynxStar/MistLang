@@ -1894,19 +1894,26 @@ internal static partial class BodyEmitter
     /// breaks a line -- it only appends.
     /// </summary>
     private static (string Text, List<HoistedTest> Hoisted) RenderPattern(
-        Pattern pattern, DiagnosticBag diagnostics)
+        Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
 
-        EmitPattern(pattern, 0, hoisted, scratch, diagnostics);
+        if(carrier is null)
+        {
+            EmitPattern(pattern, 0, hoisted, scratch, diagnostics);
+        }
+        else
+        {
+            EmitUnionArmPattern(pattern, carrier, hoisted, scratch, diagnostics);
+        }
 
         return (scratch.ToString(), hoisted);
     }
 
-    private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics)
+    private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
     {
-        var (text, hoisted) = RenderPattern(pattern, diagnostics);
+        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
         return $"({value} is {text}{string.Concat(hoisted.Select(test => $" && {test.Text}"))})";
     }
 
@@ -2304,7 +2311,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2511,38 +2519,58 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitViewedProperty(property, hoisted, writer, diagnostics))
+        if((property.TypeTest is { } tupleTest && EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics))
+            || EmitViewedProperty(property, hoisted, writer, diagnostics))
         {
             return;
         }
 
-        IReadOnlyList<string> shape = [];
-        var compared = property.TypeTest is { } tested && Compared(tested.NarrowedType);
-        TypeTestPattern? mergedTest = null;
-
-        if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged
-            && (compared || ErasedShape.Members(merged.NarrowedType) is { Count: > 0 }))
+        var bound = property.Binding is { } whole ? LocalNames.Of(whole) : null;
+        if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged)
         {
-            ReportUnstatedElements(merged.NarrowedType, merged.Node, diagnostics);
-            writer.Append($"{TypeNameEmitter.EmitAsPatternType(merged.NarrowedType)} ");
-            shape = ErasedShape.Members(merged.NarrowedType);
-            mergedTest = merged;
+            var compared = Compared(merged.NarrowedType);
+            var shape = ErasedShape.Members(merged.NarrowedType);
+            if(compared || shape.Count > 0)
+            {
+                ReportUnstatedElements(merged.NarrowedType, merged.Node, diagnostics);
+                writer.Append($"{TypeNameEmitter.EmitAsPatternType(merged.NarrowedType)} ");
+                bound ??= compared ? TemporaryName() : null;
+                EmitPropertyClause(property.Subpatterns, shape, bound, hoisted, writer, diagnostics);
+                if(compared && hoisted is null)
+                {
+                    EmissionDiagnostics.Report(diagnostics, "runtime slot comparison", TypeDisplay.Mist(merged.NarrowedType), property.Node);
+                }
+                else if(compared)
+                {
+                    hoisted!.AddRange(RuntimeComparisons(merged.NarrowedType, bound!, diagnostics).Select(test => new HoistedTest(test)));
+                }
+
+                return;
+            }
         }
-        else if(property.TypeTest is { } typeTest)
+
+        if(property.TypeTest is { } typeTest)
         {
             EmitTypeTest(typeTest, hoisted, writer, diagnostics);
             writer.Append(typeTest.Refinement is null && !typeTest.TestsAbsence ? " " : " and ");
         }
 
-        if(shape.Count == 0 && property.Subpatterns.Count == 0)
+        EmitPropertyClause(property.Subpatterns, [], bound, hoisted, writer, diagnostics);
+    }
+
+    private static void EmitPropertyClause(
+        IReadOnlyList<PropertySubpattern> subpatterns, IReadOnlyList<string> shape, string? bound,
+        List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(shape.Count == 0 && subpatterns.Count == 0)
         {
             writer.Append("{ }");
         }
         else
         {
             writer.Append($"{{ {string.Join(", ", shape)}");
-            writer.Append(shape.Count > 0 && property.Subpatterns.Count > 0 ? ", " : "");
-            EmitList.Separated(property.Subpatterns, ", ", writer, subpattern =>
+            writer.Append(shape.Count > 0 && subpatterns.Count > 0 ? ", " : "");
+            EmitList.Separated(subpatterns, ", ", writer, subpattern =>
             {
                 using var member = Subject(subpattern.MemberType);
                 writer.Append($"{IdentifierSpelling.Of(subpattern.MemberName)}: ");
@@ -2551,25 +2579,9 @@ internal static partial class BodyEmitter
             writer.Append(" }");
         }
 
-        var bound = property.Binding is { } whole ? LocalNames.Of(whole) : mergedTest is not null && compared ? TemporaryName() : null;
-
         if(bound is not null)
         {
             writer.Append($" {bound}");
-        }
-
-        if(mergedTest is null || !compared)
-        {
-            return;
-        }
-
-        if(hoisted is null)
-        {
-            EmissionDiagnostics.Report(diagnostics, "runtime slot comparison", TypeDisplay.Mist(mergedTest.NarrowedType), property.Node);
-        }
-        else
-        {
-            hoisted.AddRange(RuntimeComparisons(mergedTest.NarrowedType, bound!, diagnostics).Select(test => new HoistedTest(test)));
         }
     }
 

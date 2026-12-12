@@ -250,6 +250,10 @@ internal static partial class BodyEmitter
     private static bool NeedsWritableTemporary(Expression argument)
     {
         return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
+            || (argument is ThisExpression && constructing is null && !ReceiverSpelling.Carries
+                && PurityJudge.DefinitionOf(argument.Type) is StructType { IsReadonly: true })
+            || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }
+                && ReferenceEquals(root, BodyView.ThisRoot))
             || (argument is IndexExpression { Receiver.Type: ConstructedType { Definition.FullyQualifiedName: var name } }
                 && name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
             || (argument is FieldReferenceExpression or MemberAccessExpression

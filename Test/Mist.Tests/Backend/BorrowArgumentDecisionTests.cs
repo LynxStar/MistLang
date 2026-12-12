@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
 namespace Mist.Tests.Backend;
@@ -10,6 +11,17 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "1")]
 public sealed class BorrowArgumentDecisionTests
 {
+    [Theory]
+    [InlineData("readonly owned struct", true)]
+    [InlineData("owned struct", false)]
+    [InlineData("owned class", true)]
+    public void OnlyAWritableReceiverCanBePassedDirectly(string shape, bool temporary)
+    {
+        var receiver = new ThisExpression(HandBuiltModel.Node(), LendingConventionTests.Type(shape));
+
+        Assert.Equal(temporary, BodyEmitter.SpillsAsTemporary(receiver));
+    }
+
     [Theory]
     [InlineData("local", false)]
     [InlineData("parameter", false)]

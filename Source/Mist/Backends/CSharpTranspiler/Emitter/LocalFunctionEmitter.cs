@@ -42,6 +42,7 @@ internal static class LocalFunctionEmitter
 
         using(writer.Block())
         {
+            using var mutability = ReceiverSpelling.WithReadonly(passing == "in");
             using var carried = passing is null ? null : ReceiverSpelling.Enter(receiverType!, qualifiesEveryMember: true, hasCell: BodyEmitter.AccessorReceiverPassing is null ? null : false);
             BodyEmitter.EmitLocalFunctionBody(statement, spell, writer, diagnostics);
         }

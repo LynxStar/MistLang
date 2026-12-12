@@ -95,18 +95,17 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            foreach(var part in BoundAhead(current, byReference ? Reading.Reference : Reading.Value, includeReads: true))
+            var ahead = BoundAhead(current, byReference ? Reading.Reference : Reading.Value, includeReads: true);
+            foreach(var part in ahead.SelectMany(BindableArgumentParts))
             {
-                if(!EvaluatesNothing(part))
-                {
-                    add(part);
-                }
+                add(part);
             }
         }
 
         foreach(var carrier in carriers)
         {
-            if(!ReferenceEquals(carrier, held) && !IsPlainRead(carrier))
+            if(!ReferenceEquals(carrier, held) && !IsPlainRead(carrier)
+                && (carrier is not TupleLiteralExpression || !arguments.Contains(carrier)))
             {
                 add(carrier);
             }
@@ -122,6 +121,17 @@ internal static partial class BodyEmitter
                 bindings.Add(new CallBinding(part, direction));
             }
         }
+    }
+
+    private static IEnumerable<Expression> BindableArgumentParts(Expression part)
+    {
+        // Keep tuple construction at the call so its elements can receive the parameter's target types.
+        if(part is TupleLiteralExpression tuple)
+        {
+            return tuple.Elements.SelectMany(BindableArgumentParts);
+        }
+
+        return EvaluatesNothing(part) ? [] : [part];
     }
 
     private static bool EvaluatesNothing(Expression part)

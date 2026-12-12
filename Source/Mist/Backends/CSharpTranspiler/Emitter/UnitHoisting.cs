@@ -294,7 +294,7 @@ internal static class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
-            var hoisted = VisitAll(operands, expression as InvocationExpression);
+            var hoisted = VisitAll(operands, expression);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
@@ -318,7 +318,7 @@ internal static class UnitHoisting
             return true;
         }
 
-        public bool VisitAll(List<Operand> operands, InvocationExpression? call = null)
+        public bool VisitAll(List<Operand> operands, Expression? owner = null)
         {
             var hoisted = false;
             var starts = new int[operands.Count + 1];
@@ -337,10 +337,11 @@ internal static class UnitHoisting
 
             starts[operands.Count] = Steps.Count;
 
-            var readsSlots = last > 0 && call is not null && BodyEmitter.ReadsSlotsFromOperands(call);
+            var preservesValues = owner is TupleLiteralExpression
+                || (last > 0 && owner is InvocationExpression call && BodyEmitter.ReadsSlotsFromOperands(call));
             for(var i = last - 1; i >= 0; i--)
             {
-                var preserveRead = readsSlots || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
+                var preserveRead = preservesValues || operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression));
                 Steps.InsertRange(starts[i + 1], Spills(operands[i], captureLocal: preserveRead));
             }
 

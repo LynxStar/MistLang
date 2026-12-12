@@ -62,6 +62,54 @@ public sealed class LaterSlotCallEmissionTests
         Assert.Contains("Use(__e1.Length, null, __e1);", Statement(new ExpressionStatement(nullCall)), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NestedTupleKeepsItsTargetAndEvaluatesElementsBeforeTheCarrier(bool valued)
+    {
+        var tuple = ContextualTuple(StaticCall("First", slots.Int), StaticCall("Second", slots.Int));
+        var (call, slot) = LaterCall(tuple, tuple.Type, slots.Int, wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued));
+        Assert.Equal(valued
+            ? "int result = (First() switch { var __e1 => (Second() switch { var __e2 => (Carry(new int[m]) switch"
+                + " { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) }) });"
+            : "var __e1 = First();\nvar __e2 = Second();\nvar __e3 = Carry(new int[m]);\nUse(__e3.Length, (__e1, (null, __e2)), __e3);",
+            text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NestedTupleKeepsItsTargetAcrossAUnitHoistInTheCarrier(bool valued)
+    {
+        var tuple = ContextualTuple(StaticCall("First", slots.Int), StaticCall("Second", slots.Int));
+        var nothing = slots.Refinements.Built.Type("Void");
+        var (call, slot) = LaterCall(tuple, tuple.Type, slots.Int,
+            wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier, StaticCall("Mark", nothing)));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued));
+        Assert.StartsWith("(int, (string?, int)) __e1 = (First(), (null, Second()));\nint[] __e2 = new int[m];\nMark();\n",
+            text, StringComparison.Ordinal);
+        Assert.Matches(@"Use\(\w+\.Length, __e1, \w+\)", text);
+    }
+
+    [Fact]
+    public void TupleElementReadsTheLocalBeforeAUnitCallInTheNextElement()
+    {
+        var nothing = slots.Refinements.Built.Type("Void");
+        var prior = HandBuiltRefinements.Local(slots.Int, "prior");
+        var tuple = ContextualTuple(prior, StaticCall("Second", slots.Int, StaticCall("Change", nothing)));
+        var (call, slot) = LaterCall(tuple, tuple.Type, slots.Int);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var text = Statement(CallStatement(call, valued: true));
+        Assert.Equal("int __e1 = prior;\nChange();\nint result = (Second(Standard.Void.Instance) switch"
+            + " { var __e2 => ((new int[m]) switch { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) });", text);
+    }
+
     [Fact]
     public void MethodGroupReceiversAreReadBeforeTheCarrierInBothPositions()
     {
@@ -205,6 +253,17 @@ public sealed class LaterSlotCallEmissionTests
             Assert.StartsWith("ref var __e1 = ref GetRef();\n", text, StringComparison.Ordinal);
             Assert.Contains(", ref __e1, ", text, StringComparison.Ordinal);
         }
+    }
+
+    private TupleLiteralExpression ContextualTuple(Expression first, Expression second)
+    {
+        var model = slots.Refinements.Built;
+        var optional = model.Interner.GetOrCreateUnionType([model.Type("String"), model.Type("Void")]);
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var inner = new TupleLiteralExpression(HandBuiltModel.Node(), [absent, second], [],
+            model.Interner.GetOrCreateTupleType([optional, slots.Int]));
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, inner], [],
+            model.Interner.GetOrCreateTupleType([slots.Int, inner.Type]));
     }
 
     private static InvocationExpression StaticCall(string name, IMistType result, params Expression[] arguments)

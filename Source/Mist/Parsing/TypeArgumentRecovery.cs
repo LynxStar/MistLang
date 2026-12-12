@@ -242,16 +242,96 @@ internal sealed class TypeArgumentRecovery(TokenStream stream, SourceText source
                 continue;
             }
 
-            var trial = new TokenStream(stream.Source,
-                [.. repairedTokens.AsSpan()[..listStart], .. parameters, .. repairedTokens.AsSpan()[(listEnd + 1)..]]);
-            var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
-            if(root is not null && ContainsParameterType(root, boundary))
+            ImmutableArray<Token> trial = [
+                .. repairedTokens.AsSpan()[..listStart], .. parameters, .. repairedTokens.AsSpan()[(listEnd + 1)..],
+            ];
+            if(ContainsParameterTypeInCompilationUnit(trial, boundary)
+                || CanReadParameterDeclarationPrefix(trial, listStart + parameters.Length, boundary))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private bool CanReadParameterDeclarationPrefix(ImmutableArray<Token> input, int afterParameters, TypeArgumentListBoundary boundary)
+    {
+        var prefixEnd = FindParameterDeclarationPrefixEnd(input, afterParameters);
+        if(prefixEnd < 0)
+        {
+            return false;
+        }
+
+        // Close the trial scopes at the declaration so later syntax cannot hide its parameter types.
+        var prefix = input.AsSpan()[..prefixEnd];
+        var openBraces = 0;
+        foreach(var token in prefix)
+        {
+            switch((TokenKind)token.Kind)
+            {
+                case TokenKind.LEFT_BRACE or TokenKind.INTERPOLATION_OPEN:
+                    openBraces++;
+                    break;
+                case TokenKind.RIGHT_BRACE:
+                    openBraces--;
+                    break;
+            }
+        }
+
+        var last = prefix[^1];
+        var closingBrace = new Token((int)TokenKind.RIGHT_BRACE, new SourceSpan(last.Span.End, 0),
+            last.End, last.End, TokenChannel.Default, "}");
+        return ContainsParameterTypeInCompilationUnit([.. prefix, .. Enumerable.Repeat(closingBrace, Math.Max(0, openBraces))],
+            boundary);
+    }
+
+    private int FindParameterDeclarationPrefixEnd(ImmutableArray<Token> input, int afterParameters)
+    {
+        var hasAccessors = input[afterParameters - 1].Kind == (int)TokenKind.RIGHT_BRACKET;
+        var index = afterParameters;
+        while(index < input.Length)
+        {
+            var kind = (TokenKind)input[index].Kind;
+            if(kind == TokenKind.SEMICOLON || (kind == TokenKind.LEFT_BRACE && !hasAccessors))
+            {
+                return index + 1;
+            }
+
+            if(kind is not (TokenKind.WITH or TokenKind.WHERE or TokenKind.COLON or TokenKind.LEFT_BRACE))
+            {
+                return -1;
+            }
+
+            var tail = new TokenStream(stream.Source, input[index..]);
+            var tailDiagnostics = new Storm.Runtime.DiagnosticBag();
+            SyntaxNode? part = kind switch
+            {
+                TokenKind.WITH => Generated.MistParser.ParseWithClause(tail, tailDiagnostics),
+                TokenKind.WHERE => Generated.MistParser.ParseWhereClause(tail, tailDiagnostics),
+                TokenKind.COLON => Generated.MistParser.ParseConstructorChain(tail, tailDiagnostics),
+                _ => Generated.MistParser.ParseIndexerBody(tail, tailDiagnostics),
+            };
+            if(part is null)
+            {
+                return -1;
+            }
+
+            index += Generated.MistParser.LastPosition;
+            if(part is IndexerBodyNode)
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private bool ContainsParameterTypeInCompilationUnit(ImmutableArray<Token> input, TypeArgumentListBoundary boundary)
+    {
+        var trial = new TokenStream(stream.Source, input);
+        var root = Generated.MistParser.ParseCompilationUnit(trial, new Storm.Runtime.DiagnosticBag());
+        return root is not null && ContainsParameterType(root, boundary);
     }
 
     private ImmutableArray<Token> RepairParameterList(ImmutableArray<Token> input, TypeArgumentListBoundary boundary,

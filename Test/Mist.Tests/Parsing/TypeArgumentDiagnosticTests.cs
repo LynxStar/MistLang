@@ -207,6 +207,37 @@ public sealed class TypeArgumentDiagnosticTests
         Assert.Equal(expected.Length, location.Length);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ALaterMalformedDeclarationDoesNotHideTheFirstParameterSlot(bool nested, bool local)
+    {
+        var first = Ring([(TokenKind.INTEGER_LITERAL, "16"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "1")]);
+        var firstType = nested ? Pair(first, [(TokenKind.INT, "int")]) : first;
+        var second = Ring([(TokenKind.INTEGER_LITERAL, "16"), (TokenKind.PLUS, "+"), (TokenKind.INTEGER_LITERAL, "4")]);
+        (TokenKind Kind, string Text)[] declarations = [
+            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Other"), (TokenKind.LEFT_PARENTHESIS, "("),
+            .. firstType, (TokenKind.IDENTIFIER, "first"), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.RIGHT_BRACE, "}"),
+            (TokenKind.VOID, "void"), (TokenKind.IDENTIFIER, "Another"), (TokenKind.LEFT_PARENTHESIS, "("),
+            .. second, (TokenKind.IDENTIFIER, "fourth"), (TokenKind.RIGHT_PARENTHESIS, ")"),
+            (TokenKind.LEFT_BRACE, "{"), (TokenKind.RIGHT_BRACE, "}"),
+        ];
+        var stream = local ? MethodBody(declarations) : ClassBody(declarations);
+        var diagnostics = new DiagnosticBag();
+
+        _ = new MistParser().Parse(stream, diagnostics);
+
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Same(ParserDiagnostics.ParseError, finding.Descriptor);
+        Assert.Equal(ParserDiagnostics.NameDependentArgument, finding.Message);
+        var location = Assert.IsType<SourceRange>(finding.Location);
+        const string expression = "16 + 1";
+        Assert.Equal(stream.Source.Contents.IndexOf(expression, StringComparison.Ordinal), location.Offset);
+        Assert.Equal(expression.Length, location.Length);
+    }
+
     private static (TokenKind Kind, string Text)[] Ring((TokenKind Kind, string Text)[] argument)
     {
         return [(TokenKind.IDENTIFIER, "Ring"), (TokenKind.LESS_THAN, "<"), .. argument, (TokenKind.GREATER_THAN, ">")];

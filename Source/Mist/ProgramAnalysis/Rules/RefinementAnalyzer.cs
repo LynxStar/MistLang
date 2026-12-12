@@ -31,6 +31,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         var effects = new FieldEffects();
         var sites = ClosingSites.Of(context);
 
+        JudgeSizes(context);
+
         foreach(var root in context.Bodies)
         {
             new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites).Judge(

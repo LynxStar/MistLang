@@ -310,9 +310,19 @@ internal static partial class PatternBinder
             };
         }
 
-        if(MatchConstituent(union, tested) is { } constituent)
+        var tupleSlots = TupleConstituents.Agreeing(union, tested);
+        var constituent = tupleSlots.FirstOrDefault(candidate => ReferenceEquals(candidate, tested))
+            ?? tupleSlots.FirstOrDefault()
+            ?? MatchConstituent(union, tested);
+        if(constituent is not null)
         {
-            return new TypeTestPattern(node, tested, binding, constituent, refinement) { IsFailed = isFailed, Captures = captures, MovesScrutinee = movesScrutinee };
+            return new TypeTestPattern(node, tested, binding, constituent, refinement)
+            {
+                IsFailed = isFailed,
+                Captures = captures,
+                MovesScrutinee = movesScrutinee,
+                TupleSlotConstituents = tupleSlots,
+            };
         }
 
         context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));

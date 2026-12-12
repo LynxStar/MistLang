@@ -100,11 +100,17 @@ internal static partial class BodyEmitter
                     return true;
                 }
 
+                var unitFunction = UnitResultSlots.Function(function);
+                if(EmitCapturedMethodGroup(group, writer, diagnostics, unitFunction))
+                {
+                    return true;
+                }
+
                 writer.Append(RespelledGroups.Lambda(
                     group,
                     group.Receiver is { } receiver && !group.Method.Modifiers.IsStatic ? Render(receiver, diagnostics) : null,
                     diagnostics,
-                    UnitResultSlots.Function(function)));
+                    unitFunction));
                 return true;
 
             default:

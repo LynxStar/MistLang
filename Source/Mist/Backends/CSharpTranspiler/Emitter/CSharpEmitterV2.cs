@@ -132,6 +132,7 @@ internal sealed partial class CSharpEmitterV2
         TaskCombinators.Reset();
         InvariantCulture.Reset();
         ExchangeLowering.Reset();
+        CapturedReceivers.Reset();
         BodyEmitter.ResetTemporaries();
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);

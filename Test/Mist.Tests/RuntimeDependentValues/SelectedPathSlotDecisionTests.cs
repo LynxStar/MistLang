@@ -84,7 +84,7 @@ public sealed class SelectedPathSlotDecisionTests
         _ = OwnSlots.Mark(receiver, slots.ArrayOf(Slot), slots.ArrayOf(Unknown), owned, path);
 
         Assert.Same(viaMiddle ? b : a, Assert.Single(owned).Value);
-        Assert.Same(viaMiddle ? b : a, OwnSlots.Slot(call, 1)?.Own);
+        Assert.Same(viaMiddle ? b : a, OwnSlots.Read(call, 1)?.Member is TypeResult { Type: var slot } ? slot : null);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class SelectedPathSlotDecisionTests
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, slots.ArrayOf(Unknown), member: new MethodGroupResult([method], paths));
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], slots.ArrayOf(Unknown), method, []);
 
-        Assert.Same(viaMiddle ? b : a, OwnSlots.Slot(call, 1)?.Own);
+        Assert.Same(viaMiddle ? b : a, OwnSlots.Read(call, 1)?.Member is TypeResult { Type: var slot } ? slot : null);
     }
 
     [Theory]

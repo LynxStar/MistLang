@@ -32,7 +32,8 @@ internal static partial class BodyEmitter
         }
         else if(returnStmt.Value is not null)
         {
-            EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics, slot: returnStmt.TargetType);
+            EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
+                slot: returnStmt.TargetType, lendsResult: returnStmt.IsRef);
         }
         else
         {
@@ -46,7 +47,8 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics,
         bool branchTaken = false,
-        IMistType? slot = null)
+        IMistType? slot = null,
+        bool lendsResult = false)
     {
         if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
@@ -64,7 +66,12 @@ internal static partial class BodyEmitter
 
         using var bound = lead is null ? BindAtStatement(value, writer, diagnostics) : null;
         writer.Write(lead ?? StatementLead(value));
-        EmitEntering(value, slot, writer, diagnostics);
+        if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
+            || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
+        {
+            EmitEntering(value, slot, writer, diagnostics);
+        }
+
         writer.Append(";");
         writer.AppendLine();
     }

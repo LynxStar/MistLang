@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -31,6 +32,8 @@ internal sealed class InvocationExpression(
     /// </para>
     /// </summary>
     public Method? Method { get; } = method;
+
+    public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     // A value call keeps Method null; its projected Invoke supplies only parameter and result metadata.
     public Method? InvokeMethod { get; init; }

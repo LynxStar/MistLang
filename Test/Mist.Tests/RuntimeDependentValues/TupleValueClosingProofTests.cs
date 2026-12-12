@@ -140,4 +140,33 @@ public sealed class TupleValueClosingProofTests
         Assert.Equal("MIST0157", refused.Number.Value);
         Assert.Empty(Analyze(new RefinementAnalyzer(), made, Entering(held, m, nested: false, inUnion: false)));
     }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public void ATupleFitSkipsOnlyTheElementSlotAlreadyRefusedAtItsDeclaration(bool refusedSource, bool nested, bool independentFit)
+    {
+        var nonnegative = HandBuiltSlots.Generic(HandBuiltModel.Class("Nonnegative<>"), "Length", slots.ZeroOrPositive);
+        var forwarded = slots.Dependent("N");
+        var refused = slots.Closed(nonnegative, forwarded);
+        var valid = slots.Closed(nonnegative, slots.Literal(3));
+        var interner = slots.Refinements.Built.Interner;
+        var left = slots.Capture(m, slots.Int);
+        var right = independentFit ? slots.Capture(n, slots.Int) : left;
+        var sourceType = interner.GetOrCreateTupleType([Tuple(refusedSource ? refused : valid, nested), slots.Closed(ring, left.Value)]);
+        var targetType = interner.GetOrCreateTupleType([Tuple(refusedSource ? valid : refused, nested), slots.Closed(ring, right.Value)]);
+        var source = new LocalVariable("source", sourceType) { DeclarationNode = HandBuiltModel.Node() };
+        var target = new LocalVariable("target", interner.GetOrCreateUnionType([targetType, slots.Refinements.String])) { DeclarationNode = HandBuiltModel.Node() };
+        var written = HandBuiltModel.Node();
+        written.Parent = refusedSource ? source.DeclarationNode : target.DeclarationNode;
+        slots.Refinements.Built.Model.ConstructorConstraintClosures.RecordType(nonnegative, [forwarded], written);
+        var store = HandBuiltSlots.Declare(target, HandBuiltRefinements.Read(source), independentFit ? [left, right] : [left]);
+
+        var diagnostics = Analyze(new RefinementAnalyzer(), new LocalDeclarationStatement(source, null), store);
+
+        string[] expected = independentFit ? ["MIST0279", "MIST0626"] : ["MIST0279"];
+        Assert.Equal(expected, diagnostics.Select(each => each.Number.Value).Order());
+    }
 }

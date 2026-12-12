@@ -38,7 +38,13 @@ internal sealed record ArgumentClosing(Expression Value, IMistType Target, Param
             var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
             var declared = flattened ? null : SlotIdentity.Declared(callee, slot) ?? parameter?.Type;
             var typeOnly = parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter));
-            var at = typeOnly ? SlotMeeting.Equal : meeting with { Declared = declared, Alike = parameter is { Modifier.Direction: ByRefDirection.Ref } };
+            var at = typeOnly ? SlotMeeting.Equal : meeting;
+            at = at with
+            {
+                Declared = declared,
+                TargetSite = parameter?.DeclarationNode,
+                Alike = typeOnly || parameter is { Modifier.Direction: ByRefDirection.Ref },
+            };
             yield return new ArgumentClosing(argument, target, parameter, at, typeOnly);
         }
     }

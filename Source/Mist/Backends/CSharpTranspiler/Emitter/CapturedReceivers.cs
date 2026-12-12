@@ -270,12 +270,19 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return ref location;");
             }
 
+            writer.WriteLine("public static ref T TrackElement(T[] items, System.Index index) { return ref TrackElement(items, index.GetOffset(items.Length)); }");
             writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, int index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("var value = items[index];");
                 writer.WriteLine("if (!typeof(T).IsValueType) return reference(value);");
                 writer.WriteLine("return Element(items, index).Bind(structure, reference);");
+            }
+
+            writer.WriteLine("public static TDelegate BindElement<TDelegate>(T[] items, System.Index index, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return BindElement(items, index.GetOffset(items.Length), structure, reference);");
             }
 
             writer.WriteLine("public TDelegate Bind<TDelegate>(System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
@@ -319,6 +326,8 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("if (typeof(T).IsValueType) return Rebind(ref items[index], replacement);");
                 writer.WriteLine("return items[index] = replacement;");
             }
+
+            writer.WriteLine("public static T RebindElement(T[] items, System.Index index, T replacement) { return RebindElement(items, index.GetOffset(items.Length), replacement); }");
 
             // A ref parameter can still alias Value after a replacement, so detach the delegate's target at the write.
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");

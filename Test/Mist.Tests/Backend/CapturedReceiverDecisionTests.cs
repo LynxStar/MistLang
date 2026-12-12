@@ -60,14 +60,16 @@ public sealed class CapturedReceiverDecisionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void IntrinsicGenericArrayElementsCanSupplyMethodGroupStorage(bool array)
+    [InlineData(true, "Int32")]
+    [InlineData(true, "Index")]
+    [InlineData(false, "Int32")]
+    public void IntrinsicGenericArrayElementsCanSupplyMethodGroupStorage(bool array, string indexType)
     {
         var built = new HandBuiltModel();
         var collection = built.Interner.GetOrCreateConstructedType(built.Type(array ? "Array<,>" : "Span<,>"), [type]);
         var items = Read(new LocalVariable("items", collection));
-        var element = new IndexExpression(HandBuiltModel.Node(), items, HandBuiltModel.Literal(built.Type("Int32"), 0), type);
+        var index = Read(new LocalVariable("index", built.Type(indexType)));
+        var element = new IndexExpression(HandBuiltModel.Node(), items, index, type);
 
         Assert.Same(array ? element : null, CapturedReceivers.ArrayLocation(element));
     }

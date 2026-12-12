@@ -18,7 +18,7 @@ internal sealed partial class RefinementAnalyzer
         // Every site judged by Judge must participate here; nested bodies own independent entry facts.
         private bool NeedsFacts(FlowGraph graph)
         {
-            return graph.Blocks.SelectMany(block => block.Steps).Any(step => (step.Node is Expression met && sites.TargetOf(met) is { } target && SlotIdentity.OwesThroughOperands(met, target)) || step.Node switch
+            return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step.Node switch
             {
                 ForEachStatement loop => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 TupleDeconstructionStatement deconstruction => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
@@ -56,38 +56,20 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            var flattened = parameters is not null && ValuePack.FlattenedSlot(parameters) is not null;
-            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, flattened, this, receiver);
-            var inner = SlotMeeting.Inside(exact ?? [], stated);
-            var targets = flattened
-                ? ArgumentTargets.Of(
-                    parameters, parameterTypes, [.. arguments.Select(argument => argument is SpreadExpression ? null : argument.Type)],
-                    context.Model.TypeInterner)
-                : parameterTypes;
+            var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentClosing.HasPack(parameters), this, receiver);
 
-            for(var i = 0; targets is not null && i < arguments.Count && i < targets.Count; i++)
+            foreach(var (argument, target, parameter, meeting, typeOnly) in ArgumentClosing.Of(
+                context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path))
             {
-                var slot = flattened ? ValuePack.SlotOf(parameters!, arguments.Count, i) : i;
-                var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
-                var declared = flattened ? null : SlotIdentity.Declared(callee, slot) ?? parameter?.Type;
-
-                if(targets[i] is not { } target || (flattened && arguments[i] is SpreadExpression))
+                if(typeOnly)
                 {
-                    continue;
-                }
-
-                if(parameter is { Modifier.Direction: ByRefDirection.Out } || (parameter is not null && SlotBorrowArguments.IsSlotBorrow(parameter)))
-                {
-                    NeedClosing(state, arguments[i].Type, target, arguments[i].Node, [arguments[i]], SlotMeeting.Equal);
+                    NeedClosing(state, argument.Type, target, argument.Node, [argument], meeting);
                     continue;
                 }
 
                 Need(
-                    state, arguments[i], target, arguments[i], onConstraint: parameter?.Name ?? RefinementFindings.Display(arguments[i]), measured: Measured(receiver),
-                    reading: reading,
-                    meeting: parameter is { Modifier.Direction: ByRefDirection.Ref }
-                        ? SlotMeeting.Equal with { Exact = exact ?? [], Receiver = receiver, Inner = inner, Declared = declared, Path = path }
-                        : new SlotMeeting(exact ?? [], Receiver: receiver) { Inner = inner, Declared = declared, Path = path });
+                    state, argument, target, argument, onConstraint: parameter?.Name ?? RefinementFindings.Display(argument), measured: Measured(receiver),
+                    reading: reading, meeting: meeting);
             }
         }
 

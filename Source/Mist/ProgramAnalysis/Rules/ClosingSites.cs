@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -29,7 +30,7 @@ internal sealed class ClosingSites
 {
     public static readonly ClosingSites None = new();
 
-    private readonly Dictionary<Expression, IMistType> targets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, (IMistType Type, SlotMeeting? Meeting)> targets = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, IReadOnlyDictionary<TypeParameter, IMistType>> closings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SlotCapture> values = new(ReferenceEqualityComparer.Instance);
@@ -52,19 +53,19 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = switched.Type;
+                        sites.targets[arm.Result] = (switched.Type, null);
                     }
 
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = coalesce.Type;
+                    sites.targets[coalesce.Right] = (coalesce.Type, null);
                     break;
 
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = literal.ElementType;
+                        sites.targets[element] = (literal.ElementType, null);
                     }
 
                     break;
@@ -74,14 +75,14 @@ internal sealed class ClosingSites
                     {
                         if(!ReferenceEquals(element.Type, expected))
                         {
-                            sites.targets[element] = expected;
+                            sites.targets[element] = (expected, null);
                         }
                     }
 
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = target;
+                    sites.targets[result] = (target, null);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:
@@ -93,7 +94,7 @@ internal sealed class ClosingSites
                     break;
 
                 case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    sites.targets[ambient.Value] = ambient.KeyType;
+                    sites.targets[ambient.Value] = (ambient.KeyType, null);
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
@@ -171,16 +172,88 @@ internal sealed class ClosingSites
         {
             if(root.Root is Expression expression && Declared(root) is { } declared)
             {
-                sites.targets[expression] = declared;
+                sites.targets[expression] = (declared, null);
             }
         }
+
+        sites.FindTupleArguments(context);
 
         return sites;
     }
 
-    public IMistType? TargetOf(Expression value)
+    public (IMistType Type, SlotMeeting? Meeting)? TargetOf(Expression value)
     {
-        return targets.GetValueOrDefault(value);
+        return targets.TryGetValue(value, out var target) ? target : null;
+    }
+
+    public bool OwesProof(object node)
+    {
+        return node is Expression value && TargetOf(value) is { } target
+            && (SlotIdentity.OwesThroughOperands(value, target.Type)
+                || (target.Meeting is { } meeting && SlotIdentity.OwesThrough(meeting.Receiver, target.Type, meeting.Declared, meeting.Path)));
+    }
+
+    private void FindTupleArguments(AnalysisContext context)
+    {
+        var interner = context.Model.TypeInterner;
+        foreach(var node in context.Nodes)
+        {
+            var arguments = node switch
+            {
+                InvocationExpression call when call.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, call.Arguments, call.ParameterTypes,
+                    call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
+                    [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], Stated(call), OwnSlots.Path(call)),
+                NewExpression creation when creation.Arguments.Any(HasTuple) => ArgumentClosing.Of(interner, creation.Arguments, creation.ParameterTypes,
+                    creation.Constructor?.ParametersList, null, creation.Constructor, creation.Captures, Stated(creation), null),
+                ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry when HasTuple(entry.Value) =>
+                    ArgumentClosing.Of(interner, [entry.Value], entry.AddParameterTypes, add.ParametersList, null, add, CreatorOf(entry), StatedFor(entry), null),
+                _ => [],
+            };
+
+            foreach(var argument in arguments.Where(argument => !argument.TypeOnly && argument.Meeting is not { Exact.Count: 0, Receiver: null, Alike: false }))
+            {
+                MeetTuple(argument.Value, argument.Target, argument.Meeting, interner);
+            }
+
+            if(node is ObjectInitializerAssignment { IsTargetFailed: false, Add: null, TargetType: { } target } member
+                && CreatorOf(member) is { Count: > 0 } captures && HasTuple(member.Value))
+            {
+                MeetTuple(member.Value, target, new SlotMeeting(captures) { Inner = SlotMeeting.Inside(captures, StatedFor(member)) }, interner);
+            }
+        }
+    }
+
+    private static bool HasTuple(Expression value)
+    {
+        var written = SlotReads.Written(value);
+        return written is TupleLiteralExpression || SlotIdentity.Parts(written).Any(HasTuple);
+    }
+
+    private void MeetTuple(Expression value, IMistType target, SlotMeeting meeting, TypeInterner interner)
+    {
+        var written = SlotReads.Written(value);
+        if(written is TupleLiteralExpression literal && TupleLiteralSlots.Expected(target, literal.Elements.Count, interner) is { } expected)
+        {
+            var declared = TupleLiteralSlots.Expected(meeting.Declared, literal.Elements.Count, interner);
+            for(var i = 0; i < literal.Elements.Count; i++)
+            {
+                var element = literal.Elements[i];
+                var met = meeting with { Declared = declared?[i] };
+                if(!ReferenceEquals(element.Type, expected[i]) || met.Receiver is not null)
+                {
+                    targets[element] = (expected[i], met);
+                }
+
+                MeetTuple(element, expected[i], met, interner);
+            }
+
+            return;
+        }
+
+        foreach(var part in SlotIdentity.Parts(written))
+        {
+            MeetTuple(part, target, meeting, interner);
+        }
     }
 
     public IReadOnlyList<SlotCapture> CreatorOf(ObjectInitializerAssignment entry)

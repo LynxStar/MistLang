@@ -117,7 +117,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
-                NeedClosing(state, met, closing);
+                NeedClosing(state, met, closing.Type, closing.Meeting);
             }
 
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })

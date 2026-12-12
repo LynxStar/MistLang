@@ -43,9 +43,23 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
             return null;
         }
 
-        var success = Fits(from, Success, interner, constant);
-        var failure = Fits(from, Error, interner, constant);
+        return SelectCases(Fits(from, Success, interner, constant), Fits(from, Error, interner, constant));
+    }
+
+    public ResultCase? Select(TupleLiteralExpression tuple, TypeInterner interner, TupleArgumentConversion.Trials trials = default)
+    {
+        return SelectCases(FitsPayload(tuple, Success, interner, trials), FitsPayload(tuple, Error, interner, trials));
+    }
+
+    private static ResultCase? SelectCases(bool success, bool failure)
+    {
         return success == failure ? null : success ? ResultCase.Success : ResultCase.Failure;
+    }
+
+    private static bool FitsPayload(TupleLiteralExpression tuple, IMistType target, TypeInterner interner, TupleArgumentConversion.Trials trials)
+    {
+        return Fits(tuple.Type, target, interner)
+            || (Of(target) is null && TupleArgumentConversion.Accepts(tuple, target, interner, trials));
     }
 
     public static bool Fits(IMistType from, IMistType to, TypeInterner? interner, Int128? constant = null)
@@ -61,11 +75,23 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
 
     public Expression? Construct(Expression value, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
     {
-        if(Select(value.Type, interner, ConstantConversion.IntegerConstant(value)) is not { } selected)
+        var selected = value is TupleLiteralExpression tuple ? Select(tuple, interner)
+            : Select(value.Type, interner, ConstantConversion.IntegerConstant(value));
+        if(selected is null)
         {
             return null;
         }
 
+        return Construct(value, selected.Value, interner, site);
+    }
+
+    public IMistType PayloadType(ResultCase selected)
+    {
+        return selected == ResultCase.Success ? Success : Error;
+    }
+
+    public Expression Construct(Expression value, ResultCase selected, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
+    {
         var payload = value;
         if(Projection(value.Type) is { } projection && value.Type is ConstructedType { Definition: ConcreteType definition })
         {
@@ -73,7 +99,7 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
                 member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []));
         }
 
-        return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, selected == ResultCase.Success ? Success : Error, interner, site), Type, selected);
+        return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, PayloadType(selected), interner, site), Type, selected);
     }
 
     public UnionType Inspection(TypeInterner? interner)

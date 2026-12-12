@@ -38,6 +38,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
             return false;
         }
 
+        var interner = context.ProgramModel.TypeInterner;
         for(var i = 0; i < creation.Arguments.Count; i++)
         {
             var slot = ValuePack.SlotOf(constructor.ParametersList, creation.Arguments.Count, i);
@@ -50,8 +51,9 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
 
             var argument = creation.Arguments[i];
             if(!AcceptsConstruction(argument)
-                || (!ConversionClassifier.IsImplicit(argument.Type, target, context.ProgramModel.TypeInterner)
-                    && !ConstantConversion.Fits(argument, target)))
+                || (!ConversionClassifier.IsImplicit(argument.Type, target, interner)
+                    && !ConstantConversion.Fits(argument, target)
+                    && !TupleLiteralConversion.Fits(argument, target, interner)))
             {
                 return false;
             }
@@ -61,7 +63,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
     }
 
     internal static Expression BindAgainst(
-        UnboundContextualExpression expression, IMistType target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
+        UnboundContextualExpression expression, IMistType? target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
     {
         using(ctx.PushTargetType(target, targetIsFailed))
         {

@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -47,21 +46,10 @@ internal static class UnionEntry
         return underlying;
     }
 
-    public static IReadOnlyList<IMistType>? Elements(IMistType? slot, TupleLiteralExpression literal)
-    {
-        return Slots(slot) is { } elements
-            && elements.Count == literal.Elements.Count
-            && literal.Elements.Where((element, i) => Enters(element, elements[i])).Any()
-                ? elements
-                : null
-                ;
-    }
-
     public static string? Decomposed(IMistType from, IMistType? slot, string bound)
     {
-        if(Slots(slot) is not { Count: > 1 } slots
-            || Unaliased(TypeNameEmitter.Closed(from)) is not ITupleType tuple
-            || TypeNameEmitter.Expand(tuple.ElementTypes) is not { } elements
+        if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots
+            || TypeNameEmitter.TupleSlots(from) is not { } elements
             || elements.Count != slots.Count)
         {
             return null;
@@ -93,32 +81,20 @@ internal static class UnionEntry
         return entered ? $"({string.Join(", ", parts)})" : null;
     }
 
-    private static IReadOnlyList<IMistType>? Slots(IMistType? slot)
-    {
-        return slot is not null && Unaliased(TypeNameEmitter.Closed(slot)) is ITupleType tuple
-            ? TypeNameEmitter.Expand(tuple.ElementTypes)
-            : null
-            ;
-    }
-
-    private static bool Enters(Expression value, IMistType slot)
-    {
-        return Factory(value.Type, slot) is not null
-            || (value is TupleLiteralExpression literal ? Elements(slot, literal) is not null : Decomposed(value.Type, slot, "") is not null);
-    }
-
     public static bool NeedsFactory(UnionType union, IMistType constituent)
     {
         var plain = Unaliased(constituent);
         return plain is AbstractType or ConstructedType { Definition: AbstractType } || SharesSpelling(union, constituent);
     }
 
-    public static bool SharesSpelling(UnionType union, IMistType constituent)
+    public static bool SharesSpelling(UnionType union, IMistType constituent, bool ignoreRefinements = false)
     {
         using var unannotated = TypeNameEmitter.Oblivious();
         var spelled = TypeNameEmitter.Emit(constituent);
 
-        return union.Constituents.Count(other => TypeNameEmitter.Emit(other) == spelled) > 1;
+        return union.Constituents.Count(other =>
+            (!ignoreRefinements || TypeNameEmitter.Closed(other) is not RefinedType)
+            && TypeNameEmitter.Emit(other) == spelled) > 1;
     }
 
     public static IMistType? Entered(IMistType from, UnionType union)

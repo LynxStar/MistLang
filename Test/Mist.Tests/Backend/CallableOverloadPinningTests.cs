@@ -64,6 +64,23 @@ public sealed class CallableOverloadPinningDecisionTests
         Assert.Null(OverloadPinning.CastFor(new LocalReferenceExpression(HandBuiltModel.Node(), value), function, overloaded: true));
     }
 
+    [Fact]
+    public void AConstrainedTupleElementPinsTheSelectedOverload()
+    {
+        var owner = HandBuiltModel.Class("Calls");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var integer = model.Type("Int32");
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", source));
+        var tuple = new TupleLiteralExpression(value.Node, [value, HandBuiltModel.Literal(integer, 1L)], [null, null],
+            new TupleType([source, integer]));
+        var target = new TupleType([bound, integer]);
+
+        Assert.Equal("(A, int)", OverloadPinning.CastForArgument(tuple, target, target, overloaded: true));
+        Assert.Null(OverloadPinning.CastForArgument(tuple, target, target, overloaded: false));
+    }
+
     private FunctionType Function(bool pure = false)
     {
         return new FunctionType([model.Type("Int32")], model.Type("Boolean"), pure);
@@ -116,6 +133,48 @@ public sealed class CallableOverloadArgumentEmissionTests
 
         Assert.Contains("N(((global::System.Func<int, bool>)", emitted, StringComparison.Ordinal);
         Assert.Contains(block ? "=> \n{" : "=> true", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "N((((int, System.Func<int, bool>))(4, (int n) => true)))")]
+    [InlineData(true, "N((((int, (int, System.Func<int, bool>)))(4, (4, (int n) => true))))")]
+    public void SelectedMethodPinsTupleLiteralWithLambda(bool nested, string expected)
+    {
+        var integer = model.Type("Int32");
+        var function = Function();
+        var value = HandBuiltModel.Literal(integer, 4L);
+        var tuple = new TupleType([integer, function]);
+        var argument = new TupleLiteralExpression(value.Node, [value, Lambda(function, false)], [null, null], tuple);
+        if(nested)
+        {
+            tuple = new TupleType([integer, tuple]);
+            argument = new TupleLiteralExpression(value.Node, [value, argument], [null, null], tuple);
+        }
+
+        var owner = HandBuiltModel.Class("Calls");
+        var selected = Add(owner, "N", tuple);
+        _ = Add(owner, "N", new TupleType([model.Type("String"), function]));
+
+        Assert.Equal(expected, Emit(Call(selected, argument, tuple)));
+    }
+
+    [Fact]
+    public void SelectedIndexerCoercesTheElementsOfItsTupleArgument()
+    {
+        var integer = model.Type("Int32");
+        var function = Function();
+        var nominal = Nominal();
+        var value = HandBuiltModel.Literal(integer, 4L);
+        var callback = new LocalReferenceExpression(value.Node, new LocalVariable("f", function));
+        var argument = new TupleLiteralExpression(value.Node, [value, callback], [null, null], new TupleType([integer, function]));
+        var target = new TupleType([integer, nominal]);
+        var owner = HandBuiltModel.Class("Indexed");
+        var receiver = new LocalReferenceExpression(value.Node, new LocalVariable("obj", owner));
+        var selected = new Indexer(integer, [new Parameter("key", target)], new MemberModifiers()) { DeclaringType = owner };
+        owner.IndexersList.Add(selected);
+        var index = new IndexExpression(value.Node, receiver, argument, integer) { Indexer = selected, ParameterType = target };
+
+        Assert.Equal("obj[(4, new Predicate((f).Invoke))]", Emit(index));
     }
 
     [Theory]

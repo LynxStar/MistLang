@@ -371,15 +371,16 @@ internal static class StatementBinder
         var resolutions = elementNodes.ConvertAll(
             element => context.Resolver.ResolveWithFailure(element.Type, ctx.Scope));
         var declaredTypes = resolutions.ConvertAll(resolution => resolution.Type);
+        var interner = context.ProgramModel.TypeInterner;
+        var targetType = interner.GetOrCreateTupleType(declaredTypes);
 
         Expression initializer;
-        using(ctx.PushTargetType(context.ProgramModel.TypeInterner.GetOrCreateTupleType(declaredTypes)))
+        using(ctx.PushTargetType(targetType))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }
 
         var elementTypes = ElementTypesFor(initializer, elementNodes.Count, node, context);
-        var interner = context.ProgramModel.TypeInterner;
         var targets = new List<LocalVariable>(elementNodes.Count);
 
         for(var i = 0; i < elementNodes.Count; i++)
@@ -396,6 +397,12 @@ internal static class StatementBinder
         if(elementTypes is null || resolutions.Any(resolution => resolution.IsFailed))
         {
             return new UnsupportedStatement(node);
+        }
+
+        if(initializer is TupleLiteralExpression tuple)
+        {
+            var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
+            return new TupleDeconstructionStatement(targets, converted);
         }
 
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(

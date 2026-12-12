@@ -51,6 +51,11 @@ internal static class LambdaBinder
         return ParameterNodes(Parts(node).Params).Count;
     }
 
+    internal static bool NeedsParameterTypes(LambdaExpressionNode node)
+    {
+        return ParameterNodes(Parts(node).Params).Exists(parameter => parameter.Type is null);
+    }
+
     internal static List<IMistType?> StatedParameterTypes(
         LambdaExpressionNode node, BindingContext ctx, BuilderContext context)
     {

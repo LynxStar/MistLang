@@ -16,7 +16,15 @@ internal static class Assignability
 {
     public static MistDiagnostic? Judge(Expression value, IMistType target, TypeInterner interner)
     {
-        return Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
+        var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
+
+        return diagnostic is not null && FitsTuple(value, target, interner) ? null : diagnostic;
+    }
+
+    internal static bool FitsTuple(Expression value, IMistType target, TypeInterner interner)
+    {
+        return TupleLiteralConversion.Fits(value, target, interner,
+            (element, slot) => Boxing(element.Type, slot, interner) is null ? null : false);
     }
 
     public static MistDiagnostic? Judge(IMistType from, IMistType to, TypeInterner interner, Int128? integerConstant = null)

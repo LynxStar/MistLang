@@ -181,7 +181,7 @@ public sealed class UnionMemberLeaseEmissionTests
         var carrier = writer.ToString();
 
         Assert.Contains("public ref Gauge StoredGauge", carrier);
-        Assert.Contains("if (_tag != 1)", carrier);
+        Assert.Contains("if (_value is not Gauge)", carrier);
         Assert.Contains("return ref global::System.Runtime.CompilerServices.Unsafe.Unbox<Gauge>(_value);", carrier);
         Assert.DoesNotContain("StoredTally", carrier);
         Assert.Contains("value.IsGauge ? new Wide(1, value.Payload) : new Wide(2, value.AsTally)", carrier);

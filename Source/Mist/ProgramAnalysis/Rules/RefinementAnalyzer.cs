@@ -28,11 +28,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         var lifted = new LiftedReturns(context.GraphOf);
         var effects = new FieldEffects();
+        var tupleSites = TupleRefinementSites.Of(context);
 
         foreach(var root in context.Bodies)
         {
             new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap).Judge(
-                context.GraphOf(root), FactFlow.Nothing, root.Member switch
+                context.GraphOf(root), FactFlow.Nothing, tupleSites, root.Member switch
                 {
                     Method method => method.ParametersList,
                     Indexer indexer => indexer.ParametersList,
@@ -81,13 +82,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     private sealed partial class Proving(
         AnalysisContext context, LiftedReturns lifted, FieldEffects effects, BodyHolders holders, TimeSpan matchLimit, Budget budget, int alternativeCap)
     {
-        public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
+        public void Judge(
+            FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites, IReadOnlyList<Parameter>? parameters = null)
         {
-            if(!NeedsFacts(graph))
+            if(!NeedsFacts(graph, tupleSites))
             {
                 foreach(var nested in graph.Nested.Values)
                 {
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap).Judge(nested, FactFlow.Nothing);
+                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap).Judge(nested, FactFlow.Nothing, tupleSites);
                 }
 
                 return;
@@ -95,10 +97,23 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
             var solution = FlowSolution<FactState>.Solve(graph, new FactFlow(holders, lifted, effects, graph, alternativeCap), entry);
-            solution.Replay((state, step) => Judge(graph, state, step));
+            solution.Replay((state, step) => Judge(graph, state, step, tupleSites),
+                (state, step) => JudgeTupleElement(state, step, tupleSites));
         }
 
-        private void Judge(FlowGraph graph, FactState state, FlowStep step)
+        private void JudgeTupleElement(FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        {
+            // The element's result is available before subsequent elements can change its facts.
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression tupleElement })
+            {
+                foreach(var slot in tupleSites[tupleElement])
+                {
+                    Need(state, tupleElement, slot, tupleElement);
+                }
+            }
+        }
+
+        private void Judge(FlowGraph graph, FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
         {
             switch(step)
             {
@@ -172,7 +187,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: LambdaExpression or AsyncBlockExpression or LocalFunctionStatement } when graph.Nested.TryGetValue(step.Node, out var nested):
-                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap).Judge(nested, FactFlow.Nothing);
+                    new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap).Judge(nested, FactFlow.Nothing, tupleSites);
                     break;
             }
         }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -121,7 +122,7 @@ internal static class UnionCarrierEmitter
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
-            + $"=> _tag == {tag} ? ({typeName})_value : null;");
+            + $"=> {NarrowingValue(union, constituent, tag)};");
 
         if(StoredLocations.InCarrier(constituent))
         {
@@ -132,7 +133,10 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine("get");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"if (_tag != {tag})");
+                    var unavailable = TestsPayload(union, constituent)
+                        ? $"_value is not {ErasedShape.Tested(constituent)}"
+                        : $"_tag != {tag}";
+                    writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
                     {
                         writer.WriteLine($"throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
@@ -142,6 +146,31 @@ internal static class UnionCarrierEmitter
                 }
             }
         }
+    }
+
+    internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
+    {
+        return TestsPayload(union, constituent)
+            ? $"_value is {ErasedShape.Tested(constituent)} matched ? matched : null"
+            : $"_tag == {tag} ? ({TypeNameEmitter.Emit(constituent)})_value : null";
+    }
+
+    private static bool TestsPayload(UnionType union, IMistType constituent)
+    {
+        if(Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is IFunctionType { IsPure: true }
+            || ErasedShape.UnstatedElements(constituent) is not null)
+        {
+            return false;
+        }
+
+        if(!UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true))
+        {
+            return true;
+        }
+
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spelling = TypeNameEmitter.Emit(constituent);
+        return union.Constituents.Any(other => ErasedShape.Members(other).Count > 0 && TypeNameEmitter.Emit(other) == spelling);
     }
 
     /// <summary>

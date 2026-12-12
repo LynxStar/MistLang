@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -24,12 +25,19 @@ internal static class AccessorEmitter
         string? narrowed = null)
     {
         var header = Header(accessor, isSetter, isReadonly, narrowed);
+        var structOwner = owner switch
+        {
+            Property { Modifiers.IsStatic: false, DeclaringType: StructType structure } => structure,
+            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType structure } => structure,
+            _ => null,
+        };
 
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
+                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, structOwner), writer);
                 BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -39,12 +47,14 @@ internal static class AccessorEmitter
         if(accessor.ExpressionBody is { } expression)
         {
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
-            if(BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+            var factories = BodyEmitter.StructFactoryCaptures(expression, structOwner);
+            if(factories.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
                 using(writer.Block())
                 {
+                    using var captured = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
                 }
 

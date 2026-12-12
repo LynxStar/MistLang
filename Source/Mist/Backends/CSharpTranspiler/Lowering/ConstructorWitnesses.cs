@@ -127,8 +127,7 @@ internal static class ConstructorWitnesses
 
             if(product is TypeParameter parameter && Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature)) is { } forwarded)
             {
-                var name = Name(forwarded);
-                arguments.Add(witnessReceiver is null ? name : $"{witnessReceiver}.{name}");
+                arguments.Add(witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}");
             }
             else
             {

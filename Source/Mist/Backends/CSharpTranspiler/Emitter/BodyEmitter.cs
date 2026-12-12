@@ -95,6 +95,9 @@ internal static partial class BodyEmitter
             var holder = owner is ConcreteType concrete && concrete.MethodsList.Contains(method) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
+            using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
+                ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
+                : null;
             EmitContextBindings(method, writer);
             EmitWrapped(Held(method, body, spell, holder, writer), 0, () => EmitBlock(body, writer, diagnostics), writer);
         }
@@ -2673,11 +2676,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var constructionFactory = TypeNameEmitter.Closed(newExpression.Type) is TypeParameter parameter
-            ? ConstructorWitnesses.For(parameter, newExpression.ParameterTypes ?? newExpression.Arguments.Select(argument => argument.Type).ToList())
-            : null;
+        var constructionFactory = ConstructionFactory(newExpression);
         var target = constructionFactory is not null
-            ? $"{ConstructorWitnesses.Name(constructionFactory)}("
+            ? $"{ReadFactory(constructionFactory)}("
             : newExpression.Type is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : UnsafeReach.Construction(newExpression) is { } reachedConstructor

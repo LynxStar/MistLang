@@ -221,6 +221,98 @@ public sealed class ClosingWitnessConstructionTests
     }
 
     [Theory]
+    [InlineData(false, "__construct_T_0()")]
+    [InlineData(true, "__construct_T_1(7)")]
+    public void AStaticLambdaCapturesTheSelectedConstructorFactory(bool withArgument, string call)
+    {
+        var creation = ConstrainedCreation(withArgument);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], creation, null, isStatic: true, new FunctionType([], c));
+        using var witnesses = ClosingWitnesses.Enter([], [c]);
+
+        Assert.Equal($"() => {call}", Emit(lambda));
+    }
+
+    [Theory]
+    [InlineData(false, "__construct_T_0()")]
+    [InlineData(true, "__construct_T_1(7)")]
+    public void AStaticLocalFunctionCapturesTheSelectedConstructorFactory(bool withArgument, string call)
+    {
+        var function = LocalFactory(ConstrainedCreation(withArgument));
+        using var witnesses = ClosingWitnesses.Enter([], [c]);
+
+        var lines = Statements(new LocalFunctionStatement(function, []));
+
+        Assert.Contains("T Construct()", lines);
+        Assert.Contains($"return {call};", lines);
+    }
+
+    [Fact]
+    public void AStaticLambdaCanCallALocalFunctionThatCapturesTheFactory()
+    {
+        var function = LocalFactory(New(c));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], Call(function, [], [], []), null, isStatic: true, new FunctionType([], c));
+        using var witnesses = ClosingWitnesses.Enter([], [c]);
+
+        var lines = Statements(new LocalFunctionStatement(function, []),
+            new LocalDeclarationStatement(new LocalVariable("make", lambda.Type), lambda));
+
+        Assert.Contains("T Construct()", lines);
+        Assert.Contains("System.Func<T> make = () => Construct();", lines);
+    }
+
+    [Fact]
+    public void AStaticLambdaCanForwardTheConstructorFactory()
+    {
+        var p = new TypeParameter("P", 0, creator.Scope, null);
+        p.ConstraintsList.Add(new ConstructorConstraint([]));
+        var method = Inferring("Inner", slots.Int, p);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], Call(method, [c], [], []), null, isStatic: true, new FunctionType([], slots.Int));
+        using var witnesses = ClosingWitnesses.Enter([], [c, p]);
+
+        var emitted = Emit(lambda);
+
+        Assert.StartsWith("() => ", emitted, StringComparison.Ordinal);
+        Assert.Contains("Inner<T>(__construct_T_0)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructsNestedCallableCapturesTheFactoryWithoutCapturingItsReceiver(bool fromProperty)
+    {
+        var structure = HandBuiltModel.Struct("Maker<>");
+        var product = new TypeParameter("T", 0, structure.Scope, structure);
+        product.ConstraintsList.Add(new ConstructorConstraint([]));
+        structure.TypeParametersList.Add(product);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], New(product), null, isStatic: true, new FunctionType([], product));
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        if(fromProperty)
+        {
+            structure.PropertiesList.Add(new Property("Factory", lambda.Type, modifiers)
+            {
+                DeclaringType = structure,
+                Getter = new PropertyAccessor { ExpressionBody = lambda },
+            });
+        }
+        else
+        {
+            structure.MethodsList.Add(new Method("Factory", lambda.Type, [new Parameter("__construct_T_0", slots.Int)], modifiers)
+            {
+                DeclaringType = structure,
+                Scope = structure.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(lambda, lambda.Type)),
+            });
+        }
+
+        using var witnesses = ClosingWitnesses.Enter([], [product]);
+
+        var lines = TypeBody(structure);
+
+        var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
+        Assert.True(copy >= 0 && lines.IndexOf("return () => ǀ__construct_T_0();") > copy, string.Join("\n", lines));
+    }
+
+    [Theory]
     [InlineData(false, "p.Count")]
     [InlineData(true, "__Capacity")]
     public void TheMethodFactoryBindsTheSlotBeforeTakingItsConstructorArgument(bool dependent, string read)
@@ -314,6 +406,20 @@ public sealed class ClosingWitnessConstructionTests
     private static NewExpression New(IMistType type, params SlotCapture[] captures)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };
+    }
+
+    private NewExpression ConstrainedCreation(bool withArgument)
+    {
+        c.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        return withArgument ? new NewExpression(HandBuiltModel.Node(), c, [HandBuiltModel.Literal(slots.Int, 7L)], null, [], [slots.Int]) : New(c);
+    }
+
+    private Method LocalFactory(NewExpression creation)
+    {
+        return new Method("Construct", c, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, c)),
+        };
     }
 
     private List<string> TypeBody(MemberType type)

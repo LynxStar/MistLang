@@ -202,6 +202,91 @@ public sealed class ClosingWitnessConstructionTests
         Assert.Equal("Probe.Ring again = new Probe.Ring(__c1);", lines[3]);
     }
 
+    [Fact]
+    public void TheTypeParameterStoresAFactoryThatBindsTheLiteralSlot()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        var product = slots.Closed(ring, slots.Literal(5));
+        var found = ClosingWitnesses.Factored([(creator, [product])], [], new HashSet<TypeParameter>());
+        using var witnesses = ClosingWitnesses.Enter([], found);
+
+        var lines = TypeBody(creator);
+
+        Assert.Contains("private readonly System.Func<T> __construct_T_0;", lines);
+        Assert.Contains("this.__construct_T_0 = __construct_T_0;", lines);
+        Assert.Contains("return __construct_T_0();", lines);
+        Assert.DoesNotContain("where T : new()", lines);
+        Assert.Equal("new Probe.Creator<Probe.Ring>((((int)(5)) switch { var __slot0_0 => () => new Probe.Ring(__slot0_0) }))",
+            Emit(New(slots.Closed(creator, product))));
+    }
+
+    [Theory]
+    [InlineData(false, "p.Count")]
+    [InlineData(true, "__Capacity")]
+    public void TheMethodFactoryBindsTheSlotBeforeTakingItsConstructorArgument(bool dependent, string read)
+    {
+        var capture = Capture(slots, Count(slots));
+        var p = new TypeParameter("P", 0, creator.Scope, null);
+        p.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        var method = Inferring("Make", p, p, new Parameter("arg", slots.Int));
+        var product = slots.Closed(ring, dependent ? capacity : capture.Value);
+        var constructor = new Constructor("Ring", ring, [new Parameter("arg", slots.Int)], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = ring,
+        };
+        ring.ConstructorsList.Add(constructor);
+        using var routes = SlotRoutes.Enter([capacity]);
+        var found = ClosingWitnesses.Factored([(method, [product])], [], new HashSet<TypeParameter>());
+        using var witnesses = ClosingWitnesses.Enter([], found);
+        using var kept = Kept((capture, 11, 29));
+
+        var tag = HandBuiltModel.Literal(slots.Int, 7L);
+        var emitted = Emit(Call(method, [product], [tag], [slots.Int], dependent ? [] : [capture]));
+
+        Assert.Empty(ConstraintEmitter.Parts(p, liftSlots: false));
+        Assert.Equal("__construct_P_0(7)", Emit(new NewExpression(HandBuiltModel.Node(), p, [tag], null, [], [slots.Int])));
+        Assert.Contains($"((int)({read})) switch {{ var __slot0_0 => (__arg0_0) => new Probe.Ring(__slot0_0, __arg0_0) }}", emitted, StringComparison.Ordinal);
+        Assert.Equal(1, emitted.Split(read, StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void TheForwardedParameterPassesTheFactoryForTheSameSignature()
+    {
+        var p = new TypeParameter("P", 0, creator.Scope, null);
+        p.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        var method = Inferring("Make", p, p, new Parameter("arg", slots.Int));
+        c.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        var product = slots.Closed(ring, slots.Literal(5));
+        using var routes = SlotRoutes.Enter([capacity]);
+        var found = ClosingWitnesses.Factored([(method, [c]), (creator, [product])], [], new HashSet<TypeParameter>());
+        using var witnesses = ClosingWitnesses.Enter([], found);
+
+        Assert.Empty(ConstraintEmitter.Parts(p, liftSlots: false));
+        Assert.Equal(["__construct_T_1"], ConstructorWitnesses.Arguments([p], [c]));
+    }
+
+    [Fact]
+    public void AFactoryBindsNestedFactoriesBeforeConstructingTheirOwner()
+    {
+        var capture = Capture(slots, Count(slots));
+        var product = slots.Closed(ring, capture.Value);
+        var holder = slots.Closed(creator, product);
+        var outer = Generic("Outer<>");
+        var o = outer.TypeParametersList[0];
+        o.ConstraintsList.Add(new ConstructorConstraint([]));
+        using var routes = SlotRoutes.Enter([capacity]);
+        var found = ClosingWitnesses.Factored([(outer, [holder]), (creator, [product])], [], new HashSet<TypeParameter>());
+        using var witnesses = ClosingWitnesses.Enter([], found);
+        using var kept = Kept((capture, 11, 29));
+
+        var emitted = Emit(New(slots.Closed(outer, holder), capture));
+
+        Assert.Contains(o, found);
+        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new Probe.Ring(__slot1_0) }", emitted, StringComparison.Ordinal);
+        Assert.Contains("switch { var __factory1_0 => () => new Probe.Creator<Probe.Ring>(__factory1_0) }", emitted, StringComparison.Ordinal);
+        Assert.Equal(1, emitted.Split("p.Count", StringSplitOptions.None).Length - 1);
+    }
+
     private static NewExpression New(IMistType type, params SlotCapture[] captures)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };

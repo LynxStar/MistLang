@@ -2141,7 +2141,8 @@ signature. It can create several instances from the same description.
   closing is written, and a dependent parameter supplies its own value
   through its usual slot read. The factory binds the hidden slot values
   when it is supplied. Invoking it later uses those values for every
-  instance, including after the original name changes.
+  instance, including after the original name changes. A factory that
+  supplies another factory binds it at the same time.
 - A refinement slot argument names no single value. The constructor
   constraint reports `ClosingHasNoValue` at the closing, as for direct
   creation. This also applies when a slot is written as `unknown` and

@@ -112,6 +112,13 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     private static void Judge(AnalysisContext context, TypeArgumentClosing closing, TypeParameterConstraint declared)
     {
+        if(declared is ConstructorConstraint && RefinementClosings.NoCreationValue(closing.Argument) is { } slot)
+        {
+            context.Report(ProgramModelDiagnostics.ClosingHasNoValue, closing.Node, [], DiagnosticSnapshot.Type(closing.Argument),
+                new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
+            return;
+        }
+
         var decision = closing.Argument is TypeParameter
             ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones)
             : Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones);

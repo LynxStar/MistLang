@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -148,7 +149,7 @@ internal static partial class BodyEmitter
             || ConstantConversion.IntegerConstant(part) is not null;
     }
 
-    private static string RenderBoundSwitchOperand(CallBinding binding, DiagnosticBag diagnostics)
+    private static string RenderBoundOperand(CallBinding binding, DiagnosticBag diagnostics)
     {
         var localType = binding.LocalType;
         return localType == "var"
@@ -199,16 +200,28 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitBoundCall(List<CallBinding> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitBoundCall(
+        InvocationExpression call, List<CallBinding> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // A tuple cannot hold ref-like operands or location carriers.
         var replacements = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        // An irrefutable pattern can bind each operand in a conditional ref expression.
+        var returnsLocation = call.Signature?.Modifiers.IsRef == true;
+        if(returnsLocation)
+        {
+            writer.Append("(");
+        }
 
         foreach(var binding in bindings)
         {
+            if(returnsLocation && replacements.Count > 0)
+            {
+                writer.Append(" && ");
+            }
+
             var part = binding.Part;
             var rendered = binding.ByLocation ? RenderBoundLocation(binding, diagnostics)
-                : RenderBoundSwitchOperand(binding, diagnostics);
+                : RenderBoundOperand(binding, diagnostics);
             var name = TemporaryName();
             if(binding.ByLocation)
             {
@@ -222,12 +235,25 @@ internal static partial class BodyEmitter
                 replacements.Add(part, name);
             }
 
-            writer.Append($"({rendered} switch {{ var {name} => ");
+            writer.Append(returnsLocation ? $"{rendered} is var {name}" : $"({rendered} switch {{ var {name} => ");
         }
 
         using var bound = new BoundCallScope(replacements);
+        if(returnsLocation)
+        {
+            writer.Append(" ? ref ");
+        }
+
         emit();
-        writer.Append(string.Concat(Enumerable.Repeat(" })", bindings.Count)));
+        if(returnsLocation)
+        {
+            LifetimeLowering.RequireRuntime();
+            writer.Append($" : ref MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(call.Type)}>())");
+        }
+        else
+        {
+            writer.Append(string.Concat(Enumerable.Repeat(" })", bindings.Count)));
+        }
     }
 
     private static string RenderBoundLocation(CallBinding binding, DiagnosticBag diagnostics)

@@ -345,6 +345,23 @@ public sealed class LaterSlotCallEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RoutedRefResultKeepsItsLocation(bool returned)
+    {
+        var (call, slot) = LaterCall(StaticCall("Mark", slots.Int), slots.Int, slots.Int,
+            wrapCarrier: carrier => StaticCall("Carry", carrier.Type, carrier), returnsByRef: true);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var statement = returned
+            ? (Statement)new ReturnStatement(call, slots.Int, isRef: true)
+            : new LocalDeclarationStatement(new LocalVariable("alias", slots.Int) { IsRef = true }, call);
+        var lead = returned ? "return ref " : "ref int alias = ref ";
+        Assert.Equal(lead + "(((int)(Mark())) is var __e1 && ((int[])(Carry(new int[m]))) is var __e2"
+            + " ? ref Use(__e2.Length, __e1, __e2) : ref MistOwnership.NoMatchingLocation<int>());", Statement(statement));
+    }
+
     private TupleLiteralExpression ContextualTuple(Expression first, Expression second)
     {
         var model = slots.Refinements.Built;
@@ -376,7 +393,8 @@ public sealed class LaterSlotCallEmissionTests
 
     private (InvocationExpression Call, TypeParameter Slot) LaterCall(
         Expression first, IMistType target, IMistType result, ParameterModifier firstModifier = default,
-        Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null, IMistType? firstDeclaration = null)
+        Func<Expression, Expression>? wrapCarrier = null, Expression? trailing = null, IMistType? firstDeclaration = null,
+        bool returnsByRef = false)
     {
         var n = slots.Dependent("N");
         var parameters = new List<Parameter> { new("first", firstDeclaration ?? target, firstModifier), new("array", slots.ArrayOf(n)) };
@@ -385,7 +403,7 @@ public sealed class LaterSlotCallEmissionTests
             parameters.Add(new Parameter("trailing", trailing.Type));
         }
 
-        var method = new Method("Use", result, parameters, new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var method = new Method("Use", result, parameters, new MemberModifiers { IsStatic = true, IsRef = returnsByRef }) { Scope = new Scope(null) };
         method.TypeParametersList.Add(n);
         n.DeclaringMethod = method;
         var capture = slots.Capture(new LocalVariable("m", slots.Int));

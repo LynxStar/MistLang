@@ -1209,7 +1209,7 @@ internal static partial class BodyEmitter
                 when ExtensionCalls.Carrier(extension.Method) is { } carrier:
                 if(SlotBindings(extension) is { Count: > 0 } carried)
                 {
-                    EmitBoundCall(carried, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
+                    EmitBoundCall(extension, carried, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
                     break;
                 }
 
@@ -1238,7 +1238,7 @@ internal static partial class BodyEmitter
 
                 if(SlotBindings(invocation) is { Count: > 0 } bindings)
                 {
-                    EmitBoundCall(bindings, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
+                    EmitBoundCall(invocation, bindings, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
                     break;
                 }
 

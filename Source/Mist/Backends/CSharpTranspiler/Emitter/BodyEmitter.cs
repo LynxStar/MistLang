@@ -95,6 +95,8 @@ internal static partial class BodyEmitter
             var holder = owner is ConcreteType concrete && concrete.MethodsList.Contains(method) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
+            var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
+            using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body), writer);
             using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
                 ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
                 : null;
@@ -2971,6 +2973,12 @@ internal static partial class BodyEmitter
 
         if(SlotRoutes.IsValueRouted(slot))
         {
+            if(memberAccess is { Receiver: ThisExpression, IsConditional: false } && slot.DeclaringType is StructType)
+            {
+                writer.Append(SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
+                return;
+            }
+
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
             writer.Append(memberAccess.IsConditional ? "?." : ".");
             writer.Append(SlotRoutes.Hidden(slot));

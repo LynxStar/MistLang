@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -42,6 +43,29 @@ public sealed class CountedPositionBindingTests
         Assert.Null(read.ParameterType);
     }
 
+    [Fact]
+    public void MissingCountOnAnAbstractCallResultDefersTheReceiverDiagnostic()
+    {
+        var f = new BindingFragments();
+        var shelf = Shelf(f, f.Built.Type("Int32"), countable: false);
+        var owner = new AbstractType("IReader", "Probe", new Scope(null), null, null);
+        var read = new Method("Read", shelf, [], default) { DeclaringType = owner };
+        var node = HandBuiltModel.Node(10);
+        var group = new MethodGroupExpression(node, HandBuiltModel.Literal(owner), read.Name, [read], null);
+        var call = new InvocationExpression(node, group, [], shelf, read, []);
+        _ = f.Local("last", f.Built.Type("Index"));
+        var index = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
+        index.Index = BindingFragments.Expression(BindingFragments.Identifier("last"));
+
+        var error = Assert.IsType<ErrorExpression>(IndexBinder.Bind(index, call, f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0355", error.DeferredDiagnostic?.Number.Value);
+        Assert.Collection(error.Children, receiver => Assert.Same(call, receiver),
+            position => Assert.Equal("last", Assert.IsType<LocalReferenceExpression>(position).Local.Name));
+        Assert.Same(call, Assert.Single(error.FallbackInputs));
+    }
+
     [Theory]
     [InlineData("String", false)]
     [InlineData("Range", false)]
@@ -62,16 +86,20 @@ public sealed class CountedPositionBindingTests
         Assert.Equal(admitted ? [] : ["MIST0356"], f.Diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number.Value));
     }
 
-    private static ClassType Shelf(BindingFragments f, IMistType parameter)
+    private static ClassType Shelf(BindingFragments f, IMistType parameter, bool countable = true)
     {
         var shelf = HandBuiltModel.Class("Shelf");
         f.Register(shelf);
         f.Register(f.Built.Type("Range"));
-        shelf.PropertiesList.Add(new Property("Count", f.Built.Type("Int32"), DeclarationFragments.Public)
+        if(countable)
         {
-            DeclaringType = shelf,
-            Getter = new PropertyAccessor { IsAuto = true },
-        });
+            shelf.PropertiesList.Add(new Property("Count", f.Built.Type("Int32"), DeclarationFragments.Public)
+            {
+                DeclaringType = shelf,
+                Getter = new PropertyAccessor { IsAuto = true },
+            });
+        }
+
         shelf.IndexersList.Add(new Indexer(f.Built.Type("String"), [new Parameter("at", parameter)], DeclarationFragments.Public)
         {
             DeclaringType = shelf,

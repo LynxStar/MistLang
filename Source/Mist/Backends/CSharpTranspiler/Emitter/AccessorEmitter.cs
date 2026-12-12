@@ -25,10 +25,10 @@ internal static class AccessorEmitter
         string? narrowed = null)
     {
         var header = Header(accessor, isSetter, isReadonly, narrowed);
-        var structOwner = owner switch
+        var declaring = owner switch
         {
-            Property { Modifiers.IsStatic: false, DeclaringType: StructType structure } => structure,
-            Indexer { Modifiers.IsStatic: false, DeclaringType: StructType structure } => structure,
+            Property { Modifiers.IsStatic: false } property => property.DeclaringType,
+            Indexer { Modifiers.IsStatic: false } indexer => indexer.DeclaringType,
             _ => null,
         };
 
@@ -37,7 +37,8 @@ internal static class AccessorEmitter
             writer.WriteLine(header);
             using(writer.Block())
             {
-                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, structOwner), writer);
+                using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body), writer);
+                using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, declaring as StructType), writer);
                 BodyEmitter.EmitBlock(body, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -47,14 +48,16 @@ internal static class AccessorEmitter
         if(accessor.ExpressionBody is { } expression)
         {
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
-            var factories = BodyEmitter.StructFactoryCaptures(expression, structOwner);
-            if(factories.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+            var captured = SlotReach.StructClosureSlots(declaring, expression);
+            var factories = BodyEmitter.StructFactoryCaptures(expression, declaring as StructType);
+            if(factories.Count > 0 || captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
                 using(writer.Block())
                 {
-                    using var captured = BodyEmitter.EnterFactoryCaptures(factories, writer);
+                    using var slots = SlotReach.OfStructClosures(captured, writer);
+                    using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
                 }
 

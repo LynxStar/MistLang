@@ -175,7 +175,7 @@ internal static class UnitHoisting
                     && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.Location,
                     ResumableLocation: BodyEmitter.ResumableCallLocation(access.Receiver, call.Arguments))],
-            MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call)
+            MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.UsesRoutedCall(call)
                 => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             _ => [new Operand(call.Receiver)],
@@ -380,8 +380,7 @@ internal static class UnitHoisting
             var firstArgument = operands.Count - (slotCall?.Invocation.Arguments.Count ?? 0);
             var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
             var preservesValues = owner is TupleLiteralExpression
-                || (last > 0 && owner is InvocationExpression call
-                    && (BodyEmitter.CopiesExtensionReceiver(call) || BodyEmitter.ReadsSlotsFromOperands(call)));
+                || (last > 0 && owner is InvocationExpression call && BodyEmitter.UsesRoutedCall(call));
             for(var i = Math.Max(last - 1, bindThrough); i >= 0; i--)
             {
                 var operand = operands[i];

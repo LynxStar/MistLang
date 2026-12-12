@@ -81,6 +81,36 @@ public sealed class SlotCallStatementDecisionTests
         Assert.Equal(kind, BodyEmitter.StatementReceiverBinding(call, receiver).ToString());
     }
 
+    [Fact]
+    public void ACallWithAWrittenSlotBindsItsValueReceiverBeforeAHoistedArgument()
+    {
+        var node = HandBuiltModel.Node();
+        var scope = new Scope(null);
+        var type = HandBuiltModel.Class("Counter");
+        var unit = slots.Refinements.Built.Type("Void");
+        var slot = new TypeParameter("N", 0, scope, null) { IsDependent = true, Domain = (MistType)slots.Int };
+        var length = slots.Literal(20);
+        var array = slots.ArrayOf(length);
+        var receiver = new LocalReferenceExpression(node, new LocalVariable("counter", type));
+        var items = new LocalReferenceExpression(node, new LocalVariable("items", array));
+        var note = new Method("Note", unit, [], new MemberModifiers { IsStatic = true });
+        var argument = new InvocationExpression(node, new MethodReferenceExpression(node, note), [], unit, note, []);
+        var method = new Method("Read", unit, [new Parameter("items", slots.ArrayOf(slot)), new Parameter("unit", unit)], default)
+        {
+            DeclaringType = type,
+            Scope = scope,
+        };
+        method.TypeParametersList.Add(slot);
+        var access = new MemberAccessExpression(node, receiver, method.Name, unit, [length]);
+        var call = new InvocationExpression(node, access, [items, argument], unit, method, [array, unit]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        using var plan = UnitHoisting.Plan(call, discarded: true);
+
+        Assert.Equal(new Expression[] { receiver, items, argument }, plan.Steps.Select(step => step.Expression));
+        Assert.Equal(UnitHoisting.StepKind.Spill, plan.Steps[0].Kind);
+    }
+
     [Theory]
     [InlineData(ByRefDirection.Ref, false, false)]
     [InlineData(ByRefDirection.Ref, true, false)]

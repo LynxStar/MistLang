@@ -39,6 +39,12 @@ internal static partial class BodyEmitter
         return SlotCarriers(call).Count > 0;
     }
 
+    internal static bool UsesRoutedCall(InvocationExpression call)
+    {
+        return (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted))
+            || ReadsSlotsFromOperands(call);
+    }
+
     private static List<Expression> SlotCarriers(InvocationExpression invocation)
     {
         var carriers = new List<Expression>();

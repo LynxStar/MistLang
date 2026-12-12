@@ -153,20 +153,16 @@ under the owner's direction; item 2 was ruled "Yes, facts narrow".
    other place holds it. This item does not decide whether a tuple value of one
    closing converts to a tuple type of a wider closing, as
    `(Ring<15>, int) a = ...; (Ring<Range>, int) b = a;`. That stays refused
-   until the owner rules on it. A tuple value SHALL enter a union's tuple
-   constituent, the one tuple of its arity, only where each slot's refinement
-   is the same on both sides: the same capture or equal refinements. So with
-   `(Ring<m>, int) t`, `(Ring<m>, int) | string b = t;` is accepted while `m`
-   is unchanged, and a constituent of a wider closing, as
-   `(Ring<Range>, int) | string b = a;`, stays refused as not proven identical.
+   until the owner rules on it. A tuple value entering a union's tuple
+   constituent of a wider closing, as `(Ring<Range>, int) | string b = a;`,
+   falls under the same open question and stays refused until the owner rules.
 
 Items 5 and 6 were added on 2026-11-22 for soundness, when a review of the
 design showed each hole with a program. Item 7 was added on 2026-12-04, when
 ownership-v3 landed on main with the slot borrow and the exchange operators. It
 applies items 3 and 5 to them and decides nothing new. Item 8 was ruled on
 2026-12-11 ("Admit literals"), when MIST-1411 made a tuple literal holding a
-run-time closing convert. Its sentence on a tuple value entering a union was
-ruled on 2026-12-11 ("Refuse widening"), with MIST-2654.
+run-time closing convert.
 
 Example.
 

@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -112,6 +113,22 @@ public sealed class TupleValueClosingProofTests
 
         Assert.Equal("MIST0627", refused.Number.Value);
         Assert.Contains("'Ring<n>' is not proven to be 'Ring<15>': 'n' is not proven to lie in 'int == 15'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Depths))]
+    public void ATupleValuePassedToACallsOwnSlotIsRefusedSinceNoValueIsReadThroughItsElement(bool nested)
+    {
+        var made = Held(m, nested, out var held);
+        var stated = slots.Capture(m, slots.Int);
+        var taken = slots.Refinements.Built.Interner.GetOrCreateUnionType([Tuple(slots.Closed(ring, stated.Value), nested), slots.Refinements.String]);
+        var method = new Method("Take", slots.Refinements.Built.Type("Void"), [new Parameter("b", taken)], new MemberModifiers { IsStatic = true });
+        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), method, [stated.Value]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [HandBuiltRefinements.Read(held)], method.ReturnType, method, [taken]) { Captures = [stated] };
+        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, HandBuiltRefinements.Evaluate(call)));
+
+        Assert.Equal("MIST0626", refused.Number.Value);
+        Assert.Contains("'Ring<m>' is not proven to be 'Ring<m>': 'm' and 'm' are not proven identical", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

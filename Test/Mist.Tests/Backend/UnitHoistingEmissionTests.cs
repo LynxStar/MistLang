@@ -95,6 +95,50 @@ public sealed class UnitHoistingEmissionTests
             EmitRun(UnitHoistingScenario.ConditionalFactory, out _));
     }
 
+    [Theory]
+    [InlineData(
+        UnitHoistingScenario.ConditionalAssignment,
+        "global::Probe.Log? __e1 = sink;\nif (__e1 is not null)\n{\nglobal::Probe.Log.F();\n__e1?.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}")]
+    [InlineData(
+        UnitHoistingScenario.ConditionalAssignmentValue,
+        "global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nstring? __e2 = default;\nif (__e1 is not null)\n{\nglobal::Probe.Log.F();\n__e2 = __e1?.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\nstring? stored = __e2;")]
+    public void AConditionalAssignmentRunsItsValueAfterCapturingAndTestingTheReceiver(UnitHoistingScenario scenario, string expected)
+    {
+        Assert.Contains(expected, EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignment,
+        "if (sink is { } __e1)\n{\nif (__e1.Opt is null)\n{\nglobal::Probe.Log.F();\n__e1.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\n}")]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver,
+        "global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif (__e2.Opt is null)\n{\nglobal::Probe.Log.F();\n__e2.Opt = global::Probe.Log.Show(global::Standard.Void.Instance);\n}\n}")]
+    public void AMemberCoalescingAssignmentRunsItsValueOnlyAfterBothChecks(UnitHoistingScenario scenario, string expected)
+    {
+        Assert.Contains(expected, EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentValueType)]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentOptionalValueType)]
+    public void AConditionalCoalescingGuardTestsTheLiftedValueOfTheMember(UnitHoistingScenario scenario)
+    {
+        Assert.Contains("global::Probe.Log? __e1 = global::Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif ((int?)__e2.Count is null)\n{\nglobal::Probe.Log.F();\n__e2.Count = global::Probe.Log.Next(global::Standard.Void.Instance, 7);\n}\n}",
+            EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void AConditionalCoalescingStoreOnAnOptionalStructRetainsTheOriginalTarget()
+    {
+        var emitted = EmitRun(UnitHoistingScenario.ConditionalCoalescingAssignmentStructReceiver, out var diagnostics);
+        Assert.Contains("if (location is not null)\n{\nglobal::Probe.Log.F();\nlocation?.Count ??= global::Probe.Log.Next(global::Standard.Void.Instance, 7);\n}", emitted);
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {

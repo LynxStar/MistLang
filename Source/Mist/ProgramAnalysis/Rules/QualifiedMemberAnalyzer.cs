@@ -46,7 +46,14 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         {
             if(Ambiguity(context, node) is { } finding)
             {
-                context.Report(finding.Descriptor, finding.At, [], [.. finding.Arguments]);
+                if(node is ErrorExpression failed)
+                {
+                    context.Refuse(failed, finding.Descriptor, [], [.. finding.Arguments]);
+                }
+                else
+                {
+                    context.Report(finding.Descriptor, finding.At, [], [.. finding.Arguments]);
+                }
             }
         }
     }
@@ -138,40 +145,47 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
     public static Finding? Ambiguity(AnalysisContext context, object node)
     {
-        var (member, receiver, at) = Site(context, node);
+        if(node is ErrorExpression { ClosingAmbiguity: { } tie } failure
+            && (tie.Receiver ?? context.OwnerOf(node)) is { } tiedReceiver)
+        {
+            return Ambiguous(tie.Name, tiedReceiver, failure.Node, tie.Closings);
+        }
 
-        return member is not null && receiver is not null && at is not null ? Ambiguity(member, receiver, at) : null;
+        var (member, receiver, at, closing) = Site(context, node);
+
+        return member is not null && receiver is not null && at is not null ? Ambiguity(member, receiver, at, closing) : null;
     }
 
-    private static (object? Member, IMistType? Receiver, Storm.Runtime.SyntaxNode? At) Site(AnalysisContext context, object node)
+    private static (object? Member, IMistType? Receiver, Storm.Runtime.SyntaxNode? At, IMistType? Closing) Site(AnalysisContext context, object node)
     {
         return node switch
         {
-            InvocationExpression { Receiver: MemberAccessExpression access } invocation => (invocation.Method, access.Receiver.Type, invocation.Node),
-            InvocationExpression { Receiver: MethodReferenceExpression reference } invocation => (reference.Method, context.OwnerOf(node), invocation.Node),
-            FunctionReferenceExpression reference => (reference.Method, reference.Receiver?.Type ?? context.OwnerOf(node), reference.Node),
-            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, access.Receiver.Type, access.Node),
-            PropertyReferenceExpression reference => (reference.Property, context.OwnerOf(node), reference.Node),
-            _ => (null, null, null),
+            InvocationExpression { Receiver: MemberAccessExpression access } invocation => (invocation.Method, access.Receiver.Type, invocation.Node, invocation.DefaultClosing),
+            InvocationExpression { Receiver: MethodReferenceExpression reference } invocation => (reference.Method, context.OwnerOf(node), invocation.Node, invocation.DefaultClosing),
+            FunctionReferenceExpression reference => (reference.Method, reference.Receiver?.Type ?? context.OwnerOf(node), reference.Node, reference.DefaultClosing),
+            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, access.Receiver.Type, access.Node, null),
+            PropertyReferenceExpression reference => (reference.Property, context.OwnerOf(node), reference.Node, null),
+            _ => default,
         };
     }
 
-    public static Finding? Ambiguity(object member, IMistType receiver, Storm.Runtime.SyntaxNode at)
+    public static Finding? Ambiguity(object member, IMistType receiver, Storm.Runtime.SyntaxNode at, IMistType? selectedClosing = null)
     {
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
-        var closings = QualifiedAnswers.Call(concrete, member) is { Count: > 1 } answers
+        var closings = QualifiedAnswers.Call(concrete, member, selectedClosing) is { Count: > 1 } answers
             ? answers.Select(answer => answer.Closing).ToList()
-            : DefaultSlots.CompetingClosings(concrete, member);
+            : DefaultSlots.CompetingClosings(concrete, member, selectedClosing);
 
-        if(closings.Count < 2)
-        {
-            return null;
-        }
+        var name = member is Property property ? property.Name : ((Method)member).Name;
+        return closings.Count < 2 ? null : Ambiguous(name, receiver, at, closings);
+    }
 
+    private static Finding Ambiguous(string name, IMistType receiver, Storm.Runtime.SyntaxNode at, IReadOnlyList<IMistType> closings)
+    {
         return new Finding(
             ProgramAnalysisDiagnostics.AmbiguousClosingCall, at,
             [
-                new NameValue(member is Property property ? property.Name : ((Method)member).Name), DiagnosticSnapshot.Type(receiver),
+                new NameValue(name), DiagnosticSnapshot.Type(receiver),
                 new SequenceValue(SlotKind.Type, [.. closings.Select(DiagnosticSnapshot.Type)], ItemPrefix: "'", ItemSuffix: "'"),
             ]);
     }

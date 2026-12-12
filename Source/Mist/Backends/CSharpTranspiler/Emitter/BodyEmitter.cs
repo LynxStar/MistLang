@@ -1232,7 +1232,8 @@ internal static partial class BodyEmitter
                 // only the invocation knows which overload they fill -- and a dependent slot is
                 // spelled by its carrier rather than by its domain.
                 if(invocation.Receiver is MemberAccessExpression hiddenCallee
-                    && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+                    && (QualifiedCall.ThroughSelectedDefault(hiddenCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing)
+                        ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
                         ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
                         ?? QualifiedCall.Through(QualifiedCall.Receiver(hiddenCallee), invocation.Method)) is { } baseType)
                 {
@@ -1545,7 +1546,8 @@ internal static partial class BodyEmitter
 
             case MethodReferenceExpression methodRef:
                 if(EnclosingType is { } enclosing
-                    && (HiddenBaseCall.ReceiverType(enclosing, methodRef.Method)
+                    && (QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing)
+                        ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method)
                         ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)
                         ?? QualifiedCall.Through(enclosing, methodRef.Method)) is { } baseOwner)
                 {
@@ -1560,7 +1562,8 @@ internal static partial class BodyEmitter
 
                 writer.Append(
                     CalleeName(
-                        QualifiedCall.Name(EnclosingType, methodRef.Method) ?? CollidingName(methodRef.Method, receiverType: null) ?? LocalNames.Of(methodRef.Method),
+                        (methodRef.DefaultClosing is null ? QualifiedCall.Name(EnclosingType, methodRef.Method) : null)
+                            ?? CollidingName(methodRef.Method, methodRef.DefaultClosing) ?? LocalNames.Of(methodRef.Method),
                         methodRef.TypeArguments,
                         methodRef.Method.TypeParametersList)
                     + EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList));
@@ -1581,7 +1584,8 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression functionRef:
                 if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
+                    && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
+                        ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
@@ -1595,7 +1599,8 @@ internal static partial class BodyEmitter
                 }
                 else if(EnclosingType is { } functionOwner
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
+                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing)
+                        ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method)
                         ?? QualifiedCall.Through(functionOwner, functionRef.Method)) is { } functionBase)
                 {
@@ -2961,8 +2966,8 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         return CalleeName(
-                QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method)
-                    ?? CollidingName(reference.Method, reference.Receiver?.Type) ?? LocalNames.Of(reference.Method),
+                (reference.DefaultClosing is null ? QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method) : null)
+                    ?? CollidingName(reference.Method, reference.DefaultClosing ?? reference.Receiver?.Type) ?? LocalNames.Of(reference.Method),
                 arguments, parameters)
             + EmitTypeArguments(arguments, parameters);
     }

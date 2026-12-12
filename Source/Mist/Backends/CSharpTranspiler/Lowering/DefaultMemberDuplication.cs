@@ -74,7 +74,9 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method).Count > 1)
+                // A cast to the closing would box a struct and lose mutations of its receiver.
+                var selectedClosing = type is StructType ? closing : null;
+                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
                     if(includeExplicit)
                     {
@@ -91,10 +93,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
-
-                if(!Claims(declared, method.Name, written.Count)
-                    && !Claims(restated.Where(entry => !entry.Explicit).Select(entry => entry.Method), method.Name, method.ParametersList.Count)
+                if(!ClaimsRestatement(type, method, substitution, declared, restated)
                     && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
                         && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
                 {
@@ -104,6 +103,23 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    private static bool ClaimsRestatement(
+        ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared, List<RestatedDefault> restated)
+    {
+        var publicDefaults = restated.Where(entry => !entry.Explicit);
+        if(type is StructType)
+        {
+            return declared.Any(candidate => candidate.ImplementedClosing is null
+                    && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
+                || publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(
+                    method, substitution, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null)));
+        }
+
+        var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
+        return Claims(declared, method.Name, written.Count)
+            || Claims(publicDefaults.Select(entry => entry.Method), method.Name, method.ParametersList.Count);
     }
 
     private static bool Claims(IEnumerable<Method> methods, string name, int parameterCount)

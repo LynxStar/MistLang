@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -13,12 +14,22 @@ namespace Mist.Tests.Backend;
 public sealed class QualifiedDefaultRestatementTests
 {
     [Theory]
-    [InlineData(Accessibility.Public, "protected")]
-    [InlineData(Accessibility.Internal, "private protected")]
-    public void MappedRelaysRespectTheirSignatureAccessibility(Accessibility access, string modifiers)
+    [InlineData(Accessibility.Public, false, "protected")]
+    [InlineData(Accessibility.Internal, false, "private protected")]
+    [InlineData(Accessibility.Public, true, "protected")]
+    [InlineData(Accessibility.Internal, true, "private protected")]
+    public void MappedRelaysRespectTheirSignatureAccessibility(Accessibility access, bool nested, string modifiers)
     {
         var shape = new QualifiedFixture();
-        var payload = shape.Fragment.Class("Payload", access: access);
+        IMistType payload = shape.Fragment.Class("Payload", access: access);
+        if(nested)
+        {
+            var outer = shape.Fragment.Class("Outer");
+            _ = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+            var inner = shape.Fragment.Class("Inner", parent: outer);
+            payload = new ConstructedType(inner, [], new ConstructedType(outer, [payload]));
+        }
+
         var source = DeclarationFragments.Method(shape.Concrete, "Read", payload);
         var target = DeclarationFragments.Method(shape.Contract, "Get", payload);
         var storage = new Property("Stored", payload, new MemberModifiers { Accessibility = Accessibility.Private })
@@ -39,6 +50,25 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Collection(output,
             method => Assert.StartsWith(prefix, method, StringComparison.Ordinal),
             property => Assert.StartsWith(prefix, property, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SeparateDefaultOverloadsCanCallAStructRestatementWithoutBoxing()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+
+        var restatements = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal([shape.OfInt.FullyQualifiedName, shape.OfText.FullyQualifiedName],
+            restatements.Select(entry => entry.Closing.FullyQualifiedName));
+        Assert.All(restatements, entry =>
+        {
+            Assert.False(entry.Explicit);
+            Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, entry.Closing));
+        });
     }
 
     [Fact]

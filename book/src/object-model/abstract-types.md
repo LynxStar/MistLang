@@ -181,7 +181,7 @@ When a slot has one default available on a concrete type, a call through the con
 
 Both `dog.Greet()` and `greeter.Greet()` (where `greeter` is typed as `IGreetable`) invoke the same default implementation. If the concrete type overrides the default, the override is used through both paths.
 
-When two closings of an abstract supply a default for the same method, a call on the concrete type is ambiguous. The same rule applies to a type parameter constrained to that concrete type and when two different abstracts supply defaults with the same signature. Call through a value typed as one of the closings to select its default. A plain method that matches both slots fills both and is callable on the concrete type. If an inherited method fills one slot and shares its name and parameters with the other slot, a call on the concrete type uses the inherited method. The other slot's default is available through its closing.
+When a concrete type reaches defaults through multiple closings, ordinary overload resolution uses their closed signatures. For example, `Read(7)` selects `Read(int)` over `Read(string)` or `Read(long)`. If resolution leaves two defaults tied, the compiler reports MIST0638. The same rule applies to a type parameter constrained to that concrete type and to defaults supplied by different abstracts. Call through a value typed as one of the closings to select its default. A plain method that matches both slots fills both and is callable on the concrete type. If an inherited method fills one slot and shares its name and parameters with the other slot, a call on the concrete type uses the inherited method. The other slot's default is available through its closing.
 
 ### Restrictions
 

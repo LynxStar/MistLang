@@ -153,6 +153,7 @@ internal sealed class CandidateSet
             return group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, group.Paths?.GetValueOrDefault(method)));
         }).ToList();
         var fills = FilledSignatures(receiver, methods);
+        var defaults = DefaultOverloadClosings(receiver, methods, fills);
 
         foreach(var candidate in methods)
         {
@@ -164,6 +165,11 @@ internal sealed class CandidateSet
             }
 
             var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+            if(defaults.TryGetValue(candidate, out var closing))
+            {
+                key += $"@{ClosedSignature(candidate, receiver)}";
+                method = method.AtDefaultClosing(closing);
+            }
             if(!standing.TryGetValue(key, out var kept))
             {
                 order.Add(key);
@@ -193,6 +199,40 @@ internal sealed class CandidateSet
         }
 
         return (merged, paths.Count == 0 ? null : paths);
+    }
+
+    private static Dictionary<MethodCandidate, IMistType> DefaultOverloadClosings(
+        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
+    {
+        var result = new Dictionary<MethodCandidate, IMistType>();
+        if(receiver is null || DefaultSlots.ConcreteReceiver(receiver) is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
+        {
+            return result;
+        }
+
+        var signatures = new HashSet<string>(StringComparer.Ordinal);
+        var closings = new List<IMistType>();
+        foreach(var candidate in methods)
+        {
+            var method = candidate.Method;
+            if(!IsAbstractInstance(method) || method.Body is null
+                || ClosedSignature(candidate, receiver) is not { } signature || fills.Contains(signature))
+            {
+                continue;
+            }
+
+            var closing = candidate.Path is { Count: > 0 } path && ReferenceEquals(path[^1].Definition, method.DeclaringType)
+                ? TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null).Apply(path[^1], interner: null)
+                : method.DeclaringType!;
+            result[candidate] = closing;
+            _ = signatures.Add(signature);
+            if(!closings.Exists(other => ContextKeys.Same(other, closing)))
+            {
+                closings.Add(closing);
+            }
+        }
+
+        return closings.Count > 1 && signatures.Count > 1 ? result : [];
     }
 
     private static HashSet<string> FilledSignatures(IMistType? receiver, List<MethodCandidate> methods)

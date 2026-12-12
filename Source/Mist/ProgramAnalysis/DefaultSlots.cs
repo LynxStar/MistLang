@@ -32,7 +32,7 @@ internal static class DefaultSlots
         return current;
     }
 
-    public static List<IMistType> CompetingClosings(IMistType receiver, object? selected)
+    public static List<IMistType> CompetingClosings(IMistType receiver, object? selected, IMistType? selectedClosing = null)
     {
         if(selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner
             || (method.SourceDeclaration ?? method) is not { Body: not null } slot)
@@ -50,12 +50,15 @@ internal static class DefaultSlots
 
         var fillers = ConformanceAnalyzer.Fillers(receiver).ToList();
         var answers = new List<IMistType>();
+        var selectedOrigin = origins.Find(each => selectedClosing is not null && ContextKeys.Same(each.Closing, selectedClosing));
+        var signature = selectedOrigin.Substitution is { } chosen ? OverloadSignature.Of(slot, chosen, interner: null) : null;
 
         foreach(var (closing, abstractType, substitution, conformance) in reached)
         {
             var candidates = ReferenceEquals(abstractType, owner) ? [slot] : abstractType.MethodsList;
 
             if(candidates.Any(candidate => candidate is { Body: not null, Modifiers.IsStatic: false } && candidate.Name == slot.Name
+                && (signature is null || signature == OverloadSignature.Of(candidate, substitution, interner: null))
                 && (ReferenceEquals(candidate, slot) || origins.Exists(origin => SlotSignatures.Answers(slot, candidate, origin.Substitution, substitution, interner: null)))
                 && QualifiedAnswers.Method(receiver, closing, candidate, substitution, interner: null) is null
                 && ConformanceAnswers.Method(candidate, substitution, fillers, conformance, interner: null) is null))

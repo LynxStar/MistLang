@@ -227,12 +227,14 @@ internal static partial class PostfixBinder
 
         if(choice.Selected is not { } selected)
         {
-            return OverloadFailure.Retain(
+            return DefaultOverloads.Refusal(node, group, choice.Ambiguous, bound) ?? OverloadFailure.Retain(
                 choice, group.Candidates, bound,
                 $"method '{group.MemberName}'", node, context.Diagnostics, [receiver, .. bound],
                 ProjectedWithholding.Frames(group, ctx.Scope, interner));
         }
 
+        var defaultClosing = selected.DefaultClosing;
+        selected = selected.DefaultDeclaration ?? selected;
         bound = ArgumentBinder.Settle(bound, selected.ParametersList, choice.Substitution, ctx, context);
 
         var declaredReturn = ClrInboundLifting.Close(
@@ -269,7 +271,7 @@ internal static partial class PostfixBinder
         }
 
         var callee = group.Receiver is null
-            ? new MethodReferenceExpression(node, selected, methodTypeArguments)
+            ? new MethodReferenceExpression(node, selected, methodTypeArguments) { DefaultClosing = defaultClosing }
             : (Expression)new MemberAccessExpression(
                 node, group.Receiver, group.MemberName, returnType, methodTypeArguments, group.IsConditional)
             { BoundReceiverType = group.BoundReceiverType };
@@ -285,6 +287,7 @@ internal static partial class PostfixBinder
             returnType, selected, parameterTypes)
         {
             CatchAdapter = catchAdapter,
+            DefaultClosing = defaultClosing,
             IsImplicit = isImplicit,
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
             WrittenRef = writtenRef,

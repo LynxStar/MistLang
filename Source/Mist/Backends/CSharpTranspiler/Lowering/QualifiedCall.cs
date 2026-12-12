@@ -59,6 +59,28 @@ internal static class QualifiedCall
             && restating is { } scope ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
     }
 
+    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing)
+    {
+        if(closing is null || receiver is null)
+        {
+            return closing;
+        }
+
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        var construction = concrete as ConstructedType;
+        if((construction?.Definition ?? concrete) is StructType structure)
+        {
+            var substitution = TypeSubstitution.ForReceiver(construction);
+            if(DefaultMemberDuplication.For(structure, structure.MethodsList).Exists(entry =>
+                ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing)))
+            {
+                return null;
+            }
+        }
+
+        return closing;
+    }
+
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool throughDefault = false)
     {
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;

@@ -98,6 +98,35 @@ public sealed class AbstractClosingCallFlowTests
         Assert.Equal(expected, Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData(true, "MIST0631")]
+    [InlineData(false, "MIST0355")]
+    public void ADeferredCountFailureDependsOnTheReceiverAndKeepsOffsetErrors(bool ambiguous, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var model = slots.Refinements.Built;
+        var call = ReadFromAbstract(slots, HandBuiltModel.Class("Right"), ambiguous);
+        var offset = new BinaryExpression(HandBuiltModel.Node(20), HandBuiltModel.Literal(model.Type("Boolean")),
+            BinaryOperatorKind.Subtract, slots.Refinements.Literal(1), ErrorType.Instance);
+        var index = new UnaryExpression(HandBuiltModel.Node(25), UnaryOperatorKind.FromEnd, offset, model.Type("Index"));
+        var node = HandBuiltModel.Node(30);
+        var diagnostics = new DiagnosticBag(PipelineStage.SemanticModelConstruction);
+        var pending = diagnostics.Withhold(() => diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null,
+            DiagnosticSnapshot.Type(call.Type)));
+        pending.Discard();
+        var root = new ErrorExpression(node, [call, index], Assert.Single(pending.Occurrences), fallbackInputs: [call]);
+        var failures = new ExpressionFailures();
+        var closing = new AbstractDefaultCallAnalyzer();
+        var operators = new OperatorAnalyzer();
+        var fallback = new FailedExpressionAnalyzer();
+
+        closing.Analyze(model.Context(closing, diagnostics, root, failures: failures));
+        operators.Analyze(model.Context(operators, diagnostics, root, failures: failures));
+        fallback.Analyze(model.Context(fallback, diagnostics, root, failures: failures));
+
+        Assert.Equal(["MIST0200", expected], diagnostics.ToImmutableArray().Select(d => d.Number.Value).Order());
+    }
+
     private static InvocationExpression ReadFromAbstract(HandBuiltSlots slots, IMistType returnType, bool ambiguous)
     {
         var definition = HandBuiltSlots.Generic(new AbstractType("IBase<>", "Probe", new Scope(null), null, null), "N", slots.Int);

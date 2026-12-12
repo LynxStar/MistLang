@@ -1364,6 +1364,11 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case CastExpression { ParameterType: null } cast when HasErasedUnionEntry(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { ParameterType: null } cast when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
                 break;

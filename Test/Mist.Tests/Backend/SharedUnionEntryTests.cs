@@ -45,6 +45,97 @@ public sealed class SharedUnionEntryTests
         Assert.Contains($"=> new {target}(1, value.AsRing_1_Int32);", widened, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WideningMapsTheWholeSharedEntryToACoveringClosing(bool includesBool)
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var whole = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var wider = new UnionType(includesBool ? [whole, slots.Refinements.String, slots.Refinements.Bool] : [whole, slots.Refinements.String]);
+        var name = UnionCarrierNames.CarrierName(union);
+        var target = UnionCarrierNames.CarrierName(wider);
+        var carriers = new Dictionary<string, UnionType> { [name] = union, [target] = wider };
+
+        var widened = Carrier(target, wider, carriers);
+
+        Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"=> new {target}(1, value.AsRing_1_Int32);", widened, StringComparison.Ordinal);
+        Assert.DoesNotContain($"implicit operator {name}({target} value)", Carrier(name, union, carriers), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WideningConvertsAnInheritedPayloadBesideTheSharedEntry()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog");
+        dog.BaseType = animal;
+        var source = new UnionType([five, seven, dog]);
+        var wider = new UnionType([five, seven, animal]);
+        var name = UnionCarrierNames.CarrierName(source);
+        var target = UnionCarrierNames.CarrierName(wider);
+        var carriers = new Dictionary<string, UnionType> { [name] = source, [target] = wider };
+
+        var widened = Carrier(target, wider, carriers);
+
+        Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"value.IsRing_1_Int32 ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Probe.Animal)value.AsDog)", widened, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WideningUsesTheStoredSlotWhenOnlyOneClosingKeepsItsEntry()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var animal = HandBuiltModel.Class("Animal");
+        ring.BaseType = animal;
+        var wider = new UnionType([five, animal]);
+        var name = UnionCarrierNames.CarrierName(union);
+        var target = UnionCarrierNames.CarrierName(wider);
+        var carriers = new Dictionary<string, UnionType> { [name] = union, [target] = wider };
+
+        var widened = Carrier(target, wider, carriers);
+
+        Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"(value.AsRing_1_Int32 is {{ __N: 5 }}) ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Probe.Animal)value.AsRing_1_Int32)", widened, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WideningCanForgetPurityBesideTheSharedEntry()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var source = new UnionType([five, seven, new FunctionType([], slots.Int, isPure: true)]);
+        var wider = new UnionType([five, seven, new FunctionType([], slots.Int)]);
+        var name = UnionCarrierNames.CarrierName(source);
+        var target = UnionCarrierNames.CarrierName(wider);
+        var carriers = new Dictionary<string, UnionType> { [name] = source, [target] = wider };
+
+        var widened = Carrier(target, wider, carriers);
+
+        Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($"new {target}(2, value.AsFunc_1_Int32)", widened, StringComparison.Ordinal);
+        Assert.DoesNotContain($"implicit operator {name}({target} value)", Carrier(name, source, carriers), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(5, false)]
+    [InlineData(7, false)]
+    [InlineData(5, true)]
+    [InlineData(7, true)]
+    public void ExplicitEntryReencodesAValueAtTheCarriersAnchor(long slot, bool useAs)
+    {
+        var cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        using var routes = SlotRoutes.Enter(cell.TypeParametersList);
+        var cells = new UnionType([slots.Closed(cell, slots.Literal(5)), slots.Closed(cell, slots.Literal(7))]);
+        var value = HandBuiltRefinements.Local(slots.Closed(cell, slots.Literal(slot)), "cell");
+        var node = HandBuiltModel.Node();
+        Expression entry = useAs
+            ? new AsExpression(node, value, cells, AsConversionKind.Widening, null, cells)
+            : new CastExpression(node, value, cells, [], cells);
+
+        Assert.Equal($"(({UnionCarrierNames.CarrierName(cells)})((cell).{SlotAnchors.Reencode}<Anchor_Integral_Min_Max>()))", Emit(entry));
+    }
+
     [Fact]
     public void IsAndItsBindingReadTheEntryAndCompareTheTestedSlot()
     {
@@ -119,6 +210,24 @@ public sealed class SharedUnionEntryTests
         var test = new IsPatternExpression(HandBuiltModel.Node(), read, pattern, slots.Refinements.Bool);
 
         Assert.Equal($"(u.AsTuple_2_Ring_1_Int32_Int32OrNull is System.ValueTuple<Probe.Ring, int> r && r.Item1 is not null && r.Item1.__N >= {low} && r.Item1.__N <= {high})", Emit(test));
+    }
+
+    [Fact]
+    public void TupleAlternativesTestEachSharedAccessorOnce()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var first = new TupleType([five, slots.Int]);
+        var second = new TupleType([seven, slots.Int]);
+        var tested = new TupleType([slots.Closed(ring, new UnknownValueType(slots.Int)), slots.Int]);
+        var tuples = new UnionType([first, second]);
+        var node = HandBuiltModel.Node();
+        var pattern = new TypeTestPattern(node, tested, new LocalVariable("r", tested), first) { TupleSlotConstituents = [first, second] };
+        var read = HandBuiltRefinements.Local(tuples, "u");
+
+        var emitted = Emit(new IsPatternExpression(node, read, pattern, slots.Refinements.Bool));
+
+        Assert.Equal(2, emitted.Split(UnionCarrierNames.NarrowingAccessor(first, tuples), StringSplitOptions.None).Length);
+        Assert.Contains(" is { } r)", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

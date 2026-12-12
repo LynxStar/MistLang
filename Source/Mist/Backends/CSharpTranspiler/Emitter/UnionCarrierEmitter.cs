@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -59,18 +60,10 @@ internal static class UnionCarrierEmitter
             // admits; the carrier is where C# can be told so once, rather than at each use site.
             foreach(var (narrowName, narrow) in carriers)
             {
-                if(narrowName == name || !IsNarrower(narrow, union))
+                if(narrowName == name || WideningArms(name, narrow, union, entries) is not { } arms)
                 {
                     continue;
                 }
-
-                var source = UnionStorage.Members(narrow);
-                var arms = source.Select(entry =>
-                {
-                    var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
-                    var rewrapped = $"new {name}({TagOf(union, entry.Member)}, value.As{constituentName})";
-                    return entry.Tag == source.Count ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
-                });
 
                 writer.WriteBlankLine();
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
@@ -128,25 +121,108 @@ internal static class UnionCarrierEmitter
         writer.WriteLine($"    => new {name}({tag}, value);");
     }
 
-    private static bool IsNarrower(UnionType narrow, UnionType wide)
+    private static List<string>? WideningArms(
+        string name, UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination)
     {
-        return narrow.Constituents.Count < wide.Constituents.Count
-            && narrow.Constituents.All(constituent => TagOf(wide, constituent) > 0);
+        var source = UnionStorage.Members(narrow);
+        var sharesEntry = source.Count < narrow.Constituents.Count || destination.Count < wide.Constituents.Count;
+        var grows = narrow.Constituents.Count < wide.Constituents.Count;
+        if(!sharesEntry && !grows)
+        {
+            return null;
+        }
+
+        var arms = new List<string>(source.Count);
+        foreach(var entry in source)
+        {
+            var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
+            var payload = $"value.As{constituentName}";
+            if(WidenEntry(name, entry, destination, sharesEntry, grows, payload) is not { } rewrapped)
+            {
+                return null;
+            }
+
+            arms.Add(entry.Tag == source.Count ? rewrapped : $"value.Is{constituentName} ? {rewrapped}");
+        }
+
+        return arms;
     }
 
-    private static int TagOf(UnionType union, IMistType constituent)
+    private static string? WidenEntry(
+        string name, UnionStorage.Entry source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows, string value)
     {
-        var key = UnionTypeKey.Of(constituent, keepsRoutedSlots: true);
-        var entries = UnionStorage.Members(union);
-        var exact = entries.FirstOrDefault(entry =>
-            entry.Constituents.Any(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key));
-        if(exact is not null)
+        var destinations = source.Constituents.Select(member => (Member: member, Destination: Destination(member, destination, sharesEntry, grows))).ToList();
+        if(destinations.Any(choice => choice.Destination.Entry is null))
         {
-            return exact.Tag;
+            return null;
+        }
+
+        var groups = destinations.OrderByDescending(choice => choice.Destination.Exact).GroupBy(choice => choice.Destination.Entry!).ToList();
+        var arms = new List<string>(groups.Count);
+        foreach(var group in groups)
+        {
+            var payload = WidenPayload(value, group.First().Member, group.Key.Member);
+            var rewrapped = $"new {name}({group.Key.Tag}, {payload})";
+            if(ReferenceEquals(group, groups[^1]))
+            {
+                arms.Add(rewrapped);
+                break;
+            }
+
+            var tests = group.Select(choice => BodyEmitter.SharedEntryComparisons(choice.Member, value)).ToList();
+            if(tests.Any(test => test.Count == 0))
+            {
+                return null;
+            }
+
+            var matched = string.Join(" || ", tests.Select(test => $"({string.Join(" && ", test)})"));
+            arms.Add($"{matched} ? {rewrapped}");
+        }
+
+        return string.Join(" : ", arms);
+    }
+
+    private static (UnionStorage.Entry? Entry, bool Exact) Destination(
+        IMistType source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows)
+    {
+        var key = UnionTypeKey.Of(source, keepsRoutedSlots: true);
+        var exact = destination.FirstOrDefault(entry =>
+            entry.Constituents.Any(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key));
+        if(exact is not null || !sharesEntry)
+        {
+            return (exact, exact is not null);
+        }
+
+        var covered = destination.Where(entry => entry.Constituents.Any(target => Covers(source, target))).ToList();
+        if(covered is [var unique])
+        {
+            return (unique, false);
         }
 
         // A source carrier can serve several Mist unions that agree on layout, so its representative may name a different closing.
-        var storage = UnionTypeKey.Of(constituent);
-        return entries.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage)?.Tag ?? 0;
+        var storage = UnionTypeKey.Of(source);
+        var shared = grows ? destination.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage) : null;
+        return (shared, false);
+    }
+
+    private static bool Covers(IMistType member, IMistType target)
+    {
+        var from = ConversionClassifier.Normalized(member, interner: null);
+        var to = ConversionClassifier.Normalized(target, interner: null);
+        return ConversionRelation.IsWithinAsItself(from, to) || ConversionClassifier.AgreesUpToUnknownValues(from, to);
+    }
+
+    private static string WidenPayload(string value, IMistType source, IMistType target)
+    {
+        var spelled = TypeNameEmitter.EmitErased(target);
+        if(TypeNameEmitter.EmitErased(source) == spelled)
+        {
+            return value;
+        }
+
+        using var erasing = TypeNameEmitter.Erasing();
+        return BodyEmitter.EnteringBase(source, target) is var (opening, closing)
+            ? $"{opening}{value}{closing}"
+            : $"({spelled}){value}";
     }
 }

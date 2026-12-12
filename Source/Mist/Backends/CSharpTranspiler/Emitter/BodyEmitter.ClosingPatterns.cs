@@ -85,6 +85,22 @@ internal static partial class BodyEmitter
         return ClosingComparisons(tested, bound, diagnostics, SharesUnionEntry(patternSubject, tested));
     }
 
+    internal static List<string> SharedEntryComparisons(IMistType constituent, string payload)
+    {
+        var tests = ClosingComparisons(constituent, payload, EmissionDiagnostics.Ambient, checksTupleSlots: true);
+        var shape = ErasedShape.Members(constituent);
+        if(shape.Count > 0)
+        {
+            tests.Insert(0, $"{payload} is {ErasedShape.Clause(shape)}");
+        }
+        else if(tests.Count > 0 && !TypeNameEmitter.IsValueKind(constituent))
+        {
+            tests.Insert(0, $"{payload} is not null");
+        }
+
+        return tests;
+    }
+
     private static List<string> ClosingComparisons(IMistType tested, string bound, DiagnosticBag diagnostics, bool checksTupleSlots)
     {
         var comparisons = new List<string>();

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -44,6 +45,12 @@ internal static partial class BodyEmitter
             && UnknownUnions.Widens(asExpression.Operand.Type, asExpression.TargetType))
         {
             writer.Append(UnknownUnions.Widening(asExpression.Operand.Type, asExpression.TargetType, Render(asExpression.Operand, diagnostics))!);
+            return;
+        }
+
+        if(asExpression.Kind is AsConversionKind.Widening && HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType))
+        {
+            writer.Append(RenderExplicitUnionEntry(asExpression.Operand, asExpression.TargetType, diagnostics));
             return;
         }
 
@@ -144,6 +151,21 @@ internal static partial class BodyEmitter
             ? $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
             : null
             ;
+    }
+
+    private static bool HasErasedUnionEntry(Expression value, IMistType target)
+    {
+        return Unaliased(TypeNameEmitter.Closed(target)) is UnionType union && !OptionalUnion.IsOptional(union)
+            && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
+    }
+
+    private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        writer.Append($"(({TypeNameEmitter.Emit(target)})(");
+        EmitEntering(value, target, writer, diagnostics);
+        writer.Append("))");
+        return writer.ToString();
     }
 
     private static bool CheckedAtRuntime(AsExpression asExpression)

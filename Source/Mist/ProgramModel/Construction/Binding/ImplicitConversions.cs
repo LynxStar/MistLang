@@ -35,7 +35,29 @@ internal static class ImplicitConversions
             bound.Context.ProgramModel.ConstructorConstraintClosures.RecordCallable(actual.Operator, actual.Closing, value.Node, bound.Scope);
         }
 
-        return called.Count == 0 ? value : new ImplicitConversionExpression(value.Node, value, target, called);
+        if(called.Count != 0)
+        {
+            return new ImplicitConversionExpression(value.Node, value, target, called);
+        }
+
+        return value is TupleLiteralExpression { IsTargetTyped: false } tuple
+            && TupleLiteralConversion.Slots(tuple, target, interner) is { } slots
+                ? AtTupleElements(tuple, slots, interner, site)
+                : value;
+    }
+
+    private static Expression AtTupleElements(
+        TupleLiteralExpression tuple, IReadOnlyList<IMistType> slots, TypeInterner interner,
+        (Scope Scope, BuilderContext Context)? site)
+    {
+        var elements = tuple.Elements.Select((element, i) => At(element, slots[i], interner, site)).ToArray();
+        if(elements.SequenceEqual(tuple.Elements))
+        {
+            return tuple;
+        }
+
+        var type = interner.GetOrCreateTupleType([.. elements.Select(element => element.Type)]);
+        return new TupleLiteralExpression(tuple.Node, elements, tuple.ElementNames, type);
     }
 
     public static Expression DeclaredAt(

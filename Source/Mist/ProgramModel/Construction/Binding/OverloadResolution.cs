@@ -125,6 +125,13 @@ internal static class OverloadResolution
 
         var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
 
+        // Preserve existing overload choices when the ordinary applicability pass finds candidates.
+        if(applicable.Count == 0 && arguments.Any(argument => argument is TupleLiteralExpression))
+        {
+            applicable = closed.FindAll(candidate => IsApplicable(
+                candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask, admitTupleElements: true));
+        }
+
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -380,7 +387,8 @@ internal static class OverloadResolution
         TypeInterner interner,
         ILambdaTrials? lambdas,
         IContextualExpressionTrials? contextual,
-        Func<IMistType, IMistType>? constructTask)
+        Func<IMistType, IMistType>? constructTask,
+        bool admitTupleElements = false)
         where T : class, IOverload
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -428,7 +436,8 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter))
+            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
+                && !(admitTupleElements && TupleLiteralConversion.Fits(arguments[i], parameter, interner)))
             {
                 return false;
             }

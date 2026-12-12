@@ -1,10 +1,12 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -48,6 +50,10 @@ internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool 
     public IReadOnlyDictionary<Expression, FactState> Evaluated { get; init; } = NoneEvaluated;
 
     public IReadOnlySet<Expression> Refused { get; init; } = NoneRefused;
+
+    public SyntaxNode? TargetSite { get; init; }
+
+    public IReadOnlyDictionary<SyntaxNode, List<TypeArgumentClosing>>? WrittenRefusals { get; init; }
 
     public Func<Expression, FactState?>? Continuing { get; init; }
 

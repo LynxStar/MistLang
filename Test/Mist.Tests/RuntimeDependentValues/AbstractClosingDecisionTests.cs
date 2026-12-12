@@ -172,6 +172,210 @@ public sealed class AbstractClosingDecisionTests
         Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(sized, slots.Literal(1))));
     }
 
+    [Theory]
+    [InlineData("3")]
+    [InlineData("Range")]
+    [InlineData("unknown")]
+    public void AnInheritingAbstractNamesBothClosingsUsingTheHeldArguments(string argument)
+    {
+        var size = Default(sized);
+        var middle = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IMiddle<>", "Probe", new Scope(null), null, null), "M", slots.Int);
+        middle.BaseAbstractTypes.Add(slots.Closed(sized, middle.TypeParametersList[0]));
+        var derived = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IDerived<>", "Probe", new Scope(null), null, null), "D", slots.Int);
+        derived.BaseAbstractTypes.Add(slots.Closed(middle, derived.TypeParametersList[0]));
+        derived.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        var value = argument switch
+        {
+            "3" => (IMistType)slots.Literal(3),
+            "Range" => Between(3, 9, "Range"),
+            _ => UnknownType.Instance,
+        };
+
+        Assert.Equal([$"ISized<{argument}>", "ISized<1>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, value))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(derived, slots.Literal(1))));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, slots.Closed(middle, value)));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(Default(derived), slots.Closed(derived, value)));
+    }
+
+    [Fact]
+    public void AnOptionalOrConstraintKeepsTheInheritedAbstractsClosings()
+    {
+        var size = Default(sized);
+        var derived = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([slots.Closed(sized, slots.Literal(1)), slots.Closed(sized, slots.Literal(2))]);
+        var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        holding.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("UnrelatedBase")));
+        holding.ConstraintsList.Add(new TypeConstraint(derived));
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([derived, slots.Refinements.Built.Type("Void")]);
+
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, optional)));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+    }
+
+    [Fact]
+    public void ConstraintsCollectEveryDistinctClosingOfTheCalledAbstract()
+    {
+        var size = Default(sized);
+        var firstClosing = slots.Closed(sized, slots.Literal(1));
+        var firstBranch = new AbstractType("IFirst", "Probe", new Scope(null), null, null);
+        firstBranch.BaseAbstractTypes.Add(firstClosing);
+        var secondBranch = new AbstractType("ISecond", "Probe", new Scope(null), null, null);
+        secondBranch.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        var thirdBranch = new AbstractType("IThird", "Probe", new Scope(null), null, null);
+        thirdBranch.BaseAbstractTypes.AddRange([slots.Closed(sized, slots.Literal(3)), firstClosing]);
+        var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        holding.ConstraintsList.AddRange([new TypeConstraint(firstBranch), new TypeConstraint(firstClosing)]);
+
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, holding));
+        holding.ConstraintsList.Add(new TypeConstraint(secondBranch));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+        holding.ConstraintsList.Add(new TypeConstraint(thirdBranch));
+        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+    }
+
+    [Fact]
+    public void ClassAndAbstractConstraintsContributeClosingsToTheSameDecision()
+    {
+        var size = Default(sized);
+        var firstClass = HandBuiltModel.Class("First");
+        firstClass.BaseType = Implementing("Base", 1);
+        var secondBranch = new AbstractType("ISecond", "Probe", new Scope(null), null, null);
+        secondBranch.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        var holding = new TypeParameter("T", 0, new Scope(null), HandBuiltModel.Class("Caller"));
+        holding.ConstraintsList.AddRange([new TypeConstraint(firstClass), new TypeConstraint(secondBranch)]);
+
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+
+        secondBranch.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(3)));
+        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(AbstractDefaultCallAnalyzer.Ambiguous(size, holding)));
+
+        firstClass.MethodsList.Add(Size(firstClass));
+        Assert.Empty(AbstractDefaultCallAnalyzer.Ambiguous(size, holding));
+    }
+
+    [Fact]
+    public void AClosingReachedThroughADiamondAndDirectlyStillHasOneDefault()
+    {
+        var size = Default(sized);
+        var left = new AbstractType("ILeft", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("IRight", "Probe", new Scope(null), null, null);
+        left.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        right.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([left, right, slots.Closed(sized, slots.Literal(1))]);
+
+        Assert.Null(AbstractClosingCalls.Judge(size, derived));
+        right.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
+    }
+
+    [Fact]
+    public void RefinementsOfTheSameDomainKeepTheirOwnClosingIdentity()
+    {
+        var size = Default(sized);
+        var low = Between(1, 5, "Low");
+        var high = Between(6, 10, "High");
+        var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([
+            slots.Closed(sized, low),
+            slots.Closed(sized, new RefinementArgument(slots.Int, low.Refinement, null)),
+            slots.Closed(sized, high),
+            slots.Closed(sized, new UnknownValueType(slots.Int)),
+        ]);
+
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        Assert.Equal(["ISized<Low>", "ISized<High>"], Closings(ambiguity.Closings.Take(2)));
+        var unknown = Assert.Single(ambiguity.Closings.Skip(2));
+        _ = Assert.IsType<UnknownValueType>(Assert.Single(unknown.TypeArguments));
+    }
+
+    [Fact]
+    public void AnInheritedAnswerCoversBothClosingsEvenWhenOneIsAlsoReachedDirectly()
+    {
+        var size = Default(sized);
+        var shared = new AbstractType("IShared", "Probe", new Scope(null), null, null);
+        shared.BaseAbstractTypes.AddRange([slots.Closed(sized, slots.Literal(1)), slots.Closed(sized, slots.Literal(2))]);
+        var answer = Default(shared);
+        var left = new AbstractType("ILeft", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("IRight", "Probe", new Scope(null), null, null);
+        left.BaseAbstractTypes.Add(shared);
+        right.BaseAbstractTypes.Add(shared);
+        var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([left, right, slots.Closed(sized, slots.Literal(1))]);
+
+        Assert.Null(AbstractClosingCalls.Judge(size, derived));
+        Assert.Null(AbstractClosingCalls.Judge(answer, derived));
+
+        derived.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(3)));
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        Assert.Equal(["ISized<1>", "ISized<2>", "ISized<3>"], Closings(ambiguity.Closings));
+    }
+
+    [Fact]
+    public void TwoUnrelatedDeclarationsThatEachAnswerBothClosingsAreStillDifferentAnswers()
+    {
+        var size = Default(sized);
+        var first = slots.Closed(sized, slots.Literal(1));
+        var second = slots.Closed(sized, slots.Literal(2));
+        var left = new AbstractType("ILeft", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("IRight", "Probe", new Scope(null), null, null);
+        left.BaseAbstractTypes.AddRange([first, second]);
+        right.BaseAbstractTypes.AddRange([first, second]);
+        _ = Default(left);
+        _ = Default(right);
+        var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([left, right]);
+
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(size, derived));
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
+    }
+
+    [Fact]
+    public void AnInheritedDeclarationThatAnswersOneBranchLeavesTheOtherClosing()
+    {
+        _ = Default(sized);
+        var firstClosing = slots.Closed(sized, slots.Literal(1));
+        var secondClosing = slots.Closed(sized, slots.Literal(2));
+        var left = new AbstractType("ILeft", "Probe", new Scope(null), null, null);
+        left.BaseAbstractTypes.Add(firstClosing);
+        var leftAnswer = Default(left);
+        var derived = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([left, secondClosing]);
+        var overload = Generic(left, "Size", 1);
+
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(leftAnswer, derived));
+
+        Assert.Same(sized, ambiguity.Definition);
+        Assert.Equal(["ISized<1>", "ISized<2>"], Closings(ambiguity.Closings));
+        Assert.Null(AbstractClosingCalls.Judge(overload, derived));
+        derived.BaseAbstractTypes[1] = firstClosing;
+        Assert.Null(AbstractClosingCalls.Judge(leftAnswer, derived));
+
+        derived.BaseAbstractTypes[1] = secondClosing;
+        Assert.Null(AbstractClosingCalls.Judge(Default(derived), derived));
+        Assert.Null(AbstractClosingCalls.Judge(leftAnswer, derived));
+    }
+
+    [Fact]
+    public void AGenericBranchCanGiveDifferentAnswersAtDifferentClosingsOfItsDeclaration()
+    {
+        sized.TypeParametersList.Add(new TypeParameter("T", 1, sized.Scope, sized));
+        _ = Default(sized);
+        var branch = new AbstractType("IBranch<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("T", 0, branch.Scope, branch);
+        branch.TypeParametersList.Add(element);
+        branch.BaseAbstractTypes.Add(new ConstructedType(sized, [slots.Literal(1), element]));
+        var answer = Default(branch);
+        var derived = new AbstractType("IBoth", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.AddRange([slots.Closed(branch, slots.Int), slots.Closed(branch, slots.Refinements.Built.Type("String"))]);
+
+        var ambiguity = Assert.NotNull(AbstractClosingCalls.Judge(answer, derived));
+
+        Assert.Same(sized, ambiguity.Definition);
+        Assert.Equal(["ISized<1, int>", "ISized<1, string>"], Closings(ambiguity.Closings));
+    }
+
     [Fact]
     public void AnotherAbstractsDefaultOfTheSameSignatureRivalsADefaultUnlessNeitherHasADependentSlot()
     {

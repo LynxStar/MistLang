@@ -28,7 +28,6 @@ internal static partial class BodyEmitter
             return (false, false, false, false);
         }
 
-        // C# saves a value-type switch subject before matching when an arm has a runtime guard.
         var snapshots = selection.Arms.Any(arm => (arm.Guard is { } guard && !IsCSharpConstant(guard))
             || BooleanPatternConditions.ContainsCondition(arm.Pattern, subject, subject)
             || EnumVariantTested(arm.Pattern) is not null || Evaluated(arm.Pattern).Count > 0);
@@ -166,7 +165,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        // The CLR list match reads a struct element by value. Copy the box at that same read.
+        // A list match reads a value copy. Capture bindings from that copy after its structural reads.
+        using var bindings = BindingCopies.Ensure(hoisted);
         writer.Append(acceptsAbsence ? $"(null or {{ {SlotBases.Copy}: " : $"{{ {SlotBases.Copy}: ");
         EmitPattern(copied, 0, hoisted, writer, diagnostics);
         writer.Append(acceptsAbsence ? " })" : " }");
@@ -238,7 +238,6 @@ internal static partial class BodyEmitter
 
     private static (Pattern[] Operands, int Index, ConstructedType Closing)? BoxedMemberTest(Pattern pattern, IMistType? subject)
     {
-        // An optional snapshot already supplies the one receiver shared by its branches and later conjuncts.
         if(copiedOptionalSubject || (subject is not null && TypeNameEmitter.IsValueKind(subject)))
         {
             return null;
@@ -284,7 +283,7 @@ internal static partial class BodyEmitter
 
         writer.Append($"{SlotBases.Spelled(test.Closing)} {{ {SlotBases.Copy}: ");
         using var subject = Subject(patternSubject, test.Closing);
-        using var bindings = hoisted is not null && !ReferenceEquals(bindingCopies?.Tests, hoisted) ? new BindingCopies(hoisted) : null;
+        using var bindings = BindingCopies.Ensure(hoisted);
         var inner = pattern is ConjunctionPattern
             ? new ConjunctionPattern(pattern.Node, pattern.NarrowedType, test.Operands[test.Index..])
             : pattern;
@@ -306,7 +305,6 @@ internal static partial class BodyEmitter
         return new HoistedTest(snapshot is null ? condition : $"({bound}.{SlotBases.Copy} is var {snapshot} && {condition})");
     }
 
-    // A separate test of a nullable struct unwraps a fresh value, while one structural pattern shares its unwrapped receiver.
     internal static string BooleanPatternReceiver(Pattern pattern, string value, IMistType? subject)
     {
         return IsOptionalBoxedStruct(subject) && ReadsPatternMembers(pattern) ? $"{value}?.{SlotBases.Copy}" : value;
@@ -339,6 +337,11 @@ internal static partial class BodyEmitter
         public List<HoistedTest> Tests { get; }
 
         public string? OptionalGuardReceiver { get; }
+
+        public static BindingCopies? Ensure(List<HoistedTest>? tests)
+        {
+            return tests is not null && !ReferenceEquals(bindingCopies?.Tests, tests) ? new BindingCopies(tests) : null;
+        }
 
         public void Add(HoistedTest copy)
         {

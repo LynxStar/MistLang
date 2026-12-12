@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -85,6 +86,69 @@ public sealed partial class NominalBasePropertyPatternTests
         Assert.Equal(negated
             ? "value is [(null or { ǀCopy: not { ǀProp_Next: 0, ǀRef_Id: 0 } })]"
             : "value is [{ ǀCopy: { ǀProp_Next: 0, ǀRef_Id: 0 } }]", PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [Trait("Tier", "2")]
+    public void AListElementTypeBindingCapturesTheSnapshotAfterItsGetter(bool optional, bool switched)
+    {
+        var closing = slots.Closed(root, UnknownType.Instance);
+        IMistType element = optional ? new UnionType([closing, slots.Refinements.Built.Type("Void")]) : closing;
+        var array = SizedSequenceTypes.ArrayOf(element, length: null);
+        var next = new Property("Next", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        root.PropertiesList.Add(next);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), closing, new LocalVariable("bound", closing));
+        var property = new PropertyPattern(HandBuiltModel.Node(), closing, [Read(next.Name, new PropertyResult(next, root, []))]);
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), closing, [test, property]);
+        var list = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(both, IsSlice: false, element)], array);
+        var scrutinee = HandBuiltRefinements.Local(array);
+        var fallback = new CatchAllPattern(HandBuiltModel.Node(), array, null);
+        var one = HandBuiltModel.Literal(slots.Int, 1);
+        var zero = HandBuiltModel.Literal(slots.Int, 0);
+        Expression expression = switched
+            ? new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+                [new SwitchArm(HandBuiltModel.Node(), list, null, one), new SwitchArm(HandBuiltModel.Node(), fallback, null, zero)], slots.Int)
+            : new IsPatternExpression(HandBuiltModel.Node(), scrutinee, list, slots.Refinements.Bool);
+
+        using var bases = SlotBases.Enter(ModelWithTest(array, list).Model);
+
+        var emitted = PropertyPatternEmissionTests.Emit(expression);
+        var separator = switched ? "when" : "&&";
+        Assert.Contains($"and var __e1 and {{ ǀProp_Next: 0 }}{(optional ? " }" : "")} }}] {separator} __e1.ǀCopy is var bound", emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APatternCanReadTheSamePropertyUsedThroughAnAbstractConstraint()
+    {
+        var owner = Generic(new AbstractType("Counter<>", "Probe", new Scope(null), null, null));
+        var closing = slots.Closed(owner, UnknownType.Instance);
+        var property = new Property("Count", slots.Int, DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Public },
+            Setter = new PropertyAccessor { Accessibility = Accessibility.Public },
+        };
+        owner.PropertiesList.Add(property);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(closing));
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(parameter, "item"), property.Name, slots.Int,
+            member: new PropertyResult(property, owner, [closing]));
+        var write = new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(slots.Int, 1), slots.Int);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), closing, [Read(property.Name, new PropertyResult(property, owner, []))]);
+
+        using var bases = SlotBases.Enter(ModelWithTest(closing, pattern, new ExpressionStatement(write)).Model);
+
+        var lines = EmitForwarders(owner);
+        Assert.Contains("int this[Counterǀ1ǀAny.ǀSlot_0 ǀslot] { get; set; }", lines);
+        Assert.Contains("int ǀProp_Count => this[default(ǀSlot_0)];", lines);
     }
 
     [Fact]

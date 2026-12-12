@@ -227,8 +227,11 @@ internal static class SlotReads
         }
 
         var known = state.Details.GetValueOrDefault(value) ?? Knowledge.Unknown;
-        var refinements = types.Aggregate(known.StampedRefinements, AddRefinements);
+        return WithStamped(state, value, types.Aggregate(known.StampedRefinements, AddRefinements), known);
+    }
 
+    private static FactState WithStamped(FactState state, Value value, ImmutableHashSet<RefinedType> refinements, Knowledge known)
+    {
         return ReferenceEquals(refinements, known.StampedRefinements)
             ? state : state with { Details = state.Details.SetItem(value, known with { StampedRefinements = refinements }) };
     }
@@ -250,9 +253,18 @@ internal static class SlotReads
 
     public static bool ProvesStamped(FactState state, Term? term, IMistType target)
     {
-        return Requirement.Refined(target) is RefinedType refinement
-            && term is { Constant.IsZero: true, Variables: [var value] } && term.Multipliers[0].IsOne
-            && state.Details.GetValueOrDefault(value)?.StampedRefinements.Any(known => ContractImplication.IncludesRefinement(known, refinement)) == true;
+        if(Requirement.Refined(target) is not RefinedType refinement
+            || term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
+        {
+            return false;
+        }
+
+        bool proven(Value candidate)
+        {
+            return state.Details.GetValueOrDefault(candidate)?.StampedRefinements.Any(known => ContractImplication.IncludesRefinement(known, refinement)) == true;
+        }
+
+        return proven(value) || state.Bag.Alternatives.All(path => state.Bag.EqualValues(value, path).Any(proven));
     }
 
     private static List<IMistType>? StampedTypes(IMistType argument, TypeParameter parameter)
@@ -429,18 +441,50 @@ internal static class SlotReads
         return values.Intervals is [var only] && only.Low is { } low && low == only.High ? low : null;
     }
 
-    public static FactState Tested(FactState state, FactReading reading, Expression scrutinee, IMistType tested)
+    public static FactState LearnPattern(FactState state, FactReading reading, IsPatternExpression test, bool holds)
     {
-        var plain = Plain(tested);
-        if(Requirement.Refined(tested) is RefinedType { IsAnonymous: false } && plain is StructType structure
-            && ReferenceEquals(Plain(scrutinee.Type), structure) && DependentDomains.KindOf(structure) == DependentKind.ReadonlyStampable)
+        var scrutinee = test.Scrutinee;
+        if(Plain(scrutinee.Type) is StructType structure && MatchedRefinements(test.Pattern, structure, holds) is { IsEmpty: false } refinements
+            && DependentDomains.KindOf(structure) == DependentKind.ReadonlyStampable
+            && reading.Evaluated(ref state, scrutinee) is { Constant.IsZero: true, Variables: [var value] } matched && matched.Multipliers[0].IsOne)
         {
-            var matched = reading.Evaluated(ref state, scrutinee);
-            state = LearnStamped(state, matched, [tested]);
+            var bag = state.Bag;
+            // Keeping proof on values equal on every path lets later joins retain it when different copies were tested.
+            var copies = bag.Alternatives.Select(path => bag.EqualValues(value, path)).Aggregate((left, right) => left.Intersect(right));
+            foreach(var copy in copies.Where(copy => ReferenceEquals(Plain(copy.Type), structure)))
+            {
+                var known = state.Details.GetValueOrDefault(copy) ?? Knowledge.Unknown;
+                state = WithStamped(state, copy, known.StampedRefinements.Union(refinements), known);
+            }
         }
 
+        return holds && test.Pattern is TypeTestPattern typed ? Tested(state, reading, scrutinee, typed.NarrowedType) : state;
+    }
+
+    private static ImmutableHashSet<RefinedType> MatchedRefinements(Pattern pattern, StructType domain, bool holds)
+    {
+        return pattern switch
+        {
+            TypeTestPattern test when holds && ReferenceEquals(Plain(test.NarrowedType), domain) => AddRefinements([], test.NarrowedType),
+            PropertyPattern { TypeTest: { } test } when holds => MatchedRefinements(test, domain, holds),
+            NegatedPattern negated => MatchedRefinements(negated.Operand, domain, !holds),
+            ConjunctionPattern conjunction => MatchedRefinements(conjunction.Operands, domain, holds, all: holds),
+            DisjunctionPattern disjunction => MatchedRefinements(disjunction.Operands, domain, holds, all: !holds),
+            _ => [],
+        };
+    }
+
+    private static ImmutableHashSet<RefinedType> MatchedRefinements(IReadOnlyList<Pattern> operands, StructType domain, bool holds, bool all)
+    {
+        var proofs = operands.Select(operand => MatchedRefinements(operand, domain, holds));
+        return all ? proofs.Aggregate(ImmutableHashSet<RefinedType>.Empty, (known, next) => known.Union(next))
+            : proofs.DefaultIfEmpty(ImmutableHashSet<RefinedType>.Empty).Aggregate((known, next) => known.Intersect(next));
+    }
+
+    public static FactState Tested(FactState state, FactReading reading, Expression scrutinee, IMistType tested)
+    {
         var value = Written(scrutinee);
-        if(plain is not ConstructedType { Definition: IHasTypeParameters declared } closing || Closing(value.Type, closing.Definition) is not { } source)
+        if(Plain(tested) is not ConstructedType { Definition: IHasTypeParameters declared } closing || Closing(value.Type, closing.Definition) is not { } source)
         {
             return state;
         }

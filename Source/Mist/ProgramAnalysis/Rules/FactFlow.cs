@@ -584,9 +584,9 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             var term = reading.Read(ref state, boolean);
             state = state with { Bag = state.Bag.Add(new Fact(term.Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
         }
-        else if(condition is IsPatternExpression { Pattern: TypeTestPattern tested } closingTest && holds)
+        else if(condition is IsPatternExpression patternTest)
         {
-            state = SlotReads.Tested(state, reading, closingTest.Scrutinee, tested.NarrowedType);
+            state = SlotReads.LearnPattern(state, reading, patternTest, holds);
         }
 
         return LearnSide(state, condition, holds);

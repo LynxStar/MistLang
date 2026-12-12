@@ -188,6 +188,99 @@ public sealed class ReadonlyStampableClosingFlowTests
     }
 
     [Fact]
+    public void TestingAnUnchangedCopyProvesTheStoredValue()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
+        var first = new LocalVariable("first", point);
+        var second = new LocalVariable("second", point);
+        var copied = new LocalDeclarationStatement(first, read);
+        var copiedAgain = new LocalDeclarationStatement(second, HandBuiltRefinements.Read(first));
+        var test = TestsRight(HandBuiltRefinements.Read(second), right);
+
+        Assert.Empty(Analyze(copied, copiedAgain, HandBuiltRefinements.If(test, Narrow(cell, right))));
+    }
+
+    [Fact]
+    public void TestingAnOverwrittenCopyCannotProveTheStoredValue()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var type = slots.Closed(marker, new UnknownValueType(point));
+        var cell = new LocalVariable("cell", type);
+        var other = new LocalVariable("other", type);
+        var saved = new LocalVariable("saved", point);
+        var slot = marker.TypeParametersList[0];
+        var copied = new LocalDeclarationStatement(saved, SlotReads.Read(HandBuiltRefinements.Read(cell), slot));
+        var overwrite = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(saved), SlotReads.Read(HandBuiltRefinements.Read(other), slot)));
+        var test = TestsRight(HandBuiltRefinements.Read(saved), right);
+
+        var diagnostic = Assert.Single(Analyze(copied, overwrite, HandBuiltRefinements.If(test, Narrow(cell, right))));
+        Assert.Equal("MIST0627", diagnostic.Number.Value);
+    }
+
+    [Fact]
+    public void GuardsOnDifferentCopiesProveTheStoredValueAfterTheirPathsJoin()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var flag = HandBuiltRefinements.Read(new LocalVariable("flag", slots.Refinements.Bool));
+        var slot = marker.TypeParametersList[0];
+
+        Block guarded(string name)
+        {
+            var copy = new LocalVariable(name, point);
+            var read = SlotReads.Read(HandBuiltRefinements.Read(cell), slot);
+            var test = TestsRight(HandBuiltRefinements.Read(copy), right);
+            return HandBuiltModel.Block(new LocalDeclarationStatement(copy, read),
+                HandBuiltRefinements.If(slots.Refinements.Not(test), new ReturnStatement(null, null)));
+        }
+
+        var split = new IfStatement(flag, guarded("first"), guarded("second"));
+
+        Assert.Empty(Analyze(HandBuiltRefinements.Evaluate(HandBuiltRefinements.Read(cell)), split, Narrow(cell, right)));
+    }
+
+    [Fact]
+    public void BothConjunctsProveTheirNamedClosingOnThePassingPath()
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var upper = PointWithPositiveField("Upper", 1);
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), upper, [TestsRight(read, right).Pattern, TestsRight(read, upper).Pattern]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), read, conjunction, slots.Refinements.Bool);
+
+        Assert.Empty(Analyze(HandBuiltRefinements.If(test, Narrow(cell, right), Narrow(cell, upper))));
+        var failed = HandBuiltRefinements.If(slots.Refinements.Not(test), Narrow(cell, right));
+        Assert.Equal("MIST0627", Assert.Single(Analyze(failed)).Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADisjunctionProvesOnlyTheNamedRefinementSharedByItsAlternatives(bool shared)
+    {
+        var right = PointWithPositiveField("Right", 0);
+        var upper = PointWithPositiveField("Upper", 1);
+        var other = shared ? HandBuiltModel.Refined(right, "UpperRight") : upper;
+        var cell = new LocalVariable("cell", slots.Closed(marker, new UnknownValueType(point)));
+        var read = SlotReads.Read(HandBuiltRefinements.Read(cell), marker.TypeParametersList[0]);
+        var disjunction = new DisjunctionPattern(HandBuiltModel.Node(), point, [TestsRight(read, right).Pattern, TestsRight(read, other).Pattern]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), read, disjunction, slots.Refinements.Bool);
+        var diagnostics = Analyze(HandBuiltRefinements.If(test, Narrow(cell, right)));
+
+        if(shared)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal("MIST0627", Assert.Single(diagnostics).Number.Value);
+        }
+    }
+
+    [Fact]
     public void TestingTheUnchangedCaptureSourceProvesTheStoredValue()
     {
         var right = PointWithPositiveField("Right", 0);

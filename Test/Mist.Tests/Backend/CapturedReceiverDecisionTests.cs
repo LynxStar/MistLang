@@ -86,6 +86,17 @@ public sealed class CapturedReceiverDecisionTests
         Assert.Same(tracked ? type : null, CapturedReceivers.ArrayViewStorage(array, result));
     }
 
+    [Fact]
+    public void ADependentArgumentAloneDoesNotGiveAnArrayGenericReceiverStorage()
+    {
+        var slots = new HandBuiltSlots();
+        var cell = HandBuiltModel.Struct("Cell<>");
+        _ = HandBuiltSlots.Generic(cell, "N", slots.Int);
+        var array = slots.Closed(slots.Array, slots.Closed(cell, slots.Dependent("N")), slots.Literal(2));
+
+        Assert.Null(CapturedReceivers.ArrayStorage(array));
+    }
+
     [Theory]
     [InlineData("Span<,>", null, true)]
     [InlineData("ReadOnlySpan<,>", null, true)]

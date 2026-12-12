@@ -225,7 +225,7 @@ internal sealed class CapturedReceivers : IDisposable
 
     internal static bool ValueCapableParameter(IMistType type)
     {
-        return TypeNameEmitter.Closed(type) is TypeParameter parameter && !TypeNameEmitter.IsReferenceKind(parameter);
+        return TypeNameEmitter.Closed(type) is TypeParameter { IsDependent: false } parameter && !TypeNameEmitter.IsReferenceKind(parameter);
     }
 
     internal static LocalVariable? StorageOwner(LocalVariable local)

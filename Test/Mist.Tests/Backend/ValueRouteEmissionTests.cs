@@ -1112,23 +1112,6 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void AValueRoutedClosingPassedForAConstructorConstrainedParameterIsRefused()
-    {
-        var t = new TypeParameter("T", 0, new Scope(null), null);
-        t.ConstraintsList.Add(new ConstructorConstraint([]));
-        var again = new Method("Again", t, [new Parameter("seed", t)], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
-        again.TypeParametersList.Add(t);
-        t.DeclaringMethod = again;
-        var capture = slots.Capture(new LocalVariable("n", slots.Int));
-        var closing = slots.Closed(ring, capture.Value);
-        using var routes = SlotRoutes.Enter([capacity]);
-
-        var refusal = Assert.Single(Refused(Call(again, [closing], [HandBuiltRefinements.Local(closing, "seed")], [closing])));
-        Assert.Equal("MIST0495", refusal.Number.Value);
-        Assert.Contains("'Ring<n>' cannot close the constructor constraint 'new()'", refusal.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void AnExtensionMethodTakesItsSlotAsAHiddenLeadingParameter()
     {
         var meter = HandBuiltModel.Class("Meter");
@@ -1353,21 +1336,6 @@ public sealed class ValueRouteEmissionTests
 
         Assert.Equal("MIST0498", refusal.Number.Value);
         Assert.Contains("'Cap' cannot infer 'M' from 'List<Box<unknown>>'", refusal.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AValueRoutedTypeClosingAParameterizedConstructorConstraintIsRefused()
-    {
-        var counter = (ClassType)HandBuiltSlots.Generic(new ClassType("Counter<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()), "N", slots.Int);
-        using var routes = SlotRoutes.Enter([counter.TypeParametersList[0]]);
-        var diagnostics = new DiagnosticBag();
-
-        var kept = ValueRouteEmitter.ClosableConstraints(counter, [new ConstructorWitness([slots.Int], [slots.Int], [slots.Int])], diagnostics);
-
-        Assert.Empty(kept);
-        var refusal = Assert.Single(diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0495", refusal.Number.Value);
-        Assert.Contains("'Counter' cannot close the constructor constraint 'new(int)'", refusal.Message, StringComparison.Ordinal);
     }
 
     [Fact]

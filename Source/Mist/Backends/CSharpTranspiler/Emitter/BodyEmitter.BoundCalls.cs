@@ -74,6 +74,14 @@ internal static partial class BodyEmitter
             }
         }
 
+        foreach(var captured in FactoredCallCaptures(typeArguments, parameters))
+        {
+            if(!invocation.Captures.Contains(captured.Capture) && Owning(invocation, captured.Capture) is { } owner && !carriers.Contains(owner))
+            {
+                carriers.Add(owner);
+            }
+        }
+
         return carriers;
     }
 

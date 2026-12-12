@@ -117,9 +117,13 @@ internal static class RefinementClosings
 
     public static bool RefuseCreation(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        var slot = FindSlot(type, (definition, argument) => argument is RefinementArgument
-            || (argument is UnknownType or UnknownValueType && !RunTimeClosings.IsSpan(definition)));
-        return ReportRefusal(type, null, slot?.Parameter, node, diagnostics);
+        return ReportRefusal(type, null, NoCreationValue(type), node, diagnostics);
+    }
+
+    public static TypeParameter? NoCreationValue(IMistType type)
+    {
+        return FindSlot(type, (definition, argument) => argument is RefinementArgument
+            || (argument is UnknownType or UnknownValueType && !RunTimeClosings.IsSpan(definition)))?.Parameter;
     }
 
     private static bool ReportRefusal(IMistType type, LookupResult? member, TypeParameter? parameter, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)

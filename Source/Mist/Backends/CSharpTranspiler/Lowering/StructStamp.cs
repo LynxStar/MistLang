@@ -31,9 +31,7 @@ internal static class StructStamp
             return $"{SlotReach.Read(parameter)}.Stamp()";
         }
 
-        return HeldByValue(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) is null && !HoldsWitnessed(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance))
-            ? null
-            : Build(closed, diagnostics);
+        return Needed(closed) ? Build(closed, diagnostics) : null;
     }
 
     public static bool Stamps(IMistType element)
@@ -43,7 +41,39 @@ internal static class StructStamp
         return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed);
     }
 
-    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen)
+    public static IEnumerable<ConstructorFactoryWitness> FactoryReads(IMistType element)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+        return Needed(closed) ? PartFactoryReads(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
+    }
+
+    private static IEnumerable<ConstructorFactoryWitness> PartFactoryReads(IMistType type, HashSet<IMistType> seen)
+    {
+        if(!seen.Add(type))
+        {
+            return [];
+        }
+
+        return type switch
+        {
+            TupleType tuple => tuple.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
+            NamedTupleType named => named.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
+            _ when DefaultSynthesis.DeclarationWithDefault(type) is not null => ConstructorWitnesses.ReadsForDefault(type),
+            ConstructedType { Definition: StructType definition } constructed when Needed(type)
+                => PartFactoryReads(definition, TypeSubstitution.ForReceiver(constructed), type, seen),
+            StructType definition when Needed(type) => PartFactoryReads(definition, TypeSubstitution.Empty, type, seen),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<ConstructorFactoryWitness> PartFactoryReads(
+        StructType definition, TypeSubstitution closing, IMistType type, HashSet<IMistType> seen)
+    {
+        return ConstructorWitnesses.ReadsForCreation(type)
+            .Concat(Members(definition, closing).SelectMany(member => PartFactoryReads(member, seen)));
+    }
+
+    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen, bool includeFactories = false)
     {
         if(!seen.Add(type))
         {
@@ -54,9 +84,12 @@ internal static class StructStamp
         {
             TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter),
             ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition).Count > 0
-                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen)),
-            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen)),
-            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen)),
+                || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter)))
+                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories)),
+            StructType definition when includeFactories => Members(definition, TypeSubstitution.Empty)
+                .Any(member => HoldsWitnessed(member, seen, includeFactories)),
+            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
+            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
             _ => false,
         };
     }
@@ -70,7 +103,7 @@ internal static class StructStamp
 
     public static bool Needed(IMistType type)
     {
-        return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true);
     }
 
     public static ConstructedType? HeldByValue(IMistType type)
@@ -127,7 +160,7 @@ internal static class StructStamp
             return $"{SlotReach.Read(parameter)}.Stamp()";
         }
 
-        return HeldByValue(closed) is not null || HoldsWitnessed(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance))
+        return Needed(closed)
             ? Build(closed, diagnostics)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }
@@ -143,7 +176,7 @@ internal static class StructStamp
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = BodyEmitter.SlotValues(type, diagnostics);
         arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
-        arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(definition), type));
+        arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
         {

@@ -145,8 +145,10 @@ internal sealed class ClosingWitnesses : IDisposable
                     var parameter = definition.TypeParametersList[i];
 
                     if(!found.Contains(parameter) && parameter.ConstraintsList.OfType<ConstructorConstraint>().Any()
-                        && (arguments[i] is TypeParameter forwarded ? found.Contains(forwarded)
-                            : Defaultability.DeclarationOf(arguments[i]) is { } declaration && StoresWitness(declaration, witnessedParameters)))
+                        && (BodyEmitter.Unaliased(arguments[i]) is TypeParameter forwarded ? found.Contains(forwarded)
+                            : Defaultability.DeclarationOf(BodyEmitter.Unaliased(arguments[i])) is { } declaration
+                                && (SlotRoutes.ValueRouted(declaration).Count > 0 || StoresWitness(declaration, witnessedParameters)
+                                    || ConstructorWitnesses.Stored(declaration).Any(witness => found.Contains(witness.Parameter)))))
                     {
                         changed |= found.Add(parameter);
                     }
@@ -177,6 +179,12 @@ internal sealed class ClosingWitnesses : IDisposable
     public static bool IsFactored(TypeParameter parameter)
     {
         return current?.factored.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+    }
+
+    public static bool NeedsConstructionFactory(MemberType type)
+    {
+        return SlotRoutes.Carried(type).Count > 0
+            || (type is ConcreteType concrete && ConstructorWitnesses.Stored(concrete).Any(witness => IsFactored(witness.Parameter)));
     }
 
     private static bool Specialized(TypeParameter parameter)

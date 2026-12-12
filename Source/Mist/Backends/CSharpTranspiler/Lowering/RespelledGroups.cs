@@ -26,8 +26,7 @@ internal static class RespelledGroups
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
             || ConstructorWitnesses.Of(reference.Method.TypeParametersList).Count > 0
             || ContextKeyWitnesses.Ordinals(reference.Method).Count > 0
-            || (reference.Method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }
-                && ConstructorWitnesses.Stored(owner).Count > 0)
+            || ConstructorWitnesses.StaticParameters(reference.Method).Count > 0
             || ExtensionCalls.Carrier(reference.Method) is not null
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
@@ -63,7 +62,7 @@ internal static class RespelledGroups
         var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType);
         var target = captured ?? (method.Modifiers.IsStatic
             ? method.DeclaringType is { } declaring
-                ? TypeNameEmitter.Emit(receiverType is null ? declaring : UnsafeReach.ClosedOwner(declaring, receiverType))
+                ? TypeNameEmitter.Emit(receiverType is null ? OpenOwner(declaring) : UnsafeReach.ClosedOwner(declaring, receiverType))
                 : null
             : ReceiverSpelling.This);
         var carrier = ExtensionCalls.Carrier(method);

@@ -121,10 +121,32 @@ internal static partial class BodyEmitter
                 && FactoredCaptures(constructed).Any(captured => ReferenceEquals(captured.Capture, capture)));
     }
 
+    internal static List<string> FactorySlots(IMistType product, string? receiver)
+    {
+        var closed = Unaliased(TypeNameEmitter.Closed(product));
+
+        return SlotRoutes.ValueRouted(closed).Select(slot =>
+        {
+            var argument = SlotRoutes.Argument(SlotRoutes.Closing(closed), slot) ?? slot;
+
+            if(argument is TypeParameter carried && receiver is not null && SlotRoutes.IsValueRouted(carried))
+            {
+                return $"{receiver}.{SlotRoutes.Hidden(carried)}";
+            }
+
+            return ReadValue(argument, EmissionDiagnostics.Ambient, FactoryCapture);
+        }).ToList();
+    }
+
+    private static string? FactoryCapture(CapturedValue captured)
+    {
+        return evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture);
+    }
+
     internal static List<string> FactoryWitnesses(IMistType product)
     {
         return Unaliased(TypeNameEmitter.Closed(product)) is ConstructedType constructed
-            ? [.. ClosingWitnesses.Stored(constructed.Definition).Select(parameter => Witness(WitnessArgument(constructed, parameter), null, captured => KeptLocal(captured.Capture)))]
+            ? [.. ClosingWitnesses.Stored(constructed.Definition).Select(parameter => Witness(WitnessArgument(constructed, parameter), null, FactoryCapture))]
             : [.. ClosingWitnesses.Stored(product).Select(SlotReach.Read)];
     }
 
@@ -138,8 +160,8 @@ internal static partial class BodyEmitter
     private static IEnumerable<SlotCapture> ReadTwice(IMistType type)
     {
         return Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
-            ? FactoredCaptures(constructed).Select(captured => captured.Capture)
-                .Where(capture => ConsumedByClosing(constructed, capture) || WitnessConsumes(constructed, capture))
+            ? FactoredCaptures(constructed).GroupBy(captured => captured.Capture).Where(reads =>
+                reads.Skip(1).Any() || ConsumedByClosing(constructed, reads.Key) || WitnessConsumes(constructed, reads.Key)).Select(reads => reads.Key)
             : [];
     }
 
@@ -158,14 +180,22 @@ internal static partial class BodyEmitter
     private static IEnumerable<CapturedValue> ProductCaptures(IMistType product)
     {
         return Unaliased(TypeNameEmitter.Closed(product)) is ConstructedType constructed
-            ? ClosingWitnesses.Stored(constructed.Definition).SelectMany(parameter => WitnessCaptures(WitnessArgument(constructed, parameter)))
+            ? SlotRoutes.ValueRouted(constructed.Definition).Select(slot => SlotRoutes.Argument(constructed, slot)).OfType<CapturedValue>()
+                .Concat(ClosingWitnesses.Stored(constructed.Definition).SelectMany(parameter => WitnessCaptures(WitnessArgument(constructed, parameter))))
                 .Concat(FactoredCaptures(constructed))
             : [];
     }
 
     private static IEnumerable<CapturedValue> FactoredCallCaptures(IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> parameters)
     {
-        return parameters.Zip(arguments).Where(pair => ClosingWitnesses.IsFactored(pair.First)).SelectMany(pair => ProductCaptures(pair.Second));
+        if(!parameters.Any(ClosingWitnesses.IsFactored))
+        {
+            return [];
+        }
+
+        var substitution = TypeSubstitution.ForParameters(parameters, arguments);
+        return ConstructorWitnesses.Of(parameters).Where(witness => ClosingWitnesses.IsFactored(witness.Parameter))
+            .SelectMany(witness => ProductCaptures(substitution.Apply(witness.Parameter, interner: null)));
     }
 
     private static string ReadValue(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)

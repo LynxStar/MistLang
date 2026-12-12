@@ -320,16 +320,6 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic ValueRoutedConstructorConstraintClosure = new(
-        DiagnosticNumber.Mint("MIST0495"),
-        Title: "Value-routed type closes constructor constraint",
-        Template: "'{type}' cannot close the constructor constraint 'new({signature})': its dependent parameter '{parameter}' is carried in each instance as a hidden constructor argument, which neither the C# constraint nor the factory the backend synthesizes for it can supply.",
-        Description: "A constructor constraint is lowered to C#'s own 'new()' constraint, which requires a public parameterless constructor, and to a synthesized interface whose static factory constructs the closing type from the constraint's parameters alone. A type whose dependent parameter is closed somewhere with a runtime value takes that value as a hidden leading argument of every constructor, so it has no parameterless constructor and the factory has no value to pass. Close the constraint with a type whose parameters are all carried in the C# type, or construct the instance yourself and pass it; the limit is the backend's, not the language's.",
-        Category: DiagnosticCategory.Bck,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("signature", SlotKind.Sequence, SlotKind.Type)]);
-
     public static readonly MistDiagnostic InferredSlotNestedInArgument = new(
         DiagnosticNumber.Mint("MIST0498"),
         Title: "Inferred slot nested in an argument",

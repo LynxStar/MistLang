@@ -99,11 +99,13 @@ internal static class RespelledGroups
         if(absorbing is not null)
         {
             var values = BodyEmitter.StaticOwnerValues(absorbing, reference.Receiver, diagnostics).ToList();
+            var closing = reference.Receiver is TypeReferenceExpression written ? BodyEmitter.WrittenClosing(absorbing, written) as ConstructedType : null;
             var boundLambda = $"(({function})({lambda}))";
 
             for(var i = slots.Count - 1; i >= 0; i--)
             {
-                boundLambda = $"((System.Func<{SlotRoutes.Keyword(slots[i])}, {function}>)({boundSlots![i]} => {boundLambda}))({values[i]})";
+                var slotType = StaticHolders.AbsorbingGroupSlotType(slots[i], closing);
+                boundLambda = $"((System.Func<{slotType}, {function}>)({boundSlots![i]} => {boundLambda}))({values[i]})";
             }
 
             return boundLambda;

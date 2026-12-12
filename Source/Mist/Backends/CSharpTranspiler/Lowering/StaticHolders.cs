@@ -79,6 +79,13 @@ internal static class StaticHolders
         return $"__holderǀ{SlotRoutes.Hidden(slot)}";
     }
 
+    public static string AbsorbingGroupSlotType(TypeParameter slot, ConstructedType? closing)
+    {
+        return !slot.IsDependent && SlotRoutes.Argument(closing, slot) is { } argument
+            ? ClosingWitnesses.Of(TypeNameEmitter.Emit(argument))
+            : SlotRoutes.Keyword(slot);
+    }
+
     public static string AbsorbingFactory(ConstructorFactoryWitness factory)
     {
         return $"__holderǀ{ConstructorWitnesses.Name(factory)}";

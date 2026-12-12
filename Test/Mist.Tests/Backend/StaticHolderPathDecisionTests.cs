@@ -67,6 +67,18 @@ public sealed class StaticHolderPathDecisionTests
         Assert.False(StaticHolders.SameClosing(forwarded, slots.Closed(ancestor, other.TypeParametersList[0])));
     }
 
+    [Fact]
+    public void AQualifiedMethodGroupBindsTheWitnessAtItsClosedType()
+    {
+        var outer = HandBuiltModel.Struct("Outer<>");
+        var parameter = new TypeParameter("T", 0, outer.Scope, outer);
+        outer.TypeParametersList.Add(parameter);
+        var closing = slots.Closed(outer, slots.Int);
+
+        Assert.Equal("MistClosing<int>", StaticHolders.AbsorbingGroupSlotType(parameter, closing));
+        Assert.Equal("MistClosing<T>", StaticHolders.AbsorbingGroupSlotType(parameter, closing: null));
+    }
+
     [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]

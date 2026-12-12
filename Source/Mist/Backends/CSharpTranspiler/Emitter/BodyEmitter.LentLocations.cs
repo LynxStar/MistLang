@@ -185,7 +185,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        switch(location.Kind)
+        switch(location.KindFor(argument, readOnly))
         {
             case LocationKind.Switch:
                 EmitSwitchLocation((SwitchExpression)argument, writer, diagnostics, readOnly);
@@ -198,9 +198,6 @@ internal static partial class BodyEmitter
                 break;
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
-                break;
-            case LocationKind.Direct when !readOnly && NeedsWritableTemporary(argument):
-                EmitTemporaryLocation(argument, writer, diagnostics);
                 break;
             case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
                 if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
@@ -224,6 +221,11 @@ internal static partial class BodyEmitter
                 EmitTemporaryLocation(argument, writer, diagnostics);
                 break;
         }
+    }
+
+    internal static bool SpillsAsTemporary(Expression argument)
+    {
+        return LifetimeLowering.LentAt(argument) is null && PlanLocation(argument).KindFor(argument, readOnly: false) == LocationKind.Temporary;
     }
 
     private static bool NeedsWritableTemporary(Expression argument)
@@ -266,7 +268,13 @@ internal static partial class BodyEmitter
         CompoundAssignment,
     }
 
-    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource);
+    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource)
+    {
+        public LocationKind KindFor(Expression argument, bool readOnly)
+        {
+            return Kind == LocationKind.Direct && !readOnly && NeedsWritableTemporary(argument) ? LocationKind.Temporary : Kind;
+        }
+    }
 
     internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)
     {
@@ -283,8 +291,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        LifetimeLowering.RequireRuntime();
-        writer.Append($"MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(target ?? value.Type)}[1])[0], ");
+        // C# can retain an array across a later argument's await and reacquire its element, unlike a ref returned by a helper.
+        writer.Append($"(new {TypeNameEmitter.EmitInferable(target ?? value.Type)}[] {{ ");
         if(target is null)
         {
             EmitLentValue(value, writer, diagnostics, rendered);
@@ -294,7 +302,7 @@ internal static partial class BodyEmitter
             EmitCoerced(value, target, writer, diagnostics);
         }
 
-        writer.Append(")");
+        writer.Append(" })[0]");
     }
 
     private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

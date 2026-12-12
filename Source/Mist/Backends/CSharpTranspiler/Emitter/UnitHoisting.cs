@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -367,7 +368,11 @@ internal static class UnitHoisting
 
             for(var i = last - 1; i >= 0; i--)
             {
-                Steps.InsertRange(starts[i + 1], Spills(operands[i], operands.Skip(i + 1).Any(operand => ContainsPropagation(operand.Expression))));
+                var operand = operands[i];
+                var following = operands.Skip(i + 1);
+                var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
+                var captureLocal = acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                Steps.InsertRange(starts[i + 1], Spills(operand, captureLocal, acrossAwait));
             }
 
             return hoisted;
@@ -439,7 +444,7 @@ internal static class UnitHoisting
             return expression is ResultPropagationExpression || Operands(expression).Any(operand => ContainsPropagation(operand.Expression));
         }
 
-        private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false)
+        private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false, bool acrossAwait = false)
         {
             var expression = operand.Expression;
             var stable = IsStable(expression) && !(captureLocal && operand.Reading == Reading.Value && expression is LocalReferenceExpression);
@@ -447,6 +452,20 @@ internal static class UnitHoisting
             if(operand.Conditional || stable || Substitution(expression) is not null || spilled.Contains(expression))
             {
                 return [];
+            }
+
+            if(acrossAwait)
+            {
+                var source = BodyEmitter.LocationOperand(expression);
+                if(BodyEmitter.SpillsAsTemporary(source))
+                {
+                    return Spills(new Operand(source), captureLocal);
+                }
+
+                if(LenderStorage.Of(source) is not null)
+                {
+                    return Spills(new Operand(source, Reading: Reading.Reference), captureLocal);
+                }
             }
 
             if(IsLocationReading(operand.Reading))

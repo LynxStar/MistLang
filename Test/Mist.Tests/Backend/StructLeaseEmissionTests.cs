@@ -157,7 +157,7 @@ public sealed partial class StructLeaseEmissionTests
 
     [Theory]
     [InlineData(true, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref lender);\nlease.N = 2;\n")]
-    [InlineData(false, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n")]
+    [InlineData(false, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref (new Chit[] { Make() })[0]);\nlease.N = 2;\n")]
     [InlineData(true, true, "Bump(ref (box is { } __e1 ? ref __e1.Field : ref lender));\n")]
     public void AConditionalFieldAccessOfAClassLendsTheFieldItReaches(bool hasLender, bool argument, string expected)
     {
@@ -301,7 +301,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Equal("ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ "
-            + "? ref MistOwnership.Lent(ref (new Chit[1])[0], Make()) : ref MistOwnership.NoMatchingLocation<Chit>()));\nlease.N = 2;\n", code);
+            + "? ref (new Chit[] { Make() })[0] : ref MistOwnership.NoMatchingLocation<Chit>()));\nlease.N = 2;\n", code);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Equal("ref Chit lease = ref (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 "
-            + "? ref __e1[0] : ref MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n", code);
+            + "? ref __e1[0] : ref (new Chit[] { Make() })[0]);\nlease.N = 2;\n", code);
     }
 
     [Fact]

@@ -175,7 +175,7 @@ public sealed class LentLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "ref MistOwnership.Lent(ref (new int[1])[0], Sink.Number)")]
+    [InlineData(true, "ref (new int[] { Sink.Number })[0]")]
     [InlineData(false, "ref Sink.Number")]
     public void AGenericBorrowRequiresWritableStorageForAField(bool readOnly, string expected)
     {
@@ -187,6 +187,41 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitArguments([new FieldReferenceExpression(HandBuiltModel.Node(), field)], [parameter], [f.Int32], writer, new DiagnosticBag());
 
         Assert.Equal(expected, writer.ToString());
+    }
+
+    [Fact]
+    public void ATemporaryBorrowBeforeAnAwaitUsesAnArrayElementInArgumentOrder()
+    {
+        var f = new LifetimeFragments();
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var second = new Parameter("second", f.Int32);
+        var pending = Drop(f.Local("pending", f.Task));
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([f.Call(f.Risky), pending], [first, second], [f.Int32, f.Int32], writer, new DiagnosticBag());
+
+        Assert.Equal("ref (new int[] { Sink.Risky() })[0], await pending", writer.ToString());
+    }
+
+    [Theory]
+    [InlineData(true, "int __e1 = Sink.Number;\nawait pending;\n", "ref __e1")]
+    [InlineData(false, "await pending;\n", "ref Sink.Number")]
+    public void AHoistedAwaitStoresOnlyTheTemporaryBorrow(bool readOnly, string statements, string borrow)
+    {
+        var f = new LifetimeFragments();
+        var field = new Field("Number", f.Int32, default, new MemberModifiers { IsStatic = true, IsReadonly = readOnly }) { DeclaringType = f.Sink };
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        Parameter[] parameters = [first, new Parameter("second", unit)];
+        Expression[] arguments = [new FieldReferenceExpression(HandBuiltModel.Node(), field), Drop(f.Local("pending", f.ValueTaskOf(unit)))];
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        using var plan = BodyEmitter.EmitHoisted(UnitHoisting.Plan(arguments, parameters), writer, diagnostics);
+        BodyEmitter.EmitArguments(arguments, parameters, [f.Int32, unit], writer, diagnostics);
+
+        Assert.Equal($"{statements}{borrow}, Standard.Void.Instance", writer.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]
@@ -213,7 +248,7 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([value], [parameter], [model.Type("Int64")], writer, new DiagnosticBag());
 
-        Assert.Equal("ref MistOwnership.Lent(ref (new long[1])[0], value)", writer.ToString());
+        Assert.Equal("ref (new long[] { value })[0]", writer.ToString());
     }
 
     [Fact]
@@ -424,7 +459,7 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([value], [parameter], [type], writer, new DiagnosticBag());
 
-        Assert.Equal("ref MistOwnership.Lent(ref (new Ticket[1])[0], new Ticket())", writer.ToString());
+        Assert.Equal("ref (new Ticket[] { new Ticket() })[0]", writer.ToString());
     }
 
     [Fact]
@@ -452,7 +487,7 @@ public sealed class LentLocationEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Run(CloneFragments.Call(bump, null, 0, payload))));
 
-        Assert.Matches(@"Bump\(ref MistOwnership\.Lent\(ref \(new Ticket\[1\]\)\[0\], __e\d+\.\w+\.Item2\)\)", emitted);
+        Assert.Matches(@"Bump\(ref \(new Ticket\[\] \{ __e\d+\.\w+\.Item2 \}\)\[0\]\)", emitted);
     }
 
     [Fact]
@@ -467,7 +502,7 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([replace], [parameter], [type], writer, new DiagnosticBag());
 
-        Assert.Equal("ref MistOwnership.Lent(ref (new Ticket[1])[0], MistExchange.Replace<Ticket>(new Ticket(), ref slot))", writer.ToString());
+        Assert.Equal("ref (new Ticket[] { MistExchange.Replace<Ticket>(new Ticket(), ref slot) })[0]", writer.ToString());
     }
 
     [Fact]

@@ -42,8 +42,8 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(model.Model);
 
         Assert.False(CloneDemand.Constructs((StructType)type));
-        var argument = fresh ? "MistOwnership.Lent(ref " : "value)";
-        Assert.StartsWith($"Mixed.__mistBorrowCast0(ref {argument}", BodyEmitter.Render(cast, new DiagnosticBag()), StringComparison.Ordinal);
+        var argument = fresh ? "(new Mixed[] { new Mixed() })[0]" : "value";
+        Assert.Equal($"Mixed.__mistBorrowCast0(ref {argument})", BodyEmitter.Render(cast, new DiagnosticBag()));
     }
 
     [Theory]

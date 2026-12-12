@@ -141,7 +141,7 @@ internal static partial class BodyEmitter
             return Copied(reference);
         }
 
-        var name = LocalNames.Of(reference.Local);
+        var name = OptionalStorageName(reference.Local) ?? LocalNames.Of(reference.Local);
         return HoldsValue(reference) ? $"{name}.Value" : LocalSlot(reference.Local);
     }
 
@@ -164,7 +164,9 @@ internal static partial class BodyEmitter
             return LocalRead(reference);
         }
 
-        return NullableLocations.Value(name, HasSuspendedStorage(reference.Local));
+        return OptionalStorageName(reference.Local) is { } storage
+            ? NullableLocations.Value(storage, suspended: true)
+            : NullableLocations.Value(name);
     }
 
     private static bool HoldsValue(LocalReferenceExpression reference)
@@ -189,7 +191,7 @@ internal static partial class BodyEmitter
     private static IDisposable? LocatingValue(Expression receiver)
     {
         return receiver is LocalReferenceExpression reference && HoldsValue(reference)
-            && (HasSuspendedStorage(reference.Local) || blockingAwaits || emitted is null || !ContainsAwait(emitted))
+            && (HasSuspendedStorage(reference.Local) || !LocationCanSuspend(emitted, blockingAwaits))
             ? Locating(receiver)
             : null;
     }

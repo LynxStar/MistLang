@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -11,7 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     [ThreadStatic]
-    private static HashSet<LocalVariable>? suspendedOptionals;
+    private static SuspendedOptionalPlan? suspendedOptionals;
 
     private static IDisposable? PlanSuspendedOptionals(Block body)
     {
@@ -20,96 +21,189 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var needed = new HashSet<LocalVariable>();
-        var declared = new Dictionary<LocalVariable, StructLease>();
-        var exposed = new HashSet<LocalVariable>();
-
-        foreach(var (node, state) in BodyWalker.DescendantsAndSelf(body, (Awaits: (bool?)null, Blocks: blockingAwaits), AwaitContext))
+        var plan = new SuspendedOptionalPlan();
+        var candidates = new Dictionary<LocalVariable, OptionalCandidate>();
+        foreach(var (node, state) in BodyWalker.DescendantsAndSelf(body, new OptionalContext(null, null, blockingAwaits, 0), AwaitContext))
         {
             switch(node)
             {
                 case LocalDeclarationStatement declaration:
                     var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
+                    var declared = candidate(declaration.Local);
+                    declared.Home = state.Frame is { } frame && ReferenceEquals(frame.Statement, declaration) ? frame.Block : null;
+                    declared.Callable = state.Callable;
+                    declared.OwnStorage = !declaration.Local.IsRef && lease == StructLease.AsDeclared;
                     if(declaration.Initializer is { } source
                         && (declaration.Local.IsRef || lease is StructLease.Location or StructLease.ReadonlyLocation))
                     {
-                        Expose(source, exposed);
+                        Expose(source, state, permanent: true, candidate);
                     }
 
-                    declared[declaration.Local] = lease;
+                    break;
+                case LocalFunctionStatement function:
+                    register(function.Parameters, function.Body, state.Callable);
+                    break;
+                case LambdaExpression { Body: { } lambdaBody } lambda:
+                    register(lambda.Parameters, lambdaBody, state.Callable);
+                    break;
+                case LocalReferenceExpression reference when OptionalUnion.IsOptional(TypeNameEmitter.Closed(reference.Local.Type)):
+                    var used = candidate(reference.Local);
+                    used.LastCallableUse = Math.Max(used.LastCallableUse, state.Callable);
                     break;
                 case MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression memberReceiver } when state.Awaits == true:
-                    Require(memberReceiver, needed);
+                    Require(memberReceiver, state, candidate);
                     break;
                 case IndexExpression { Receiver: LocalReferenceExpression indexReceiver } when state.Awaits == true:
-                    Require(indexReceiver, needed);
+                    Require(indexReceiver, state, candidate);
                     break;
                 case InvocationExpression call:
-                    ExposeArguments(call.Arguments, call.Parameters, exposed);
+                    ExposeArguments(call.Arguments, call.Parameters, state, call.Signature is null or { Modifiers.IsRef: true }, candidate);
                     break;
                 case NewExpression creation:
-                    ExposeArguments(creation.Arguments, creation.Constructor?.ParametersList, exposed);
+                    ExposeArguments(creation.Arguments, creation.Constructor?.ParametersList, state, permanent: true, candidate);
                     break;
                 case SwapExpression swap:
-                    Expose(swap.Left, exposed);
-                    Expose(swap.Right, exposed);
+                    Expose(swap.Left, state, permanent: false, candidate);
+                    Expose(swap.Right, state, permanent: false, candidate);
                     break;
                 case ReplaceExpression replacement:
-                    Expose(replacement.Slot, exposed);
+                    Expose(replacement.Slot, state, permanent: false, candidate);
                     break;
                 case ReturnStatement { IsRef: true, Value: { } returned }:
-                    Expose(returned, exposed);
+                    Expose(returned, state, permanent: true, candidate);
                     break;
             }
         }
 
-        _ = needed.RemoveWhere(local => local.IsRef || !declared.TryGetValue(local, out var lease) || lease != StructLease.AsDeclared);
-        // A whole-optional loan requires a location of the original Nullable<T> type.
-        needed.ExceptWith(exposed);
-        suspendedOptionals = needed;
+        foreach(var (local, entry) in candidates)
+        {
+            if(entry.Required.Count == 0)
+            {
+                continue;
+            }
+
+            var parameter = !entry.OwnStorage && !local.IsRef && !DropInsertion.ReleasesInstalled(local.Type)
+                && (local.Parameter is { } input ? ArgumentKeywords.For(input).Length == 0 : entry.IsInput);
+            if(entry.OwnStorage || parameter)
+            {
+                plan.Add(local, entry, parameter ? entry.Home ?? body : entry.Home, parameter);
+            }
+        }
+
+        suspendedOptionals = plan;
         return new SuspendedOptionalScope();
+
+        OptionalCandidate candidate(LocalVariable local)
+        {
+            if(!candidates.TryGetValue(local, out var entry))
+            {
+                entry = new OptionalCandidate();
+                candidates.Add(local, entry);
+            }
+
+            return entry;
+        }
+
+        void register(IEnumerable<LocalVariable> parameters, Block home, int callable)
+        {
+            foreach(var parameter in parameters)
+            {
+                var entry = candidate(parameter);
+                entry.Home = home;
+                entry.IsInput = true;
+                entry.Callable = callable;
+            }
+        }
     }
 
-    private static (bool? Awaits, bool Blocks) AwaitContext(object node, (bool? Awaits, bool Blocks) context)
+    private static OptionalContext AwaitContext(object node, OptionalContext context)
     {
+        if(node is Statement statement && context.Frame is { Statement: null } frame)
+        {
+            context = context with { Frame = frame with { Statement = statement } };
+        }
+
         return node switch
         {
-            LambdaExpression lambda => (null, TaskResult.Of(ResultTypeOf(lambda)) is null),
-            LocalFunctionStatement or AsyncExpression { IsLift: true } => (null, false),
-            Block => (null, context.Blocks),
-            Expression when context.Awaits is null => (!context.Blocks && ContainsAwait(node), context.Blocks),
+            LambdaExpression lambda => context with { Awaits = null, Blocks = TaskResult.Of(ResultTypeOf(lambda)) is null, Callable = context.Callable + 1 },
+            LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
+                => context with { Awaits = null, Blocks = false, Callable = context.Callable + 1 },
+            Block block => context with { Frame = new OptionalFrame(block, null, context.Frame), Awaits = null },
+            Statement => context with { Awaits = LocationCanSuspend(node, context.Blocks) },
+            Expression when context.Awaits is null => context with { Awaits = LocationCanSuspend(node, context.Blocks) },
             _ => context,
         };
     }
 
-    private static void Require(LocalReferenceExpression receiver, HashSet<LocalVariable> needed)
+    private static bool LocationCanSuspend(object? node, bool blocks)
+    {
+        return !blocks && node is not null && ContainsAwait(node);
+    }
+
+    private static void Require(LocalReferenceExpression receiver, OptionalContext state, Func<LocalVariable, OptionalCandidate> candidate)
     {
         if(HoldsValue(receiver) && !SlotBases.Copies(receiver) && IsWritten(TypeNameEmitter.Closed(receiver.Type)))
         {
-            _ = needed.Add(receiver.Local);
+            candidate(receiver.Local).Required.Add(state.Frame);
         }
     }
 
-    private static void ExposeArguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, HashSet<LocalVariable> exposed)
+    private static void ExposeArguments(
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, OptionalContext state, bool permanent,
+        Func<LocalVariable, OptionalCandidate> candidate)
     {
         for(var i = 0; parameters is not null && i < arguments.Count && i < parameters.Count; i++)
         {
             if(ArgumentKeywords.For(parameters[i]).Length != 0)
             {
-                Expose(arguments[i], exposed);
+                Expose(arguments[i], state, permanent, candidate);
             }
         }
     }
 
-    private static void Expose(Expression expression, HashSet<LocalVariable> exposed)
+    private static void Expose(Expression expression, OptionalContext state, bool permanent, Func<LocalVariable, OptionalCandidate> candidate)
     {
         foreach(var operand in Operands.Selected(expression))
         {
-            if(Unlocated(operand) is LocalReferenceExpression { IsNarrowed: false } local)
+            var source = Unlocated(operand);
+            while(source is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } field)
             {
-                _ = exposed.Add(local.Local);
+                source = Unlocated(field.Receiver);
+            }
+
+            if(source is LocalReferenceExpression local && OptionalUnion.IsOptional(TypeNameEmitter.Closed(local.Local.Type)))
+            {
+                var entry = candidate(local.Local);
+                entry.HasAlias |= permanent;
+                if(!local.IsNarrowed)
+                {
+                    entry.Loans.Add(state.Frame);
+                }
             }
         }
+    }
+
+    private sealed record OptionalFrame(Block Block, Statement? Statement, OptionalFrame? Parent);
+
+    private readonly record struct OptionalContext(OptionalFrame? Frame, bool? Awaits, bool Blocks, int Callable);
+
+    private sealed class OptionalCandidate
+    {
+        public Block? Home { get; set; }
+
+        public bool OwnStorage { get; set; }
+
+        public bool HasAlias { get; set; }
+
+        public bool IsInput { get; set; }
+
+        public int Callable { get; set; }
+
+        public int LastCallableUse { get; set; }
+
+        public List<OptionalFrame?> Required { get; } = [];
+
+        public List<OptionalFrame?> Loans { get; } = [];
     }
 
     private sealed class SuspendedOptionalScope : IDisposable
@@ -122,19 +216,26 @@ internal static partial class BodyEmitter
 
     internal static bool HasSuspendedStorage(LocalVariable local)
     {
-        return suspendedOptionals?.Contains(local) == true;
+        return suspendedOptionals?.StorageName(local) is not null;
+    }
+
+    private static string? OptionalStorageName(LocalVariable local)
+    {
+        return suspendedOptionals?.StorageName(local);
     }
 
     internal static string LocalSlot(LocalVariable local)
     {
-        var name = LocalNames.Of(local);
-        return HasSuspendedStorage(local) ? $"{name}.Optional" : name;
+        return OptionalStorageName(local) is { } storage ? $"{storage}.Optional" : LocalNames.Of(local);
     }
 
     private static string? SuspendedStorageType(LocalVariable local)
     {
-        return HasSuspendedStorage(local) && OptionalUnion.InnerType(TypeNameEmitter.Closed(local.Type)) is { } payload
-            ? NullableLocations.Storage(TypeNameEmitter.Emit(payload))
-            : null;
+        return HasSuspendedStorage(local) ? OptionalStorageType(local) : null;
+    }
+
+    private static string OptionalStorageType(LocalVariable local)
+    {
+        return NullableLocations.Storage(TypeNameEmitter.Emit(OptionalUnion.InnerType(TypeNameEmitter.Closed(local.Type))!));
     }
 }

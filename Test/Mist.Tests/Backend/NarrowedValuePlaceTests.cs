@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -51,6 +52,67 @@ public sealed class NarrowedValuePlaceTests
         Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
         Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
         Assert.Contains("s.Optional ??= ", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AControlStatementReachUsesTheSameAwaitBoundaryAsStoragePlanning(bool forLoop)
+    {
+        var boolean = built.Type("Boolean");
+        var awaited = AwaitedRead(boolean);
+        var set = Set(HandBuiltModel.Literal(built.Type("Int32"), 7), boolean);
+        Statement statement = forLoop
+            ? new ForStatement(null, awaited, set.Expression, HandBuiltModel.Block())
+            : new IfStatement(set.Expression, HandBuiltModel.Block(new ExpressionStatement(awaited)), null);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(statement);
+        Assert.Contains("s.Checked().Item.Set(7)", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("s.Value.Set(7)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WholeOptionalLoansUseTheNativeSlotBetweenAwaitingWrites()
+    {
+        var integer = built.Type("Int32");
+        var awaited = AwaitedRead(integer);
+        var argument = new LocalReferenceExpression(HandBuiltModel.Node(), local);
+        var parameter = new Parameter("value", local.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var keep = new Method("Keep", built.Type("Void"), [parameter], new MemberModifiers());
+
+        ExpressionStatement loan()
+        {
+            return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(),
+                new MethodReferenceExpression(HandBuiltModel.Node(), keep), [argument], keep.ReturnType, keep, []));
+        }
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        var emitted = EmitWithOptional(loan(), Set(awaited), loan(), Set(awaited));
+        var lines = emitted.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var firstLoan = Array.IndexOf(lines, "Keep(ref s);");
+        Assert.True(firstLoan >= 0, emitted);
+        var definition = lines[firstLoan + 1];
+        var storage = definition.Split(' ')[1];
+        Assert.Equal($"var {storage} = new global::MistNullableStorage<Point>(s);", definition);
+        Assert.Equal(new[]
+        {
+            $"{storage}.Checked().Item.Set(await Read());",
+            $"s = {storage}.Optional;",
+            "Keep(ref s);",
+            $"{storage}.Optional = s;",
+            $"{storage}.Checked().Item.Set(await Read());",
+        }, lines.Skip(firstLoan + 2).Take(5));
+    }
+
+    private InvocationExpression AwaitedRead(IMistType result)
+    {
+        var read = new Method("Read", result, [], new MemberModifiers());
+        built.Model.TaskDrops.RecordDrop(read);
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), read),
+            [], result, read, []);
     }
 
     [Theory]
@@ -128,17 +190,17 @@ public sealed class NarrowedValuePlaceTests
         return new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), access, [argument], set.ReturnType, set, []));
     }
 
-    private string EmitWithOptional(Statement statement)
+    private string EmitWithOptional(params Statement[] statements)
     {
         var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, local.Type);
         var copy = new LocalReferenceExpression(HandBuiltModel.Node(), local, point);
         var target = new LocalReferenceExpression(HandBuiltModel.Node(), local);
         var value = new DefaultExpression(HandBuiltModel.Node(), point);
-        var block = HandBuiltModel.Block(
+        var block = HandBuiltModel.Block([
             new LocalDeclarationStatement(local, absent),
             new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, point, isCoalescing: true)),
-            statement,
-            new LocalDeclarationStatement(new LocalVariable("copy", point), copy));
+            .. statements,
+            new LocalDeclarationStatement(new LocalVariable("copy", point), copy)]);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.EmitBlock(block, writer, diagnostics);

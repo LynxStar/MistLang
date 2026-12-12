@@ -72,6 +72,7 @@ internal static partial class BodyEmitter
             }
         }
 
+        suspendedOptionals?.EnterBlock(block, writer);
         EmitStatements(block.Statements, 0, writer, diagnostics);
     }
 
@@ -241,10 +242,15 @@ internal static partial class BodyEmitter
     /// </para>
     /// </summary>
     private static void EmitStatements(
-        IReadOnlyList<Statement> statements, int index, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<Statement> statements, int index, CSharpWriter writer, DiagnosticBag diagnostics, bool firstPrepared = false)
     {
         for(var i = index; i < statements.Count; i++)
         {
+            if(i != index || !firstPrepared)
+            {
+                suspendedOptionals?.EmitMoves(statements[i], writer);
+            }
+
             var awaitFollows = statements[i] switch
             {
                 LocalDeclarationStatement lease => AwaitPrecedesRead(lease, statements.Skip(i + 1)),
@@ -258,11 +264,11 @@ internal static partial class BodyEmitter
                 if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
                     || (statements[i] is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression)))
                 {
-                    EmitWrapped(held, 0, () => EmitStatements([statements[i]], 0, writer, diagnostics), writer);
+                    EmitWrapped(held, 0, () => EmitStatements([statements[i]], 0, writer, diagnostics, firstPrepared: true), writer);
                     continue;
                 }
 
-                EmitWrapped(held, 0, () => EmitStatements(statements, i, writer, diagnostics), writer);
+                EmitWrapped(held, 0, () => EmitStatements(statements, i, writer, diagnostics, firstPrepared: true), writer);
                 return;
             }
 
@@ -937,6 +943,7 @@ internal static partial class BodyEmitter
 
         if(initializer is LocalDeclarationStatement initDecl)
         {
+            using var emitting = Emitting(initDecl);
             var typeName = TypeNameEmitter.Emit(initDecl.Local.Type);
             writer.Append($"{typeName} {LocalNames.Of(initDecl.Local)}");
             if(initDecl.Initializer is not null)
@@ -947,6 +954,7 @@ internal static partial class BodyEmitter
         }
         else if(initializer is ExpressionStatement initExpr)
         {
+            using var emitting = Emitting(initExpr);
             EmitExpression(initExpr.Expression, writer, diagnostics);
         }
 

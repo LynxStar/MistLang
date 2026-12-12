@@ -205,7 +205,7 @@ internal static class UnitHoisting
 
     private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional)
     {
-        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i)));
+        return arguments.Select((argument, i) => new Operand(argument, conditional, ArgumentReading(parameters, i, argument)));
     }
 
     private static Reading CastReading(CastOperator? conversion)
@@ -213,7 +213,7 @@ internal static class UnitHoisting
         return CastLowering.ByLocation(conversion) ? Reading.Location : Reading.Value;
     }
 
-    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index)
+    private static Reading ArgumentReading(IReadOnlyList<Parameter>? parameters, int index, Expression? argument = null)
     {
         if(parameters is null || index >= parameters.Count)
         {
@@ -223,7 +223,7 @@ internal static class UnitHoisting
         var parameter = parameters[index];
         if(LendingConvention.ByLocation(parameter))
         {
-            return Reading.Location;
+            return argument is null || LendingConvention.ByLocation(parameter, argument.Type) ? Reading.Location : Reading.Value;
         }
 
         return ArgumentKeywords.For(parameter).Length == 0 ? Reading.Value : Reading.Reference;

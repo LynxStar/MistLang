@@ -204,7 +204,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             {
                 JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null, level);
             }
-            else if(LendingConvention.ByLocation(parameters[i]))
+            else if(LendingConvention.ByLocation(parameters[i], arguments[i].Type))
             {
                 JudgeLocationLend(context, arguments[i], level);
             }

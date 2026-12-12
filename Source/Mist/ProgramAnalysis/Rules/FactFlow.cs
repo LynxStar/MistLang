@@ -415,7 +415,7 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             {
                 yield return SlotBorrowArguments.Location(arguments[i]);
             }
-            else if(parameter.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || LendingConvention.ByLocation(parameter))
+            else if(parameter.Modifier.Direction is ByRefDirection.Ref or ByRefDirection.Out || LendingConvention.ByLocation(parameter, arguments[i].Type))
             {
                 yield return arguments[i];
             }

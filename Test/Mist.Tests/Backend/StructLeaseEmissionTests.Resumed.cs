@@ -178,6 +178,45 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Contains("finally\n{\n    p = __e1;", code);
     }
 
+    [Fact]
+    public void AClosureKeepsTheArrayAndIndexSelectedAtBorrowTime()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var lease = Binding(structure);
+        var array = new LocalVariable("items", SizedSequenceTypes.ArrayOf(structure, 2));
+        var source = new IndexExpression(HandBuiltModel.Node(), Ref(array), Ref(new LocalVariable("i", model.Type("Int32"))), structure);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), CaptureWrite(lease, IntegerField(structure)));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("(items, i) is var __e1", code);
+        Assert.Contains("__e1.Item1[__e1.Item2].N = 2;", code);
+        Assert.DoesNotContain("ref Plain lease", code);
+    }
+
+    [Fact]
+    public void AReturnedLambdaReachesTheCallerThroughTheLendersAccessor()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = new Parameter("p", structure, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        var local = new LocalVariable("p", structure) { Parameter = parameter };
+        var capture = CaptureWrite(local, IntegerField(structure));
+        var body = HandBuiltModel.Block(Return(capture.Initializer!));
+        var method = new Method("Save", capture.Local.Type, [parameter], Public with { IsStatic = true }) { Body = body };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        BodyEmitter.ResetTemporaries();
+
+        MethodEmitter.Emit(method, false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Contains("global::MistLender<Plain>", code);
+        Assert.Contains("?? MistOwnership.Capture(", code);
+        Assert.Contains("__e1().N = 2;", code);
+    }
+
     private LocalDeclarationStatement CaptureWrite(LocalVariable local, Field field)
     {
         var type = new FunctionType([], model.Type("Void"));

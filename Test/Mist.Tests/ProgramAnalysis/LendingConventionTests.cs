@@ -58,6 +58,17 @@ public sealed class LendingConventionTests
         Assert.Equal(Enum.Parse<LendForm>(expected), LendingConvention.Of(Type(type), new CloneDerivation([])));
     }
 
+    [Theory]
+    [InlineData("readonly owned struct", false)]
+    [InlineData("owned struct", true)]
+    [InlineData("owned type parameter", true)]
+    public void AClosedBorrowAsksWhetherTheClosingNeedsStorage(string closing, bool expected)
+    {
+        var parameter = Declared(Type("owned type parameter"), "borrowed");
+
+        Assert.Equal(expected, LendingConvention.ByLocation(parameter, Type(closing)));
+    }
+
     [Fact]
     public void AFieldThatWouldRequireCloningDoesNotChangeTheLend()
     {

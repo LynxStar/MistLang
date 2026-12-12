@@ -1,5 +1,8 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,7 +16,7 @@ internal static class ParameterEmitter
     /// renamed with it. A method's parameters are spelled as written.
     /// </param>
     public static string Emit(
-        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, Method? method = null)
+        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, Method? method = null, bool valueClosing = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -26,7 +29,11 @@ internal static class ParameterEmitter
         {
             var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
-            if(AsyncLentLocations.TakesCell(method, parameter))
+            if(valueClosing && LendingConvention.HasValueClosing(parameter))
+            {
+                passing = "";
+            }
+            else if(AsyncLentLocations.TakesCell(method, parameter))
             {
                 AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
                 type = AsyncLentLocations.CellType(type);
@@ -41,7 +48,25 @@ internal static class ParameterEmitter
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
         }
 
+        foreach(var parameter in parameters.Where(slot => TakesAccessor(method, slot)))
+        {
+            LifetimeLowering.RequireAccessor();
+            parts.Add($"global::MistLender<{TypeNameEmitter.Emit(parameter.Type)}> {Accessor(parameter)} = null!");
+        }
+
         return string.Join(", ", parts);
+    }
+
+    internal static bool TakesAccessor(Method? method, Parameter parameter)
+    {
+        return method is { ReturnType: IFunctionType } and not (Operator or CastOperator) && LendingConvention.AllowsPrivateCopy(parameter)
+            && !AsyncPromotion.EmitsAsync(method) && !RefStructs.Is(parameter.Type)
+            && !method.ParametersList.Exists(slot => slot.IsFlattened);
+    }
+
+    internal static string Accessor(Parameter parameter)
+    {
+        return IdentifierSpelling.Generated("__lend", parameter.Name);
     }
 
     internal static string SpelledType(Parameter parameter, bool slotDeclaresNullable)

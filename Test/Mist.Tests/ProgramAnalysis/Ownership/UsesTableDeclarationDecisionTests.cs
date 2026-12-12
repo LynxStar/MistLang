@@ -88,6 +88,47 @@ public sealed class UsesTableDeclarationDecisionTests
         Assert.Empty(walked.Exit.Grants);
     }
 
+    [Theory]
+    [InlineData("this")]
+    [InlineData("local")]
+    [InlineData("array")]
+    public void ALoanOfAnElementOrInstanceFieldHoldsOnlyThatPathUntilBlockExit(string receiver)
+    {
+        var plain = UsesFragments.Struct("Plain", new MemberModifiers { IsOwned = true });
+        var value = OwnedSlotFragments.Hold(plain, "Value", u.F.Int32);
+        var box = receiver == "this" ? (ConcreteType)UsesFragments.Struct("Box", new MemberModifiers { IsOwned = true }) : u.F.Counter;
+        var field = OwnedSlotFragments.Hold(box, "Current", plain);
+        var other = OwnedSlotFragments.Hold(box, "Other", plain);
+        var array = new ConstructedType(u.F.Model.Type("Array<,>"), [plain]);
+        var owner = u.Local("b", receiver == "array" ? array : box);
+        var lease = u.Local("e", plain, Holder.Borrowed);
+
+        Expression source(bool sibling = false)
+        {
+            var slot = sibling ? other : field;
+            return receiver switch
+            {
+                "this" => new FieldReferenceExpression(HandBuiltModel.Node(), slot),
+                "array" => new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(owner),
+                    HandBuiltModel.Literal(u.F.Int32, sibling ? 1L : 0L), plain),
+                _ => OwnedSlotFragments.Access(UsesFragments.Ref(owner), slot),
+            };
+        }
+
+        var lender = receiver == "this" ? OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), box), field) : source();
+        var inside = OwnedSlotFragments.Access(source(), value);
+        var block = HandBuiltModel.Block(StatementUsesFragments.Declare(lease, lender),
+            StatementUsesFragments.Run(OwnedSlotFragments.Access(source(true), value)), StatementUsesFragments.Run(inside));
+        var outside = OwnedSlotFragments.Access(source(), value);
+
+        var walked = s.Walk(HandBuiltModel.Block(block, StatementUsesFragments.Run(outside)), owner);
+
+        var refusal = Assert.Single(walked.Uses);
+        Assert.Same(inside, refusal.Use.At);
+        Assert.Same(lease, refusal.Lent?.Until);
+        Assert.Empty(walked.Exit.Grants);
+    }
+
     [Fact]
     public void ABorrowedStructAllowsFieldWritesButCannotBeRebound()
     {

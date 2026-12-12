@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -49,12 +50,30 @@ internal static partial class BodyEmitter
             return new PatternStorage(RenderDirectLocation(source, diagnostics));
         }
 
+        if(ArrayStorage(source, diagnostics) is { } element)
+        {
+            return element;
+        }
+
         if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
         {
             return null;
         }
 
         return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+    }
+
+    private static PatternStorage? ArrayStorage(Expression source, DiagnosticBag diagnostics)
+    {
+        if(LocationOperand(source) is not IndexExpression { Indexer: null, Slice: null } item
+            || Indexability.ArrayElement(item.Receiver.Type) is null || Indexability.IsRange(item.Index.Type))
+        {
+            return null;
+        }
+
+        var pair = TemporaryName();
+        var selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {pair}";
+        return new PatternStorage($"{pair}.Item1[{pair}.Item2]", selection);
     }
 
     private static void BindPatternLocations(Pattern pattern, Expression source, object test, PatternStorage? storage, bool held = false)

@@ -232,7 +232,7 @@ internal static partial class UsesTable
 
         if(stands.As == StandsAs.Copy)
         {
-            if(LendingConvention.ByLocation(parameter))
+            if(LendingConvention.ByLocation(parameter, value.Type))
             {
                 return (For(Takes.Location(stands, UseAction.Borrow, value, view), parameter), null);
             }

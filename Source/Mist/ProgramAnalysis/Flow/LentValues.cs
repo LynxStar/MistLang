@@ -45,7 +45,7 @@ internal static class LentValues
 
         for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
         {
-            var byLocation = LendingConvention.ByLocation(parameters[i]);
+            var byLocation = LendingConvention.ByLocation(parameters[i], arguments[i].Type);
             var readonlyTemporary = ReadonlyTemporary(arguments[i], parameters[i], CallArguments.Callee(node), FlowGraphs.Shared.Clones);
             if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
                 || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))

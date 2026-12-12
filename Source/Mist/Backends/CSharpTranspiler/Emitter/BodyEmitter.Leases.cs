@@ -71,9 +71,20 @@ internal static partial class BodyEmitter
 
             var original = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
             var captured = TemporaryName();
-            writer.WriteLine($"var {captured} = {original};");
-            LocalNames.BindLocationAlias(local, captured);
-            held.Add((null, $"{original} = {captured};"));
+            if(ParameterEmitter.TakesAccessor(method, parameter))
+            {
+                var incoming = ParameterEmitter.Accessor(parameter);
+                var cell = AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type));
+                writer.WriteLine($"var {captured} = {incoming} ?? MistOwnership.Capture(new {cell}({original}));");
+                LocalNames.BindLocationAlias(local, $"{captured}()");
+                held.Add((null, $"if ({incoming} is null) {{ {original} = {captured}(); }}"));
+            }
+            else
+            {
+                writer.WriteLine($"var {captured} = {original};");
+                LocalNames.BindLocationAlias(local, captured);
+                held.Add((null, $"{original} = {captured};"));
+            }
         }
     }
 
@@ -145,10 +156,21 @@ internal static partial class BodyEmitter
         }
 
         if(lease == StructLease.Location && following is not null && declaration.Initializer is { } lenderExpression
-            && RepeatableLocation(lenderExpression) && Captures(following).Contains(local))
+            && Captures(following).Contains(local))
         {
-            LocalNames.BindLocationAlias(local, RenderDirectLocation(lenderExpression, diagnostics));
-            return;
+            if(RepeatableLocation(lenderExpression))
+            {
+                LocalNames.BindLocationAlias(local, RenderDirectLocation(lenderExpression, diagnostics));
+                return;
+            }
+
+            if(ArrayStorage(lenderExpression, diagnostics) is { } element)
+            {
+                writer.WriteLine($"_ = {element.Selection};");
+                writer.WriteLine($"_ = {element.Location};");
+                LocalNames.BindLocationAlias(local, element.Location);
+                return;
+            }
         }
 
         if(lease == StructLease.AsyncLocation)

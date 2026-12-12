@@ -41,7 +41,7 @@ internal static partial class UsesTable
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
-            Row.For<IndexExpression>(Yielded, (node, _, view) => Indexing(node, view)),
+            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
             Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
@@ -144,7 +144,8 @@ internal static partial class UsesTable
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
         List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
 
-        return Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+        var calls = Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+        return TracksStorage(node.Type) ? [.. calls, .. Reading(node, view)] : calls;
     }
 
     private static CallArgument IndexArgument(IndexExpression node, Parameter parameter)

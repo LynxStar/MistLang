@@ -51,6 +51,15 @@ internal static class MethodEmitter
             + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
+        if(OffersValueClosing(method))
+        {
+            var signature = EmitSignature(method, diagnostics, out var target, valueClosing: true);
+            writer.WriteLine(MemberModifierEmitter.Emit(declared, emitReadonly) + signature);
+            ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
+            writer.WriteLine($"    => {(method.Modifiers.IsRef ? "ref " : "")}{target}({ForwardingArguments(method, valueClosing: true)});");
+            writer.WriteBlankLine();
+        }
+
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, hidden, receiver)}");
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
@@ -83,6 +92,15 @@ internal static class MethodEmitter
             writer.WriteLine(EmitSignature(method, diagnostics, ExplicitName(closing, method.Name))
                 + $" => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(method)}({ForwardingArguments(method)});");
         }
+    }
+
+    internal static bool OffersValueClosing(Method? method)
+    {
+        method = method?.SourceDeclaration ?? method;
+        return method is { ImplementedClosing: null } and not (Constructor or Operator or CastOperator)
+            && (method.DeclaringType is ConcreteType || method.DeclaringBlock is not null)
+            && method.ParametersList.Exists(LendingConvention.HasValueClosing)
+            && !(method is { DeclaringType: StructType, Modifiers.IsStatic: false } && AsyncPromotion.EmitsAsync(method));
     }
 
     private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -144,7 +162,7 @@ internal static class MethodEmitter
         return EmitSignature(method, diagnostics, out _, qualifiedName, receiver);
     }
 
-    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null)
+    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null, bool valueClosing = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -178,7 +196,7 @@ internal static class MethodEmitter
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
         parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, valueClosing: valueClosing);
 
         if(receiver is not null)
         {
@@ -237,7 +255,7 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null)
+    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, bool valueClosing = false)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -279,10 +297,18 @@ internal static class MethodEmitter
         foreach(var parameter in slot.ParametersList)
         {
             var name = IdentifierSpelling.Of(parameter.Name);
-            arguments.Add(LendingConvention.AllowsPrivateCopy(parameter) && !AsyncLentLocations.TakesCell(slot, parameter)
-                && AsyncLentLocations.TakesCell(answer, parameter)
+            var needsCell = valueClosing && LendingConvention.HasValueClosing(parameter)
+                ? AsyncLentLocations.TakesCell(slot, parameter)
+                : LendingConvention.AllowsPrivateCopy(parameter) && !AsyncLentLocations.TakesCell(slot, parameter)
+                    && AsyncLentLocations.TakesCell(answer, parameter);
+            arguments.Add(needsCell
                 ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})"
                 : $"{ArgumentKeywords.For(parameter, slot)}{name}");
+        }
+
+        if(valueClosing)
+        {
+            arguments.AddRange(slot.ParametersList.Where(parameter => ParameterEmitter.TakesAccessor(slot, parameter)).Select(ParameterEmitter.Accessor));
         }
 
         return string.Join(", ", arguments);

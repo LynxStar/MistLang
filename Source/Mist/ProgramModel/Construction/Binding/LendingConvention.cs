@@ -27,6 +27,16 @@ internal static class LendingConvention
         return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && Located(parameter.Type);
     }
 
+    public static bool ByLocation(Parameter parameter, IMistType closing)
+    {
+        return ByLocation(parameter) && (!HasValueClosing(parameter) || Located(closing));
+    }
+
+    public static bool HasValueClosing(Parameter parameter)
+    {
+        return Requirement.Unrefined(parameter.Type) is TypeParameter && AllowsPrivateCopy(parameter);
+    }
+
     public static bool PassesLocation(Parameter parameter)
     {
         return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter);

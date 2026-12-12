@@ -88,6 +88,11 @@ internal static class LocalNames
         return locations?.HeldOverAwait(binding) == true;
     }
 
+    public static bool HasAccessor(Parameter parameter)
+    {
+        return locations?.Accessors.Contains(parameter) == true;
+    }
+
     public static bool HasCell(LocalVariable local)
     {
         return locations?.Contains(local) == true;

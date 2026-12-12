@@ -18,6 +18,8 @@ internal sealed class AsyncLentLocations
     private readonly HashSet<LocalVariable> lenders = [];
     private readonly HashSet<Parameter> incoming = [];
 
+    public HashSet<Parameter> Accessors { get; } = [];
+
     public HashSet<LocalVariable> SuspendedPatterns { get; } = [];
 
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
@@ -152,11 +154,15 @@ internal sealed class AsyncLentLocations
         {
             incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
         }
+        else if(method is not null)
+        {
+            Accessors.UnionWith(method.ParametersList.Where(slot => ParameterEmitter.TakesAccessor(method, slot)));
+        }
     }
 
     private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments, Expression? receiver = null)
     {
-        if(target is null || !AsyncPromotion.EmitsAsync(target))
+        if(target is null || (!AsyncPromotion.EmitsAsync(target) && target.ReturnType is not IFunctionType))
         {
             return;
         }
@@ -171,7 +177,9 @@ internal sealed class AsyncLentLocations
         for(var i = 0; i < arguments.Count; i++)
         {
             var index = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(index < parameters.Count && TakesCell(method, parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
+            if(index < parameters.Count && Lender(arguments[i]) is { Parameter: null } local
+                && (TakesCell(method, parameters[index]) || (ParameterEmitter.TakesAccessor(method, parameters[index])
+                    && LendingConvention.ByLocation(parameters[index], local.Type))))
             {
                 _ = lenders.Add(local);
             }

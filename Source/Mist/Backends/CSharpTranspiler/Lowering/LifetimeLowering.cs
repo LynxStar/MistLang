@@ -25,6 +25,9 @@ internal static class LifetimeLowering
     private static bool used;
 
     [ThreadStatic]
+    private static bool accessor;
+
+    [ThreadStatic]
     private static Dictionary<Expression, (string Temp, string Flag)>? lent;
 
     [ThreadStatic]
@@ -41,6 +44,13 @@ internal static class LifetimeLowering
     public static void Reset()
     {
         used = false;
+        accessor = false;
+    }
+
+    public static void RequireAccessor()
+    {
+        accessor = true;
+        RequireRuntime();
     }
 
     public static bool Used()
@@ -252,10 +262,23 @@ internal static class LifetimeLowering
     public static void Emit(CSharpWriter writer)
     {
         writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        if(accessor)
+        {
+            writer.WriteLine("public delegate ref T MistLender<T>();");
+            writer.WriteBlankLine();
+            writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        }
+
         writer.WriteLine("internal static class MistOwnership");
 
         using(writer.Block())
         {
+            if(accessor)
+            {
+                writer.WriteLine($"public static MistLender<T> Capture<T>({AsyncLentLocations.CellType("T")} cell) => () => ref cell.Value!;");
+                writer.WriteBlankLine();
+            }
+
             writer.WriteLine("public delegate void EndValue<T>(T value) where T : allows ref struct;");
             writer.WriteLine("public static void Ended<T>(T value, EndValue<T> end) where T : allows ref struct");
             using(writer.Block())

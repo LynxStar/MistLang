@@ -77,6 +77,21 @@ public sealed class PatternLeaseEmissionTests
     }
 
     [Fact]
+    public void AnArrayPatternEvaluatesTheIndexOnceAndBorrowsThatElement()
+    {
+        var array = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Lease, 2)));
+        var source = new IndexExpression(HandBuiltModel.Node(), array, f.Call(f.Risky), f.Lease);
+        var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
+        var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        Assert.Matches(@"ref Lease e = ref (__e\d+)\.Item1\[\1\.Item2\];", emitted);
+    }
+
+    [Fact]
     public void IdentityConversionKeepsTheLocalStorage()
     {
         var source = Ref(f.Local("m", f.Lease));

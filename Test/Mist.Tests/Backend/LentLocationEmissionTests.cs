@@ -41,6 +41,32 @@ public sealed class LentLocationEmissionTests
         Assert.Equal(argument, writer.ToString());
     }
 
+    [Theory]
+    [InlineData("readonly owned struct", "value")]
+    [InlineData("owned struct", "ref value")]
+    public void AnOpenBorrowAcceptsAReadonlyClosingByValueAndAMutableClosingByReference(string shape, string expected)
+    {
+        var type = LendingConventionTests.Type(shape);
+        var open = (TypeParameter)LendingConventionTests.Type("owned type parameter");
+        var parameter = LendingConventionTests.Declared(open, "borrowed");
+        var method = new Method("Peek", new HandBuiltModel().Type("Int32"), [parameter], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Box"),
+            TypeParametersList = { open },
+        };
+        var value = CloneFragments.Ref(new LocalVariable("value", type));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitArguments([value], [parameter], [type], writer, diagnostics, method);
+
+        Assert.Equal(expected, writer.ToString());
+        var declaration = new CSharpWriter();
+        MethodEmitter.Emit(method, false, declaration, diagnostics);
+        Assert.Contains("Peek<T>(T p)", declaration.ToString());
+        Assert.Contains("=> Peek<T>(ref p);", declaration.ToString());
+    }
+
     [Fact]
     public void AFunctionValuePassesItsOwnValueParameterToTheBorrowerByReference()
     {

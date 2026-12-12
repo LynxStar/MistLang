@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -111,6 +112,46 @@ public sealed class SlotCallStatementDecisionTests
 
         Assert.Equal(new Expression[] { receiver, items, argument }, plan.Steps.Select(step => step.Expression));
         Assert.Equal(UnitHoisting.StepKind.Spill, plan.Steps[0].Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASpanElementReceiverKeepsItsReferenceKindWhenALaterArgumentIsHoisted(bool readOnly)
+    {
+        var node = HandBuiltModel.Node();
+        var scope = new Scope(null);
+        var counter = HandBuiltModel.Struct("Counter");
+        var spanKind = readOnly ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
+        var span = new StructType(spanKind.Name, spanKind.Namespace, scope, null, null);
+        span.TypeParametersList.Add(new TypeParameter("T", 0, scope, span));
+        var counters = new LocalReferenceExpression(node, new LocalVariable("counters", slots.Closed(span, counter)));
+        var receiver = new IndexExpression(node, counters, slots.Refinements.Literal(0), counter);
+        var unit = slots.Refinements.Built.Type("Void");
+        var slot = new TypeParameter("N", 0, scope, null) { IsDependent = true, Domain = (MistType)slots.Int };
+        var length = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        var array = slots.ArrayOf(length);
+        var make = new Method("Make", array, [], new MemberModifiers { IsStatic = true });
+        var note = new Method("Note", unit, [], new MemberModifiers { IsStatic = true });
+        var items = new InvocationExpression(node, new MethodReferenceExpression(node, make), [], array, make, []);
+        var argument = new InvocationExpression(node, new MethodReferenceExpression(node, note), [], unit, note, []);
+        var method = new Method("Read", unit, [new Parameter("items", slots.ArrayOf(slot)), new Parameter("unit", unit)],
+            new MemberModifiers { IsReadonly = true })
+        {
+            DeclaringType = counter,
+            Scope = scope,
+        };
+        method.TypeParametersList.Add(slot);
+        var access = new MemberAccessExpression(node, receiver, method.Name, unit, [length]);
+        var call = new InvocationExpression(node, access, [items, argument], unit, method, [array, unit]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        using var plan = UnitHoisting.Plan(call, discarded: true);
+
+        Assert.Equal(new Expression[] { receiver, items, argument, call }, plan.Steps.Select(step => step.Expression));
+        var receiverStep = plan.Steps[0];
+        Assert.Equal(UnitHoisting.StepKind.SpillLocation, receiverStep.Kind);
+        Assert.Equal(readOnly, receiverStep.ReadOnly);
     }
 
     [Theory]

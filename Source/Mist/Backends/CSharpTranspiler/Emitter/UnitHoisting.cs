@@ -488,8 +488,9 @@ internal static class UnitHoisting
 
             return kind switch
             {
-                BodyEmitter.SlotBindingKind.Location => new Step(expression, StepKind.SpillLocation, ResumableLocation: operand.ResumableLocation),
-                BodyEmitter.SlotBindingKind.ReadonlyLocation => new Step(expression, StepKind.SpillLocation, ReadOnly: true, ResumableLocation: operand.ResumableLocation),
+                BodyEmitter.SlotBindingKind.Location or BodyEmitter.SlotBindingKind.ReadonlyLocation => new Step(expression, StepKind.SpillLocation,
+                    ReadOnly: operand.Reading == Reading.ReadonlyLocation || kind == BodyEmitter.SlotBindingKind.ReadonlyLocation,
+                    ResumableLocation: operand.ResumableLocation),
                 BodyEmitter.SlotBindingKind.Value => new Step(expression, StepKind.Spill,
                     Argument: SlotOperandArgument(invocation, index, expression), InferType: index < 0 && expression is LocalReferenceExpression),
                 _ => null,

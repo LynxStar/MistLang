@@ -497,6 +497,44 @@ public sealed class ClosingWitnessConstructionTests
         Assert.Equal(1, emitted.Split("p.Count", StringSplitOptions.None).Length - 1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFactoryPassesTheSelectedConstructorMarkerBeforeTheNestedFactory(bool sizedArray)
+    {
+        var capture = Capture(slots, Count(slots));
+        var ringClosing = slots.Closed(ring, capture.Value);
+        var holder = slots.Closed(creator, ringClosing);
+        var selectedType = sizedArray ? slots.ArrayOf(slots.Literal(3)) : slots.Closed(ring, slots.Literal(3));
+        var otherType = sizedArray ? slots.ArrayOf(slots.Literal(4)) : slots.Closed(ring, slots.Literal(4));
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var other = new Constructor("Creator", creator, [new Parameter("value", otherType)], modifiers)
+        {
+            DeclaringType = creator,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        var selected = new Constructor("Creator", creator, [new Parameter("value", selectedType)], modifiers)
+        {
+            DeclaringType = creator,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        creator.ConstructorsList.AddRange([other, selected]);
+        var outer = Generic("Outer<>");
+        var o = outer.TypeParametersList[0];
+        o.ConstraintsList.Add(new ConstructorConstraint([selectedType]));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter([], [creator]);
+        using var witnesses = ClosingWitnesses.Enter([], [c, o]);
+        using var kept = Kept((capture, 11, 29));
+        var marker = Assert.IsType<string>(OverloadNames.Marker(selected));
+        Assert.NotEqual(marker, OverloadNames.Marker(other));
+
+        var factory = Assert.Single(ConstructorWitnesses.Arguments([o], [holder]));
+
+        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new Probe.Ring(__slot1_0) }", factory, StringComparison.Ordinal);
+        Assert.Contains($"switch {{ var __factory1_0 => (__arg0_0) => new Probe.Creator<Probe.Ring>(default({marker}), __factory1_0, __arg0_0) }}", factory, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFactoryReadsAnInferredSlotAfterTheArgumentThatCapturesIt()
     {

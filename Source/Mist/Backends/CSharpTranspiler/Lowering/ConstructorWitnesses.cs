@@ -284,10 +284,11 @@ internal static class ConstructorWitnesses
                 }
             }
 
+            var substitution = TypeSubstitution.ForReceiver(product as ConstructedType);
             supplied.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.ConstructionOf(declaration), product, witnessReceiver) ?? []);
-            supplied.AddRange(Arguments(RequiredBy(product), TypeSubstitution.ForReceiver(product as ConstructedType), visiting, depth + 1, witnessReceiver, captured));
+            supplied.AddRange(Arguments(RequiredBy(product), substitution, visiting, depth + 1, witnessReceiver, captured));
 
-            if(slots.Count > 0 && ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null) is { } constructor
+            if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor
                 && OverloadNames.Marker(constructor) is { } marker)
             {
                 hidden.Insert(0, OverloadNames.MarkerArgument(marker));

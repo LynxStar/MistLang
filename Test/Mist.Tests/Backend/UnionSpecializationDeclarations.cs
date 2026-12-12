@@ -102,35 +102,6 @@ internal sealed class UnionSpecializationDeclarations
         return Emit(pair);
     }
 
-    public static string EmitPackField(string display, string fieldName)
-    {
-        var built = new HandBuiltModel();
-        var integer = new StructType("Int32", "Standard", null, null, null);
-        var text = built.Type("String");
-        var owner = Class(display.StartsWith("Either", StringComparison.Ordinal) ? "Either<>" : "Duo<>");
-        var pack = AddPack(owner, "Ts");
-        IMistType[] arguments = display switch
-        {
-            "Either<[Int32, Boolean]>" => [integer, built.Type("Boolean")],
-            "Duo<[Int32, String]>" => [integer, text],
-            "Duo<[String, Int32]>" => [text, integer],
-            _ => throw new ArgumentOutOfRangeException(nameof(display)),
-        };
-        IMistType openType = fieldName switch
-        {
-            "Held" => new UnionType([pack.ElementAt(0), text]),
-            "Second" => new UnionType([pack.ElementAt(1), built.Type("Void")]),
-            "Item" => new TupleType([new SpreadType(pack)]),
-            _ => throw new ArgumentOutOfRangeException(nameof(fieldName)),
-        };
-        using var specializing = TypeEmitter.Specializing(new ConstructedType(owner, [new LiftedType(built.Type("Type"), new TypePackValue(arguments))]));
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-        FieldEmitter.Emit(AddField(owner, fieldName, openType), inReadonlyType: false, writer, diagnostics);
-        Assert.Empty(diagnostics.ToImmutableArray());
-        return writer.ToString();
-    }
-
     private void AddGenericCalls(ClassType slot)
     {
         var api = Declare("Api");

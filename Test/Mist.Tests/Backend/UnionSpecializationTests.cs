@@ -1,6 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.DeclarationFragments;
 
 namespace Mist.Tests.Backend;
 
@@ -142,7 +147,25 @@ public sealed class UnionSpecializationTests
     [InlineData("Either<[Int32, Boolean]>", "Held", "public Union_Int32_String Held;")]
     public void AClosedPackField_SpellsItsType(string instance, string field, string expected)
     {
-        Assert.Contains(expected, Lines(UnionSpecializationDeclarations.EmitPackField(instance, field)));
+        var integer = new StructType("Int32", "Standard", null, null, null);
+        var text = new ClassType("String", "Standard", null, null, null);
+        var absence = new StructType("Void", "Standard", null, null, null);
+        IMistType closedType = (instance, field) switch
+        {
+            ("Duo<[Int32, String]>", "Second") => new UnionType([text, absence]),
+            ("Duo<[String, Int32]>", "Second") => new UnionType([integer, absence]),
+            ("Duo<[Int32, String]>", "Item") => new TupleType([integer, text]),
+            ("Either<[Int32, Boolean]>", "Held") => new UnionType([integer, text]),
+            _ => throw new ArgumentOutOfRangeException(nameof(instance)),
+        };
+        var declaration = new Field(field, closedType, OwnershipKind.Unrestricted, Public);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        FieldEmitter.Emit(declaration, inReadonlyType: false, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(expected, Lines(writer.ToString()));
     }
 
     [Theory]

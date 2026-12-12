@@ -33,7 +33,7 @@ public sealed class UnitResultBlockLambdaEmissionTests
                 return Standard.Void.Instance;
             }
             )
-            """, EmitCall(apply, body, [Void]));
+            """.ReplaceLineEndings("\n"), EmitCall(apply, body, [Void]));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class UnitResultBlockLambdaEmissionTests
                 return;
             }
             )
-            """, EmitCall(run, body));
+            """.ReplaceLineEndings("\n"), EmitCall(run, body));
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class UnitResultBlockLambdaEmissionTests
                 Record();
             }
             )
-            """, EmitCall(run, body));
+            """.ReplaceLineEndings("\n"), EmitCall(run, body));
     }
 
     private Method CallbackMethod(string name, IMistType result, FunctionType slot)

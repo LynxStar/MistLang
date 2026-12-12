@@ -49,7 +49,7 @@ internal static class PropertyEmitter
             hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics);
             writer.Append(";");
         }
-        else if(!deferInitializer && storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.Of(property.Type, diagnostics) is { } stamp)
+        else if(!deferInitializer && storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.ForStaticStorage(property.Type, diagnostics) is { } stamp)
         {
             writer.Append($" = {stamp};");
         }
@@ -66,7 +66,7 @@ internal static class PropertyEmitter
 
         if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
         {
-            var stamp = !deferInitializer && isStatic && property.Initializer is null ? StructStamp.Of(property.Type, diagnostics) : null;
+            var stamp = !deferInitializer && isStatic && property.Initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
             writer.WriteLine($"{modifiers}{typeName} {name}{(stamp is null ? "" : $" = {stamp}")};");
             return null;
         }

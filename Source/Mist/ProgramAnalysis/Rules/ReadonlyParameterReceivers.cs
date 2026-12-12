@@ -16,35 +16,9 @@ internal readonly record struct ReadonlyParameterWrite(
 
 internal static class ReadonlyParameterReceivers
 {
-    public static (LocalReferenceExpression Root, bool CrossesView)? PathOf(Expression? receiver)
+    public static (LocalReferenceExpression Root, bool CrossesViewOrCall)? PathOf(Expression? receiver)
     {
-        var crossesView = false;
-        var needsView = false;
-        while(receiver is not null)
-        {
-            var current = Operands.Unwrapped(receiver);
-            if(current is LocalReferenceExpression root)
-            {
-                return !needsView && root.Local is { IsFailed: false, Parameter.Modifier.IsReadonly: true }
-                    ? (root, crossesView)
-                    : null;
-            }
-
-            if(ReadonlyReceiverPath.IsView(current))
-            {
-                crossesView = true;
-                needsView = false;
-            }
-            else if(current is InvocationExpression)
-            {
-                // A by-value result keeps the readonly path only if its receiver is already reached through a view.
-                needsView = true;
-            }
-
-            receiver = ReadonlyReceiverPath.ReceiverOf(current);
-        }
-
-        return null;
+        return ReadonlyReceiverPath.PathOf(receiver, static local => local is { IsFailed: false, Parameter.Modifier.IsReadonly: true });
     }
 
     public static string Describe(Expression receiver, LocalReferenceExpression root)
@@ -75,12 +49,12 @@ internal static class ReadonlyParameterReceivers
             return null;
         }
 
-        var (root, crossesView) = path;
+        var (root, crossesViewOrCall) = path;
         if(writableReference
             || location is MemberAccessExpression { Member: FieldResult or PropertyResult { Property.Modifiers.IsRef: true } }
                 or IndexExpression { Indexer: null or { Modifiers.IsRef: true } }
                 or InvocationExpression
-            || crossesView)
+            || crossesViewOrCall)
         {
             return new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter, root, receiver, name);
         }

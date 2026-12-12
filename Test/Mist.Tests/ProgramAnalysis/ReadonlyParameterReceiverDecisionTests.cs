@@ -38,6 +38,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     [InlineData("parameter")]
     [InlineData("field.field")]
     [InlineData("property.field")]
+    [InlineData("call.field")]
     public void AChainFromAPlainParameter_HasNoReadonlyRoot(string chain)
     {
         Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(Parameter("item", isReadonly: false, isRef: false), chain)));
@@ -60,19 +61,30 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     }
 
     [Fact]
-    public void AChainThroughACallsResult_HasNoReadonlyRoot()
+    public void AChainThroughAStaticCall_HasNoReadonlyRoot()
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var method = new Method("Wrap", Outer, [item.Local.Parameter!], new MemberModifiers { IsStatic = true, IsReadonly = true });
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), Outer), [item], Outer, method, [Outer]);
+
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(call, "field")));
+    }
+
+    [Fact]
+    public void AChainThroughAnInstanceCallRetainsItsReadonlyRoot()
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var call = ByValueResult(item);
 
-        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(call, "field")));
-        Assert.Null(ReadonlyParameterReceivers.PathOf(At(call)));
+        Assert.Same(item, ReadonlyParameterReceivers.PathOf(Chain(call, "field"))?.Root);
+        Assert.Same(item, ReadonlyParameterReceivers.PathOf(At(call))?.Root);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ASpanReturnedByValueIsAViewOfTheReadonlyParameter(bool readOnlySpan)
+    public void AReturnedSpanRetainsItsReadonlyRoot(bool readOnlySpan)
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var known = readOnlySpan ? WellKnownTypes.ReadOnlySpan : WellKnownTypes.Span;
@@ -89,7 +101,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AReturnedRefStructCanCarryAView(bool constructed)
+    public void AReturnedRefStructRetainsItsReadonlyRoot(bool constructed)
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var wrapper = HandBuiltModel.Struct("Wrapper");
@@ -103,12 +115,12 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     }
 
     [Fact]
-    public void AnOrdinaryStructReturnedByValueHasNoReadonlyRoot()
+    public void AnOrdinaryStructReturnedByValueRetainsItsReadonlyRoot()
     {
         var item = Parameter("item", isReadonly: true, isRef: false);
         var copy = ByValueResult(item, HandBuiltModel.Struct("Value"), "Copy");
 
-        Assert.Null(ReadonlyParameterReceivers.PathOf(copy));
+        Assert.Same(item, ReadonlyParameterReceivers.PathOf(copy)?.Root);
     }
 
     [Fact]
@@ -152,6 +164,7 @@ public sealed class ReadonlyParameterReceiverDecisionTests
             {
                 "field" => Access(current, new FieldResult(Nested, Outer, []), "Nested"),
                 "property" => Access(current, new PropertyResult(View, Outer, []), "View"),
+                "call" => ByValueResult(current),
                 _ => current,
             };
         }

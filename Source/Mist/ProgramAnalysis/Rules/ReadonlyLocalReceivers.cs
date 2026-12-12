@@ -110,7 +110,7 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         return ReadonlyParameterReceivers.PathOf(receiver) is { } path
-            && (path.CrossesView || (access is not null && ReadonlyReceiverPath.IsView(access))
+            && (path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access))
                 || (includeDirectParameters && !path.Root.Local.Parameter!.Modifier.IsRef))
             ? ReadonlyParameterReceivers.Describe(receiver, path.Root)
             : null;
@@ -118,7 +118,7 @@ internal static partial class ReadonlyLocalReceivers
 
     private static LocalReferenceExpression? RootOf(Expression? receiver)
     {
-        return ReadonlyReceiverPath.RootOf(receiver, IsReadonlyLocal);
+        return ReadonlyReceiverPath.PathOf(receiver, IsReadonlyLocal)?.Root;
     }
 
     private static bool IsReadonlyLocal(LocalVariable local)

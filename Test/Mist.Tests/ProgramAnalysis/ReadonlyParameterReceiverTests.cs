@@ -146,9 +146,15 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("returned wrapper", false, "call", CallsMutable)]
     [InlineData("returned wrapper", false, "read", null)]
     [InlineData("returned wrapper", false, "readonly call", null)]
+    [InlineData("returned class", false, "field", FieldAssigned)]
+    [InlineData("returned class", false, "call", CallsMutable)]
+    [InlineData("returned class", false, "read", null)]
+    [InlineData("returned tuple", false, "field", FieldAssigned)]
+    [InlineData("returned tuple", false, "call", CallsMutable)]
+    [InlineData("returned tuple", false, "readonly call", null)]
     [InlineData("slice", false, "readonly call", null)]
     [InlineData("ref return", false, "read", null)]
-    public void WritesAndMutableCallsThroughViewsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
+    public void WritesAndMutableCallsThroughViewsAndResultsAreRefused(string shape, bool isRef, string operation, string? diagnostic)
     {
         var view = View(shape, isReadonly: true, isRef);
         var body = HandBuiltModel.Block(new ExpressionStatement(Apply(view, operation)));
@@ -196,11 +202,12 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("element", false, "call", "Bump")]
     [InlineData("ref return", false, "call", "Bump")]
     [InlineData("returned span", false, "call", "Bump")]
+    [InlineData("returned tuple", false, "call", "Bump")]
     [InlineData("slice", true, "call", "Bump")]
     [InlineData("element", true, "getter", "Self")]
     [InlineData("ref return", true, "bound method", "Bump")]
     [InlineData("element", false, "slice call", "Slice")]
-    public void AReadonlyBlockNamesTheParameterForAMutableCallThroughAView(string shape, bool throughResult, string operation, string member)
+    public void AReadonlyBlockNamesTheParameterForAMutableCallThroughAViewOrResult(string shape, bool throughResult, string operation, string member)
     {
         var view = View(shape, isReadonly: true);
         var receiver = throughResult ? ByValueResult(view) : view;
@@ -227,12 +234,16 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("returned span slice", false, false)]
     [InlineData("returned wrapper", true, false)]
     [InlineData("returned wrapper", false, false)]
-    public void WritableRefBindingChecksTheSourceOfTheView(string shape, bool isReadonly, bool throughResult)
+    [InlineData("returned class", true, false)]
+    [InlineData("returned class", false, false)]
+    [InlineData("returned tuple", true, false)]
+    [InlineData("returned tuple", false, false)]
+    public void WritableRefBindingChecksTheSourceOfTheViewOrResult(string shape, bool isReadonly, bool throughResult)
     {
         var view = View(shape, isReadonly);
         var source = shape switch
         {
-            "returned span slice" or "returned wrapper" => FieldOf(view, count),
+            "returned span slice" or "returned wrapper" or "returned class" or "returned tuple" => FieldOf(view, count),
             _ when throughResult => FieldOf(ByValueResult(view), count),
             _ => view,
         };
@@ -250,6 +261,17 @@ public sealed class ReadonlyParameterReceiverTests
         {
             Assert.Empty(findings);
         }
+    }
+
+    [Theory]
+    [InlineData("returned class")]
+    [InlineData("returned tuple")]
+    public void ResultsFromPlainParametersStayMutable(string shape)
+    {
+        var view = View(shape, isReadonly: false);
+        var body = HandBuiltModel.Block(new ExpressionStatement(Write(FieldOf(view, count))), new ExpressionStatement(Call(view, bump)));
+
+        Assert.Empty(model.Analyze(new ReadonlyAnalyzer(), body));
     }
 
     private InvocationExpression ByValueResult(Expression receiver)
@@ -290,7 +312,7 @@ public sealed class ReadonlyParameterReceiverTests
         var span = new ConstructedType(spanDefinition, [counter, UnknownType.Instance]);
         var type = shape switch
         {
-            "ref return" => (IMistType)counter,
+            "ref return" or "returned class" or "returned tuple" => (IMistType)counter,
             "returned span" or "returned span slice" or "returned wrapper" => HandBuiltModel.Struct("Outer"),
             _ => span,
         };
@@ -303,6 +325,19 @@ public sealed class ReadonlyParameterReceiverTests
         if(shape == "ref return")
         {
             return Call(root, new Method("At", counter, [], new MemberModifiers { IsRef = true, IsReadonly = true }));
+        }
+
+        if(shape == "returned class")
+        {
+            return ByValueResult(root);
+        }
+
+        if(shape == "returned tuple")
+        {
+            var tuple = new TupleType([counter, integer]);
+            var result = Call(root, new Method("GetPair", tuple, [], new MemberModifiers { IsReadonly = true }));
+            var field = tuple.PositionalFields[0];
+            return new MemberAccessExpression(node, result, field.Name, field.Type, member: new FieldResult(field, tuple, []));
         }
 
         if(shape == "returned wrapper")

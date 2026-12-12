@@ -7,16 +7,18 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class ReadonlyReceiverPath
 {
-    public static LocalReferenceExpression? RootOf(Expression? receiver, Func<LocalVariable, bool> isRoot)
+    public static (LocalReferenceExpression Root, bool CrossesViewOrCall)? PathOf(Expression? receiver, Func<LocalVariable, bool> isRoot)
     {
+        var crossesViewOrCall = false;
         while(receiver is not null)
         {
             var current = Operands.Unwrapped(receiver);
             if(current is LocalReferenceExpression local)
             {
-                return isRoot(local.Local) ? local : null;
+                return isRoot(local.Local) ? (local, crossesViewOrCall) : null;
             }
 
+            crossesViewOrCall |= current is InvocationExpression || IsView(current);
             receiver = ReceiverOf(current);
         }
 
@@ -52,7 +54,6 @@ internal static class ReadonlyReceiverPath
         {
             IndexExpression or InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } => true,
-            InvocationExpression { Method.Modifiers.IsStatic: false } call => RefStructs.Is(call.Type),
             _ => false,
         };
     }

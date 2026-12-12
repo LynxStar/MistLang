@@ -73,6 +73,29 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
+    public void APrivateSelectionBeforeAwaitClonesItsOwnedFields()
+    {
+        var f = new LifetimeFragments();
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        f.Model.Model.Clones = clones;
+        var structure = (StructType)type;
+        structure.DerivedClone = new Method("Clone", type, [], CloneFragments.Public) { DeclaringType = structure, IsDerivedClone = true };
+        var callee = new Method("Change", f.Void, [LendingConventionTests.Declared(type, "borrowed"), new Parameter("n", f.Int32)], default);
+        var maybe = LifetimeFragments.Ref(f.Local("maybe", f.Optional(type)));
+        var selected = new CoalesceExpression(HandBuiltModel.Node(), maybe, LifetimeFragments.Ref(f.Local("fallback", type)), type);
+        var call = CloneFragments.Call(callee, null, 0, selected, LifetimeFragments.Drop(f.Local("pending", f.ValueTaskOf(f.Int32))));
+        Root(f.Model, call);
+        using var demand = CloneDemand.Enter(f.Model.Model);
+        BodyEmitter.ResetTemporaries();
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
+
+        Assert.True(CloneDemand.Emits(structure));
+        Assert.Contains("Mixed __e1 = (maybe ?? fallback).Clone();\nint __e2 = await pending;\nChange(ref __e1, __e2);", writer.ToString());
+    }
+
+    [Fact]
     public void ADeclaredCloneIsNotCalledForABorrow()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");

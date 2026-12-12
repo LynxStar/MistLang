@@ -86,7 +86,7 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Fact]
-    public void ASequencedBorrowRunsAtItsInitializerEntryAndLendsTheUpdatedStorage()
+    public void AnInitializerSavesTheAssignedValueAtItsOwnEntry()
     {
         var node = HandBuiltModel.Node();
         var type = LendingConventionTests.Type("owned struct");
@@ -97,7 +97,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = EmitReturn(creation);
 
-        Assert.Matches(@"(?s)Task<bool> (\w+)\(\).*_ = g = new Gauge\(\);.*int (\w+) = await pending;.*return Sink.Check\(ref g, \2\);.*return new Box\(\) \{ Number = Sink.Risky\(\), Ready = \(await \1\(\)\) \};", emitted);
+        Assert.Matches(@"(?s)Task<bool> (\w+)\(\).*Gauge (\w+) = g = new Gauge\(\);.*int (\w+) = await pending;.*return Sink.Check\(ref \2, \3\);.*return new Box\(\) \{ Number = Sink.Risky\(\), Ready = \(await \1\(\)\) \};", emitted);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Fact]
-    public void AnAssignmentSavesTheArrayAndIndexOnceThenLendsTheUpdatedElement()
+    public void AnAssignmentSavesItsResultBeforeTheAwaitWithoutReopeningTheElement()
     {
         var element = Element();
         var node = HandBuiltModel.Node();
@@ -121,8 +121,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(update);
 
-        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
-        Assert.Contains("__e1 = items;\n__e2 = Sink.Risky();\n_ = __e1[__e2] = new Gauge();\nint __e3 = await pending;\nref __e1[__e2], __e3", emitted);
+        Assert.Equal("Gauge __e1 = items[Sink.Risky()] = new Gauge();\nint __e2 = await pending;\nref __e1, __e2", emitted);
     }
 
     [Theory]
@@ -136,14 +135,42 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "Gauge? __e1 = default!;", "maybe?.Field", "global::MistOwnership.PresentPayload(ref __e1)[0]")]
-    [InlineData(false, "Box? __e1 = default!;", "maybe", "__e1.Field")]
-    public void AConditionalFieldSavesTheValueOrReceiverBeforeTheAwait(bool readOnly, string declaration, string saved, string selected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConditionalFieldSavesTheSelectedValueBeforeTheAwait(bool readOnly)
     {
         var argument = ConditionalField(readOnly);
 
-        Assert.Equal($"{declaration}\nbool __e2 = default!;\n__e1 = {saved};\n__e2 = __e1 is not null;\n" +
-            $"int __e3 = await pending;\nref (__e2 ? ref {selected} : ref fallback), __e3", Emit(argument));
+        Assert.Equal("Gauge __e1 = maybe?.Field ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+    }
+
+    [Fact]
+    public void AnUnchangedLocalOptionalStillLendsAPrivateValueAcrossAwait()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+    }
+
+    [Theory]
+    [InlineData(false, "maybe ?? await pending")]
+    [InlineData(true, "flag switch { var _ => maybe ?? await pending }")]
+    public void AnAwaitedFallbackKeepsThePresenceTestInsideTheValueExpression(bool nested, string selection)
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = Ref(f.Local("maybe", f.Optional(type)));
+        var fallback = Drop(f.Local("pending", f.ValueTaskOf(type)));
+        var node = HandBuiltModel.Node();
+        Expression argument = new CoalesceExpression(node, maybe, fallback, type);
+        if(nested)
+        {
+            var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, argument);
+            argument = new SwitchExpression(node, f.Condition(), [arm], type);
+        }
+
+        Assert.Equal($"Gauge __e1 = {selection};\nref __e1, 0", Emit(argument, awaitSecond: false));
     }
 
     [Theory]
@@ -162,8 +189,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, update)));
 
-        Assert.EndsWith($"__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later(maybe = {value});\n" +
-            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+        Assert.Equal($"Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(maybe = {value});\nref __e1, __e2", emitted);
     }
 
     [Theory]
@@ -190,8 +216,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument, secondArgument: DropOf(f.Call(later)));
 
-        Assert.EndsWith($"__e1 = {read};\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later();\n" +
-            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+        Assert.Equal($"Gauge __e1 = {read} ?? fallback;\nint __e2 = await Sink.Later();\nref __e1, __e2", emitted);
     }
 
     [Fact]
@@ -207,8 +232,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, f.Call(replace, Ref(maybe)))));
 
-        Assert.EndsWith("__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await Sink.Later(Sink.Replace(ref maybe));\n" +
-            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(Sink.Replace(ref maybe));\nref __e1, __e2", emitted);
     }
 
     [Fact]
@@ -222,8 +246,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument);
 
-        Assert.EndsWith("__e1 = maybe;\n__e2 = __e1 is not null;\nint __e3 = await pending;\n" +
-            "ref (__e2 ? ref global::MistOwnership.PresentPayload(ref __e1)[0] : ref fallback), __e3", emitted);
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", emitted);
     }
 
     [Fact]
@@ -235,12 +258,13 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(argument);
 
-        Assert.Contains("__e1 = maybe is not null;\nif (!__e1)\n{\n    __e2 = items;\n    __e3 = Sink.Risky();\n}", emitted);
-        Assert.EndsWith("int __e4 = await pending;\nref (__e1 ? ref global::MistOwnership.PresentPayload(ref maybe)[0] : ref __e2[__e3]), __e4", emitted);
+        Assert.Equal("Gauge __e1 = maybe ?? items[Sink.Risky()];\nint __e2 = await pending;\nref __e1, __e2", emitted);
     }
 
-    [Fact]
-    public void AnAwaitedUnitSeparatesSwitchSelectionFromTheReferenceToTheChosenArm()
+    [Theory]
+    [InlineData(false, "int __e2 = await pending;\nref __e1, __e2")]
+    [InlineData(true, "await pending;\nref __e1, global::Standard.Void.Instance")]
+    public void ASwitchSavesOnlyTheChosenValueBeforeAwait(bool unit, string call)
     {
         var node = HandBuiltModel.Node();
         var element = Element();
@@ -250,10 +274,9 @@ public sealed class SuspendedLocationEmissionTests
             new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("other", element.Type))),
         ], element.Type);
 
-        var emitted = Emit(argument, unit: true);
+        var emitted = Emit(argument, unit);
 
-        Assert.Matches(@"(?s)switch \(flag\).*case true:.*__e1 = 0;.*__e3 = Sink.Risky\(\);.*case var _:.*__e1 = 1;", emitted);
-        Assert.EndsWith("await pending;\nref (__e1 == 0 ? ref __e2[__e3] : ref other), global::Standard.Void.Instance", emitted);
+        Assert.Equal("Gauge __e1 = flag switch { true => items[Sink.Risky()], var _ => other };\n" + call, emitted);
     }
 
     [Fact]

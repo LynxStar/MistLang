@@ -126,7 +126,7 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
             {
-                hoisting.Bind(step.Expression, PrepareLocation(step, writer, diagnostics), isLocation: true);
+                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
                 continue;
             }
 
@@ -175,5 +175,30 @@ internal static partial class BodyEmitter
         }
 
         return hoisting;
+    }
+
+    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var patterns = LocalNames.EnterPatterns();
+        var source = LocationOperand(argument);
+        if(LifetimeLowering.LentAt(source) is { } held)
+        {
+            EmitSequenced(source, "_ = ", writer, diagnostics);
+            return held.Temp;
+        }
+
+        var name = TemporaryName();
+        var lead = $"{TypeNameEmitter.EmitInferable(source.Type)} {name} = ";
+        if(CloneDemand.ClonesBeforeAwait(argument))
+        {
+            using var nested = EmitHoisted(source, writer, diagnostics);
+            writer.WriteLine($"{lead}{RenderAt(source, PostfixPrecedence, diagnostics)}.Clone();");
+        }
+        else
+        {
+            EmitSequenced(source, lead, writer, diagnostics);
+        }
+
+        return name;
     }
 }

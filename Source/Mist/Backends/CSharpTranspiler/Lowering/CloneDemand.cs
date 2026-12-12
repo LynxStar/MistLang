@@ -29,6 +29,8 @@ internal sealed class CloneDemand
     [ThreadStatic]
     private static CloneDemand? active;
 
+    private readonly HashSet<Expression> suspendedClones = new(ReferenceEqualityComparer.Instance);
+
     private readonly HashSet<ConcreteType> reached = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<StructType, List<OwnedCopy>> structCopies = new(ReferenceEqualityComparer.Instance);
@@ -104,15 +106,7 @@ internal sealed class CloneDemand
                 lendsCopies = lendsCopies || arguments?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 if(node is InvocationExpression or NewExpression && arguments is not null)
                 {
-                    foreach(var pair in arguments)
-                    {
-                        NeedLentArgument(pair.Parameter, pair.Argument);
-                        if(AsyncLentLocations.TakesCell(CallArguments.Callee(node), pair.Parameter) && LendingConvention.AllowsCopy(pair.Argument.Type)
-                            && LendingConvention.ClonesStructCopy(pair.Parameter, pair.Argument.Type, clones, privateCell: true))
-                        {
-                            Need(pair.Argument.Type);
-                        }
-                    }
+                    NeedLentArguments(CallArguments.Callee(node), arguments);
                 }
 
                 switch(node)
@@ -194,6 +188,32 @@ internal sealed class CloneDemand
         }
     }
 
+    private void NeedLentArguments(Method? callee, IReadOnlyList<CallArgument> arguments)
+    {
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            var (argument, parameter) = arguments[i];
+            NeedLentArgument(parameter, argument);
+            if(!LendingConvention.ByLocation(parameter) || !LendingConvention.AllowsCopy(argument.Type)
+                || !LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true))
+            {
+                continue;
+            }
+
+            if(AsyncLentLocations.TakesCell(callee, parameter))
+            {
+                Need(argument.Type);
+            }
+            else if(ArgumentKeywords.BorrowsByRef(parameter, callee)
+                && BodyEmitter.NeedsLocationPreparation(argument, arguments.Skip(i + 1).Any(next => BodyEmitter.ContainsAwait(next.Argument)))
+                && !LentCopies.Fresh(argument, clones, copy => runsClone(copy) == false))
+            {
+                _ = suspendedClones.Add(argument);
+                Need(argument.Type);
+            }
+        }
+    }
+
     private void NeedLentArgument(Parameter parameter, Expression operand)
     {
         if(LentCopies.ClonesArgument(parameter, operand, clones, copy => runsClone(copy) == false))
@@ -226,6 +246,11 @@ internal sealed class CloneDemand
         var enclosing = active;
         active = new CloneDemand(model, runsClone ?? CheckedClone, tiers ?? LocalTiers.Current);
         return new Scope(() => active = enclosing);
+    }
+
+    public static bool ClonesBeforeAwait(Expression argument)
+    {
+        return active?.suspendedClones.Contains(argument) == true;
     }
 
     public static bool IsSkipped(CloneExpression clone)

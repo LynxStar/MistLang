@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -34,7 +33,7 @@ internal static class UnitHoisting
     private static Dictionary<Expression, Replacement>? substitutions;
 
     [ThreadStatic]
-    private static Body? body;
+    private static Block? body;
 
     internal readonly record struct Replacement(string Text, bool IsLocation);
 
@@ -55,19 +54,8 @@ internal static class UnitHoisting
             return null;
         }
 
-        body = new Body(block);
-        return body;
-    }
-
-    internal static bool CanResumePayload(Expression source, IEnumerable<Place> laterWrites)
-    {
-        if(LenderStorage.Of(source) is not { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } local } storage
-            || laterWrites.Any(write => write == storage.Place || write.IsAncestorOf(storage.Place)))
-        {
-            return false;
-        }
-
-        return body?.CanChangeIndirectly(local) != true;
+        body = block;
+        return new Body();
     }
 
     public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false, bool readOnly = false)
@@ -123,13 +111,21 @@ internal static class UnitHoisting
         }
 
         var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
-        return lastAwait >= 0 && operands.Exists(NeedsPreparation) ? lastAwait : -1;
+        for(var i = 0; i <= lastAwait; i++)
+        {
+            if(NeedsPreparation(operands[i], i < lastAwait))
+            {
+                return lastAwait;
+            }
+        }
+
+        return -1;
     }
 
-    private static bool NeedsPreparation(Operand operand)
+    private static bool NeedsPreparation(Operand operand, bool acrossAwait)
     {
         return operand.Reading == Reading.Location && Substitution(operand.Expression) is null
-            && BodyEmitter.NeedsLocationPreparation(operand.Expression);
+            && BodyEmitter.NeedsLocationPreparation(operand.Expression, acrossAwait);
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -386,7 +382,7 @@ internal static class UnitHoisting
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
-                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && NeedsPreparation(operand)))))
+                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
             {
                 return Lower(expression, operands, isValue, reading) || hoisted;
             }
@@ -420,7 +416,7 @@ internal static class UnitHoisting
             {
                 starts[i] = Steps.Count;
                 var operand = operands[i];
-                if(!operand.Conditional && VisitOperand(operands, i, suspension))
+                if(!operand.Conditional && VisitOperand(operand, i, suspension))
                 {
                     last = i;
                 }
@@ -440,15 +436,13 @@ internal static class UnitHoisting
             return last >= 0;
         }
 
-        private bool VisitOperand(List<Operand> operands, int index, int suspension)
+        private bool VisitOperand(Operand operand, int index, int suspension)
         {
-            var operand = operands[index];
             var expression = operand.Expression;
-            if(index <= suspension && NeedsPreparation(operand))
+            if(index <= suspension && NeedsPreparation(operand, index < suspension))
             {
                 _ = spilled.Add(expression);
-                var writes = operands.Skip(index + 1).SelectMany(next => Writes(next.Expression));
-                Steps.Add(new Step(expression, StepKind.PrepareLocation, LaterWrites: writes));
+                Steps.Add(new Step(expression, StepKind.PrepareLocation));
                 return true;
             }
 
@@ -460,21 +454,6 @@ internal static class UnitHoisting
 
             Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: operand.Reading == Reading.Location));
             return true;
-        }
-
-        private static IEnumerable<Place> Writes(Expression expression)
-        {
-            var targets = expression switch
-            {
-                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(pair => pair.Target),
-                CompoundAssignmentExpression compound => [compound.Target],
-                InvocationExpression or NewExpression => BodyHolders.Handed(expression)
-                    .Concat(SlotBorrowArguments.Of(expression).Select(site => site.Argument)),
-                _ => Exchanges.Written(expression),
-            };
-
-            var direct = targets.Select(target => LenderStorage.Of(target)).OfType<LenderStorage>();
-            return direct.Select(storage => storage.Place).Concat(Operands(expression).SelectMany(operand => Writes(operand.Expression)));
         }
 
         private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading)
@@ -529,7 +508,7 @@ internal static class UnitHoisting
                 .OfType<LocalVariable>()
                 .ToHashSet();
 
-            return bound.Count > 0 && References(body?.Block ?? (object?)root ?? expression, bound) > References(expression, bound);
+            return bound.Count > 0 && References(body ?? (object?)root ?? expression, bound) > References(expression, bound);
         }
 
         private static int References(object scope, HashSet<LocalVariable> locals)
@@ -617,28 +596,14 @@ internal static class UnitHoisting
         Fixed,
     }
 
-    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
-        IEnumerable<Place>? LaterWrites = null);
+    internal sealed record Step(Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false);
 
     internal sealed record Unplaced(InvocationExpression Call, string Reason);
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, bool CaptureValue = false);
 
-    internal sealed class Body(Block block) : IDisposable
+    internal sealed class Body : IDisposable
     {
-        private HashSet<object>? exposed;
-
-        public Block Block { get; } = block;
-
-        public bool CanChangeIndirectly(LocalVariable local)
-        {
-            exposed ??= UnseenWrites.Of(Block).Concat(BodyWalker.DescendantsAndSelf(Block).OfType<LocalDeclarationStatement>()
-                .Where(declaration => declaration.Local.IsRef && declaration.Initializer is not null)
-                .Select(declaration => LenderStorage.Of(declaration.Initializer!)?.Place.Root).OfType<LocalVariable>())
-                .ToHashSet(ReferenceEqualityComparer.Instance);
-            return exposed.Contains(local);
-        }
-
         public void Dispose()
         {
             body = null;

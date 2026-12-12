@@ -120,10 +120,49 @@ internal static partial class BodyEmitter
 
     private static LentLocation PlanStorageArgument(Expression source, bool acrossAwait)
     {
-        return acrossAwait && LendingConvention.AllowsCopy(source.Type)
-            && LenderStorage.Of(source) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } }
-                ? new LentLocation(LocationKind.Temporary, false)
-                : PlanLocation(source);
+        var location = PlanLocation(source);
+        return NeedsPrivateStorage(source, location, acrossAwait)
+            ? new LentLocation(LocationKind.Temporary, false)
+            : location;
+    }
+
+    internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
+    {
+        var source = LocationOperand(argument);
+        return (acrossAwait && NeedsHeldLocation(source)) || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+    }
+
+    private static bool NeedsPrivateStorage(Expression source, LentLocation location, bool acrossAwait)
+    {
+        if(!LendingConvention.AllowsCopy(source.Type))
+        {
+            return false;
+        }
+
+        if(!acrossAwait)
+        {
+            return SuspendsWithPayload(source);
+        }
+
+        return location.KindFor(source, readOnly: false) switch
+        {
+            LocationKind.Temporary => false,
+            LocationKind.Direct => source is LocalReferenceExpression { IsNarrowed: true }
+                || LenderStorage.Of(source) is null or { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } },
+            _ => true,
+        };
+    }
+
+    private static bool SuspendsWithPayload(Expression expression)
+    {
+        return LocationOperand(expression) switch
+        {
+            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SuspendsWithPayload(arm.Result)),
+            CoalesceExpression coalesce when ReachedField(coalesce, readOnly: false) is { } field =>
+                HoldsValuePayload(field.Receiver) ? ContainsAwait(coalesce.Right) : SuspendsWithPayload(coalesce.Right),
+            CoalesceExpression coalesce => ContainsAwait(coalesce.Right) || SuspendsWithPayload(coalesce.Left),
+            _ => false,
+        };
     }
 
     private static LentLocation PlanLocation(Expression source, IMistType? target = null)

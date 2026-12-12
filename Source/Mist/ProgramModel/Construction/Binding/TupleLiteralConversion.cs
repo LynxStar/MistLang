@@ -37,6 +37,17 @@ internal static class TupleLiteralConversion
         return true;
     }
 
+    public static IMistType? RefinementTarget(Expression element, IMistType slot, TypeInterner interner)
+    {
+        slot = ConversionClassifier.Normalized(slot, interner);
+
+        return FitsRefinementBase(element, slot, interner)
+            && !ConversionClassifier.IsImplicit(element.Type, slot, interner)
+            && !FitsConstant(element, slot)
+                ? slot
+                : null;
+    }
+
     private static bool FitsElement(
         Expression element, IMistType slot, TypeInterner interner, Func<Expression, IMistType, bool>? permits)
     {
@@ -45,11 +56,25 @@ internal static class TupleLiteralConversion
             return false;
         }
 
-        return ConversionClassifier.Classify(element.Type, slot, interner) switch
+        var kind = ConversionClassifier.Classify(element.Type, slot, interner);
+        if(kind is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified)
         {
-            ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified => true,
-            ConversionKind.Explicit => false,
-            _ => FitsConstant(element, ConversionClassifier.Normalized(slot, interner)) || Fits(element, slot, interner, permits),
+            return true;
+        }
+
+        slot = ConversionClassifier.Normalized(slot, interner);
+        return FitsRefinementBase(element, slot, interner)
+            || (kind == ConversionKind.None && (FitsConstant(element, slot) || Fits(element, slot, interner, permits)));
+    }
+
+    private static bool FitsRefinementBase(Expression element, IMistType slot, TypeInterner interner)
+    {
+        return slot switch
+        {
+            UnionType union => union.Constituents.Any(constituent => FitsRefinementBase(element, constituent, interner)),
+            RefinedType refined => ConversionClassifier.Classify(element.Type, ConversionRelation.Unrefined(refined), interner)
+                is ConversionKind.Identity or ConversionKind.Implicit || ConstantConversion.Fits(element, refined),
+            _ => false,
         };
     }
 

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -67,17 +68,40 @@ public sealed class TupleLiteralAssignabilityTests
         Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(literal, destination, model.Interner));
     }
 
-    [Fact]
-    public void AConstantInRangeDoesNotEstablishARefinement()
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0, true)]
+    [InlineData(256, false)]
+    public void ARefinedElementMustReachItsBase(int value, bool fits)
     {
-        var model = new HandBuiltModel();
-        var refined = HandBuiltModel.Refined(model.Type("Byte"), "RefinedByte");
+        var types = new HandBuiltRefinements();
+        var model = types.Built;
+        var refined = types.Refine(model.Type("Byte"), ComparisonKind.GreaterThan, 0, "PositiveByte");
         var slot = model.Interner.GetOrCreateUnionType([refined, model.Type("String")]);
-        var number = HandBuiltModel.Literal(model.Type("Int32"), 1);
-        var literal = Tuple(model, number, number);
+        var number = types.Literal(value);
+        var literal = Tuple(model, number, types.Literal(1));
         var destination = model.Interner.GetOrCreateTupleType([slot, number.Type]);
 
-        Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(literal, destination, model.Interner));
+        Assert.Same(fits ? null : ProgramAnalysisDiagnostics.NoImplicitConversion, Assignability.Judge(literal, destination, model.Interner));
+    }
+
+    [Fact]
+    public void ANestedLiteralExposesTheElementThatOwesAProof()
+    {
+        var types = new HandBuiltRefinements();
+        var model = types.Built;
+        var refined = types.Refine(types.Int, ComparisonKind.GreaterThan, 0, "Positive");
+        var uncheckedValue = types.Literal(-1);
+        var alreadyProved = Local(refined);
+        var nested = Tuple(model, alreadyProved, uncheckedValue);
+        var literal = Tuple(model, nested, types.Literal(1));
+        var nestedTarget = model.Interner.GetOrCreateTupleType([refined, refined]);
+        var destination = model.Interner.GetOrCreateTupleType([nestedTarget, types.Int]);
+
+        var site = Assert.Single(TupleRefinementSites.Of(literal, destination, model.Interner));
+
+        Assert.Same(uncheckedValue, site.Element);
+        Assert.Same(refined, site.Target);
     }
 
     private static LocalReferenceExpression Local(IMistType type)

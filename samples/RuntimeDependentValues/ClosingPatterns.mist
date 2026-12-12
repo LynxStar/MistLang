@@ -1,0 +1,108 @@
+using System;
+
+namespace RuntimeDependentValues;
+
+public struct GridStructHolder<N:int> where N >= 0
+{
+    public GridCell<N> Cell = new GridCell<N>();
+    public GridRing<N> Ring = new GridRing<N>();
+    public GridSized<N> Sized = new GridFixed<N>();
+}
+
+public class GridClassHolder<N:int> where N >= 0
+{
+    public GridCell<N> Cell = new GridCell<N>();
+    public GridRing<N> Ring = new GridRing<N>();
+    public GridSized<N> Sized = new GridFixed<N>();
+}
+
+public abstract GridGet<N:int> where N >= 0
+{
+    GridCell<N> Get();
+    GridCell<N> Value { get; }
+}
+
+public struct GridStructGet<N:int> : GridGet<N> where N >= 0
+{
+    public GridCell<N> Get() { return new GridCell<N>(); }
+    public GridCell<N> Value { get { return new GridCell<N>(); } }
+}
+
+public class GridClassGet<N:int> : GridGet<N> where N >= 0
+{
+    public GridCell<N> Get() { return new GridCell<N>(); }
+    public GridCell<N> Value { get { return new GridCell<N>(); } }
+}
+
+public class GridGetBox<N:int> where N >= 0
+{
+    public void Read()
+    {
+        GridGet<N> byStruct = new GridStructGet<N>();
+        GridGet<N> byClass = new GridClassGet<N>();
+        Console.WriteLine($"forwarded abstract results: {byStruct.Get().Size()}, {byStruct.Value.Size()}, {byClass.Get().Size()}, {byClass.Value.Size()}");
+    }
+}
+
+public class GridPatterns
+{
+    public static void Holders(Range x)
+    {
+        GridStructHolder<Range> ls = new GridStructHolder<15>();
+        GridClassHolder<Range> lc = new GridClassHolder<15>();
+        GridStructHolder<Range> cs = new GridStructHolder<x>();
+        GridClassHolder<Range> cc = new GridClassHolder<x>();
+        Console.WriteLine($"literal struct fields: {ls.Cell.Size()}, {ls.Cell.Size()}, {ls.Ring.Size()}, {ls.Ring.Size()}, {ls.Sized.Size()}, {ls.Sized.Size()}");
+        Console.WriteLine($"literal class fields: {lc.Cell.Size()}, {lc.Cell.Size()}, {lc.Ring.Size()}, {lc.Ring.Size()}, {lc.Sized.Size()}, {lc.Sized.Size()}");
+        Console.WriteLine($"captured struct fields: {cs.Cell.Size()}, {cs.Cell.Size()}, {cs.Ring.Size()}, {cs.Ring.Size()}, {cs.Sized.Size()}, {cs.Sized.Size()}");
+        Console.WriteLine($"captured class fields: {cc.Cell.Size()}, {cc.Cell.Size()}, {cc.Ring.Size()}, {cc.Ring.Size()}, {cc.Sized.Size()}, {cc.Sized.Size()}");
+    }
+
+    public static void Match(string source, GridCell<Range> cell, GridRing<Range> ring, GridSized<Range> sized)
+    {
+        if (cell is GridCell<15> c && ring is GridRing<15> r && sized is GridSized<15> s)
+        {
+            Console.WriteLine($"{source} literal tests: {c.Size()}, {r.Size()}, {s.Size()}");
+        }
+        else
+        {
+            Console.WriteLine($"{source} literal tests: no match");
+        }
+
+        var cellSize = cell switch { GridCell<15> c => c.Size(), _ => -1 };
+        var ringSize = ring switch { GridRing<15> r => r.Size(), _ => -1 };
+        var sizedSize = sized switch { GridSized<15> s => s.Size(), _ => -1 };
+        Console.WriteLine($"{source} literal switch arms: {cellSize}, {ringSize}, {sizedSize}");
+    }
+
+    public static void Tests(Range x)
+    {
+        GridSized<Range> literalSize = new GridFixed<15>();
+        Match("literal origin", new GridCell<15>(), new GridRing<15>(), literalSize);
+        GridSized<Range> capturedSize = new GridFixed<x>();
+        Match("captured origin", new GridCell<x>(), new GridRing<x>(), capturedSize);
+        GridCell<Range> cell = new GridCell<x>();
+        GridRing<Range> ring = new GridRing<x>();
+        GridSized<Range> refinedSize = new GridFixed<x>();
+        Match("refined origin", cell, ring, refinedSize);
+
+        GridSized<Range> otherSize = new GridFixed<16>();
+        Match("different value", new GridCell<16>(), new GridRing<16>(), otherSize);
+    }
+
+    public static void Getters(Range x)
+    {
+        GridGet<15> literalStruct = new GridStructGet<15>();
+        GridGet<15> literalClass = new GridClassGet<15>();
+        Console.WriteLine($"literal abstract results: {literalStruct.Get().Size()}, {literalStruct.Value.Size()}, {literalClass.Get().Size()}, {literalClass.Value.Size()}");
+
+        GridGet<x> capturedStruct = new GridStructGet<x>();
+        GridGet<x> capturedClass = new GridClassGet<x>();
+        Console.WriteLine($"captured abstract results: {capturedStruct.Get().Size()}, {capturedStruct.Value.Size()}, {capturedClass.Get().Size()}, {capturedClass.Value.Size()}");
+
+        GridGet<Range> refinedStruct = new GridStructGet<x>();
+        GridGet<Range> refinedClass = new GridClassGet<x>();
+        Console.WriteLine($"refined abstract results: {refinedStruct.Get().Size()}, {refinedStruct.Value.Size()}, {refinedClass.Get().Size()}, {refinedClass.Value.Size()}");
+        new GridGetBox<x>().Read();
+    }
+}

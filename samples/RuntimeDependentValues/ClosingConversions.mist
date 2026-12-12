@@ -1,0 +1,68 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public affine struct ConversionTicket
+{
+    public int Value;
+    public ConversionTicket(int value) { Value = value; }
+}
+
+public class SlotConversion<N:ZeroOrPositiveInt>
+{
+    public int Tag;
+
+    public static explicit operator SlotConversion<N>(int value)
+    {
+        return new SlotConversion<N> { Tag = value };
+    }
+
+    public static explicit operator int(SlotConversion<N> item) { return N + item.Tag; }
+    public static explicit operator long(SlotConversion<N> item) { return 100 + N + item.Tag; }
+
+    public static explicit operator SlotConversion<N>(borrowed ConversionTicket ticket)
+    {
+        ticket.Value += N;
+        return new SlotConversion<N> { Tag = ticket.Value };
+    }
+}
+
+public abstract IDefaultBound<A, N:ZeroOrPositiveInt>
+{
+    A Copy<T, U>(T first, U second) where T : A where U : T
+    {
+        A copy = first;
+        A cast = (A)second;
+        func<A> deferred = () => second;
+        A[] array = [copy, cast, deferred()];
+        if (N == 1) { return array[0]; }
+        return array[2];
+    }
+}
+
+public class LiteralStringDefault : IDefaultBound<string, 1> { }
+public class LiteralIntDefault : IDefaultBound<int, 2> { }
+public class RoutedStringDefault<N:ZeroOrPositiveInt> : IDefaultBound<string, N> { }
+
+public class ClosingConversions
+{
+    public static void ByValue(Range n)
+    {
+        var first = (SlotConversion<5>)9;
+        var second = (SlotConversion<n>)4;
+        Console.WriteLine($"dependent user conversion: {first.N}, {first.Tag}, {(int)first}, {second.N}, {second.Tag}, {(long)second}");
+
+        owned var ticket = new ConversionTicket(2);
+        var borrowedResult = (SlotConversion<n>)ticket;
+        Console.WriteLine($"dependent conversion borrows its operand: {borrowedResult.N}, {borrowedResult.Tag}, {ticket.Value}");
+    }
+
+    public static void RestatedDefaults(Range n)
+    {
+        IDefaultBound<string, 1> literal = new LiteralStringDefault();
+        IDefaultBound<int, 2> numeric = new LiteralIntDefault();
+        IDefaultBound<string, Range> routed = new RoutedStringDefault<n>();
+        Console.WriteLine($"restated defaults with closed method bounds: {literal.Copy<string, string>("first", "second")}, {numeric.Copy<int, int>(3, 5)}, {routed.Copy<string, string>("first", "second")}");
+    }
+}

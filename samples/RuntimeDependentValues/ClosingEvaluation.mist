@@ -1,0 +1,118 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class CaptureSource
+{
+    public string Trace = "";
+    public Range Current = 15;
+
+    public ZeroOrPositiveInt Size
+    {
+        get { Trace = Trace + " slot"; return 15; }
+    }
+
+    public ZeroOrPositiveInt Length
+    {
+        get { Trace = Trace + " length"; return 2; }
+    }
+
+    public Range CurrentSize
+    {
+        get { Trace = Trace + " slot"; return Current; }
+    }
+
+    public void Touch<T>() { Trace = Trace + " touch"; }
+
+    public int[] Carry(int[] data)
+    {
+        Trace = Trace + " carry";
+        return data;
+    }
+
+    public Ring<15> RingValue()
+    {
+        Trace = Trace + " value";
+        return new Ring<15>();
+    }
+
+    public Ring<15>[1] Rings() { return [RingValue()]; }
+
+    public (Ring<15>, int) Pair() { return (RingValue(), 4); }
+
+    public int Replacement()
+    {
+        Trace = Trace + " replacement";
+        return 21;
+    }
+
+    public void TouchAfterDelay<T>()
+    {
+        Task.Delay(1);
+        Trace = Trace + " async";
+    }
+
+    public string Finish(void result)
+    {
+        return Trace + " use";
+    }
+}
+
+public class ClosingEvaluation
+{
+    public static void Show()
+    {
+        var source = new CaptureSource();
+        var stamped = new GridCell<source.Size>[source.Length];
+        Console.WriteLine($"element capture before array length:{source.Trace} ({stamped.Length}, {stamped[0].Size()}, {stamped[1].Size()})");
+
+        source.Trace = "";
+        var ordered = source.Finish(source.Touch<Ring<source.Size>>());
+        Console.WriteLine($"hoisted unit call capture:{ordered}");
+
+        source.Trace = "";
+        var used = UseConditional(source, source);
+        source.Trace = "";
+        var skipped = UseConditional(source, void);
+        Console.WriteLine($"promoted conditional unit captures:{used} |{skipped}");
+
+        source.Trace = "";
+        var tupleUsed = UseConditionalTuple(source, source);
+        source.Trace = "";
+        var tupleSkipped = UseConditionalTuple(source, void);
+        Console.WriteLine($"promoted conditional unit in a tuple:{tupleUsed} |{tupleSkipped}");
+    }
+
+    public static void BodyOrder()
+    {
+        var source = new CaptureSource();
+        foreach (Ring<source.Size> ring in source.Rings())
+        {
+            Console.WriteLine($"foreach capture before value:{source.Trace} ({ring.Size()})");
+        }
+
+        source.Trace = "";
+        (Ring<source.Size> ringValue, int marker) = source.Pair();
+        Console.WriteLine($"deconstruction capture before value:{source.Trace} ({ringValue.Size()}, {marker})");
+
+        source.Trace = "";
+        with Ring<source.Size> installed = source.RingValue();
+        Console.WriteLine($"with capture before value:{source.Trace} ({installed.Size()})");
+
+        source.Trace = "";
+        var stack = stackalloc WitnessCell<source.Size>[source.Length];
+        Console.WriteLine($"stack element capture before length:{source.Trace} ({stack.Length}, {stack[0].Size()}, {stack[1].Value})");
+    }
+
+    private static string UseConditional(CaptureSource source, CaptureSource? receiver)
+    {
+        return source.Finish(receiver?.TouchAfterDelay<Ring<source.Size>>());
+    }
+
+    private static string UseConditionalTuple(CaptureSource source, CaptureSource? receiver)
+    {
+        (int, void) pair = (4, receiver?.TouchAfterDelay<Ring<source.Size>>());
+        return source.Trace + $" tuple {pair.Item1}";
+    }
+}

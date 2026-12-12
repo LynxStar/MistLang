@@ -282,6 +282,11 @@ internal static class SlotReads
         return Holdings(type).Any(closing => closing.Definition is IHasTypeParameters declared && declared.TypeParametersList.Exists(parameter => parameter.IsDependent));
     }
 
+    public static bool HasTupleSlots(IMistType type)
+    {
+        return Plain(type) is ITupleType tuple && tuple.ElementTypes.Any(element => HasSlots(element) || HasTupleSlots(element));
+    }
+
     public static FactState Copy(FactState state, FactReading reading, Value from, Value to, Expression value, IMistType type)
     {
         if(!ReferenceEquals(from, to))

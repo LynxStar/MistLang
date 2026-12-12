@@ -87,6 +87,10 @@ public sealed class SlotCopyFlowTests
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(pair), Read(other)), take)).Number.Value);
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(alias), Read(other)), take)).Number.Value);
         Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(pair.Type, Read(other))), take)).Number.Value);
+
+        var receiver = new LocalVariable("self", tuple) { IsReceiver = true };
+        Assert.Empty(Analyze(Copy(copy, Element(receiver)),
+            Take(Read(copy), slot, method, Slot(Element(receiver, named: true), slot))));
     }
 
     [Theory]
@@ -125,6 +129,65 @@ public sealed class SlotCopyFlowTests
         Assert.Equal("MIST0626", Assert.Single(Analyze(declared, Write(Read(source), Read(other)), copied, take)).Number.Value);
     }
 
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    [InlineData("generic-abstract", false)]
+    [InlineData("generic-class", false)]
+    [InlineData("generic-inherited", false)]
+    public void CopyingAnInlineTupleElementUsesTheValueAtEvaluation(string kind, bool nested)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var tuple = PairType(type);
+        var source = new LocalVariable("t", type);
+        var previous = new LocalVariable("previous", type);
+        var copy = new LocalVariable("v", type);
+        var other = new LocalVariable("other", type);
+        var literal = Tuple(tuple, Read(source));
+        var projection = nested ? Element(Element(Tuple(PairType(tuple), literal))) : Element(literal);
+        var copied = Copy(copy, projection);
+        var take = Take(Read(copy), slot, method, Slot(Read(source), slot));
+        var effectful = new TupleLiteralExpression(HandBuiltModel.Node(),
+            [Read(source), HandBuiltRefinements.Assign(Read(source), Read(other))], [null, null], PairType(type, type));
+
+        Assert.Empty(Analyze(copied, take));
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(source), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(Copy(copy, Element(effectful)), take)).Number.Value);
+        Assert.Empty(Analyze(Copy(previous, Read(source)), Copy(copy, Element(effectful)),
+            Take(Read(copy), slot, method, Slot(Read(previous), slot))));
+    }
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("struct")]
+    public void CopyingANestedTupleElementTracksWritesToItsStorage(string kind)
+    {
+        var (type, slot, method) = Receiver(kind);
+        var inner = PairType(type);
+        var tuple = PairType(inner);
+        var pair = new LocalVariable("pair", tuple) { Parameter = new Parameter("pair", tuple) };
+        var separate = new LocalVariable("separate", tuple) { Parameter = new Parameter("separate", tuple) };
+        var alias = new LocalVariable("alias", tuple) { IsRef = true };
+        var source = new LocalVariable("t", type);
+        var copy = new LocalVariable("v", type);
+        var other = new LocalVariable("other", type);
+        var copied = Copy(copy, Element(Element(Read(pair))));
+        var take = Take(Read(copy), slot, method, Slot(Element(Element(Read(pair), named: true), named: true), slot));
+
+        Assert.Empty(Analyze(copied, take));
+        Assert.Empty(Analyze(copied, Write(Element(Element(Read(separate))), Read(other)), take));
+        Assert.Empty(Analyze(Write(Read(pair), Tuple(tuple, Tuple(inner, Read(source)))), copied,
+            Take(Read(copy), slot, method, Slot(Read(source), slot))));
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(Element(Read(pair))), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Element(pair), Tuple(inner, Read(other))), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(pair), Tuple(tuple, Tuple(inner, Read(other)))), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Copy(alias, Read(pair)), Write(Element(Element(Read(alias))), Read(other)), take)).Number.Value);
+        Assert.Equal("MIST0626", Assert.Single(Analyze(copied, Write(Read(copy), Read(other)), take)).Number.Value);
+    }
+
     private (IMistType Type, TypeParameter Slot, Method Method) Receiver(string kind)
     {
         var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
@@ -158,9 +221,9 @@ public sealed class SlotCopyFlowTests
         return (generic, slot, method);
     }
 
-    private NamedTupleType PairType(IMistType type)
+    private NamedTupleType PairType(IMistType type, IMistType? second = null)
     {
-        var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([type, slots.Int]);
+        var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([type, second ?? slots.Int]);
         return new NamedTupleType(pair, ["value", null]);
     }
 
@@ -171,9 +234,14 @@ public sealed class SlotCopyFlowTests
 
     private static MemberAccessExpression Element(LocalVariable local, bool named = false)
     {
-        var tuple = (NamedTupleType)local.Type;
+        return Element(Read(local), named);
+    }
+
+    private static MemberAccessExpression Element(Expression receiver, bool named = false)
+    {
+        var tuple = (NamedTupleType)receiver.Type;
         var field = named ? tuple.Fields[^1] : tuple.Fields[0];
-        return new MemberAccessExpression(HandBuiltModel.Node(), Read(local), field.Name, field.Type, member: new FieldResult(field, tuple, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, tuple, []));
     }
 
     private static LocalReferenceExpression Read(LocalVariable local)

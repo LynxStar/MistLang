@@ -103,6 +103,11 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
                 }
 
                 var term = reading.Read(ref state, expression);
+                if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
+                {
+                    state = CarrySlots(state, term, expression, tuple, expression.Type);
+                }
+
                 return SlotReads.Created(state, expression, term) with { Results = state.Results.SetItem(expression, term) };
 
             default:
@@ -219,11 +224,12 @@ internal sealed partial class FactFlow(BodyHolders holders, LiftedReturns lifted
             {
                 var field = fields[i];
                 var element = tuple.Elements[i];
-                if(SlotReads.HasSlots(field.Type) && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
+                if((SlotReads.HasSlots(field.Type) || (element is TupleLiteralExpression && SlotReads.HasTupleSlots(field.Type)))
+                    && state.Results.GetValueOrDefault(element) is { Constant.IsZero: true, Variables: [var held] } read
                     && read.Multipliers[0].IsOne)
                 {
                     var snapshot = FactReading.Fresh(ref state, field.Type, held.DisplayName, held.Node);
-                    state = SlotReads.Copy(state, reading, held, snapshot, element, field.Type);
+                    state = CarrySlots(state, read, element, snapshot, field.Type);
                     state = state with { Bindings = state.Bindings.Set(new MemberHolder(target, field), snapshot) };
                 }
             }

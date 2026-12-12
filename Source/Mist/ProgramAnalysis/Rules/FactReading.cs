@@ -130,7 +130,7 @@ internal sealed class FactReading(LiftedReturns lifted)
         var stable = !state.Unseen.Contains(holder) && expression switch
         {
             MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
-                || SlotReads.Member(access) is not null || StableTupleSlot(state, access, holder)
+                || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
                 || (access.Member is { } member && StableMembers.IsStable(member)),
             PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
             _ => true,
@@ -184,11 +184,22 @@ internal sealed class FactReading(LiftedReturns lifted)
         return new Term(value);
     }
 
-    private static bool StableTupleSlot(FactState state, MemberAccessExpression access, object holder)
+    private static Field? StableTupleSlot(FactState state, MemberAccessExpression access)
     {
-        return access.Receiver is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.IsRef: false } } local }
-            && !state.Unseen.Contains(local) && holder is MemberHolder { Member: Field field }
-            && !state.Unseen.Contains(field) && TupleStorage.PositionalFields(local.Type).Contains(field) && SlotReads.HasSlots(access.Type);
+        return TupleStorage.Projection(access) is { } field && !state.Unseen.Contains(field)
+            && (SlotReads.HasSlots(access.Type) || SlotReads.HasTupleSlots(access.Type))
+            && StableTupleReceiver(state, access.Receiver) ? field : null;
+    }
+
+    private static bool StableTupleReceiver(FactState state, Expression expression)
+    {
+        return expression switch
+        {
+            TupleLiteralExpression => true,
+            MemberAccessExpression nested => TupleStorage.Projection(nested) is { } field && !state.Unseen.Contains(field)
+                && StableTupleReceiver(state, nested.Receiver),
+            _ => TupleStorage.ByValueLocal(expression) is { } local && !state.Unseen.Contains(local),
+        };
     }
 
     // Every closing of the declaration proves all its wheres together, so a where on a sibling that names this
@@ -274,9 +285,10 @@ internal sealed class FactReading(LiftedReturns lifted)
         if(expression is MemberAccessExpression { Receiver: not ThisExpression } access)
         {
             var receiver = Read(ref state, access.Receiver);
-            if(SlotReads.Member(access) is { } slot && receiver is { Constant.IsZero: true, Variables.Length: 1 })
+            if(receiver is { Constant.IsZero: true, Variables: [var owner] }
+                && (SlotReads.Member(access) ?? StableTupleSlot(state, access)) is { } member)
             {
-                return new MemberHolder(receiver.Variables[0], slot);
+                return new MemberHolder(owner, member);
             }
         }
 

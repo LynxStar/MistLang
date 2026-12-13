@@ -161,7 +161,7 @@ internal static class UnionCarrierEmitter
         var read = inline && located ? $"_slot{tag}" : $"({typeName})_value";
 
         writer.WriteBlankLine();
-        writer.WriteLine($"public bool Is{constituentName} => _tag == {tag};");
+        writer.WriteLine($"public bool {UnionCarrierNames.TagTest(constituent, union)} => _tag == {tag};");
         writer.WriteBlankLine();
         writer.WriteLine($"public {typeName} As{constituentName} => _tag == {tag}");
         writer.WriteLine($"    ? {read}");

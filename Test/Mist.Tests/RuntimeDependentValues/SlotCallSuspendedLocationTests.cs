@@ -66,6 +66,39 @@ public sealed class SlotCallSuspendedLocationTests
         Assert.DoesNotContain("MistIndexLocation", emitted);
     }
 
+    [Fact]
+    public void AHoistedRoutedStatementRestoresTheMemberLentThroughAnOptional()
+    {
+        var slots = new HandBuiltSlots();
+        var tasks = new LifetimeFragments();
+        var node = HandBuiltModel.Node();
+        var unit = slots.Refinements.Built.Type("Void");
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([gauge, unit]);
+        var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
+        var slot = slots.Dependent("N");
+        var length = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        var array = slots.ArrayOf(length);
+        var pending = Ref(new LocalVariable("pending", tasks.ValueTaskOf(array)));
+        var change = new Method("Change", unit,
+            [new Parameter("target", optional, new ParameterModifier(false, false, OwnershipKind.Borrowed)),
+                new Parameter("data", slots.ArrayOf(slot))],
+            new MemberModifiers { IsStatic = true });
+        change.TypeParametersList.Add(slot);
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, change, [length]),
+            [lender, DropOf(pending)], unit, change, [optional, array]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, null, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Matches(@"(?s)await pending.*Change\(.*MistOwnership\.Held.*;\r?\ngauge = MistOwnership\.PresentPayload", writer.ToString());
+    }
+
     private static MemberAccessExpression FieldOn(Expression receiver, Field field)
     {
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type,

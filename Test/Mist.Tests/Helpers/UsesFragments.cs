@@ -80,6 +80,13 @@ internal sealed class UsesFragments
         return local;
     }
 
+    public LocalVariable Written(string name, IMistType type, string tier)
+    {
+        var local = new LocalVariable(name, type) { Parameter = Taking(tier, type) };
+        tiers[local] = BodyTiers.Written(local) ?? Holder.Owner;
+        return local;
+    }
+
     public Method Method(MemberType? owner, string name, IMistType returns, ThisTier level, MemberModifiers modifiers = default, params Parameter[] parameters)
     {
         var method = new Method(name, returns, [.. parameters], modifiers) { DeclaringType = owner };

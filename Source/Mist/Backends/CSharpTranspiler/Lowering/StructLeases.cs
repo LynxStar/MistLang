@@ -4,7 +4,6 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -27,7 +26,7 @@ internal static class StructLeases
 {
     public static StructLease Of(LocalVariable local, LocalTiers tiers, bool addressable, bool asynchronous)
     {
-        return Of(local.Type, tiers.Of(local), addressable, asynchronous);
+        return Of(local.Type, tiers.Of(local), tiers.Located(local), addressable, asynchronous);
     }
 
     internal static bool PatternUsesLocation(LocalVariable binding, LocalTiers tiers, bool switchHoldsValue)
@@ -39,12 +38,12 @@ internal static class StructLeases
             tier = Holder.Borrowed;
         }
 
-        return Of(binding.Type, tier, addressable: true, asynchronous: false) == StructLease.Location;
+        return Of(binding.Type, tier, tiers.Located(binding), addressable: true, asynchronous: false) == StructLease.Location;
     }
 
-    private static StructLease Of(IMistType type, Holder? tier, bool addressable, bool asynchronous)
+    private static StructLease Of(IMistType type, Holder? tier, bool located, bool addressable, bool asynchronous)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(type)) && !(tier == Holder.Borrowed && LendingConvention.Located(type)))
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(type)) && !(tier == Holder.Borrowed && located))
         {
             return StructLease.AsDeclared;
         }
@@ -52,7 +51,7 @@ internal static class StructLeases
         var lease = tier switch
         {
             Holder.ReadonlyRef => StructLease.ReadonlyLocation,
-            Holder.Borrowed when LendingConvention.Located(type) => StructLease.Location,
+            Holder.Borrowed when located => StructLease.Location,
             Holder.Borrowed => StructLease.Clone,
             Holder.Frozen => StructLease.FrozenCopy,
             _ => StructLease.AsDeclared,

@@ -543,7 +543,7 @@ internal sealed partial class Origins
 
     private static bool IsOwnCopy(LocalVariable local)
     {
-        return IsOwnCopy(local.Type) && !(LendingConvention.Located(local.Type) && LocalTiers.Current.IsLoan(local));
+        return IsOwnCopy(local.Type) && !(LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local));
     }
 
     private static bool IsOwnCopy(IMistType type)

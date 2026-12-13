@@ -67,6 +67,8 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("affine-parameter")]
     [InlineData("value-task")]
     [InlineData("recursive")]
+    [InlineData("optional-linear-struct")]
+    [InlineData("tuple-of-linear-struct-and-int")]
     public void AnOwnedTypeThatIsNotCopyableIsAnOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -90,6 +92,9 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("owned-abstract")]
     [InlineData("function")]
     [InlineData("void")]
+    [InlineData("optional-readonly-owned-struct")]
+    [InlineData("tuple-of-int-and-readonly-owned-struct")]
+    [InlineData("optional-counter")]
     public void AnOrdinaryTypeIsNeitherOwnedNorAnOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -131,6 +136,60 @@ public sealed class OwnedTypeJudgmentTests
         Assert.True(OwnedTypes.IsCopyable(plain, clones));
     }
 
+    [Theory]
+    [InlineData("optional-owned-struct")]
+    [InlineData("union-of-owned-structs")]
+    [InlineData("tuple-of-owned-struct-and-int")]
+    [InlineData("union-of-owned-struct-and-counter")]
+    [InlineData("tuple-of-owned-struct-and-list")]
+    [InlineData("tuple-of-optional-owned-struct-and-counter")]
+    [InlineData("alias-of-tuple-of-owned-struct-and-list")]
+    [InlineData("newtype-of-union-of-owned-struct-and-counter")]
+    public void ALendableCompositeTakesATierAndIsJudgedOrdinaryEverywhereElse(string shape)
+    {
+        var type = Of(shape);
+        var clones = new CloneDerivation(Declared());
+
+        Assert.True(OwnedTypes.TakesTier(type, clones));
+        Assert.True(OwnedTypes.IsLendableComposite(type, clones));
+        Assert.False(OwnedTypes.IsOwnedType(type, clones));
+        Assert.False(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Theory]
+    [InlineData("engine", true)]
+    [InlineData("owned-struct", true)]
+    [InlineData("optional", true)]
+    [InlineData("counter", false)]
+    [InlineData("optional-int", false)]
+    [InlineData("optional-readonly-owned-struct", false)]
+    [InlineData("tuple-of-int-and-list", false)]
+    public void ATierIsTakenByAnOwnedTypeAndByNothingOrdinary(string shape, bool takes)
+    {
+        Assert.Equal(takes, OwnedTypes.TakesTier(Of(shape), new CloneDerivation(Declared())));
+    }
+
+    [Theory]
+    [InlineData("optional-linear-struct")]
+    [InlineData("tuple-of-owned-struct-and-engine")]
+    [InlineData("optional-readonly-owned-struct")]
+    [InlineData("tuple-of-int-and-list")]
+    [InlineData("owned-struct")]
+    public void ACompositeWithAnOwnedValueOrNoMutableOwnedStructIsNoLendableComposite(string shape)
+    {
+        Assert.False(OwnedTypes.IsLendableComposite(Of(shape), new CloneDerivation(Declared())));
+    }
+
+    [Theory]
+    [InlineData("optional-owned-struct", true)]
+    [InlineData("tuple-of-owned-struct-and-int", true)]
+    [InlineData("union-of-owned-struct-and-counter", false)]
+    [InlineData("tuple-of-union-of-owned-struct-and-counter-and-int", false)]
+    public void AnOwnedTypeHoldsALendableCompositeOnlyWhereItHoldsEveryMember(string shape, bool holdable)
+    {
+        Assert.Equal(holdable, OwnedTypes.Holdable(Of(shape), new CloneDerivation(Declared())));
+    }
+
     [Fact]
     public void AChangeableOrdinaryTypeIsNotCopyable()
     {
@@ -168,6 +227,22 @@ public sealed class OwnedTypeJudgmentTests
             "recursive" => Recursive(),
             "counter" => counter,
             "optional-int" => new UnionType([int32, nothing]),
+            "optional-owned-struct" => new UnionType([Of("owned-struct"), nothing]),
+            "union-of-owned-structs" => new UnionType([Of("owned-struct"), Holding(Struct("Meter", new MemberModifiers { IsOwned = true }), int32)]),
+            "tuple-of-owned-struct-and-int" => new TupleType([Of("owned-struct"), int32]),
+            "optional-linear-struct" => new UnionType([Of("linear-struct"), nothing]),
+            "tuple-of-linear-struct-and-int" => new TupleType([Of("linear-struct"), int32]),
+            "optional-readonly-owned-struct" => new UnionType([Of("readonly-owned-struct"), nothing]),
+            "tuple-of-int-and-readonly-owned-struct" => new TupleType([int32, Of("readonly-owned-struct")]),
+            "optional-counter" => new UnionType([counter, nothing]),
+            "union-of-owned-struct-and-counter" => new UnionType([Of("owned-struct"), counter]),
+            "tuple-of-owned-struct-and-list" => new TupleType([Of("owned-struct"), new ConstructedType(list, [int32])]),
+            "tuple-of-optional-owned-struct-and-counter" => new TupleType([Of("optional-owned-struct"), counter]),
+            "alias-of-tuple-of-owned-struct-and-list" => Alias("Reading", Of("tuple-of-owned-struct-and-list")),
+            "newtype-of-union-of-owned-struct-and-counter" => Newtype("Slot", Of("union-of-owned-struct-and-counter")),
+            "tuple-of-owned-struct-and-engine" => new TupleType([Of("owned-struct"), engine]),
+            "tuple-of-union-of-owned-struct-and-counter-and-int" => new TupleType([Of("union-of-owned-struct-and-counter"), int32]),
+            "owned-struct" => Holding(Struct("Gauge", new MemberModifiers { IsOwned = true }), int32),
             "tuple-of-int-and-list" => new TupleType([int32, new ConstructedType(list, [int32])]),
             "unconstrained-parameter" => Parameter(null),
             "relevant-parameter" => Parameter(TypeParameterConstraintKind.Relevant),

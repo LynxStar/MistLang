@@ -128,6 +128,7 @@ public class Program
         FlowFacts.Program.RunDemo();
         AutomaticClone.Program.RunDemo();
         ExplicitClosingImplementations.Program.RunDemo();
+        LendableComposites.Program.RunDemo();
         RuntimeDependentValues.Program.RunDemo();
     }
 }

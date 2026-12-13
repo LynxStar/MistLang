@@ -86,7 +86,7 @@ internal static partial class BodyEmitter
             var keeps = KeepsWithin(result);
 
             if(!lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
-                && !keeps && !NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);

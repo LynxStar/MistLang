@@ -70,6 +70,22 @@ public sealed class ReadonlyHolderWriteTests
     }
 
     [Theory]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Unrestricted, false)]
+    public void AReadonlyFieldOfATupleIsLentByLocationOnlyToALocalThatWritesBorrowed(OwnershipKind written, bool refused)
+    {
+        var tuple = Tuple(HandBuiltModel.OwnedStruct("Gauge"), f.Int32);
+        var pair = new Field("Pair", tuple, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = holder };
+        holder.FieldsList.Add(pair);
+        var lease = new LocalVariable("lease", tuple) { Ownership = written };
+        var member = new Method("M", f.Void, [], DeclarationFragments.Public) { DeclaringType = holder };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(lease, Access(new ThisExpression(HandBuiltModel.Node(), holder), pair))), member: member);
+
+        Assert.Equal(refused ? ["MIST0262"] : [], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData("a ref argument", false)]
     [InlineData("a ref argument", true)]
     [InlineData("a field write", true)]

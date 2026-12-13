@@ -48,6 +48,11 @@ internal static class UnionCarrierNames
         return $"As{ConstituentName(constituent, union)}OrNull";
     }
 
+    public static string TagTest(IMistType constituent, UnionType union)
+    {
+        return $"Is{ConstituentName(constituent, union)}";
+    }
+
     public static string StoredAccessor(IMistType constituent, UnionType union)
     {
         return $"Stored{ConstituentName(constituent, union)}";

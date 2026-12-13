@@ -114,7 +114,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
-                    when LendingConvention.Located(lease.Type) && (BodyTiers.Written(lease) ?? check.Value.TierOf(lease)) == Holder.Borrowed:
+                    when LocalTiers.Located(lease, bound: null) && (BodyTiers.Written(lease) ?? check.Value.TierOf(lease)) == Holder.Borrowed:
                     JudgeLocationLend(context, lent, level);
                     break;
 

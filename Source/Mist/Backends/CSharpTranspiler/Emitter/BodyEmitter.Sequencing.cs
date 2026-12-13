@@ -74,15 +74,18 @@ internal static partial class BodyEmitter
         }
 
         using var bound = lead is null ? BindAtStatement(value, writer, diagnostics) : null;
-        writer.Write(lead ?? StatementLead(value));
-        if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
-            || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
+        EmitStatementCall(value, () =>
         {
-            EmitEntering(value, slot, writer, diagnostics);
-        }
+            writer.Write(lead ?? StatementLead(value));
+            if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
+                || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
+            {
+                EmitEntering(value, slot, writer, diagnostics);
+            }
 
-        writer.Append(";");
-        writer.AppendLine();
+            writer.Append(";");
+            writer.AppendLine();
+        }, writer);
     }
 
     internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -186,7 +189,7 @@ internal static partial class BodyEmitter
                 else if(!EmitStaticUnitCall(step.Expression, writer, diagnostics))
                 {
                     using var bound = BindAtStatement(step.Expression, writer, diagnostics);
-                    writer.WriteLine($"{Render(step.Expression, diagnostics)};");
+                    EmitStatementCall(step.Expression, () => writer.WriteLine($"{Render(step.Expression, diagnostics)};"), writer);
                 }
 
                 hoisting.Bind(step.Expression, $"{TypeNames.Of("Standard.Void")}.Instance");

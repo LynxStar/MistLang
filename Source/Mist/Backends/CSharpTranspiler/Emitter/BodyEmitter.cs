@@ -451,19 +451,22 @@ internal static partial class BodyEmitter
                     }
 
                     using var bound = BindAtStatement(exprStmt.Expression, writer, diagnostics);
-                    writer.Write(StatementLead(exprStmt.Expression));
-
-                    if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
+                    EmitStatementCall(exprStmt.Expression, () =>
                     {
-                        writer.Append(blockingAwaits ? $"{direct}.GetAwaiter().GetResult()" : $"await {direct}");
-                    }
-                    else
-                    {
-                        EmitExpression(exprStmt.Expression, writer, diagnostics);
-                    }
+                        writer.Write(StatementLead(exprStmt.Expression));
 
-                    writer.Append(";");
-                    writer.AppendLine();
+                        if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
+                        {
+                            writer.Append(blockingAwaits ? $"{direct}.GetAwaiter().GetResult()" : $"await {direct}");
+                        }
+                        else
+                        {
+                            EmitExpression(exprStmt.Expression, writer, diagnostics);
+                        }
+
+                        writer.Append(";");
+                        writer.AppendLine();
+                    }, writer);
                     break;
                 }
 
@@ -826,7 +829,7 @@ internal static partial class BodyEmitter
         else if(initializer is ExpressionStatement initExpr)
         {
             using var emitting = Emitting(initExpr);
-            EmitExpression(initExpr.Expression, writer, diagnostics);
+            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
         }
 
         writer.Append("; ");
@@ -854,8 +857,11 @@ internal static partial class BodyEmitter
 
         if(forStmt.Iterator is not null)
         {
-            writer.Append(StatementLead(forStmt.Iterator));
-            EmitExpression(forStmt.Iterator, writer, diagnostics);
+            EmitStatementCall(forStmt.Iterator, () =>
+            {
+                writer.Append(StatementLead(forStmt.Iterator));
+                EmitExpression(forStmt.Iterator, writer, diagnostics);
+            }, writer, inline: true);
         }
 
         writer.Append(")");
@@ -1112,13 +1118,18 @@ internal static partial class BodyEmitter
                     break;
                 }
 
+                void emitRestoringCall()
+                {
+                    EmitRestoringCall(invocation, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
+                }
+
                 if(SlotBindings(invocation) is { Count: > 0 } bindings)
                 {
-                    EmitBoundCall(invocation, bindings, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
+                    EmitBoundCall(invocation, bindings, emitRestoringCall, writer, diagnostics);
                     break;
                 }
 
-                EmitCall(invocation, writer, diagnostics);
+                emitRestoringCall();
                 break;
 
             case MemberAccessExpression memberAccess:

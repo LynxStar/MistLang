@@ -60,7 +60,7 @@ internal static class StoredLocations
 
     public static bool InCarrier(IMistType constituent)
     {
-        return constituent is not TypeParameter && TypeNameEmitter.IsValueKind(constituent) && LendingConvention.Located(constituent);
+        return TypeNameEmitter.IsValueKind(constituent) && LendingConvention.LocatedMember(constituent);
     }
 
     public static bool StoresInline(UnionType union)

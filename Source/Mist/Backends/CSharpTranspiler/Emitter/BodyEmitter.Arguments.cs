@@ -64,7 +64,13 @@ internal static partial class BodyEmitter
             }
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
-            EmitArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
+            if(closedTarget is null)
+            {
+                EmitArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
+                continue;
+            }
+
+            EmitFilling(argument, closedTarget, () => EmitArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee), writer, diagnostics);
         }
     }
 
@@ -115,6 +121,11 @@ internal static partial class BodyEmitter
         if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
+            if(EmitHeldConversion(argument, closedTarget, writer, diagnostics))
+            {
+                return;
+            }
+
             EmitLocation(argument, PlanArgument(arguments ?? [argument], index, closedTarget), writer, diagnostics, readOnly: false);
             return;
         }

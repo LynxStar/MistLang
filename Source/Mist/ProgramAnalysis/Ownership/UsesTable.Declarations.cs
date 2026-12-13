@@ -47,7 +47,7 @@ internal static partial class UsesTable
             return false;
         }
 
-        if(!LendingConvention.Located(name.Type))
+        if(!Located(name, view))
         {
             return true;
         }
@@ -109,7 +109,7 @@ internal static partial class UsesTable
 
         if(node.Initializer is not { } initializer)
         {
-            return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones)
+            return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
                 ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
                 : [new Call { Starts = [place] }];
         }
@@ -135,7 +135,7 @@ internal static partial class UsesTable
             return RefusedAt(RowReason.OwnedLocationAliasedByRef, initializer, local, place);
         }
 
-        return LocalTiers.Applies(local, view.HolderOf(place), view.Clones)
+        return LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
             ? null
             : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, initializer, view, local) : [], Starts = [place] };
     }
@@ -146,10 +146,10 @@ internal static partial class UsesTable
 
         if(!view.IsOwnedValue(local.Type))
         {
-            if(LendingConvention.Located(local.Type) && !value.Places.IsEmpty)
+            if(Located(local, view) && !value.Places.IsEmpty)
             {
                 var tier = view.HolderOf(place);
-                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && value.Places.Any(source => IsLeaseName(source, view))))
+                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && LendingConvention.LocatedStruct(local.Type) && value.Places.Any(source => IsLeaseName(source, view))))
                 {
                     return Takes.After([value], new Call { Uses = For(Takes.Location(value, LentAs(tier), from, view, local), local), Starts = [place] });
                 }

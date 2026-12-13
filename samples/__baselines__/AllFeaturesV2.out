@@ -2778,6 +2778,16 @@ code from regex: SFO
 --- 8. A struct keeps what its qualified member writes ---
   ticks 1, 2; the struct holds 2
 === Explicit Closing Implementations Done ===
+=== Lendable Composites ===
+  borrowed optional: the lender holds 510
+  borrowed union lent a member: the callee saw 310, the lender holds 310
+  the same as a statement: the lender holds 320
+  an earlier argument writes first: 670, the lender holds 340
+  a call that returns a reference: 350, the lender holds 350
+  borrowed tuple: 111, the lender holds 110 and 1 item
+  no keyword: the callee bumped its copy to 17, the caller keeps 7
+  no keyword: a list of 2 and a field the callee reads as 11
+=== Lendable Composites Done ===
 === Runtime Dependent Values Sample ===
 --- 1. Sizes: a slot closed with what is provable ---
 a: length 15, last 15

@@ -20,6 +20,34 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class LentCopyEmissionTests
 {
+    [Theory]
+    [InlineData(false, "__Operator_0")]
+    [InlineData(true, "__Convert_0")]
+    public void AnAsyncOperationTakesAPrivateCopyIncludingOwnedFields(bool conversion, string name)
+    {
+        var model = new HandBuiltModel();
+        var type = MixedStruct(model);
+        var target = model.Type("Int32");
+        var source = CloneFragments.Ref(new LocalVariable("item", type));
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var modifiers = new MemberModifiers { IsAsync = true, IsStatic = true };
+        var cast = new CastOperator(target, parameter, false, modifiers) { DeclaringType = type, Body = HandBuiltModel.Block() };
+        var op = new Operator(OperatorKind.Minus, target, [parameter], modifiers) { DeclaringType = type, Body = HandBuiltModel.Block() };
+        Expression use = conversion
+            ? new CastExpression(source.Node, source, target, [new ConversionFunction(cast, type, target)], target)
+            : new UnaryExpression(source.Node, UnaryOperatorKind.Negate, source, target) { Operator = op, ParameterTypes = [type] };
+        Root(model, use);
+        using var demand = CloneDemand.Enter(model.Model);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        Assert.True(AsyncOperatorEmitter.Emit(conversion ? cast : op, writer, diagnostics));
+        Assert.Contains($"{name}(Mixed p)", writer.ToString());
+        Assert.Contains($"{name}(item.Clone())", BodyEmitter.Render(use, diagnostics));
+        Assert.True(CloneDemand.Emits(type));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void ABorrowedOwnedStructIndexIsDeclaredAndPassedByValue()
     {

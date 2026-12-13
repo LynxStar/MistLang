@@ -104,9 +104,13 @@ internal sealed class CloneDemand
             {
                 var arguments = CallArguments.Of(node, clones);
                 lendsCopies = lendsCopies || arguments?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
-                if(node is InvocationExpression or NewExpression && arguments is not null)
+                if(arguments is not null)
                 {
-                    NeedLentArguments(CallArguments.Callee(node), arguments);
+                    var callee = CallArguments.Callee(node);
+                    if(node is InvocationExpression or NewExpression || AsyncOperators.Applies(callee))
+                    {
+                        NeedLentArguments(callee, arguments);
+                    }
                 }
 
                 switch(node)
@@ -193,22 +197,28 @@ internal sealed class CloneDemand
         for(var i = 0; i < arguments.Count; i++)
         {
             var (argument, parameter) = arguments[i];
-            if(LentCopies.ClonesArgument(parameter, argument, clones, copy => runsClone(copy) == false))
+            var cell = AsyncLentLocations.TakesCell(callee, parameter);
+            if(!cell && !ArgumentKeywords.BorrowsByRef(parameter, callee))
             {
-                Need(argument.Type);
+                if(LentCopies.ClonesArgument(parameter, argument, clones, copy => runsClone(copy) == false))
+                {
+                    Need(argument.Type);
+                }
+
+                continue;
             }
 
             if(!LendingConvention.AllowsPrivateCopy(parameter, argument.Type)
-                || !LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true))
+                || !LendingConvention.ClonesStructCopy(parameter, argument.Type, clones))
             {
                 continue;
             }
 
-            if(AsyncLentLocations.TakesCell(callee, parameter))
+            if(cell)
             {
                 Need(argument.Type);
             }
-            else if(ArgumentKeywords.BorrowsByRef(parameter, callee))
+            else
             {
                 var acrossAwait = arguments.Skip(i + 1).Any(next => BodyEmitter.ContainsAwait(next.Argument));
                 NeedPrivateCopies(argument, acrossAwait, construct: false);

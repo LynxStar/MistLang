@@ -119,7 +119,8 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var parameters = AsyncPromotion.Declaration(method).ParametersList;
+        var declaration = AsyncPromotion.Declaration(method);
+        var parameters = declaration.ParametersList;
         for(var index = 0; index < arguments.Count; index++)
         {
             var slot = ValuePack.SlotOf(parameters, arguments.Count, index);
@@ -133,7 +134,7 @@ internal static partial class BodyEmitter
             var target = targets is not null && slot < targets.Count ? targets[slot] : null;
             if(ArgumentKeywords.BorrowsByRef(parameter, method)
                 ? PlanArgument(arguments, index, target).KindFor(source, readOnly: false) != LocationKind.Temporary
-                : LendingConvention.PassesLocation(parameter, AsyncPromotion.EmitsAsync(method)))
+                : LendingConvention.PassesLocation(parameter, AsyncPromotion.EmitsAsync(declaration) ? declaration : null))
             {
                 return true;
             }

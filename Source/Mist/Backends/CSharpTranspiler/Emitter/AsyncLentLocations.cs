@@ -40,8 +40,14 @@ internal sealed class AsyncLentLocations
 
     public static bool TakesCell(Method? method, Parameter parameter)
     {
-        return method is not null && AsyncPromotion.EmitsAsync(method) && LendingConvention.PassesLocation(parameter, asynchronous: true)
-            && (AsyncPromotion.Declaration(method).Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
+        if(method is null || !AsyncPromotion.EmitsAsync(method))
+        {
+            return false;
+        }
+
+        var declaration = AsyncPromotion.Declaration(method);
+        return LendingConvention.PassesLocation(parameter, declaration)
+            && (declaration.Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
     }
 
     public static bool NeedsLocationArgument(Method method)
@@ -234,7 +240,7 @@ internal sealed class AsyncLentLocations
     private static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(LendingConvention.ClonesStructCopy(parameter, argument.Type, clones, privateCell: true) && !LentCopies.Fresh(argument, clones))
+        if(LentCopies.ClonesArgument(parameter, argument, clones))
         {
             writer.Append(BodyEmitter.RenderAt(argument, BodyEmitter.PostfixPrecedence, diagnostics));
             writer.Append(".Clone()");

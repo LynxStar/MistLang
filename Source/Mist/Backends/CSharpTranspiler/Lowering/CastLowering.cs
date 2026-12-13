@@ -25,7 +25,7 @@ internal static class CastLowering
     public static bool ByLocation(CastOperator? operation)
     {
         return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
-            && LendingConvention.ByLocation(operation.SourceParameter);
+            && ArgumentKeywords.BorrowsByRef(operation.SourceParameter, operation);
     }
 
     public static string LocationName(CastOperator operation)

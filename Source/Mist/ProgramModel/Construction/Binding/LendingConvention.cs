@@ -54,9 +54,15 @@ internal static class LendingConvention
         return Requirement.Unrefined(argument) is TypeParameter || Located(argument);
     }
 
-    public static bool PassesLocation(Parameter parameter, bool asynchronous = false)
+    public static bool PassesLocation(Parameter parameter, Method? asyncMember = null)
     {
-        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter, asynchronous);
+        if(asyncMember is Operator or CastOperator or Constructor { ChainKind: not ConstructorChainKind.None }
+            && AllowsPrivateCopy(parameter))
+        {
+            return false;
+        }
+
+        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter, asyncMember is not null);
     }
 
     public static bool Located(IMistType type)
@@ -101,10 +107,10 @@ internal static class LendingConvention
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
-    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones, bool privateCell = false)
+    public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
     {
         return Borrows(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
-            && (privateCell || !ByLocation(parameter)) && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsValue(Requirement.Unrefined(type))
             && OwnedTypes.IsOwnedType(type, clones) && OwnedStructCopies.Of(type, clones).Required
             && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }

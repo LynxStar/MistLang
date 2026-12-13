@@ -56,6 +56,42 @@ public sealed class SlotReadsDecisionTests
     }
 
     [Fact]
+    public void ATupleElementReadFollowsTheRecordedPositions()
+    {
+        var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var pair = new TupleType([closing, closing]);
+        var outer = new TupleType([slots.Int, pair]);
+        var tuple = new Value(outer, "tuple", HandBuiltModel.Node());
+        var nested = new Value(pair, "nested", HandBuiltModel.Node());
+        var first = new Value(closing, "first", HandBuiltModel.Node());
+        var second = new Value(closing, "second", HandBuiltModel.Node());
+        var position = outer.PositionalFields[1];
+        var bindings = Bindings.Empty.Set(new MemberHolder(tuple, position), nested)
+            .Set(new MemberHolder(nested, pair.PositionalFields[0]), first)
+            .Set(new MemberHolder(nested, pair.PositionalFields[1]), second);
+        var state = FactState.Empty with { Bindings = bindings };
+        var term = new Term(tuple);
+
+        Assert.Same(second, SlotReads.TupleElement(state, term, [1, 1]));
+        Assert.Same(first, SlotReads.TupleElement(state, term, [1, 0]));
+        Assert.Null(SlotReads.TupleElement(state, term, [0]));
+        Assert.Null(SlotReads.TupleElement(state with { Unseen = new HashSet<object> { position } }, term, [1, 1]));
+    }
+
+    [Fact]
+    public void AHeldSlotReadsTheValueBoundToItsOwner()
+    {
+        var closing = slots.Closed(ring, new UnknownValueType(slots.Int));
+        var owner = new Value(closing, "owner", HandBuiltModel.Node());
+        var other = new Value(closing, "other", HandBuiltModel.Node());
+        var capacityValue = new Value(slots.Int, "capacity", HandBuiltModel.Node());
+        var state = FactState.Empty with { Bindings = Bindings.Empty.Set(new MemberHolder(owner, capacity), capacityValue) };
+
+        Assert.Equal(new Term(capacityValue), SlotReads.Value(state, owner, capacity));
+        Assert.Null(SlotReads.Value(state, other, capacity));
+    }
+
+    [Fact]
     public void ACreationsOwnCaptureReadThroughThatCreationIsTheValueItsLocalHoldsAndAnyOtherValuesIsItsHolder()
     {
         var capture = slots.Capture(new LocalVariable("n", slots.ZeroOrPositive));

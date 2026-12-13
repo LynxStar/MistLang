@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -116,19 +117,65 @@ public sealed class TupleValueClosingProofTests
     }
 
     [Theory]
-    [MemberData(nameof(Depths))]
-    public void ATupleValuePassedToACallsOwnSlotIsRefusedSinceNoValueIsReadThroughItsElement(bool nested)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void ACallMeetsItsOwnSlotAgainstTheHeldTupleElement(bool nested, bool sameValue)
     {
         var made = Held(m, nested, out var held);
-        var stated = slots.Capture(m, slots.Int);
-        var taken = slots.Refinements.Built.Interner.GetOrCreateUnionType([Tuple(slots.Closed(ring, stated.Value), nested), slots.Refinements.String]);
-        var method = new Method("Take", slots.Refinements.Built.Type("Void"), [new Parameter("b", taken)], new MemberModifiers { IsStatic = true });
-        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), method, [stated.Value]);
-        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [HandBuiltRefinements.Read(held)], method.ReturnType, method, [taken]) { Captures = [stated] };
-        var refused = Assert.Single(Analyze(new RefinementAnalyzer(), made, HandBuiltRefinements.Evaluate(call)));
+        var requested = sameValue ? m : new LocalVariable("k", m.Type);
+        var call = Take(held, requested, nested);
 
-        Assert.Equal("MIST0640", refused.Number.Value);
-        Assert.Contains("'Ring<m>' is not proven to be 'Ring<m>': 'm' and 'm' are not proven identical", refused.Message, StringComparison.Ordinal);
+        var diagnostics = Analyze(new RefinementAnalyzer(), made, HandBuiltRefinements.Evaluate(call));
+
+        if(sameValue)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal("MIST0640", Assert.Single(diagnostics).Number.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallUsesTheTupleCopiedBeforeALaterArgumentWritesItsElement(bool sameValueAtEvaluation)
+    {
+        var other = new LocalVariable("k", m.Type);
+        var made = Held(sameValueAtEvaluation ? m : other, nested: false, out var held);
+        var receiver = HandBuiltRefinements.Read(held);
+        var field = Assert.IsType<TupleType>(held.Type).PositionalFields[0];
+        var element = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, held.Type, []));
+        var capture = slots.Capture(sameValueAtEvaluation ? other : m, slots.Int);
+        var replacement = new NewExpression(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), [], null, [], []) { Captures = [capture] };
+        var laterArgument = HandBuiltRefinements.Assign(element, replacement);
+        var call = Take(held, m, nested: false, laterArgument);
+
+        var diagnostics = Analyze(new RefinementAnalyzer(), made, HandBuiltRefinements.Evaluate(call));
+
+        if(sameValueAtEvaluation)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            Assert.Equal("MIST0640", Assert.Single(diagnostics).Number.Value);
+        }
+    }
+
+    private InvocationExpression Take(LocalVariable held, LocalVariable requested, bool nested, Expression? laterArgument = null)
+    {
+        var stated = slots.Capture(requested, slots.Int);
+        var taken = slots.Refinements.Built.Interner.GetOrCreateUnionType([Tuple(slots.Closed(ring, stated.Value), nested), slots.Refinements.String]);
+        List<Parameter> parameters = laterArgument is null ? [new Parameter("b", taken)] : [new Parameter("b", taken), new Parameter("later", laterArgument.Type)];
+        IReadOnlyList<Expression> arguments = laterArgument is null ? [HandBuiltRefinements.Read(held)] : [HandBuiltRefinements.Read(held), laterArgument];
+        var method = new Method("Take", slots.Refinements.Built.Type("Void"), parameters, new MemberModifiers { IsStatic = true });
+        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), method, [stated.Value]);
+
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, parameters.Select(parameter => parameter.Type).ToList()) { Captures = [stated] };
     }
 
     [Fact]

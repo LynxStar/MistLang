@@ -21,10 +21,10 @@ internal static partial class SlotIdentity
             Holding = Holding(pair, meeting, closing),
         };
 
-        return result.Refinement is null ? NameValues(state, pair, refusal, result, fitting, via) : refusal;
+        return result.Refinement is null ? NameValues(state, pair, refusal, result, fitting, constituent, via) : refusal;
     }
 
-    private static UnprovenSlot NameValues(FactState state, Pair pair, UnprovenSlot refusal, SlotProof result, Fitting fitting, Expression? via)
+    private static UnprovenSlot NameValues(FactState state, Pair pair, UnprovenSlot refusal, SlotProof result, Fitting fitting, IMistType constituent, Expression? via)
     {
         var left = SingleValue(result.Left);
         var right = SingleValue(result.Right);
@@ -39,8 +39,10 @@ internal static partial class SlotIdentity
             .Concat(captures.Select(capture => capture.Value)).Distinct().ToArray();
         var names = HeldNames.ForSlot(state.Bindings, values, right,
             via is null ? [] : [RefinementFindings.Display(SlotReads.Read(via, pair.Read ?? pair.Parameter))]);
-        var leftName = Spelling(left, refusal.Left, names);
-        var rightName = Spelling(right, refusal.Right, names);
+        var sourceRefinements = refusal.Holding is { Returned: false } ? NestedRefinementNames(fitting.Meeting, refusal.Source, constituent) : null;
+        var targetRefinements = refusal.Holding is { Returned: true } ? NestedRefinementNames(fitting.Meeting, refusal.Target, fitting.Held) : null;
+        var leftName = sourceRefinements?.GetValueOrDefault(pair.Argument) ?? Spelling(left, refusal.Left, names);
+        var rightName = targetRefinements?.GetValueOrDefault(pair.Slot) ?? Spelling(right, refusal.Right, names);
 
         if(leftName == rightName)
         {
@@ -74,8 +76,8 @@ internal static partial class SlotIdentity
         {
             Left = leftName,
             Right = rightName,
-            SourceSpelling = TypeSpelling(refusal.Source, pair.Argument, (pair.Read ?? pair.Parameter).Ordinal, left, refusal.Left, leftName, sourceSlots, names, ambiguous),
-            TargetSpelling = TypeSpelling(refusal.Target, pair.Slot, pair.Parameter.Ordinal, right, refusal.Right, rightName, targetSlots, names, ambiguous),
+            SourceSpelling = TypeSpelling(refusal.Source, pair.Argument, (pair.Read ?? pair.Parameter).Ordinal, left, refusal.Left, leftName, sourceSlots, names, ambiguous, sourceRefinements),
+            TargetSpelling = TypeSpelling(refusal.Target, pair.Slot, pair.Parameter.Ordinal, right, refusal.Right, rightName, targetSlots, names, ambiguous, targetRefinements),
             Proof = refuted is not null && names.Count > 0 ? refuted with { Names = names } : refusal.Proof,
         };
     }
@@ -88,6 +90,35 @@ internal static partial class SlotIdentity
     private static string Spelling(Value? value, string written, IReadOnlyDictionary<Value, string> names)
     {
         return value?.DisplayName == written ? names.GetValueOrDefault(value) ?? written : written;
+    }
+
+    private static Dictionary<IMistType, string> NestedRefinementNames(SlotMeeting meeting, IMistType written, IMistType exact)
+    {
+        var callNames = new HashSet<string>();
+        _ = TypeDisplay.Mist(exact, (closing, ordinal) =>
+        {
+            if(CallsOwn(meeting, closing.TypeArguments[ordinal]) is { } capture)
+            {
+                _ = callNames.Add(capture.Name);
+            }
+
+            return null;
+        });
+
+        var refinements = new Dictionary<IMistType, string>(ReferenceEqualityComparer.Instance);
+        _ = TypeDisplay.Mist(written, (closing, ordinal) =>
+        {
+            var argument = closing.TypeArguments[ordinal];
+            var name = argument is CapturedValue capture ? capture.WrittenName : TypeDisplay.Mist(argument);
+            if(callNames.Contains(name) && WrittenRefinement(meeting, argument) is { } refinement)
+            {
+                refinements[argument] = callNames.Contains(refinement) ? $"refinement of {refinement}" : refinement;
+            }
+
+            return null;
+        });
+
+        return refinements;
     }
 
     private readonly record struct DisplayedCapture(Value Value, string WrittenName);
@@ -117,7 +148,8 @@ internal static partial class SlotIdentity
 
     private static string? TypeSpelling(
         IMistType type, IMistType slot, int position, Value? compared, string written, string name,
-        Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> slots, IReadOnlyDictionary<Value, string> names, IReadOnlySet<string> ambiguous)
+        Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> slots, IReadOnlyDictionary<Value, string> names, IReadOnlySet<string> ambiguous,
+        IReadOnlyDictionary<IMistType, string>? refinements)
     {
         var changed = false;
         var spelling = TypeDisplay.Mist(type, (closing, ordinal) =>
@@ -129,6 +161,12 @@ internal static partial class SlotIdentity
             {
                 changed = true;
                 return name;
+            }
+
+            if(refinements?.GetValueOrDefault(argument) is { } refinement)
+            {
+                changed = true;
+                return refinement;
             }
 
             if(hasCapture && (capture.Value.DisplayName == capture.WrittenName || ambiguous.Contains(capture.WrittenName)))

@@ -180,6 +180,64 @@ public sealed class NestedSlotValueFlowTests
         Assert.EndsWith("because the 'List' is shared.", passed, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "'Pair<m, m>[]' is not proven to be 'Pair<Range, Range>[]': 'm' and 'Range' are not proven identical")]
+    [InlineData(false, "'Pair<m, m>[]' is not proven to be 'Pair<n, Range>[]': 'm' and 'n' are not proven identical")]
+    public void EveryCollidingWrittenSlotOfACallsResultIsNamedByItsRefinement(bool sameFirstName, string message)
+    {
+        var pair = Pair();
+        var returned = slots.Capture(m, slots.Int);
+        var result = Pairs(pair, returned.Value, returned.Value);
+        var make = new Method("Make", result, [], new MemberModifiers { IsStatic = true });
+        var made = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [returned.Value]), [], result, make, [])
+        {
+            Captures = [returned],
+        };
+        var first = slots.Capture(sameFirstName ? m : n, slots.Int);
+        var second = slots.Capture(m, slots.Int);
+        var written = new LocalVariable("pairs", Pairs(pair, first.Value, second.Value));
+
+        Refused(Analyze(HandBuiltSlots.Declare(written, made, first, second)), message);
+    }
+
+    [Theory]
+    [InlineData(false, "size, size", "size")]
+    [InlineData(true, "7, 7", "7")]
+    public void AWrittenNestedRefinementKeepsItsNameInTheHeadingAndComparisonAfterAWrite(bool reassign, string expectedSlots, string expectedValue)
+    {
+        var pair = Pair();
+        var local = new LocalVariable("size", slots.Int);
+        var first = slots.Capture(local, slots.Int);
+        var second = slots.Capture(local, slots.Int);
+        var written = new LocalVariable("pairs", Pairs(pair, first.Value, second.Value));
+        var declared = HandBuiltSlots.Declare(written, HandBuiltRefinements.Local(written.Type, "made"), first, second);
+        var taking = slots.Capture(local, slots.Int);
+        var taken = Pairs(pair, taking.Value, taking.Value);
+        var take = new Method("Take", Void, [new Parameter("pairs", taken)], new MemberModifiers { IsStatic = true });
+        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), take, [taking.Value]);
+        var call = HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(), callee, [HandBuiltRefinements.Read(written)], Void, take, [taken])
+        {
+            Captures = [taking],
+        });
+        var write = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(local), slots.Refinements.Literal(7L)));
+
+        Refused(reassign ? Analyze(declared, write, call) : Analyze(declared, call),
+            $"'Pair<int, int>[]' is not proven to be 'Pair<{expectedSlots}>[]': 'int' and '{expectedValue}' are not proven identical"
+            + ": 'Take<size>(pairs)' takes 'Pair's of exactly the value 'size' had at the call");
+    }
+
+    private MemberType Pair()
+    {
+        var pair = HandBuiltSlots.Generic(HandBuiltModel.Class("Pair<>"), "A", slots.Int);
+        pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+        return pair;
+    }
+
+    private ConstructedType Pairs(MemberType pair, IMistType first, IMistType second)
+    {
+        return slots.Closed(slots.Array, slots.Closed(pair, first, second), UnknownType.Instance);
+    }
+
     [Fact]
     public void ACreationsOwnCaptureNestedInAConstructorArgumentIsMetByItsValue()
     {

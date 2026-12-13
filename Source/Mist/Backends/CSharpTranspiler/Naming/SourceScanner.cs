@@ -73,8 +73,8 @@ internal sealed class SourceScanner
     private int Code(int hole, int braces = 1)
     {
         var nesting = 0;
+        var typeArgumentDepth = 0;
         var expressionEnd = -1;
-        var typeArgumentsEnd = -1;
 
         while(!Ended)
         {
@@ -167,13 +167,18 @@ internal sealed class SourceScanner
                     position++;
                     return expressionEnd < 0 ? position - 1 : expressionEnd;
                 }
-                else if(nesting == 0 && expressionEnd < 0 && position > typeArgumentsEnd)
+                else if(nesting == 0 && expressionEnd < 0)
                 {
-                    if(c == '<' && previous == "name")
+                    // The emitter attaches type arguments to their name and surrounds infix operators with spaces.
+                    if(c == '<' && previous == "name" && !char.IsWhiteSpace(text[position - 1]) && Peek(1) is not ('<' or '='))
                     {
-                        typeArgumentsEnd = FindTypeArgumentsEnd();
+                        typeArgumentDepth++;
                     }
-                    else if(c == ',' || (c == ':' && Peek(1) != ':' && previous != ":"))
+                    else if(c == '>' && typeArgumentDepth > 0)
+                    {
+                        typeArgumentDepth--;
+                    }
+                    else if(typeArgumentDepth == 0 && (c == ',' || (c == ':' && Peek(1) != ':' && previous != ":")))
                     {
                         expressionEnd = position;
                     }
@@ -189,60 +194,6 @@ internal sealed class SourceScanner
         }
 
         return expressionEnd < 0 ? position : expressionEnd;
-    }
-
-    private int FindTypeArgumentsEnd()
-    {
-        var closers = new Stack<char>();
-        closers.Push('>');
-        for(var offset = 1; position + offset < text.Length; offset++)
-        {
-            var c = Peek(offset);
-            switch(c)
-            {
-                case TypeReference.Open when TypeReference.TryDecode(text, position + offset, out _, out var length):
-                    offset += length - 1;
-                    break;
-
-                case '<':
-                case '(':
-                case '[':
-                    closers.Push(c switch { '<' => '>', '(' => ')', _ => ']' });
-                    break;
-
-                case '>':
-                case ')':
-                case ']':
-                    if(closers.Pop() != c)
-                    {
-                        return -1;
-                    }
-
-                    if(closers.Count == 0)
-                    {
-                        return Peek(offset + 1) is '>' or '=' ? -1 : position + offset;
-                    }
-
-                    break;
-
-                case ':' when Peek(offset + 1) == ':':
-                    offset++;
-                    break;
-
-                case ',' or '.' or '?' or '*' or '_' or '@':
-                    break;
-
-                default:
-                    if(!char.IsLetterOrDigit(c) && !char.IsWhiteSpace(c))
-                    {
-                        return -1;
-                    }
-
-                    break;
-            }
-        }
-
-        return -1;
     }
 
     private void Structure(char c)

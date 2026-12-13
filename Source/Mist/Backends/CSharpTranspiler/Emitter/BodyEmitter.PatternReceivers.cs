@@ -121,13 +121,13 @@ internal static partial class BodyEmitter
         return type is null ? null : OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type)));
     }
 
-    private static void EmitListElementPattern(
-        Pattern pattern, IMistType? element, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitStoredElementPattern(
+        Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var held = Subject(null, element);
+        var element = matchedSubject;
         var optional = IsOptionalBoxedStruct(element);
         if((!optional && !IsBoxedStruct(element)) || !ReadsPatternMembers(pattern)
-            || (optional && BooleanPatternConditions.Requires(pattern, element, null)))
+            || (optional && BooleanPatternConditions.Requires(pattern, element, patternSubject)))
         {
             EmitPattern(pattern, 0, hoisted, writer, diagnostics);
             return;
@@ -139,8 +139,8 @@ internal static partial class BodyEmitter
         {
             var parts = Conjuncts(pattern).ToArray();
             var detached = parts.Where(part => BindsOptionalSubject(part)
-                || (hoisted is not null && (GuardsOptionalReceiver(part, element, null)
-                    || (acceptsAbsence && BooleanPatternConditions.Requires(part, element, null))))).ToArray();
+                || (hoisted is not null && (GuardsOptionalReceiver(part, element, patternSubject)
+                    || (acceptsAbsence && BooleanPatternConditions.Requires(part, element, patternSubject))))).ToArray();
             foreach(var part in detached)
             {
                 EmitPattern(part, ConjunctionPrecedence, hoisted, writer, diagnostics);
@@ -165,7 +165,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        // A list match reads a value copy. Capture bindings from that copy after its structural reads.
+        // Capture bindings from the copy after its structural reads.
         using var bindings = BindingCopies.Ensure(hoisted);
         writer.Append(acceptsAbsence ? $"(null or {{ {SlotBases.Copy}: " : $"{{ {SlotBases.Copy}: ");
         EmitPattern(copied, 0, hoisted, writer, diagnostics);

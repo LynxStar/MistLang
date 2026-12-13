@@ -73,15 +73,16 @@ internal sealed partial class SlotBases : IDisposable
 
         foreach(var (definition, forwards) in discovered.Forwarded)
         {
-            SlotRoutes.Unanchor(forwards.SelectMany(forward => Signature(forward.Member)), parameter => parameter.IsDependent && ReferenceEquals(parameter.DeclaringType, definition));
+            SlotRoutes.Unanchor(forwards.SelectMany(forward => OpenSignature(definition, forward)),
+                parameter => parameter.IsDependent && ReferenceEquals(parameter.DeclaringType, definition));
         }
 
         return entered;
     }
 
-    private static IEnumerable<IMistType> Signature(object member)
+    private static IEnumerable<IMistType> OpenSignature(MemberType definition, Forwarded forward)
     {
-        return member switch
+        IReadOnlyList<IMistType> declared = forward.Member switch
         {
             Field field => [field.Type],
             Property property => [property.Type],
@@ -89,6 +90,9 @@ internal sealed partial class SlotBases : IDisposable
             Method method => [method.ReturnType, .. method.ParametersList.Select(parameter => parameter.Type)],
             _ => [],
         };
+
+        var substitution = BaseMembers.Inner(definition, forward.Path);
+        return declared.Select(type => substitution.Apply(type, interner: null));
     }
 
     public static IDisposable Enter(

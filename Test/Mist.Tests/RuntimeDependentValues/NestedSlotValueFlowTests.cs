@@ -113,6 +113,12 @@ public sealed class NestedSlotValueFlowTests
             + "had at the call, while 'List<Ring<n>>' as written holds 'Ring's of any value in 'Range', and a slot nested in a type argument must match exactly "
             + "because the 'List' is shared. Declare the local with 'var' to keep the call's own type.");
 
+        var sameName = slots.Capture(m, slots.Int);
+        Refused(
+            Analyze(HandBuiltSlots.Declare(new LocalVariable("made", Rings(sameName.Value)), made, sameName)),
+            "'List<Ring<m>>' is not proven to be 'List<Ring<Range>>': 'm' and 'Range' are not proven identical: the result of 'Make<m>()' holds 'Ring's of exactly the value 'm' "
+            + "had at the call, while 'List<Ring<m>>' as written holds 'Ring's of any value in 'Range'");
+
         ExpressionStatement run(Expression rings)
         {
             var taking = slots.Capture(m, slots.Int);

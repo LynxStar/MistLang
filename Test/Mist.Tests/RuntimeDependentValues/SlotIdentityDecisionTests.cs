@@ -102,6 +102,63 @@ public sealed class SlotIdentityDecisionTests
         Assert.Null(Judge(proven, slots.ArrayOf(second.Value), slots.ArrayOf(first.Value)));
     }
 
+    [Theory]
+    [InlineData(false, "n", "Ring<n>")]
+    [InlineData(true, "ring.Capacity", "Ring<ring.Capacity>")]
+    public void AnExactRefusalNamesTheValueHeldByTheObject(bool rewritten, string heldName, string heldType)
+    {
+        var named = new LocalVariable(rewritten ? "n" : "m", slots.Int);
+        var written = slots.Capture(named);
+        var required = slots.Capture(named);
+        var source = slots.Closed(ring, written.Value);
+        var target = slots.Closed(ring, required.Value);
+        var owner = new LocalVariable("ring", source);
+        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
+        var current = rewritten ? new Value(slots.Int, named.Name, HandBuiltModel.Node()) : m;
+        var state = FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(named, current).Set(written, current).Set(required, current)
+                .Set(owner, instance).Set(new MemberHolder(instance, capacity), n),
+        };
+
+        var refused = SlotIdentity.Judge(state, HandBuiltRefinements.Read(owner), target, reading, meeting: new SlotMeeting([required]));
+
+        Assert.NotNull(refused);
+        Assert.Equal((heldName, named.Name), (refused.Left, refused.Right));
+        Assert.Equal(heldType, refused.SourceSpelling);
+        Assert.Null(refused.TargetSpelling);
+        Assert.Contains(heldName, Case(refused), StringComparison.Ordinal);
+        Assert.Contains(named.Name, Case(refused), StringComparison.Ordinal);
+        Assert.DoesNotContain($"{named.Name} <= {named.Name} - 1", Case(refused), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARewrittenNameInTheFailingCaseStillNamesTheObjectSlotWhenTheOtherSideIsKnown()
+    {
+        var named = new LocalVariable("n", slots.Int);
+        var written = slots.Capture(named);
+        var required = slots.Capture(named);
+        var source = slots.Closed(ring, written.Value);
+        var target = slots.Closed(ring, required.Value);
+        var owner = new LocalVariable("ring", source);
+        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
+        var current = new Value(slots.Int, named.Name, HandBuiltModel.Node());
+        var state = Knowing(FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(named, current).Set(written, n).Set(required, current)
+                .Set(owner, instance).Set(new MemberHolder(instance, capacity), n),
+        }, Equal(new Term(current), new Term(7)));
+
+        var refused = SlotIdentity.Judge(state, HandBuiltRefinements.Read(owner), target, reading, meeting: new SlotMeeting([required]));
+
+        Assert.NotNull(refused);
+        Assert.Equal(("ring.Capacity", "7"), (refused.Left, refused.Right));
+        Assert.Equal("Ring<ring.Capacity>", refused.SourceSpelling);
+        Assert.Equal("Ring<7>", DiagnosticSnapshot.Type(refused.Target).Spelling);
+        Assert.Contains("ring.Capacity", Case(refused), StringComparison.Ordinal);
+        Assert.DoesNotContain("n <= 6", Case(refused), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AFactAboutTheNameAfterItsCaptureLeavesTheKeptRefinementAsItWas()
     {
@@ -268,7 +325,11 @@ public sealed class SlotIdentityDecisionTests
 
         Assert.Null(SlotIdentity.Judge(unchanged, again, slots.ArrayOf(inferred.Value), reading, meeting: call));
         Assert.Null(SlotIdentity.Judge(unchanged, new ImplicitConversionExpression(HandBuiltModel.Node(), again, again.Type, []), slots.ArrayOf(inferred.Value), reading, meeting: call));
-        Assert.Equal(("a.Length", "a.Length"), SlotIdentity.Judge(reassigned, again, slots.ArrayOf(inferred.Value), reading, meeting: call) is { } unproven ? (unproven.Left, unproven.Right) : (null, null));
+        var unproven = SlotIdentity.Judge(reassigned, again, slots.ArrayOf(inferred.Value), reading, meeting: call);
+
+        Assert.NotNull(unproven);
+        Assert.Equal(("a.Length", "earlier value of a.Length"), (unproven.Left, unproven.Right));
+        Assert.Equal("int[earlier value of a.Length]", unproven.TargetSpelling);
         Assert.Equal(("other.Length", "a.Length"), SlotIdentity.Judge(unchanged, HandBuiltRefinements.Read(other), slots.ArrayOf(inferred.Value), reading, meeting: call) is { } apart ? (apart.Left, apart.Right) : (null, null));
         Assert.NotNull(SlotIdentity.Judge(FactState.Empty, again, slots.ArrayOf(inferred.Value), reading, meeting: call));
     }

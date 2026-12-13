@@ -162,7 +162,8 @@ internal sealed partial class RefinementAnalyzer
             }
 
             context.Report(
-                ProgramAnalysisDiagnostics.ClosingNotProven, at, about, source, target, new NameValue(unproven.Left), new NameValue(unproven.Right), RefinementFindings.Case(unproven.Proof),
+                ProgramAnalysisDiagnostics.ClosingNotProven, at, about,
+                source with { Spelling = unproven.SourceSpelling ?? source.Spelling }, target with { Spelling = unproven.TargetSpelling ?? target.Spelling }, new NameValue(unproven.Left), new NameValue(unproven.Right), RefinementFindings.Case(unproven.Proof),
                 Held(unproven, about, unproven.Holding?.Returned == true ? target : source));
         }
 

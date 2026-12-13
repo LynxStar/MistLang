@@ -70,7 +70,18 @@ internal static partial class SlotIdentity
         };
 
         return Judge(state, element.Target, element.Source, through: null, back) is { } wider
-            ? wider with { Source = wider.Target, Target = wider.Source, Left = wider.Right, Right = wider.Left, Proof = null, Refinement = null, Holding = null }
+            ? wider with
+            {
+                Source = wider.Target,
+                Target = wider.Source,
+                SourceSpelling = wider.TargetSpelling,
+                TargetSpelling = wider.SourceSpelling,
+                Left = wider.Right,
+                Right = wider.Left,
+                Proof = null,
+                Refinement = null,
+                Holding = null,
+            }
             : null;
     }
 }

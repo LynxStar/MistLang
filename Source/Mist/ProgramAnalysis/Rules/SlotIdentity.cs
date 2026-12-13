@@ -30,6 +30,10 @@ internal sealed record UnprovenSlot(IMistType Source, IMistType Target, string L
     public string? Suggestion { get; init; }
 
     public NestedHolding? Holding { get; init; }
+
+    public string? SourceSpelling { get; init; }
+
+    public string? TargetSpelling { get; init; }
 }
 
 /// <summary>
@@ -194,21 +198,11 @@ internal static partial class SlotIdentity
                 ? meeting with { Exact = [.. meeting.Exact, capture] }
                 : meeting;
             var via = pair.Nested || (exact.Alike && !exact.IsExact(pair.Slot)) ? null : fitting.Written;
-            var (proof, refinement) = Prove(ref state, pair, via, fitting.Reading, fitting.Budget, exact, fitting.TupleElement);
+            var result = Prove(ref state, pair, via, fitting.Reading, fitting.Budget, exact, fitting.TupleElement);
 
-            if(proof is not Proven)
+            if(result.Proof is not Proven)
             {
-                // A value the flow records no facts for has no ordering, so the chain's failing case would describe one.
-                proof = SlotReads.IsStamped(pair.Parameter) ? null : proof;
-
-                return new UnprovenSlot(
-                    Spelled(state, fitting.Held), Spelled(state, constituent),
-                    Shown(state, pair.Argument, pair.Parameter, via),
-                    meeting.ReadReceiverSlot(pair.Slot) is { } own ? RefinementFindings.Display(own) : Shown(state, pair.Slot, pair.Parameter, null),
-                    proof, refinement)
-                {
-                    Holding = Holding(pair, meeting, closing),
-                };
+                return Explain(state, pair, constituent, closing, fitting, via, result);
             }
         }
 
@@ -336,17 +330,19 @@ internal static partial class SlotIdentity
                         && Pairs(reaching, closing).Any()));
     }
 
-    private static (Proof? Proof, string? Refinement) Prove(ref FactState state, Pair pair, Expression? through, FactReading? reading, Budget? budget, SlotMeeting meeting, Value? tupleElement)
+    private readonly record struct SlotProof(Proof? Proof, string? Refinement = null, Term? Left = null, Term? Right = null);
+
+    private static SlotProof Prove(ref FactState state, Pair pair, Expression? through, FactReading? reading, Budget? budget, SlotMeeting meeting, Value? tupleElement)
     {
         if(ReadsItself(pair, through) || Refused(pair.Argument, pair.Parameter) || Refused(pair.Slot, pair.Parameter)
             || (Same(pair.Argument, pair.Slot) && meeting.ReceiverSlot(pair.Slot) is null))
         {
-            return (new Proven(), null);
+            return new(new Proven(), null);
         }
 
         if(reading is null)
         {
-            return (null, null);
+            return new(null, null);
         }
 
         if(!pair.Nested && pair is { Argument: CapturedValue sourceCapture, Slot: CapturedValue targetCapture }
@@ -354,7 +350,7 @@ internal static partial class SlotIdentity
         {
             var capturedFrom = SlotReads.Value(ref state, reading, sourceCapture, null, pair.Read ?? pair.Parameter);
             var capturedTo = SlotReads.Value(ref state, reading, targetCapture, null, pair.Parameter);
-            return (capturedFrom is not null && capturedTo is not null ? Equal(state, capturedFrom, capturedTo, budget) : null, null);
+            return new(capturedFrom is not null && capturedTo is not null ? Equal(state, capturedFrom, capturedTo, budget) : null, Left: capturedFrom, Right: capturedTo);
         }
 
         var held = pair.Nested ? meeting.HoldsNested(pair.Slot) : meeting.IsExact(pair.Slot);
@@ -366,7 +362,7 @@ internal static partial class SlotIdentity
             if(SlotReads.StampedWithin(pair.Argument, pair.Slot, pair.Parameter, admitForwarded: !invariant)
                 && (!invariant || SlotReads.StampedWithin(pair.Slot, pair.Argument, pair.Parameter)))
             {
-                return (new Proven(), null);
+                return new(new Proven(), null);
             }
 
             if(!invariant && pair.Slot is RefinementArgument refinement)
@@ -376,17 +372,17 @@ internal static partial class SlotIdentity
                     var stored = SlotReads.Value(ref state, reading, pair.Argument, through, pair.Read ?? pair.Parameter);
                     if(SlotReads.ProvesStamped(state, stored, refinement.Refinement))
                     {
-                        return (new Proven(), null);
+                        return new(new Proven(), null);
                     }
                 }
 
-                return (null, TypeDisplay.Mist(refinement.Refinement));
+                return new(null, TypeDisplay.Mist(refinement.Refinement));
             }
         }
 
-        if(!stamped && (pair.Nested || meeting.Alike) && Alike(ref state, pair, reading, budget, meeting) is var alike && (!held || alike is not Proven))
+        if(!stamped && (pair.Nested || meeting.Alike) && Alike(ref state, pair, reading, budget, meeting) is var alike && (!held || alike.Proof is not Proven))
         {
-            return (alike, null);
+            return alike;
         }
 
         var read = pair.Read ?? pair.Parameter;
@@ -402,22 +398,22 @@ internal static partial class SlotIdentity
                 ? reading.Own(ref state, own)
                 : SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter);
 
-            return (right is null ? null : left is not null ? Equal(state, left, right, budget) : Single(ref state, Admits(state, pair.Argument, pair.Parameter), right, budget), null);
+            return new(right is null ? null : left is not null ? Equal(state, left, right, budget) : Single(ref state, Admits(state, pair.Argument, pair.Parameter), right, budget), Left: left, Right: right);
         }
 
         var shown = Describe(Domain(pair.Parameter, pair.Slot), admitted);
 
         if(left is null)
         {
-            return (Admits(state, pair.Argument, pair.Parameter).IsSubsetOf(admitted) ? new Proven() : null, shown);
+            return new(Admits(state, pair.Argument, pair.Parameter).IsSubsetOf(admitted) ? new Proven() : null, shown);
         }
 
         if(left.Variables.IsEmpty)
         {
-            return (left.Constant >= long.MinValue && left.Constant <= long.MaxValue && admitted.Contains((long)left.Constant) ? new Proven() : new Refuted(Alternative.Empty, false), shown);
+            return new(left.Constant >= long.MinValue && left.Constant <= long.MaxValue && admitted.Contains((long)left.Constant) ? new Proven() : new Refuted(Alternative.Empty, false), shown);
         }
 
-        return (Chain.Prove(state.Bag, [.. ContractReader.Intervals(admitted.Not(), left)], left.Variables.ToHashSet(), budget), shown);
+        return new(Chain.Prove(state.Bag, [.. ContractReader.Intervals(admitted.Not(), left)], left.Variables.ToHashSet(), budget), shown);
     }
 
     private static Term? ReadSlot(ref FactState state, Pair pair, Expression? through, FactReading reading, SlotMeeting meeting, TypeParameter parameter, Value? tupleElement)
@@ -468,7 +464,7 @@ internal static partial class SlotIdentity
         return refinement.Intervals is [var only] && only.Low == only.High ? Equal(state, new Term(only.Low), value, budget) : null;
     }
 
-    private static Proof? Alike(ref FactState state, Pair pair, FactReading reading, Budget? budget, SlotMeeting meeting)
+    private static SlotProof Alike(ref FactState state, Pair pair, FactReading reading, Budget? budget, SlotMeeting meeting)
     {
         var argument = pair.Argument is CapturedValue { Capture.Initializer: MemberAccessExpression from } reached && meeting.Reached.ContainsKey(reached.Capture)
             ? reading.Own(ref state, from)
@@ -477,7 +473,7 @@ internal static partial class SlotIdentity
             ? reading.Own(ref state, own)
             : meeting.OneValue(pair.Slot) && pair.Slot is not LiftedType ? SlotReads.Value(ref state, reading, pair.Slot, null, pair.Parameter) : null;
 
-        return (argument, slot) switch
+        var proof = (argument, slot) switch
         {
             ({ } left, { } right) => Equal(state, left, right, budget),
             ({ } left, null) => Single(ref state, Admits(state, pair.Slot, pair.Parameter), left, budget),
@@ -485,6 +481,8 @@ internal static partial class SlotIdentity
             _ => Admits(state, pair.Argument, pair.Parameter) is var mine && Admits(state, pair.Slot, pair.Parameter) is var theirs
                 && mine.IsSubsetOf(theirs) && theirs.IsSubsetOf(mine) ? new Proven() : null,
         };
+
+        return new SlotProof(proof, Left: argument, Right: slot);
     }
 
     private static Admitted Admits(FactState state, IMistType argument, TypeParameter parameter)

@@ -13,7 +13,12 @@ internal static class TypeDisplay
 {
     public static string Mist(IMistType type)
     {
-        return Render(Read(type), spell: null);
+        return Mist(type, spell: null);
+    }
+
+    public static string Mist(IMistType type, Func<IMistType, string?>? spell)
+    {
+        return Render(Read(type), spell);
     }
 
     /// <summary>
@@ -28,7 +33,11 @@ internal static class TypeDisplay
         var shown = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var plain = types.Select(type => Render(Read(type), parameter =>
         {
-            _ = shown.Add(parameter);
+            if(parameter is TypeParameter declared)
+            {
+                _ = shown.Add(declared);
+            }
+
             return null;
         })).ToList();
         var labels = shown.GroupBy(parameter => parameter.Name).Where(named => named.Count() > 1).SelectMany(named => named)
@@ -42,7 +51,7 @@ internal static class TypeDisplay
 
         return labels.Count == 0
             ? plain
-            : [.. types.Select(type => Render(Read(type), parameter => labels.GetValueOrDefault(parameter)))];
+            : [.. types.Select(type => Render(Read(type), parameter => parameter is TypeParameter declared ? labels.GetValueOrDefault(declared) : null))];
     }
 
     /// <summary>
@@ -81,7 +90,7 @@ internal static class TypeDisplay
         return type is LiftedType { Value: not TypePackValue } lifted ? lifted.Type : type;
     }
 
-    private static string Render(IMistType type, Func<TypeParameter, string?>? spell)
+    private static string Render(IMistType type, Func<IMistType, string?>? spell)
     {
         string mist(IMistType inner)
         {
@@ -112,16 +121,16 @@ internal static class TypeDisplay
         };
     }
 
-    private static string Written(IMistType argument, Func<TypeParameter, string?>? spell)
+    private static string Written(IMistType argument, Func<IMistType, string?>? spell)
     {
-        return argument switch
+        return spell?.Invoke(argument) ?? (argument switch
         {
             LiftedType lifted => lifted.Name,
             CapturedValue captured => captured.WrittenName,
             ParameterValue held => held.Parameter.Name,
             RefinementArgument refinement => refinement.Name,
             _ => Render(argument, spell),
-        };
+        });
     }
 
     private static bool IsSlot(ConstructedType constructed, int position)
@@ -187,7 +196,7 @@ internal static class TypeDisplay
         };
     }
 
-    private static string Segment(ConstructedType constructed, Func<TypeParameter, string?>? spell)
+    private static string Segment(ConstructedType constructed, Func<IMistType, string?>? spell)
     {
         var name = MistType.StripArity(constructed.Definition.Name);
 
@@ -208,8 +217,13 @@ internal static class TypeDisplay
     /// The rank suffix for an array of the given length: <c>[5]</c>, <c>[n]</c> or <c>[N]</c> for a length
     /// the source stated as a literal, a capture or a dependent parameter, <c>[]</c> for one it did not.
     /// </summary>
-    private static string Rank(IMistType length, Func<TypeParameter, string?>? spell)
+    private static string Rank(IMistType length, Func<IMistType, string?>? spell)
     {
+        if(spell?.Invoke(length) is { } spelled)
+        {
+            return $"[{spelled}]";
+        }
+
         return length switch
         {
             LiftedType lifted => $"[{lifted.Name}]",

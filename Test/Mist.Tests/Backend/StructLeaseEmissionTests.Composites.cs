@@ -133,6 +133,27 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Equal("return MistOwnership.Restored(Pack(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0], (1, 2)), ref gauge, __e1[0].StoredGauge);\n", code);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AParamsArrayElementBesideALentMemberIsPassedAsItIs(int elements)
+    {
+        var (gauge, _, union) = Composites();
+        var integer = model.Type("Int32");
+        var array = model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [integer, model.Interner.GetOrCreateUnknownValue(integer)]);
+        var rest = new Parameter("xs", array) { IsFlattened = true };
+        var pack = Static("Pack", integer, Borrowed("u", union), rest);
+        var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
+        var values = Enumerable.Range(1, elements).Select(value => (Expression)HandBuiltModel.Literal(integer, (long)value));
+        var call = Call(pack, null, 0, [Ref(lender), .. values]);
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(call)), LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        var passed = string.Join(", ", Enumerable.Range(1, elements));
+        Assert.Equal($"return MistOwnership.Restored(Pack(ref MistOwnership.Held(new Union_Gauge_Meter[] {{ gauge }}, out var __e1)[0], {passed}), ref gauge, __e1[0].StoredGauge);\n", code);
+    }
+
     [Fact]
     public void AUnionLentToAWiderUnionGetsBackTheMemberItHolds()
     {

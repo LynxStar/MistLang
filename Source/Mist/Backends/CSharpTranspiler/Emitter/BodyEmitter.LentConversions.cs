@@ -90,7 +90,9 @@ internal static partial class BodyEmitter
 
     private static int? FillingArgument(List<(int Parameter, int Argument)> slots, IReadOnlyList<Parameter> parameters, Method method, int lent)
     {
-        return slots.LastOrDefault(slot => slot.Argument > lent && ArgumentKeywords.Prefix(parameters[slot.Parameter], method).Length == 0
+        // A `params` array slot is never the filler: in expanded form its argument is one element, not the parameter's value.
+        return slots.LastOrDefault(slot => slot.Argument > lent && !parameters[slot.Parameter].IsFlattened
+            && ArgumentKeywords.Prefix(parameters[slot.Parameter], method).Length == 0
             && !AsyncLentLocations.TakesCell(method, parameters[slot.Parameter])) is { Argument: > 0 } filling
                 ? filling.Argument
                 : null;

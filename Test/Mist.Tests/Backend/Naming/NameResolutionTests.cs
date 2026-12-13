@@ -153,6 +153,41 @@ public sealed class NameResolutionTests
         Assert.Contains("$\"{Func<int>.Equals(null, null)}\"", resolved);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(",8")]
+    [InlineData(":D2")]
+    [InlineData(",8:D2")]
+    public void GenericArgumentsStayInsideTheParenthesizedExpression(string suffix)
+    {
+        var packet = new TypeReference("Probe", "Packet").Encoded();
+
+        var resolved = Resolve($"using Probe;\nint Packet = 2;\nint Probe = 3;\nvar s = $\"{{{packet}<int, string>.Next(4){suffix}}}\";\n");
+
+        Assert.Contains($"$\"{{(global::Probe.Packet<int, string>.Next(4)){suffix}}}\"", resolved);
+    }
+
+    [Fact]
+    public void NestedTypeArgumentsKeepTheirNamesAndCommasInsideTheHole()
+    {
+        var packet = new TypeReference("Probe", "Packet").Encoded();
+        var box = new TypeReference("Probe", "Box").Encoded();
+
+        var resolved = Resolve($"using Probe;\nint Packet = 2;\nint Probe = 3;\nvar s = $\"{{{packet}<int, {box}<(string, int[,]), bool>>.Next(4),8}}\";\n");
+
+        Assert.Contains("$\"{(global::Probe.Packet<int, Box<(string, int[,]), bool>>.Next(4)),8}\"", resolved);
+    }
+
+    [Fact]
+    public void AComparisonLeavesTheAlignmentAndFormatOutsideTheParentheses()
+    {
+        var packet = new TypeReference("Probe", "Packet").Encoded();
+
+        var resolved = Resolve($"using Probe;\nint Packet = 2;\nint Probe = 3;\nvar s = $\"{{{packet}.Value < limit,8:>0}}\";\n");
+
+        Assert.Contains("$\"{(global::Probe.Packet.Value < limit),8:>0}\"", resolved);
+    }
+
     [Fact]
     public void AReferenceInStringTextIsWrittenInFull()
     {

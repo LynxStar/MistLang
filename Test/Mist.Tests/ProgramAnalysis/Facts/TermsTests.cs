@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Facts;
@@ -143,15 +144,20 @@ public sealed class TermsTests
         Assert.Null(Terms.Read(expression, bindings));
     }
 
-    [Fact]
-    public void BareAndExplicitFieldReadsShareHolders()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BareAndExplicitFieldReadsShareHolders(bool isStatic)
     {
         var model = new FactModel();
         var h = model.Expressions;
         var owner = h.Built.Type("Owner");
-        var backing = new Field("backing", h.Sequence(), default, new MemberModifiers());
+        var backing = new Field("backing", h.Sequence(), default, new MemberModifiers { IsReadonly = isStatic, IsStatic = isStatic });
         var bare = new FieldReferenceExpression(HandBuiltModel.Node(), backing);
-        var explicitRead = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), owner),
+        Expression receiver = isStatic
+            ? new TypeReferenceExpression(HandBuiltModel.Node(), owner)
+            : new ThisExpression(HandBuiltModel.Node(), owner);
+        var explicitRead = new MemberAccessExpression(HandBuiltModel.Node(), receiver,
             "backing", backing.Type, member: new FieldResult(backing, owner, []));
         var value = model.Value("backing");
         var length = model.Value("length");
@@ -164,5 +170,23 @@ public sealed class TermsTests
         Assert.Equal(Terms.Read(explicitRead, bindings), Terms.Read(bare, bindings));
         Assert.Equal(Terms.Holder(h.Length(explicitRead), bindings), Terms.Holder(h.Length(bare), bindings));
         Assert.Equal(new Term(length), Terms.Read(h.Length(explicitRead), bindings));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructedStaticFieldDoesNotShareTheOpenFieldsHolder(bool inherited)
+    {
+        var model = new FactModel();
+        var h = model.Expressions;
+        var owner = h.Built.Type("Owner`1");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, owner));
+        var backing = new Field("backing", h.Sequence(), default, new MemberModifiers { IsReadonly = true, IsStatic = true });
+        var closing = new ConstructedType(owner, [h.Int]);
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), inherited ? h.Built.Type("Derived") : closing);
+        var member = new FieldResult(backing, owner, inherited ? [closing] : []);
+        var qualified = new MemberAccessExpression(HandBuiltModel.Node(), receiver, backing.Name, backing.Type, member: member);
+
+        Assert.NotSame(backing, Terms.Holder(qualified, Bindings.Empty.Set(backing, model.Value("backing"))));
     }
 }

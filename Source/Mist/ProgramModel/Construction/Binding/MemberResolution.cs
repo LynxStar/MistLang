@@ -51,7 +51,7 @@ internal static class MemberResolution
             return new MemberLookup(new NotFoundResult(), null, Reported: false);
         }
 
-        var found = TypeMemberLookup.Find(declaring, LookupRequest.Member(memberName, visibility, node));
+        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node));
         HiddenMember? hidden = null;
         var closedWithUnknown = constructed is not null && UnknownViews.IsClosedWithUnknown(constructed);
 

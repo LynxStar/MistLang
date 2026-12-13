@@ -154,6 +154,39 @@ internal static class UnitHoisting
         };
     }
 
+    internal static IEnumerable<Expression> LocationsBeforeAwait(Block block)
+    {
+        foreach(var expression in BodyWalker.DescendantsAndSelf(block).OfType<Expression>())
+        {
+            if(expression is AssignmentExpression assign && BodyEmitter.ContainsAwait(assign.Value))
+            {
+                yield return assign.Target;
+            }
+            else if(expression is CompoundAssignmentExpression compound && BodyEmitter.ContainsAwait(compound.Value))
+            {
+                yield return compound.Target;
+            }
+
+            if(expression is not (InvocationExpression or NewExpression or IndexExpression or BinaryExpression))
+            {
+                continue;
+            }
+
+            var operands = Operands(expression);
+            var awaits = false;
+            for(var i = operands.Count - 1; i >= 0; i--)
+            {
+                var operand = operands[i];
+                if(awaits && operand.Reading is Reading.Receiver or Reading.Reference or Reading.Location or Reading.ReadonlyLocation)
+                {
+                    yield return operand.Expression;
+                }
+
+                awaits |= BodyEmitter.ContainsAwait(operand.Expression);
+            }
+        }
+    }
+
     private static List<Operand> Links(BinaryExpression chain)
     {
         return [.. GuardChain.Links(chain, chain.OperatorKind).Select((link, i) => new Operand(link, Conditional: i > 0))];
@@ -336,6 +369,7 @@ internal static class UnitHoisting
             var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+                || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || conditionalSlotCall
                 || operands.Exists(operand => operand.Conditional && TakesUnit(operand.Expression)))
@@ -417,11 +451,13 @@ internal static class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
+                var captureLocal = expression is AssignmentExpression { IsCoalescing: true } assignment
+                    && TaggedOptional.VoidArm(assignment.Target.Type) is not null;
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
                     if(conditionalSlotCall is null)
                     {
-                        Steps.AddRange(Spills(operand));
+                        Steps.AddRange(Spills(operand, captureLocal));
                     }
                     else if(SpillSlotOperand(operand, conditionalSlotCall.Invocation, -1) is { } step)
                     {

@@ -13,6 +13,8 @@ internal sealed class Operator(
 {
     public OperatorKind Kind { get; } = kind;
 
+    public bool UsesConstrainedDispatch { get; init; }
+
     public bool IsUnary => ParametersList.Count == 1;
 
     public string Symbol => SymbolOf(Kind);

@@ -63,6 +63,15 @@ internal sealed partial class SlotRoutes : IDisposable
             routes.unanchored.UnionWith(Composed(argument, held: false));
         }
 
+        foreach(var constituent in model.TypeInterner.UnionTypes.SelectMany(union => union.Constituents))
+        {
+            if(ConversionRelation.Unrefined(constituent) is ConstructedType { Definition: StructType structure } held
+                && LendingConvention.Located(held))
+            {
+                _ = routes.unanchored.Add(structure);
+            }
+        }
+
         return routes;
     }
 

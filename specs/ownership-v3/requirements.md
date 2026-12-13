@@ -402,10 +402,11 @@ the slot, so that I can tell from the signature whether I get the same object ba
 1. An Object_Borrow `borrowed T` SHALL lend the object, depending on the kind of type:
    - **a class:** it lends the reference. The lender gets the same instance back; the instance may
      have changed, and its owned fields may now hold new instances.
-   - **a struct:** it passes a copy, which is a clone. The `borrowed` name holds that copy, uses
-     it as a `borrowed` holder does, and the copy ends with the name's scope.
-   - **a `linear` or `affine` struct:** it is lent as its Storage_Location and is never copied,
-     because a copy would duplicate a single-holder value (drop-semantics Requirement 1.8).
+   - **a struct:** it lends the lender's value. The `borrowed` name denotes that value, not a copy
+     of it: a change made through the name is a change to the lender's value, and the lender is
+     held while the name lives as a class lender is. A `frozen` or `readonly ref` name of a struct
+     denotes the lender's value in the same way, and no change can be made through it. A `linear`
+     or `affine` struct is an owned struct and is lent the same way.
 2. In a member of an owned struct, `this` SHALL denote the receiver's Storage_Location. A member
    whose `this` tier is `borrowed` changes the receiver, not a copy. The receiver is lent in place
    at the member's level, as a class receiver is.
@@ -1128,7 +1129,7 @@ declaration it names whether it compiles.
    | Where the value is used | Action |
    |---|---|
    | an `owned` parameter, local, field, tuple element or return; a parameter a .NET member declares | Move |
-   | a `borrowed` parameter or name | Borrow. A struct is passed as a `Clone()` call instead, and a `linear` or `affine` struct is lent in place (Requirement 7.1) |
+   | a `borrowed` parameter or name | Borrow. A struct is lent as a class is: the name denotes the lender's value (Requirement 7.1) |
    | a `borrowed ref` parameter | Slot Borrow |
    | a `frozen` parameter or name | Freeze |
    | a `readonly ref` parameter or name | Live View |
@@ -1243,7 +1244,7 @@ declaration it names whether it compiles.
    - A Lease local of a class type SHALL NOT be declared from a Fresh value, from a field of one,
      or from any value nothing owns. A pattern variable that binds a temporary is its owner
      (Requirement 10.2), and the value ends where the pattern's scope ends. An argument is not a declaration: a temporary MAY be lent to a
-     call, and ends after it. A `borrowed` name of a struct type holds its own copy
+     call, and ends after it. A `borrowed` name of a struct type denotes its lender's value
      (Requirement 7.1).
    - A local declared from a construction or an `owned` result is `owned`: nothing else could own
      the value. So is a local declared with no initializer. Requirement 13 chooses a Tier only for

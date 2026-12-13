@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -14,7 +15,8 @@ internal static partial class BodyEmitter
         inInterpolation = true;
         try
         {
-            return Render(hole, diagnostics);
+            var rendered = Render(hole, diagnostics);
+            return hole is LocalReferenceExpression local && TaggedOptional.Narrows(local) ? $"{rendered}.Payload" : rendered;
         }
         finally
         {

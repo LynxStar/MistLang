@@ -6,73 +6,54 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    // Testing through the accessor keeps the payload binding in scope in the enclosing condition.
     private static void EmitUnionNarrowing(
-        IsPatternExpression isPattern, Pattern pattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        IsPatternExpression test, Pattern pattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(IsUnionCombination(pattern, union))
+        var scratch = new CSharpWriter();
+        var hoisted = new List<HoistedTest>();
+        var accessor = HasTupleSlotAlternatives(pattern) ? null : PatternConstituent(pattern);
+
+        if(accessor is not null)
         {
-            var bound = TemporaryName();
+            EmitPattern(pattern, 0, hoisted, scratch, diagnostics, matchCarrier: false);
+        }
+        else
+        {
+            EmitUnionArmPattern(pattern, union, hoisted, scratch, diagnostics, test.Node);
+        }
+
+        if(hoisted.Count > 0 || owned.Count > 0)
+        {
             writer.Append("(");
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
+        }
+
+        EmitSubExpression(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+        var bound = owned.Count > 0 ? TemporaryName() : null;
+        if(bound is not null)
+        {
             writer.Append($" is var {bound}");
-            using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            writer.Append($" && {RenderUnionCondition(pattern, bound, union, diagnostics)})");
-            return;
         }
 
-        if(pattern is CatchAllPattern)
+        using var prelude = bound is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
+        if(bound is not null)
         {
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
-            writer.Append(" is ");
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
+            writer.Append($" && {bound}");
         }
 
-        var alternatives = HasTupleSlotAlternatives(pattern);
-        var constituent = PatternConstituent(pattern);
-        if(!alternatives && constituent is null)
+        if(accessor is not null)
         {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, isPattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"/* unsupported: pattern against union {union.Name} */");
-            return;
+            writer.Append($".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(accessor), union)}");
         }
 
-        var accessor = alternatives ? "" : $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent!), union)}";
-        var carrier = alternatives ? union : null;
+        writer.Append($" is {scratch}");
 
-        if(owned.Count > 0)
-        {
-            writer.Append("(");
-            EmitSubExpression(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics);
-            var bound = TemporaryName();
-            writer.Append($" is var {bound}");
-            using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
-            var (narrowed, tests) = RenderPattern(pattern, diagnostics, carrier);
-            writer.Append($" && {bound}{accessor} is {narrowed}");
-            EmitHoistedTests(tests, " && ", writer, diagnostics);
-            writer.Append(")");
-            return;
-        }
-
-        var (text, hoisted) = RenderPattern(pattern, diagnostics, carrier);
-
-        if(hoisted.Count > 0)
-        {
-            writer.Append("(");
-        }
-
-        EmitSubExpression(isPattern.Scrutinee, PrefixPrecedence, writer, diagnostics);
-        writer.Append($"{accessor} is {text}");
-
-        if(hoisted.Count > 0)
+        if(hoisted.Count > 0 || owned.Count > 0)
         {
             EmitHoistedTests(hoisted, " && ", writer, diagnostics);
             writer.Append(")");
@@ -80,39 +61,143 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitUnionArmPattern(
-        Pattern pattern, UnionType union, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+        Pattern pattern, UnionType union, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics,
+        SyntaxNode? diagnosticSite = null)
     {
-        if(IsUnionCombination(pattern, union))
+        if(hoisted is not null && pattern is NegatedPattern or DisjunctionPattern
+            && (BooleanPatternConditions.Requires(pattern, union, union) || BooleanPatternConditions.ContainsUnselectedVoid(pattern)
+                || IsUnionCombination(pattern, union)))
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, bound, union, diagnostics)));
+            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, union, bound, diagnostics, diagnosticSite)));
             return;
         }
 
-        if(pattern is CatchAllPattern)
+        switch(pattern)
         {
-            EmitPattern(pattern, 0, hoisted: null, writer, diagnostics);
-            return;
-        }
+            case CatchAllPattern:
+                EmitPattern(pattern, 0, hoisted, writer, diagnostics, matchCarrier: false);
+                break;
 
-        if(PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } tupleTest)
+            case NegatedPattern negated:
+                writer.Append("not (");
+                EmitUnionArmPattern(negated.Operand, union, hoisted: null, writer, diagnostics, diagnosticSite);
+                writer.Append(")");
+                break;
+
+            case DisjunctionPattern disjunction:
+                writer.Append("(");
+                EmitList.Separated(disjunction.Operands, " or ", writer, operand =>
+                    EmitUnionArmPattern(operand, union, hoisted: null, writer, diagnostics, diagnosticSite));
+                writer.Append(")");
+                break;
+
+            case ConjunctionPattern conjunction:
+                EmitUnionConjunction(conjunction, union, hoisted, writer, diagnostics, diagnosticSite);
+                break;
+
+            default:
+                if(hoisted is not null && PatternTypeTest(pattern) is { TupleSlotConstituents.Count: > 1 } tupleTest)
+                {
+                    EmitTupleSlotAlternatives(tupleTest, pattern as PropertyPattern, union, hoisted, writer, diagnostics);
+                }
+                else if(PatternConstituent(pattern) is { } constituent)
+                {
+                    OpenUnionPattern(constituent, union, writer);
+                    EmitPattern(pattern, 0, hoisted, writer, diagnostics, matchCarrier: false);
+                    writer.Append(" }");
+                }
+                else
+                {
+                    diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedUnionPattern,
+                        diagnosticSite ?? pattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
+                    writer.Append("var _");
+                }
+
+                break;
+        }
+    }
+
+    private static string RenderUnionCondition(
+        Pattern pattern, UnionType union, string value, DiagnosticBag diagnostics, SyntaxNode? diagnosticSite)
+    {
+        switch(pattern)
         {
-            EmitTupleSlotAlternatives(tupleTest, pattern as PropertyPattern, union, hoisted, writer, diagnostics);
-            return;
-        }
+            case NegatedPattern negated:
+                return $"!({RenderUnionCondition(negated.Operand, union, value, diagnostics, diagnosticSite)})";
 
-        if(PatternConstituent(pattern) is not { } constituent)
+            case DisjunctionPattern disjunction:
+                var parts = disjunction.Operands.Select(operand => RenderUnionCondition(operand, union, value, diagnostics, diagnosticSite));
+                return $"({string.Join(" || ", parts)})";
+
+            default:
+                var scratch = new CSharpWriter();
+                var hoisted = new List<HoistedTest>();
+                if(!HasTupleSlotAlternatives(pattern) && PatternConstituent(pattern) is { } constituent)
+                {
+                    value += $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}";
+                    EmitPattern(pattern, 0, hoisted, scratch, diagnostics, matchCarrier: false);
+                }
+                else
+                {
+                    EmitUnionArmPattern(pattern, union, hoisted, scratch, diagnostics, diagnosticSite);
+                }
+
+                EmitHoistedTests(hoisted, " && ", scratch, diagnostics);
+                return $"({value} is {scratch})";
+        }
+    }
+
+    private static void EmitUnionConjunction(
+        ConjunctionPattern conjunction, UnionType union, List<HoistedTest>? hoisted, CSharpWriter writer,
+        DiagnosticBag diagnostics, SyntaxNode? diagnosticSite)
+    {
+        var opened = false;
+        IMistType? constituentSubject = null;
+        EmitList.Separated(Conjuncts(conjunction), " and ", writer, operand =>
         {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedUnionPattern, pattern.Node, null, DiagnosticSnapshot.Type(union, union.Name));
-            writer.Append($"var _ /* unsupported: pattern against union {union.Name} */");
-            return;
-        }
+            if(!opened && PatternConstituent(operand) is { } constituent)
+            {
+                OpenUnionPattern(constituent, union, writer);
+                opened = true;
+                constituentSubject = constituent;
+            }
 
+            if(!opened)
+            {
+                EmitUnionArmPattern(operand, union, hoisted, writer, diagnostics, diagnosticSite);
+            }
+            else if(hoisted is not null && BooleanPatternConditions.ContainsUnselectedVoid(operand))
+            {
+                // C# rejects a Void pattern on a statically narrowed value, even inside a negation.
+                var value = TemporaryName();
+                writer.Append($"var {value}");
+                hoisted.Add(new HoistedTest(BooleanPatternConditions.Render(operand, value, constituentSubject,
+                    (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or Standard.Void)"
+                        : RenderPatternCondition(pattern, subject, diagnostics),
+                    expression => Render(expression, diagnostics),
+                    typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
+            }
+            else if(operand is CatchAllPattern { Binding: { } bound } && TypeNameEmitter.IsReferenceKind(bound.Type))
+            {
+                writer.Append($"{TypeNameEmitter.EmitAsPatternType(bound.Type)} {LocalNames.Designation(bound)}");
+            }
+            else
+            {
+                EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics, matchCarrier: false);
+            }
+        });
+
+        if(opened)
+        {
+            writer.Append(" }");
+        }
+    }
+
+    private static void OpenUnionPattern(IMistType constituent, UnionType union, CSharpWriter writer)
+    {
         writer.Append($"{{ {UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}: ");
-        EmitPattern(pattern, 0, hoisted, writer, diagnostics);
-        writer.Append(" }");
     }
 
     private static bool HasTupleSlotAlternatives(Pattern pattern)
@@ -151,20 +236,6 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static string RenderUnionCondition(Pattern pattern, string value, UnionType union, DiagnosticBag diagnostics)
-    {
-        return pattern switch
-        {
-            NegatedPattern negated => $"!({RenderUnionCondition(negated.Operand, value, union, diagnostics)})",
-            DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => RenderUnionCondition(operand, value, union, diagnostics)))})",
-            ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => RenderUnionCondition(operand, value, union, diagnostics)))})",
-            _ when HasTupleSlotAlternatives(pattern) => RenderPatternCondition(pattern, value, diagnostics, union),
-            _ when PatternConstituent(pattern) is { } constituent
-                => RenderPatternCondition(pattern, $"{value}.{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}", diagnostics),
-            _ => RenderPatternCondition(pattern, value, diagnostics),
-        };
-    }
-
     private static IMistType? PatternConstituent(Pattern pattern)
     {
         return pattern switch
@@ -174,5 +245,20 @@ internal static partial class BodyEmitter
             TuplePattern tuple => tuple.Constituent,
             _ => null,
         };
+    }
+
+    private static UnionType? PatternUnion(Pattern pattern)
+    {
+        var input = pattern switch
+        {
+            TypeTestPattern typeTest => typeTest.UnionInput,
+            PropertyPattern property => property.TypeTest?.UnionInput,
+            TuplePattern tuple => tuple.CorrelatedInput,
+            NegatedPattern or DisjunctionPattern => pattern.NarrowedType,
+            ConjunctionPattern conjunction => conjunction.UnionInput,
+            _ => null,
+        };
+
+        return input is not null ? UnknownUnions.Carrier(input) : null;
     }
 }

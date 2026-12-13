@@ -221,7 +221,7 @@ public sealed class AmbiguousDependentArgumentBindingTests
         left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = slot }];
         right.Group0 = [new() { Operator = BindingFragments.Token(">"), Right = Operand("1") }];
 
-        var bound = ArgumentBinder.BindTargeted(BindingFragments.Arguments(first, second, trailing), null,
+        var (bound, _) = ArgumentBinder.BindTargeted(BindingFragments.Arguments(first, second, trailing), null,
             fragments.Binding, fragments.Builder, settlesMethodGroups: true);
 
         Assert.Equal(3, bound.Count);

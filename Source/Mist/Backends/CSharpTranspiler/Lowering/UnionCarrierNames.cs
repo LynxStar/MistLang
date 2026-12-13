@@ -41,13 +41,19 @@ internal static class UnionCarrierNames
 
     /// <summary>
     /// The accessor a pattern narrows THROUGH, answering the constituent or absent. A test needs to
-    /// discriminate and bind at once, and C# can bind inside a pattern but not inside a property test --
-    /// so the tag check has to be the thing that produces a pattern-testable value rather than a bool.
+    /// discriminate and bind at once, so the accessor supplies a pattern-testable value rather than a bool.
     /// </summary>
     public static string NarrowingAccessor(IMistType constituent, UnionType union)
     {
         return $"As{ConstituentName(constituent, union)}OrNull";
     }
+
+    public static string StoredAccessor(IMistType constituent, UnionType union)
+    {
+        return $"Stored{ConstituentName(constituent, union)}";
+    }
+
+    public const string SharedEntry = "Sharing";
 
     public static string TestAccessor(IMistType constituent, UnionType union)
     {

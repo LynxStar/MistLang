@@ -137,6 +137,14 @@ public sealed class SharedUnionEntryTests
     }
 
     [Fact]
+    public void TheNarrowingAccessorReadsEveryClosingInASharedEntry()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+
+        Assert.Equal("_value is Probe.Ring matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, five, 1));
+    }
+
+    [Fact]
     public void IsAndItsBindingReadTheEntryAndCompareTheTestedSlot()
     {
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);

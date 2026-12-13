@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Patterns;
@@ -29,6 +30,8 @@ internal sealed class TypeTestPattern(
     /// accessor, and that is reported.
     /// </summary>
     public IMistType? Constituent { get; } = constituent;
+
+    public UnionType? UnionInput { get; init; }
 
     /// <summary>
     /// Whether this is <c>void</c> tested against an OPTIONAL, which asks whether the value is absent rather

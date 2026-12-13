@@ -73,7 +73,10 @@ internal static class OperatorProjector
             IsStatic = true,
         };
 
-        var op = new Operator(kind, returnType, parameters, modifiers);
+        var op = new Operator(kind, returnType, parameters, modifiers)
+        {
+            UsesConstrainedDispatch = memberType is AbstractType && method.IsVirtual,
+        };
         AttributeProjector.Project(method, op.AttributesList, memberType.Scope, resolver);
         memberType.OperatorsList.Add(op);
     }

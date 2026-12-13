@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class BooleanPatternConditions
 {
-    public static bool Requires(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
+    public static bool Requires(Pattern pattern, IMistType? subject = null, IMistType? comparisonSubject = null)
     {
         return pattern switch
         {
@@ -21,7 +21,7 @@ internal static class BooleanPatternConditions
         };
     }
 
-    public static bool ContainsCondition(Pattern pattern, IMistType? subject, IMistType? comparisonSubject)
+    public static bool ContainsCondition(Pattern pattern, IMistType? subject = null, IMistType? comparisonSubject = null)
     {
         return pattern switch
         {
@@ -31,7 +31,9 @@ internal static class BooleanPatternConditions
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+            ConjunctionPattern conjunction =>
+                (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))
+                || conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
             PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
@@ -41,6 +43,23 @@ internal static class BooleanPatternConditions
             ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
+    }
+
+    public static bool ContainsUnselectedVoid(Pattern pattern)
+    {
+        return pattern switch
+        {
+            NegatedPattern negated => ContainsUnselectedVoid(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsUnselectedVoid),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsUnselectedVoid),
+            _ => IsUnselectedVoid(pattern),
+        };
+    }
+
+    public static bool IsUnselectedVoid(Pattern pattern)
+    {
+        return pattern is TypeTestPattern { Constituent: null, Binding: null, TestsAbsence: false } test
+            && OptionalUnion.IsVoid(test.NarrowedType);
     }
 
     private static bool PromotesSingle(ComparisonPattern comparison)
@@ -112,7 +131,7 @@ internal static class BooleanPatternConditions
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)
     {
         var narrowed = BodyEmitter.TemporaryName();
-        var binding = typeTest.Binding is { } local ? $" && {narrowed} is var {LocalNames.Of(local)}" : "";
+        var binding = typeTest.Binding is { } local ? $" && {narrowed} is var {LocalNames.Designation(local)}" : "";
         return $"({value} is {tested(typeTest)} {narrowed} && {Render(refinement, narrowed, typeTest.NarrowedType, structural, expression, tested)}{binding})";
     }
 

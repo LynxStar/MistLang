@@ -43,6 +43,21 @@ public sealed class StructLeaseDecisionTests
     }
 
     [Theory]
+    [InlineData("linear struct", "Borrowed", false, true)]
+    [InlineData("affine struct", "Owner", true, true)]
+    [InlineData("linear struct", "Owner", false, false)]
+    [InlineData("linear struct", "Frozen", true, false)]
+    [InlineData("affine struct", "ReadonlyRef", false, false)]
+    [InlineData("owned struct", "Borrowed", false, false)]
+    public void OnlyAMutableLocationLeaseUsesThePatternSource(string shape, string tier, bool held, bool located)
+    {
+        var binding = new LocalVariable("e", LendingConventionTests.Type(shape));
+        var tiers = new LocalTiers(_ => Enum.Parse<Holder>(tier), _ => null);
+
+        Assert.Equal(located, StructLeases.PatternUsesLocation(binding, tiers, held));
+    }
+
+    [Theory]
     [InlineData(false, "AsDeclared")]
     [InlineData(true, "ReadonlyLocation")]
     public void WrittenReadonlyRefUsesTheDeclarationForAnOrdinaryStruct(bool owned, string expected)

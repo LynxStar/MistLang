@@ -287,6 +287,20 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static ref T NarrowedPayload<T>(in T? slot) where T : struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (!slot.HasValue)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("throw new System.InvalidOperationException(\"Optional holds no value\");");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("return ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(in slot));");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static System.Span<T> PresentLocation<T>(ref T slot)");
             using(writer.Block())
             {
@@ -391,8 +405,11 @@ internal static class LifetimeLowering
 
     internal sealed class Body : IDisposable
     {
+        private readonly IDisposable? patterns = LocalNames.EnterPatterns();
+
         public void Dispose()
         {
+            patterns?.Dispose();
             active = null;
             flags = null;
             lent = null;

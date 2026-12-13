@@ -173,7 +173,6 @@ internal static class TypeEmitter
             var concrete = type as ConcreteType;
             var anyEmitted = false;
             var inStruct = type is StructType;
-            var inReadonlyType = type.IsReadonly;
             var readonlyMembers = ReadonlyEmission.For(type);
             var inheritedSlots = InheritedSlots.Of(type, diagnostics);
             using var inheritedReach = SlotReach.OfInherited(inheritedSlots);
@@ -186,32 +185,26 @@ internal static class TypeEmitter
                 anyEmitted = DefaultWitnesses.Stored(concrete).Count > 0 || ConstructorWitnesses.Stored(concrete).Count > 0;
             }
 
-            // Each field is a single line, so they run together as one block with no separator
-            // between them.
             if(flattened is not null)
             {
                 if(!StaticHolders.Keeps(type))
                 {
                     StaticHolderEmitter.EmitNativeStructStorage((StructType)type, flattened, nativeStaticConstructor, inheritedSlots,
-                        readonlyMembers, inReadonlyType, writer, diagnostics, ref anyEmitted);
+                        readonlyMembers, type.IsReadonly, writer, diagnostics, ref anyEmitted);
                 }
                 else
                 {
                     foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
                     {
                         using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
-                        FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
+                        FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics);
                         anyEmitted = true;
                     }
                 }
             }
-            else
+            else if(type is ClassType classOwner)
             {
-                foreach(var field in concrete?.FieldsList.Where(field => !StaticHolders.IsHeld(field, type)) ?? [])
-                {
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
-                    anyEmitted = true;
-                }
+                ClassStorageEmitter.Emit(classOwner, writer, diagnostics, ref anyEmitted);
             }
 
             anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, writer, diagnostics);
@@ -219,7 +212,7 @@ internal static class TypeEmitter
             if(concrete is not null)
             {
                 using var statics = SlotReach.OfInheritedStatics(inheritedSlots);
-                StaticHolderEmitter.Emit(concrete, flattened, inReadonlyType, writer, diagnostics, ref anyEmitted);
+                StaticHolderEmitter.Emit(concrete, flattened, type.IsReadonly, writer, diagnostics, ref anyEmitted);
             }
 
             var projectedParameters = IsSpecializing(type)
@@ -281,6 +274,7 @@ internal static class TypeEmitter
             var properties = flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList;
 
             foreach(var property in properties.Where(property => !StaticHolders.IsHeld(property, type)
+                && (type is not ClassType || !ClassStorageEmitter.HasStaticInitializer(property))
                 && (flattened is null || StaticHolders.Keeps(type) || !StaticHolderEmitter.HasNativeStorage(property))))
             {
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
@@ -404,7 +398,7 @@ internal static class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
-            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods);
+            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
 
             foreach(var inherited in restated)
             {
@@ -419,7 +413,8 @@ internal static class TypeEmitter
                 }
                 else
                 {
-                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type, explicitClosing: inherited.Explicit ? inherited.Closing : null);
+                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                        explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
                 }
             }
 
@@ -438,7 +433,8 @@ internal static class TypeEmitter
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing).Select(entry => entry.Method)], writer, ref anyEmitted);
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
+                    writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
@@ -535,19 +531,26 @@ internal static class TypeEmitter
     }
 
     internal static void EmitRestatedDefault(
-        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, IMistType? explicitClosing = null, string? name = null)
+        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
+        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
-            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node,
-                "the abstract default has no storage cell for the implementing struct", diagnostics);
+            AsyncStructReceiver.RefuseDefault(method, method.DeclarationNode ?? method.Body!.Node, diagnostics);
             return;
         }
 
         var accessibility = explicitClosing is null ? "public " : "";
+        if(generatedName is not null)
+        {
+            var access = MethodEmitter.ClosedSignatureAccessibility(method);
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
+        }
+
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
             (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
-        name ??= interfaceName is null ? owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null
+        var name = interfaceName is null
+            ? generatedName ?? routedName ?? (owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null)
             : $"{interfaceName}.{OverloadNames.Spelled(method)}";
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         WriteHeader($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}",
@@ -574,7 +577,7 @@ internal static class TypeEmitter
 
         writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
         writer.WriteBlankLine();
-        EmitRestatedDefault(method, writer, diagnostics, owner, name: name);
+        EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
     }
 
     /// <summary>

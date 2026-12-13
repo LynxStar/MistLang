@@ -47,6 +47,54 @@ public sealed class AbstractClosingCallFlowTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void OnlyAnUnselectedDefaultClosingReportsTheMainAmbiguity(bool methodGroup, bool selected)
+    {
+        var slots = new HandBuiltSlots();
+        var definition = HandBuiltSlots.Generic(new AbstractType("IBase<,>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var element = new TypeParameter("T", 1, definition.Scope, definition);
+        definition.TypeParametersList.Add(element);
+        var first = slots.Closed(definition, slots.Literal(1), slots.Int);
+        var second = slots.Closed(definition, slots.Literal(2), selected ? slots.Refinements.String : slots.Int);
+        var concrete = HandBuiltModel.Class("Both");
+        concrete.BaseAbstractTypes.AddRange([first, second]);
+        var method = new Method("Read", slots.Int, [new Parameter("value", element)], default)
+        {
+            DeclaringType = definition,
+            Body = HandBuiltModel.Block(),
+        };
+        definition.MethodsList.Add(method);
+        var node = HandBuiltModel.Node();
+        var receiver = HandBuiltRefinements.Local(concrete);
+        var access = new MemberAccessExpression(node, receiver, method.Name, slots.Int, []);
+        var closing = selected ? first : null;
+        Expression result = methodGroup
+            ? new FunctionReferenceExpression(node, receiver, method, new FunctionType([slots.Int], slots.Int)) { DefaultClosing = closing }
+            : new InvocationExpression(node, access, [HandBuiltModel.Literal(slots.Int, 7L)], slots.Int, method, [slots.Int]) { DefaultClosing = closing };
+        var qualified = new QualifiedMemberAnalyzer();
+        var analyzer = new AbstractDefaultCallAnalyzer();
+        var diagnostics = new DiagnosticBag();
+        var failures = new ExpressionFailures();
+        var model = slots.Refinements.Built;
+
+        qualified.Analyze(model.Context(qualified, diagnostics, root: result, failures: failures));
+        analyzer.Analyze(model.Context(analyzer, diagnostics, root: result, failures: failures));
+
+        if(selected)
+        {
+            Assert.Empty(diagnostics.Admitted);
+        }
+        else
+        {
+            Assert.Equal(ProgramAnalysisDiagnostics.AmbiguousClosingCall.Number, Assert.Single(diagnostics.Admitted).Number);
+            Assert.True(failures.Of(result));
+        }
+    }
+
+    [Theory]
     [InlineData(true, "MIST0631")]
     [InlineData(false, "MIST0200")]
     public void AnOperatorChecksAnIndexedReturnOnlyWhenTheCallCanBeUsed(bool ambiguous, string expected)

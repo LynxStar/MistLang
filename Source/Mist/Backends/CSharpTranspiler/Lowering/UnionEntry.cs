@@ -136,12 +136,14 @@ internal static class UnionEntry
         return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || SharesSpelling(union, constituent);
     }
 
-    public static bool SharesSpelling(UnionType union, IMistType constituent)
+    public static bool SharesSpelling(UnionType union, IMistType constituent, bool ignoreRefinements = false)
     {
         using var unannotated = TypeNameEmitter.Oblivious();
         var spelled = TypeNameEmitter.EmitErased(constituent);
 
-        return UnionStorage.Members(union).Count(entry => TypeNameEmitter.EmitErased(entry.Member) == spelled) > 1;
+        return UnionStorage.Members(union).Count(entry =>
+            (!ignoreRefinements || TypeNameEmitter.Closed(entry.Member) is not RefinedType)
+            && TypeNameEmitter.EmitErased(entry.Member) == spelled) > 1;
     }
 
     public static bool HasCoincidentEntries(UnionType union)

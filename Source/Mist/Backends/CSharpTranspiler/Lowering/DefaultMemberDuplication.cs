@@ -41,8 +41,12 @@ internal static class DefaultMemberDuplication
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
     {
         var restated = new List<RestatedDefault>();
+        var splitDefaultIndex = 0;
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        var inheritedMethods = type is ClassType
+            ? fillers.Where(filler => filler.Method is { ImplementedClosing: null } method && !ReferenceEquals(method.DeclaringType, type)).ToList()
+            : [];
         var seen = new List<IMistType>();
         var reached = AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null)
             .Select(entry => (entry, ThroughWith: false));
@@ -64,6 +68,7 @@ internal static class DefaultMemberDuplication
             }
 
             seen.Add(closing);
+            var split = QualifiedAnswers.Splits(type, abstractType);
             var first = seenDefinitions.Add(abstractType);
 
             foreach(var method in abstractType.MethodsList)
@@ -78,9 +83,18 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
+                // The generated name preserves each interface's own dispatch and keeps direct struct calls unboxed.
+                if(type is StructType && split)
+                {
+                    var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
+                    var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
+                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage));
+                    continue;
+                }
+
                 if(AbstractDispatch.Dispatched(method))
                 {
-                    if(first && !throughWith && !QualifiedAnswers.Splits(type, abstractType)
+                    if(first && !throughWith && !split
                         && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1
                         && !Filled(type, abstractType, method))
                     {
@@ -90,14 +104,16 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!throughWith && !QualifiedAnswers.Splits(type, abstractType)
+                if(!throughWith && !split
                     && (Contested(type, method) || (first && Releases(method, path))))
                 {
                     restated.Add(new RestatedDefault(method, path, closing, RoutedClosing: true));
                     continue;
                 }
 
-                if(throughWith || QualifiedAnswers.Splits(type, abstractType) || DefaultSlots.CompetingClosings(type, method).Count > 1)
+                // A cast to the closing would box a struct and lose mutations of its receiver.
+                var selectedClosing = type is StructType ? closing : null;
+                if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
                     if(includeExplicit)
                     {
@@ -114,10 +130,9 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
-
-                if(!Claims(declared, method.Name, written.Count)
-                    && !Claims(restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry => entry.Method), method.Name, method.ParametersList.Count))
+                if(!ClaimsRestatement(type, method, substitution, declared, restated)
+                    && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
+                        && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
                 }
@@ -125,6 +140,24 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    private static bool ClaimsRestatement(
+        ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared, List<RestatedDefault> restated)
+    {
+        var publicDefaults = restated.Where(entry => !entry.Explicit && !entry.NeedsAsyncStorage && entry.GeneratedName is null
+            && !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method));
+        if(type is StructType)
+        {
+            return declared.Any(candidate => candidate.ImplementedClosing is null
+                    && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
+                || publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(
+                    method, substitution, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null)));
+        }
+
+        var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
+        return Claims(declared, method.Name, written.Count)
+            || Claims(publicDefaults.Select(entry => entry.Method), method.Name, method.ParametersList.Count);
     }
 
     public static string? ClosingCallName(Method? method, IMistType? held)
@@ -273,4 +306,6 @@ internal static class DefaultMemberDuplication
 /// the substitution its signature and body are spelled under, since the abstract's own parameters
 /// are not in scope in the conformer and its arguments are.
 /// </summary>
-internal sealed record RestatedDefault(Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing, bool Explicit = false, bool RoutedClosing = false);
+internal sealed record RestatedDefault(
+    Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
+    bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false);

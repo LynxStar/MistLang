@@ -1,7 +1,12 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -11,6 +16,170 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class QualifiedDefaultRestatementTests
 {
+    [Theory]
+    [InlineData(Accessibility.Public, false, "protected")]
+    [InlineData(Accessibility.Internal, false, "private protected")]
+    [InlineData(Accessibility.Public, true, "protected")]
+    [InlineData(Accessibility.Internal, true, "private protected")]
+    public void MappedRelaysRespectTheirSignatureAccessibility(Accessibility access, bool nested, string modifiers)
+    {
+        var shape = new QualifiedFixture();
+        IMistType payload = shape.Fragment.Class("Payload", access: access);
+        if(nested)
+        {
+            var outer = shape.Fragment.Class("Outer");
+            _ = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+            var inner = shape.Fragment.Class("Inner", parent: outer);
+            payload = new ConstructedType(inner, [], new ConstructedType(outer, [payload]));
+        }
+
+        var source = DeclarationFragments.Method(shape.Concrete, "Read", payload);
+        var target = DeclarationFragments.Method(shape.Contract, "Get", payload);
+        var storage = new Property("Stored", payload, new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            Getter = new PropertyAccessor(),
+        };
+        var slot = new Property("Item", payload, DeclarationFragments.Public) { Getter = new PropertyAccessor() };
+        shape.Concrete.BaseAbstractTypes.Clear();
+        shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.OfInt, "Fixture",
+            [new MethodMapping(source, target, shape.OfInt), new PropertyMapping(storage, slot, shape.OfInt)], [], HandBuiltModel.Node()));
+        var writer = new CSharpWriter();
+        var emitted = false;
+
+        InheritedDefaultBridges.EmitRelays(shape.Concrete, writer, new DiagnosticBag(), ref emitted);
+
+        var prefix = $"{modifiers} {TypeNameEmitter.Emit(payload)} __conformance\u03bb";
+        var output = writer.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.Collection(output,
+            method => Assert.StartsWith(prefix, method, StringComparison.Ordinal),
+            property => Assert.StartsWith(prefix, property, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SeparateDefaultOverloadsCanCallAStructRestatementWithoutBoxing()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+
+        var restatements = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal([shape.OfInt.FullyQualifiedName, shape.OfText.FullyQualifiedName],
+            restatements.Select(entry => entry.Closing.FullyQualifiedName));
+        Assert.All(restatements, entry =>
+        {
+            Assert.False(entry.Explicit);
+            Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, entry.Closing));
+        });
+    }
+
+    [Fact]
+    public void SplitStructOverloadsUseTheirSelectedBodiesWithoutBoxing()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var qualified = QualifiedFixture.Qualified(structure, shape.OfInt, "Pick", shape.Integer);
+        qualified.ParametersList.Add(new Parameter("value", shape.Integer));
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(structure, structure.MethodsList));
+        Assert.Same(shape.OfText, restated.Closing);
+        Assert.NotNull(restated.GeneratedName);
+        Assert.False(restated.Explicit);
+        Assert.Equal(QualifiedCall.HiddenName(qualified), QualifiedCall.Name(structure, shape.Slot, shape.OfInt));
+        Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfInt));
+        Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot, shape.OfText));
+        Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, shape.OfText));
+
+        using var closing = QualifiedCall.Restating(structure, restated.Method, restated.Path);
+        Assert.Equal(restated.GeneratedName, QualifiedCall.Name(structure, shape.Slot));
+        Assert.Null(QualifiedCall.Through(structure, shape.Slot));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GeneratedHelpersDoNotClaimDeclaredStructMemberNames(bool field)
+    {
+        const string occupied = "__mistDefault0";
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        _ = DeclarationFragments.Method(shape.Contract, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfInt, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfText, "Other", shape.Integer);
+        if(field)
+        {
+            structure.FieldsList.Add(new Field(occupied, shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+        }
+        else
+        {
+            _ = DeclarationFragments.Method(structure, occupied, shape.Integer, shape.Integer);
+        }
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(2, restated.Count);
+        Assert.Equal(2, restated.Select(entry => entry.GeneratedName).Distinct().Count());
+        Assert.All(restated, entry =>
+        {
+            Assert.NotNull(entry.GeneratedName);
+            Assert.NotEqual(occupied, entry.GeneratedName);
+            Assert.Equal(entry.GeneratedName, QualifiedCall.Name(structure, shape.Slot, entry.Closing));
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASelectedSplitAsyncDefaultRefusesMissingConcreteStorageOnlyAtUse(bool writes)
+    {
+        var shape = new QualifiedFixture();
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var touch = DeclarationFragments.Method(shape.Contract, "Touch", shape.Integer);
+        _ = DeclarationFragments.Method(shape.Contract, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfInt, "Other", shape.Integer);
+        _ = QualifiedFixture.Qualified(structure, shape.OfText, "Other", shape.Integer);
+        var field = new Field("Counter", shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public);
+        structure.FieldsList.Add(field);
+        var literal = HandBuiltModel.Literal(shape.Integer);
+        var target = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        Expression answer = writes ? new AssignmentExpression(HandBuiltModel.Node(), target, literal, shape.Integer) : literal;
+        _ = CloneFragments.Method(structure, "Touch", shape.Integer, DeclarationFragments.Returning(answer));
+        var read = CloneFragments.Method(shape.Contract, "Read", shape.Integer,
+            DeclarationFragments.Returning(CloneFragments.Call(touch, receiver: null, 30)),
+            DeclarationFragments.Public with { IsAsync = true }, new Parameter("value", shape.Slot.ReturnType));
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, read));
+
+        Assert.Equal(2, restated.Count);
+        Assert.All(restated, entry => Assert.Equal(writes, entry.NeedsAsyncStorage));
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, HandBuiltModel.Node());
+        Assert.Same(writes ? shape.OfInt : null, QualifiedCall.ThroughSelectedDefault(structure, read, shape.OfInt));
+        Assert.Equal(writes ? 1 : 0, diagnostics.ToImmutableArray().Length);
+    }
+
+    [Fact]
+    public void AGeneratedStructDefaultHonorsItsClosedSignatureAccessibility()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var payload = shape.Fragment.Class("Payload", access: Accessibility.Internal);
+        var closing = new ConstructedType(shape.Contract, [payload]);
+        using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+        var writer = new CSharpWriter();
+        var type = TypeNameEmitter.Emit(payload);
+
+        TypeEmitter.EmitRestatedDefault(shape.Slot, writer, new DiagnosticBag(), generatedName: "__default");
+
+        Assert.StartsWith($"internal {type} __default({type} value)", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnAbstractQualifiedAtOneOfTwoClosings_HasNoDefaultRestated()
     {
@@ -74,6 +243,69 @@ public sealed class QualifiedDefaultRestatementTests
         var restated = Assert.Single(DefaultMemberDuplication.For(derived, derived.MethodsList));
 
         Assert.Same(shape.Slot, restated.Method);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnfilledDefaultDoesNotHideTheInheritedFillerOfAnotherSlot(bool distinctAbstract)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Integer));
+        if(distinctAbstract)
+        {
+            _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+            var other = shape.Fragment.Abstract("IOther");
+            QualifiedFixture.Default(other, "Pick", shape.Text).ParametersList.Add(new Parameter("value", shape.Integer));
+            shape.Concrete.BaseAbstractTypes.Add(other);
+        }
+
+        var parent = shape.Fragment.Class("Parent");
+        var argument = DeclarationFragments.Parameter(parent, parent.Scope, "U");
+        _ = DeclarationFragments.Method(parent, "Pick", argument, argument);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = new ConstructedType(parent, [shape.Integer]);
+        shape.Concrete.BaseType = middle;
+
+        Assert.Empty(DefaultMemberDuplication.For(shape.Concrete, shape.Concrete.MethodsList));
+    }
+
+    [Fact]
+    public void AnInheritedOverloadDoesNotSuppressADefaultWithDifferentParameters()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var parent = shape.Fragment.Class("Parent");
+        _ = DeclarationFragments.Method(parent, "Pick", shape.Integer, shape.Integer);
+        shape.Concrete.BaseType = parent;
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(shape.Concrete, shape.Concrete.MethodsList));
+
+        Assert.False(restated.Explicit);
+        Assert.Same(shape.OfText, restated.Closing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnIntermediateRestatementDoesNotHideTheSelectedFiller(bool constrained)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var parent = shape.Fragment.Class("Parent");
+        var parameter = DeclarationFragments.Parameter(parent, parent.Scope, "U");
+        var filler = DeclarationFragments.Method(parent, "Pick", parameter);
+        var closedParent = new ConstructedType(parent, [shape.Integer]);
+        var middle = shape.Fragment.Class("Middle");
+        middle.BaseType = closedParent;
+        middle.BaseAbstractTypes.Add(shape.OfText);
+        shape.Concrete.BaseType = middle;
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var constrainedType = new TypeParameter("TValue", 0, shape.Concrete.Scope, shape.Concrete);
+        constrainedType.ConstraintsList.Add(new TypeConstraint(shape.Concrete));
+
+        Assert.Null(HiddenBaseCall.ReceiverType(middle, filler));
+        Assert.Equal(TypeNameEmitter.Emit(closedParent),
+            TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(constrained ? constrainedType : shape.Concrete, filler)!));
     }
 
     [Theory]
@@ -170,7 +402,13 @@ public sealed class QualifiedDefaultRestatementTests
         }
         else
         {
-            Assert.Matches(@"\.Measure\(\) => this\.__conformance_[a-f0-9]+_0_0\(\);", output);
+            var relayWriter = new CSharpWriter();
+            var relayEmitted = false;
+            InheritedDefaultBridges.EmitRelays(shape.Concrete, relayWriter, new DiagnosticBag(), ref relayEmitted);
+            var relay = Regex.Match(relayWriter.ToString(), @"\b(__conformance\u03bb[a-f0-9]+_0_0)\(").Groups[1].Value;
+
+            Assert.NotEmpty(relay);
+            Assert.Contains($".Measure() => this.{relay}();", output, StringComparison.Ordinal);
         }
     }
 

@@ -33,6 +33,8 @@ internal sealed class InvocationExpression(
     /// </summary>
     public Method? Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
     public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     // A value call keeps Method null; its projected Invoke supplies only parameter and result metadata.

@@ -195,7 +195,7 @@ internal static class DerivedCloneEmitter
             _ => type,
         };
 
-        if(judge(type).Kind == CloneKind.Unchangeable)
+        if(judge(type).Kind == CloneKind.Unchangeable && !StoredLocations.SharedByCopy(type))
         {
             return null;
         }
@@ -225,7 +225,9 @@ internal static class DerivedCloneEmitter
                         var constituent = entry.Member;
                         var name = UnionCarrierNames.ConstituentName(constituent, union);
 
-                        if(Copy($"{read}.As{name}", constituent, judge, ref counter) is { } copied)
+                        var copied = Copy($"{read}.As{name}", constituent, judge, ref counter)
+                            ?? (StoredLocations.InCarrier(constituent) ? $"{read}.As{name}" : null);
+                        if(copied is not null)
                         {
                             var entered = UnionEntry.Factory(constituent, union) is { } factory ? $"{factory}({copied})" : $"({carrier})({copied})";
                             arms.Add($"{read}.Is{name} ? {entered} : ");

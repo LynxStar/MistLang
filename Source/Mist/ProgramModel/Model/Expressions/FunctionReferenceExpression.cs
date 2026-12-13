@@ -26,6 +26,8 @@ internal sealed class FunctionReferenceExpression(
 
     public Method Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
     public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
 
     public ClrCatchAdapter? CatchAdapter { get; init; }

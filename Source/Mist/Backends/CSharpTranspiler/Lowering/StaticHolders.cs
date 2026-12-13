@@ -204,7 +204,7 @@ internal static class StaticHolders
 
         if(flattened is null)
         {
-            return members;
+            return members.OrderBy(member => member is Field field ? field.DeclarationNode?.Span.Start ?? int.MinValue : offset(member));
         }
 
         return members.OrderBy(member => level(member switch
@@ -214,12 +214,17 @@ internal static class StaticHolders
             Constructor constructor => constructor.DeclaringType,
             _ => null,
         }))
-            .ThenBy(member => (member switch
+            .ThenBy(offset);
+
+        static int offset(object member)
+        {
+            return (member switch
             {
                 Field field => field.DeclarationNode,
                 Property property => property.DeclarationNode,
                 _ => null,
-            })?.Span.Start ?? int.MaxValue);
+            })?.Span.Start ?? int.MaxValue;
+        }
 
         int level(MemberType? declaring)
         {

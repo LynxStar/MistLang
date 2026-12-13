@@ -130,8 +130,8 @@ internal static partial class BodyEmitter
         var nodes = BodyWalker.DescendantsAndSelf(body, false,
                 (node, nested) => nested || node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true })
             .Where(entry => !entry.State).Select(entry => entry.Node).ToList();
-        var awaits = nodes.OfType<Expression>()
-            .Where(expression => CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null)
+        var awaits = nodes.Select(node => EvaluatedAwait(node, awaitsCleanup))
+            .OfType<Expression>()
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         var deferred = DeferredAwaits(nodes);
         if(awaits.Count == 0 && deferred.Count == 0)
@@ -144,6 +144,16 @@ internal static partial class BodyEmitter
         var resumed = false;
         flow.Replay((state, step) => resumed |= state.Awaited && UsesRef(step, local));
         return resumed;
+    }
+
+    internal static Expression? EvaluatedAwait(object node, bool awaitsConditionalTasks)
+    {
+        return node switch
+        {
+            Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => expression,
+            ExpressionStatement { Expression: var call } when awaitsConditionalTasks && DropInsertion.CompletesConditionalTaskImmediately(call) => call,
+            _ => null,
+        };
     }
 
     private static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)

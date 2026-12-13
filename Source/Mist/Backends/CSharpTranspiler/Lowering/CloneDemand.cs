@@ -399,7 +399,7 @@ internal sealed class CloneDemand
 
     public static IEnumerable<InstanceStorage> SlotsNeedingCopy(ConcreteType type, CloneDerivation clones)
     {
-        return InstanceStorage.Of(type).Where(slot => clones.Judge(slot.Type).Kind != CloneKind.Unchangeable);
+        return InstanceStorage.Of(type).Where(slot => clones.Judge(slot.Type).Kind != CloneKind.Unchangeable || StoredLocations.SharedByCopy(slot.Type));
     }
 
     private static bool Mentions(IMistType type)

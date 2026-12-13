@@ -75,6 +75,7 @@ internal static partial class BodyEmitter
             ReceiverPath = call.ReceiverPath,
             Captures = call.Captures,
             CatchAdapter = call.CatchAdapter,
+            DefaultClosing = call.DefaultClosing,
             ContextTypes = call.ContextTypes,
             InAsyncContext = call.InAsyncContext,
             InvokeMethod = call.InvokeMethod,

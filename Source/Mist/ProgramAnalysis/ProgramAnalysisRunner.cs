@@ -21,6 +21,7 @@ internal static class ProgramAnalysisRunner
 
     private static readonly IProgramAnalyzer[] Analyzers =
     [
+        new QualifiedMemberAnalyzer(),
         new AbstractDefaultCallAnalyzer(),
         new OperatorAnalyzer(),
         new FailedExpressionAnalyzer(),
@@ -38,7 +39,6 @@ internal static class ProgramAnalysisRunner
         new StaticThroughRefinementAnalyzer(),
         new ConformanceAnalyzer(),
         new NativeSlotAnalyzer(),
-        new QualifiedMemberAnalyzer(),
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),

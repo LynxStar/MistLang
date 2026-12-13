@@ -4,7 +4,9 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -13,9 +15,8 @@ internal static partial class BodyEmitter
     /// <summary>
     /// The operand is emitted ONCE in every form, which is what makes a side-effecting one safe. C#'s two
     /// runtime-checked spellings each bind what they tested -- <c>as</c> answers the value or null, an
-    /// <c>is</c> pattern binds it -- so neither wants the operand again; and a union needs no test at all,
-    /// because the carrier's narrowing accessor already answers the constituent or absent, which is
-    /// exactly what this expression's type says it produces.
+    /// <c>is</c> pattern binds it -- so neither wants the operand again. The carrier's narrowing accessor
+    /// exposes the held value as the constituent, and a refinement checks its predicate on that value.
     /// <para>
     /// Two spellings rather than one because C#'s <c>as</c> demands a reference or nullable target, so a
     /// value target goes through a pattern instead. <see cref="TypeNameEmitter.IsValueKind"/> decides,
@@ -82,6 +83,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression.Kind is AsConversionKind.UnionExtraction)
+        {
+            ReportUnboundRefinement(asExpression.TargetType, asExpression.Refinement, asExpression.Node, diagnostics);
+        }
+
         var accessor = Accessor(asExpression);
 
         if(checkedAtRuntime)
@@ -125,6 +131,11 @@ internal static partial class BodyEmitter
             && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
             ? new List<string>()
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
+        if(asExpression.Refinement is { } refinement)
+        {
+            compared.Add(RenderPatternCondition(refinement, bound, diagnostics));
+        }
+
         var narrowed = subject is null ? "" : $" && {subject}{accessor}";
 
         if(!reencodes && !TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
@@ -176,12 +187,22 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        return Accessor(asExpression) is null
+        return Accessor(asExpression) is null || asExpression.Refinement is not null
             || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
                 && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
             || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)
                 != TypeNameEmitter.Closed(asExpression.TargetType).FullyQualifiedName
             ;
+    }
+
+    private static void ReportUnboundRefinement(IMistType target, Pattern? predicate, SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(target is RefinedType refined && predicate is null)
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnboundRefinementPredicate, node, null,
+                DiagnosticSnapshot.Type(refined, refined.Name), DiagnosticSnapshot.Type(refined.BaseType, refined.BaseType.Name));
+        }
     }
 
     internal static void EmitCoerced(

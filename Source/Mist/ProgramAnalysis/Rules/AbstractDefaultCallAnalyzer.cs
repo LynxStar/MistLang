@@ -45,8 +45,8 @@ internal sealed class AbstractDefaultCallAnalyzer : IProgramAnalyzer
         {
             var (method, receiver) = expression switch
             {
-                InvocationExpression { Method: { Modifiers.IsStatic: false } called } invocation => (called, Receiver(invocation.Receiver)),
-                FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } taken } reference => (taken, reference.Receiver),
+                InvocationExpression { DefaultClosing: null, Method: { Modifiers.IsStatic: false } called } invocation => (called, Receiver(invocation.Receiver)),
+                FunctionReferenceExpression { DefaultClosing: null, Method: { Modifiers.IsStatic: false } taken } reference => (taken, reference.Receiver),
                 _ => (null, null),
             };
 

@@ -9,7 +9,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// MIST0010 refuses a union pattern that is not a type test, once per offending pattern. The two sites
+/// MIST0010 refuses a direct constant pattern on a union, once per offending pattern. The two sites
 /// place it differently: an <c>is</c> test reports at the whole expression, a switch arm at its own
 /// pattern, so every scrutinee, expression and pattern here sits at a distinct offset.
 /// </summary>
@@ -24,15 +24,11 @@ public sealed class UnsupportedUnionPatternRefusalTests
         union = new UnionType([built.Type("Int32"), built.Type("String"), built.Type("Boolean")]);
     }
 
-    [Theory]
-    [InlineData("or")]
-    [InlineData("and")]
-    [InlineData("not")]
-    [InlineData("constant")]
-    public void AnIsTestThatIsNotATypeTest_IsRefusedOnceAtTheIsExpression(string shape)
+    [Fact]
+    public void AnIsConstantTest_IsRefusedOnceAtTheIsExpression()
     {
         var tested = new IsPatternExpression(HandBuiltModel.Node(40, "narrow.mist"),
-            Reference("x"), Refused(shape), built.Type("Boolean"));
+            Reference("x"), Constant(), built.Type("Boolean"));
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
         var writer = new CSharpWriter();
 
@@ -58,14 +54,10 @@ public sealed class UnsupportedUnionPatternRefusalTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
-    [Theory]
-    [InlineData("or")]
-    [InlineData("and")]
-    [InlineData("not")]
-    [InlineData("constant")]
-    public void ASwitchArmThatIsNotATypeTest_IsRefusedOnceAtItsPattern(string shape)
+    [Fact]
+    public void ASwitchConstantArm_IsRefusedOnceAtItsPattern()
     {
-        var arm = new SwitchArm(HandBuiltModel.Node(60, "arm.mist"), Refused(shape), null, Number(1));
+        var arm = new SwitchArm(HandBuiltModel.Node(60, "arm.mist"), Constant(), null, Number(1));
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
         var writer = new CSharpWriter();
 
@@ -90,19 +82,9 @@ public sealed class UnsupportedUnionPatternRefusalTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
-    private Pattern Refused(string shape)
+    private ComparisonPattern Constant()
     {
-        var at = HandBuiltModel.Node(70, "pattern.mist");
-
-        return shape switch
-        {
-            "or" => new DisjunctionPattern(at, union, [TypeTest("Int32"), TypeTest("String")]),
-            "and" => new ConjunctionPattern(at, built.Type("Int32"),
-                [TypeTest("Int32"), new ComparisonPattern(HandBuiltModel.Node(80), built.Type("Int32"), ComparisonKind.GreaterThan, Number(3))]),
-            "not" => new NegatedPattern(at, union, TypeTest("Boolean")),
-            "constant" => new ComparisonPattern(at, union, ComparisonKind.Equal, Number(3)),
-            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
-        };
+        return new ComparisonPattern(HandBuiltModel.Node(70, "pattern.mist"), union, ComparisonKind.Equal, Number(3));
     }
 
     private TypeTestPattern TypeTest(string constituent, string? binding = null)

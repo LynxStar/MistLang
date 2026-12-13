@@ -152,7 +152,8 @@ internal static partial class BodyEmitter
         }
 
         var name = OptionalStorageName(reference.Local) ?? LocalNames.Of(reference.Local);
-        return OptionalLoan(reference) ?? (HoldsValue(reference) ? $"{name}.Value" : LocalSlot(reference.Local));
+        return OptionalLoan(reference) ?? (TaggedOptional.Narrows(reference) ? $"{name}.WithoutVoid()"
+            : HoldsValue(reference) ? $"{name}.Value" : LocalSlot(reference.Local));
     }
 
     /// <summary>

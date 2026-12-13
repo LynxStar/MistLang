@@ -118,7 +118,7 @@ internal static class ConditionalLowering
             : BodyEmitter.Render(assignment.Target, diagnostics)
             ;
 
-        writer.WriteLine($"if ({target} is null)");
+        writer.WriteLine($"if ({TaggedOptional.AbsenceTest(assignment.Target.Type, target)})");
 
         using(writer.Block())
         {
@@ -158,7 +158,6 @@ internal static class ConditionalLowering
     private static string? EmitSwitch(
         SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly)
     {
-        var narrowed = BodyEmitter.NarrowedUnion(switchExpression);
         string? result = null;
 
         if(location)
@@ -177,9 +176,8 @@ internal static class ConditionalLowering
             return result;
         }
 
-        var (readReceiver, copyBindings, copyOptional, retainOptional) = BodyEmitter.SwitchPatternReceiver(switchExpression);
         writer.Write("switch (");
-        BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        var storage = BodyEmitter.EmitSwitchSubject(switchExpression, 0, writer, diagnostics, out var live);
         writer.Append(")");
         writer.AppendLine();
 
@@ -188,7 +186,7 @@ internal static class ConditionalLowering
             foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
             {
                 writer.Write("case ");
-                BodyEmitter.EmitArmHead(arm, switchExpression.Scrutinee.Type, narrowed, writer, diagnostics, copyBindings: copyBindings, retainOptional: retainOptional);
+                BodyEmitter.EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
                 writer.Append(":");
                 writer.AppendLine();
 

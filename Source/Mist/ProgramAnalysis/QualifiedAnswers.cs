@@ -77,7 +77,7 @@ internal static class QualifiedAnswers
                 && (named is ErrorType || ConformanceAnalyzer.ReachedTypes([named], interner: null, conformer: null).Any(reached => ContextKeys.Same(reached.Type, closing))));
     }
 
-    public static IReadOnlyList<ClosingAnswer>? Call(IMistType receiver, object? selected)
+    public static IReadOnlyList<ClosingAnswer>? Call(IMistType receiver, object? selected, IMistType? selectedClosing = null)
     {
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
 
@@ -88,9 +88,15 @@ internal static class QualifiedAnswers
 
         var answers = new List<ClosingAnswer>();
 
-        foreach(var (closing, substitution, conformance) in Closings(start, abstractType))
+        var closings = Closings(start, abstractType);
+        var chosen = closings.Find(each => selectedClosing is not null && ContextKeys.Same(each.Closing, selectedClosing));
+        var signature = chosen.Substitution is { } receiverSubstitution && selected is Method slot
+            ? OverloadSignature.Of(slot, receiverSubstitution, interner: null)
+            : null;
+        foreach(var (closing, substitution, conformance) in closings)
         {
-            if(Answer(start, closing, selected!, substitution, conformance) is { } answer)
+            if((signature is null || signature == OverloadSignature.Of((Method)selected!, substitution, interner: null))
+                && Answer(start, closing, selected!, substitution, conformance) is { } answer)
             {
                 answers.Add(answer);
             }

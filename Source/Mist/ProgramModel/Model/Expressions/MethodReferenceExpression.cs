@@ -14,6 +14,8 @@ internal sealed class MethodReferenceExpression(
 {
     public Method Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
     public IReadOnlyList<IMistType> TypeArguments { get; } = typeArguments ?? [];
 
     public override IMistType Type { get; } = method.ReturnType;

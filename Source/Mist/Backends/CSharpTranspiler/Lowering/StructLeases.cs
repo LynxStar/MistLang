@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -26,15 +27,32 @@ internal static class StructLeases
 {
     public static StructLease Of(LocalVariable local, LocalTiers tiers, bool addressable, bool asynchronous)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(local.Type)))
+        return Of(local.Type, tiers.Of(local), addressable, asynchronous);
+    }
+
+    internal static bool PatternUsesLocation(LocalVariable binding, LocalTiers tiers, bool switchHoldsValue)
+    {
+        var tier = tiers.Of(binding);
+        // A switch can retain custody of a temporary even when its plain pattern inferred the owner tier.
+        if(switchHoldsValue && tier == Holder.Owner)
+        {
+            tier = Holder.Borrowed;
+        }
+
+        return Of(binding.Type, tier, addressable: true, asynchronous: false) == StructLease.Location;
+    }
+
+    private static StructLease Of(IMistType type, Holder? tier, bool addressable, bool asynchronous)
+    {
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(type)))
         {
             return StructLease.AsDeclared;
         }
 
-        var lease = tiers.Of(local) switch
+        var lease = tier switch
         {
             Holder.ReadonlyRef => StructLease.ReadonlyLocation,
-            Holder.Borrowed when LendingConvention.Located(local.Type) => StructLease.Location,
+            Holder.Borrowed when LendingConvention.Located(type) => StructLease.Location,
             Holder.Borrowed => StructLease.Clone,
             Holder.Frozen => StructLease.FrozenCopy,
             _ => StructLease.AsDeclared,

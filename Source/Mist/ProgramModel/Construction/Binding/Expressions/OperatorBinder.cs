@@ -75,7 +75,11 @@ internal static partial class OperatorBinder
                 context.ProgramModel.TypeInterner)
             ;
 
-        return new AsExpression(node, operand, target, classified, constituent, resultType) { Captures = values.Captures };
+        return new AsExpression(node, operand, target, classified, constituent, resultType)
+        {
+            Captures = values.Captures,
+            Refinement = classified is AsConversionKind.UnionExtraction ? PatternBinder.TestRefinement(target, node, ctx, context) : null,
+        };
     }
 
     /// <summary>

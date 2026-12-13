@@ -11,6 +11,7 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -51,6 +52,11 @@ internal static class AsyncStructReceiver
     {
         AsyncLentLocations.Refuse(call.Method!, call.Node, "the conditional receiver selects a value inside optional storage", diagnostics);
         writer.Append("default!");
+    }
+
+    public static void RefuseDefault(Method method, SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        AsyncLentLocations.Refuse(method, node, "the abstract default has no storage cell for the implementing struct", diagnostics);
     }
 
     private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer = null)

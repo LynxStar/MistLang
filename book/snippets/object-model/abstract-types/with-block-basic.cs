@@ -25,7 +25,7 @@ public class Logger : Snippet.INamed
 
     string Snippet.INamed.Name() => this.GetLabel();
 
-    protected string __conformance_536e69707065742e4c6f67676572_0_0() => this.GetLabel();
+    protected string __conformanceλ536e69707065742e4c6f67676572_0_0() => this.GetLabel();
 }
 
 public class Program

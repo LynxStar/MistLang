@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -37,8 +38,14 @@ internal static class QualifiedCall
         return access.Receiver is ThisExpression && restating is { } scope ? scope.Type : access.Receiver.Type;
     }
 
-    public static string? Name(IMistType? receiver, object? selected)
+    public static string? Name(IMistType? receiver, object? selected, IMistType? selectedClosing = null)
     {
+        if(selectedClosing is not null)
+        {
+            return SelectedQualified(receiver, selected, selectedClosing)
+                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName;
+        }
+
         if(Within(receiver, selected) is { } within)
         {
             return within switch
@@ -46,7 +53,7 @@ internal static class QualifiedCall
                 { Qualified: true } => HiddenName(within.Member),
                 { Member: Method { DeclaringType: not AbstractType } mapped } => mapped.Name,
                 { Member: Property { DeclaringType: not AbstractType } mapped } => mapped.Name,
-                _ => null,
+                _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
             };
         }
 
@@ -58,8 +65,57 @@ internal static class QualifiedCall
         return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within
             && restating is { } scope
             && (scope.Type is not StructType || DefaultMemberDuplication.ClosingCallName(selected, receiver) is null)
-                ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing
-                : null;
+            && StructRestatement(receiver, within.Member, within.Closing) is not { NeedsAsyncStorage: false }
+            ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
+    }
+
+    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing)
+    {
+        if(closing is null || receiver is null)
+        {
+            return closing;
+        }
+
+        return SelectedQualified(receiver, method, closing) is not null || UsesStructRestatement(receiver, method, closing)
+            ? null : closing;
+    }
+
+    private static bool UsesStructRestatement(IMistType? receiver, Method? method, IMistType closing)
+    {
+        var restatement = StructRestatement(receiver, method, closing);
+        if(restatement is { NeedsAsyncStorage: true })
+        {
+            EmissionDiagnostics.RefuseStructDefault(restatement.Method);
+            return false;
+        }
+
+        return restatement is not null;
+    }
+
+    private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)
+    {
+        if(receiver is null || selected is not Method method)
+        {
+            return null;
+        }
+
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        var construction = concrete as ConstructedType;
+        if((construction?.Definition ?? concrete) is not StructType structure)
+        {
+            return null;
+        }
+
+        var substitution = TypeSubstitution.ForReceiver(construction);
+        return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
+            ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+    }
+
+    private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing)
+    {
+        return receiver is not null && selected is not null
+            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected) is { Qualified: true } answer
+            ? HiddenName(answer.Member) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool throughDefault = false)

@@ -176,6 +176,20 @@ public sealed class StaticHolderPathDecisionTests
     }
 
     [Fact]
+    public void AClassHolderInterleavesFieldsAndPropertiesBeforeItsConstructor()
+    {
+        var owner = HandBuiltModel.Class("Storage");
+        var integer = new HandBuiltModel().Type("Int32");
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var first = new Field("First", integer, OwnershipKind.Unrestricted, modifiers) { DeclarationNode = HandBuiltModel.Node(10) };
+        var middle = new Property("Middle", integer, modifiers) { DeclarationNode = HandBuiltModel.Node(20) };
+        var last = new Field("Last", integer, OwnershipKind.Unrestricted, modifiers) { DeclarationNode = HandBuiltModel.Node(30) };
+        var constructor = new Constructor(owner.Name, owner, [], modifiers) { DeclarationNode = HandBuiltModel.Node(5) };
+
+        Assert.Equal([first, middle, last, constructor], StaticHolders.InitializerOrder(null, [first, last], [middle], [constructor]));
+    }
+
+    [Fact]
     public void AStructHolderInitializesEachLevelInDeclarationOrderStartingAtTheRoot()
     {
         var root = HandBuiltModel.Struct("Root");

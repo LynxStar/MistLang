@@ -110,7 +110,11 @@ internal static partial class PatternBinder
             }
         }
 
-        return new ConjunctionPattern(node, narrowed, operands) { IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed) };
+        return new ConjunctionPattern(node, narrowed, operands)
+        {
+            UnionInput = scrutineeType as UnionType,
+            IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed),
+        };
     }
 
     private static Pattern? BindUnary(
@@ -296,7 +300,7 @@ internal static partial class PatternBinder
         IReadOnlyList<SlotCapture>? captures = null,
         bool movesScrutinee = false)
     {
-        var refinement = ComposeRefinement(tested, node, refined => PredicateOfTest(refined, ctx, context));
+        var refinement = TestRefinement(tested, node, ctx, context);
         captures ??= [];
 
         if(scrutineeType is not UnionType union || OptionalUnion.IsOptional(union))
@@ -318,10 +322,11 @@ internal static partial class PatternBinder
         {
             return new TypeTestPattern(node, tested, binding, constituent, refinement)
             {
-                IsFailed = isFailed,
+                UnionInput = union,
                 Captures = captures,
-                MovesScrutinee = movesScrutinee,
                 TupleSlotConstituents = tupleSlots,
+                IsFailed = isFailed,
+                MovesScrutinee = movesScrutinee,
             };
         }
 

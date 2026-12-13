@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -11,6 +12,40 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class QualifiedCallAmbiguityTests
 {
+    [Fact]
+    public void AFailedOverloadReportsOnlyTheClosingsThatTied()
+    {
+        var shape = new QualifiedFixture();
+        var third = shape.Interner.GetOrCreateConstructedType(shape.Contract, [shape.Fragment.Built.Type("Int64")]);
+        shape.Concrete.BaseAbstractTypes.Add(third);
+        var failure = new ErrorExpression(HandBuiltModel.Node(50))
+        {
+            ClosingAmbiguity = new ClosingAmbiguity("Pick", shape.Concrete, [shape.OfInt, third]),
+        };
+        var analyzer = new QualifiedMemberAnalyzer();
+        var finding = QualifiedMemberAnalyzer.Ambiguity(shape.Fragment.Built.Context(analyzer, new DiagnosticBag(), root: failure), failure);
+
+        Assert.NotNull(finding);
+        Assert.Same(failure.Node, finding.At);
+        Assert.Equal("MIST0638", finding.Descriptor.Number.Value);
+        Assert.Equal(["IG<int>", "IG<long>"], ((SequenceValue)finding.Arguments[2]).Items.Select(item => ((TypeValue)item).Spelling));
+    }
+
+    [Fact]
+    public void AResolvedDefaultOverloadDoesNotCountADifferentSignature()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new("value", shape.Slot.ReturnType));
+        var site = HandBuiltModel.Node(50);
+        var access = new MemberAccessExpression(site, HandBuiltModel.Literal(shape.Concrete), "Pick", shape.Integer);
+        var call = new InvocationExpression(site, access, [HandBuiltModel.Literal(shape.Integer)], shape.Integer, shape.Slot, [shape.Integer])
+        {
+            DefaultClosing = shape.OfInt,
+        };
+
+        Assert.Empty(shape.Fragment.Built.Analyze(new QualifiedMemberAnalyzer(), root: call));
+    }
+
     [Fact]
     public void ACallThatOnlyOneQualifiedMemberAnswers_RunsIt()
     {

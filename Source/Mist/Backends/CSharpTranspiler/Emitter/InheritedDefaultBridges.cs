@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,7 +39,8 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        var signature = "protected " + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
+                        var signature = RelayVisibility(MethodEmitter.SignatureTypes(method.Target))
+                            + MethodEmitter.EmitSignature(method.Target, diagnostics, relay);
                         var constraints = MethodEmitter.ConstraintLines(method.Target);
                         if(constraints.Count != 0)
                         {
@@ -49,7 +51,7 @@ internal static class InheritedDefaultBridges
                         break;
 
                     case PropertyMapping property:
-                        EmitProperty(property.Target, "protected ", relay, IdentifierSpelling.Of(property.SourceName), writer);
+                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer);
                         break;
                 }
             }
@@ -137,7 +139,18 @@ internal static class InheritedDefaultBridges
     private static string RelayName(ConcreteType owner, int conformance, int mapping)
     {
         var identity = Convert.ToHexStringLower(Encoding.UTF8.GetBytes(owner.FullyQualifiedName));
-        return $"__conformance_{identity}_{conformance}_{mapping}";
+        return IdentifierSpelling.Generated("__conformance", $"{identity}_{conformance}_{mapping}");
+    }
+
+    private static string RelayVisibility(IEnumerable<IMistType> signature)
+    {
+        var visibility = signature.Select(TypeNameEmitter.Closed).Select(Declarations.Effective).ToList();
+        if(visibility.Contains(Accessibility.Private))
+        {
+            return "private ";
+        }
+
+        return visibility.Contains(Accessibility.Internal) ? "private protected " : "protected ";
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string signature, string target, CSharpWriter writer)

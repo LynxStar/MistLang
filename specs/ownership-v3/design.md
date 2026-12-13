@@ -76,8 +76,8 @@ declared type, which it would also lose after `=`.
 Only an Owning_Slot in the Live state can be lent this way. A `borrowed` parameter's own location holds
 a lease, so exchanging it would hand the callee the caller's object while the caller still holds it.
 
-A linear or affine struct is never copied to make an object borrow, because a copy would be a second
-holder. Struct `this` is the receiver's location for the same reason. The spelling follows
+An owned struct, linear or not, is never copied to make an object borrow: the lent name denotes the
+lender's value. Struct `this` is the receiver's location for the same reason. The spelling follows
 `readonly ref`. Today's parameter grammar accepts `ref borrowed`, so that order is refused with a
 diagnostic that names `borrowed ref`.
 
@@ -404,7 +404,7 @@ parameter. "Refused" means a compile error under the requirement named.
 | `DefaultExpression` | a temporary | none |
 | `ArrayCreationExpression`, `StackallocExpression`, `RangeExpression`, `LiteralExpression`, `RegexLiteralExpression`, `VoidLiteralExpression`, `TypeLiteralExpression`, `TypeReferenceExpression`, `NamespaceReferenceExpression`, `MethodReferenceExpression` | a copy or none | none |
 | `ErrorExpression`, `UnresolvedExpression`, `UnboundLambdaExpression`, `UnboundContextualExpression` | none | none: an earlier stage reported them. The children of an `ErrorExpression` are still walked |
-| `LocalDeclarationStatement` | | with `owned`, or from a construction or an `owned` result: the initializer's use, a Move or a `Clone()` call. With a Lease Tier: a Grant to the name, to the end of its scope. A Lease of a class type declared from a temporary, from a field of one, or from a value nothing owns is refused (Requirement 21.9). A `borrowed` name of a struct type is a `Clone()` call and no Grant: it holds its own copy, uses it at `borrowed`, and the copy ends with its scope (Requirement 7.1). With no Tier, from another Place: the Tier Requirement 13 infers. With no initializer: an owner holds nothing until it is assigned, and a Lease local is refused. Reading it before then is definite assignment's to refuse, as a field of `this` in a constructor is, so the row gives it no mark of its own and one mistake is reported once. A `ref` local that names a location holding an Owned_Value, or a field of one, is refused; a `readonly ref` local that names a copyable field of one is a Live View of that field, to the end of its scope (Requirement 9.4). A local of an Ordinary_Type declared from an Owned_Value is refused (Requirement 2) |
+| `LocalDeclarationStatement` | | with `owned`, or from a construction or an `owned` result: the initializer's use, a Move or a `Clone()` call. With a Lease Tier: a Grant to the name, to the end of its scope. A Lease of a class type declared from a temporary, from a field of one, or from a value nothing owns is refused (Requirement 21.9). With no Tier, from another Place: the Tier Requirement 13 infers. With no initializer: an owner holds nothing until it is assigned, and a Lease local is refused. Reading it before then is definite assignment's to refuse, as a field of `this` in a constructor is, so the row gives it no mark of its own and one mistake is reported once. A `ref` local that names a location holding an Owned_Value, or a field of one, is refused; a `readonly ref` local that names a copyable field of one is a Live View of that field, to the end of its scope (Requirement 9.4). A local of an Ordinary_Type declared from an Owned_Value is refused (Requirement 2) |
 | `TupleDeconstructionStatement` | | from an owner: Move of the whole tuple, and each name owns its element (Requirement 10.5). From a Lease: each name is a local declared from its element, inferred as any local is and never above the source's Tier. An element conversion is a call that takes the element by its parameter's Tier |
 | `ExpressionStatement` | | End of a temporary its expression left untaken. A call whose task nothing takes is a Discarded_Task: its Grants are keyed on the enclosing `Block` and end at that block's `Leave`, before anything the block declared ends (Requirement 12.5) |
 | `ReturnStatement` | | Move of the value. A Lease name is refused: an `owned` return is no clone destination (Requirement 6.5). A `ref` or `readonly ref` return that names a location holding an Owned_Value, or a field of one, is refused (Requirement 9.4). Then an early exit |
@@ -633,7 +633,7 @@ type is known only there.
 |---|---|
 | 2 | a destination with no Tier has no action, so the use is refused |
 | 6.5 | a Move from a Lease name is a `Clone()` call where the binder placed a `CloneExpression`, and is refused anywhere else |
-| 7 | the Borrow and Slot Borrow columns; a `borrowed` struct argument is a `Clone()` call, and a `linear` or `affine` struct is lent in place |
+| 7 | the Borrow and Slot Borrow columns; a `borrowed` struct argument, of any discipline, is lent in place |
 | 8 | Replace on a Live owning slot |
 | 9 | the Move column says no for a field and for a `borrowed ref` holder |
 | 10 | a grant to a name; `is owned` is a Move |
@@ -755,8 +755,7 @@ questions is answered by one of those results, by a declaration, or by a type:
 | is this copy made | the annotation's answer for the `CloneExpression` |
 | is a struct receiver passed by location; does a member consume `this`; does an async member keep `this` in a cell; which operands a lift evaluates | the called member's level on `this` |
 | must a call in a synchronous context be settled where it stands (Requirement 12.2) | the callee's parameter Tiers, its level on `this` and what it reads from context: whether the call lends anything |
-| how a `borrowed` argument is passed: by reference, by copy or by location | the parameter's Tier and the argument's type |
-| is a `borrowed` name of a struct type given its own copy where it is declared (Requirement 7.1) | the local's Tier and its type |
+| how a `borrowed` argument is passed: by reference or by location | the parameter's Tier and the argument's type |
 | does a conversion copy (Requirement 21.11) | the conversion operator's declaration |
 | where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
 
@@ -766,18 +765,15 @@ C# allows one. Where C# does not, the backend reports its own limit; the check h
 **Who places a `CloneExpression`.** The binder does, from declarations and types alone, and it asks
 no analysis. It places one at a destination Requirement 6.5 names (a local written `owned`, a field
 of an Owned_Value, an `owned` parameter, a parameter a .NET member declares) whose operand is not
-Fresh by its own syntax and whose type can be cloned, and at a `borrowed` parameter of a struct type
-that is lent by copy (Requirement 7.1). It places none at a `return`, at the value an exchange
-stores, or at a local with no Tier written. The node marks a position where a copy may be made. The
+Fresh by its own syntax and whose type can be cloned. It places none at a `return`, at a `borrowed`
+parameter, at the value an exchange stores, or at a local with no Tier written. The node marks a position where a copy may be made. The
 check decides each one:
 
 | The `CloneExpression` stands at | Its source is | The check's answer |
 |---|---|---|
 | a destination of Requirement 6.5 | a Lease name | a `Clone()` call; the source stays as it was |
 | a destination of Requirement 6.5 | anything else: an owner's name, a temporary, a field | no call; the taking use moves the source, and the tables judge that Move |
-| a `borrowed` struct parameter | a place | a `Clone()` call; the copy is lent for the call and ends with it |
-| a `borrowed` struct parameter | a temporary | no call; the temporary is the copy |
-| either | one of several places | a `Clone()` call when any of them needs one. It is then a use of each of them at `Clone()`'s level, as the call's receiver, and none is moved |
+| a destination of Requirement 6.5 | one of several places | a `Clone()` call when any of them needs one. It is then a use of each of them at `Clone()`'s level, as the call's receiver, and none is moved |
 
 `this` is a Lease name wherever its member's level is `borrowed`, `frozen` or `readonly ref`:
 owned-fields Requirement 17.9 makes `this` the member's implicit parameter at that level, and the
@@ -1050,8 +1046,8 @@ where the text forced a guess. None changes a ruling:
 - inside a `with` scope the holder's name and the binding both use the installed value as a
   `borrowed` holder does, and a value with no `Drop()` goes back to its holder at the exit (20.1,
   21.3). This is the "scope owner with borrowed access" drop-semantics Requirement 5.9 allows;
-- a struct receiver is lent in place at the member's level, and a `borrowed` name of a struct holds
-  its own copy and uses it as `borrowed` (7.1, 7.2);
+- a struct receiver is lent in place at the member's level, and a `borrowed`, `frozen` or
+  `readonly ref` name of a struct denotes its lender's value (7.1, 7.2);
 - on an Owned_Type that is neither linear nor affine, `Drop()` is an ordinary member (21.6);
 - a local declared with no initializer is `owned` (21.9), and a Lease is not declared from a field
   of a temporary (21.9);

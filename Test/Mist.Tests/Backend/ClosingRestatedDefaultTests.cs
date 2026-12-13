@@ -144,6 +144,30 @@ public sealed class ClosingRestatedDefaultTests
     [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
+    public void ADefaultWithAnErasedCollisionImplementsEachClosingOnce(bool structure)
+    {
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);
+        size.ParametersList.Add(new Parameter("ring", slots.Closed(ring, n)));
+        var type = Conforming(structure ? (ConcreteType)HandBuiltModel.Struct("S") : HandBuiltModel.Class("S"), 3, 4);
+        var otherClosing = Size(type, HandBuiltModel.Literal(slots.Int, 1L));
+        otherClosing.ParametersList.Add(new Parameter("ring", slots.Closed(ring, slots.Literal(1))));
+        type.MethodsList.Add(otherClosing);
+        using var routes = SlotRoutes.Enter([ring.TypeParametersList[0]]);
+
+        var lines = TypeBody(type);
+
+        foreach(var closing in new[] { 3, 4 })
+        {
+            _ = Assert.Single(lines, line => line.StartsWith($"int global::Probe.ISized<Const_{closing}>.Size(", StringComparison.Ordinal));
+            Assert.Contains(lines, line => line.StartsWith($"public int Size{Mark}Restated{Mark}Probe_ISized_Const_{closing}(", StringComparison.Ordinal));
+            Assert.Contains($"return ((int){closing});", lines);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ARestatedGenericDefaultKeepsItsMethodConstraintsAtTheConformersClosingOnEitherRoute(bool valueRouted)
     {
         var bound = Bounded();

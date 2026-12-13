@@ -224,7 +224,7 @@ internal static class AbstractDispatch
         return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
-    public static bool EmitDispatchers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static bool EmitDispatchers(MemberType type, HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(type is not ConcreteType concrete)
         {
@@ -251,7 +251,11 @@ internal static class AbstractDispatch
 
             foreach(var each in emitted)
             {
-                Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics);
+                if(Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics) is { } signature)
+                {
+                    _ = explicitDispatchers.Add((each.Member, signature));
+                }
+
                 written = true;
             }
 
@@ -393,7 +397,7 @@ internal static class AbstractDispatch
             : null;
     }
 
-    private static void Emit(Answering answering, string spelled, ConcreteType owner, Routes? routes, bool explicitly, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string? Emit(Answering answering, string spelled, ConcreteType owner, Routes? routes, bool explicitly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (member, answers) = (answering.Member, answering.Answers);
         var hosted = routes is not null;
@@ -483,6 +487,8 @@ internal static class AbstractDispatch
             writer.WriteBlankLine();
             EmitCopy(member, owner, routes!, answers[0].Closing, writer, diagnostics);
         }
+
+        return explicitly ? signature : null;
     }
 
     private static bool Defaults(Method member, Method? answer)

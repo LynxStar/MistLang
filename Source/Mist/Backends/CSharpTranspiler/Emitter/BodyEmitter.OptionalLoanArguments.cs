@@ -40,6 +40,11 @@ internal static partial class BodyEmitter
             var target = parameterTypes is not null && index < parameterTypes.Count ? parameterTypes[index] : parameter.Type;
             if(named)
             {
+                if(BorrowMarker.Name(parameter, callee) is { } marker)
+                {
+                    writer.Append($"{marker}: default({BorrowMarker.Type}), ");
+                }
+
                 writer.Append($"{plan.ParameterName(callee, parameter, index)}: ");
             }
 
@@ -60,8 +65,8 @@ internal static partial class BodyEmitter
             }
             else
             {
-                writer.Append(ArgumentKeywords.For(parameter));
-                EmitArgument(arguments[start], parameter, target, writer, diagnostics, callee);
+                writer.Append(named ? ArgumentKeywords.For(parameter, callee) : ArgumentKeywords.Prefix(parameter, callee));
+                EmitArgument(arguments, start, parameter, target, writer, diagnostics, callee);
             }
         }
 

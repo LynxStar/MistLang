@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -26,15 +26,15 @@ public class Program
         total *= 2;
         total /= 4;
         total %= 7;
-        System.Console.WriteLine(System.FormattableString.Invariant($"total is {total}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"total is {total}"));
         string text = "a";
         text += "b";
-        text += 3.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        System.Console.WriteLine($"text is {text}");
-        Snippet.Counter counter = new Snippet.Counter();
+        text += 3.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
+        global::System.Console.WriteLine($"text is {text}");
+        global::Snippet.Counter counter = new global::Snippet.Counter();
         counter.Total += 7;
         counter.Total *= 2;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total is {counter.Total}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Total is {counter.Total}"));
     }
 
     public Program()

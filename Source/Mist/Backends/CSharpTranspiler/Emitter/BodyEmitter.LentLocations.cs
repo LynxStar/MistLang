@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -12,6 +13,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -107,6 +109,67 @@ internal static partial class BodyEmitter
         return source is CloneExpression clone && CloneDemand.IsSkipped(clone) ? clone.Source : SameValueConversion(source);
     }
 
+    private static LentLocation PlanArgument(IReadOnlyList<Expression> arguments, int index, IMistType? target)
+    {
+        var argument = arguments[index];
+        var lendsStorage = LendingConvention.LendsStorage(argument.Type);
+        if(target is not null && !SameLocationType(argument.Type, target))
+        {
+            return new LentLocation(LocationKind.Temporary, false, target);
+        }
+
+        return lendsStorage
+            ? PlanStorageArgument(LocationOperand(argument), arguments.Skip(index + 1).Any(ContainsAwait))
+            : new LentLocation(LocationKind.Temporary, false);
+    }
+
+    private static LentLocation PlanStorageArgument(Expression source, bool acrossAwait)
+    {
+        var location = PlanLocation(source);
+        return NeedsPrivateStorage(source, location, acrossAwait)
+            ? new LentLocation(LocationKind.Temporary, false)
+            : location;
+    }
+
+    internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
+    {
+        var source = LocationOperand(argument);
+        return (acrossAwait && NeedsHeldLocation(source)) || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+    }
+
+    private static bool NeedsPrivateStorage(Expression source, LentLocation location, bool acrossAwait)
+    {
+        if(!LendingConvention.AllowsCopy(source.Type))
+        {
+            return false;
+        }
+
+        if(!acrossAwait)
+        {
+            return SuspendsWithPayload(source);
+        }
+
+        return location.KindFor(source, readOnly: false) switch
+        {
+            LocationKind.Temporary => false,
+            LocationKind.Direct => source is LocalReferenceExpression { IsNarrowed: true }
+                || LenderStorage.Of(source) is null or { RequiresSelection: false, Place.Root: LocalVariable { IsRef: true } },
+            _ => true,
+        };
+    }
+
+    private static bool SuspendsWithPayload(Expression expression)
+    {
+        return LocationOperand(expression) switch
+        {
+            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SuspendsWithPayload(arm.Result)),
+            CoalesceExpression coalesce when ReachedField(coalesce, readOnly: false) is { } field =>
+                HoldsValuePayload(field.Receiver) ? ContainsAwait(coalesce.Right) : SuspendsWithPayload(coalesce.Right),
+            CoalesceExpression coalesce => ContainsAwait(coalesce.Right) || SuspendsWithPayload(coalesce.Left),
+            _ => false,
+        };
+    }
+
     private static LentLocation PlanLocation(Expression source, IMistType? target = null)
     {
         source = LocationOperand(source);
@@ -133,7 +196,7 @@ internal static partial class BodyEmitter
         var left = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Left.Type));
         var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
         var present = OptionalUnion.IsOptional(result) ? left : OptionalUnion.InnerType(left);
-        return ReachedField(coalesce) is not null
+        return ReachedField(coalesce, readOnly: true) is not null
             || (present is not null && SameLocationType(present, result) && PlanLocation(coalesce.Left, left).MayHoldSource)
             || PlanLocation(coalesce.Right, result).MayHoldSource;
     }
@@ -167,6 +230,7 @@ internal static partial class BodyEmitter
                 or InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => false,
             ImplicitConversionExpression { Operator: null } or CastExpression { Operator: null } or AsExpression
                 => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
+            _ when LenderStorage.Of(source) is not null => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
                 when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
@@ -175,14 +239,20 @@ internal static partial class BodyEmitter
 
     private static void EmitLocation(Expression argument, LentLocation location, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
+        if(location.TemporaryType is { } target)
+        {
+            EmitTemporaryLocation(argument, writer, diagnostics, target: target);
+            return;
+        }
+
         if(BoundPart(argument, writer))
         {
             return;
         }
 
-        if(UnitHoisting.Substitution(argument) is { } substituted)
+        if(UnitHoisting.ReplacementOf(argument) is { } replacement)
         {
-            writer.Append(argument is ResultPropagationExpression ? RenderTemporaryLocation(argument, substituted, diagnostics) : substituted);
+            writer.Append(replacement.IsLocation ? replacement.Text : RenderTemporaryLocation(argument, replacement.Text, diagnostics));
             return;
         }
 
@@ -192,7 +262,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        switch(location.Kind)
+        switch(location.KindFor(argument, readOnly))
         {
             case LocationKind.Switch:
                 EmitSwitchLocation((SwitchExpression)argument, writer, diagnostics, readOnly);
@@ -206,6 +276,18 @@ internal static partial class BodyEmitter
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
                 break;
+            case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
+                if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
+                {
+                    LifetimeLowering.RequireRuntime();
+                    writer.Append(payload);
+                }
+                else
+                {
+                    EmitTemporaryLocation(argument, writer, diagnostics);
+                }
+
+                break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));
                 break;
@@ -216,6 +298,50 @@ internal static partial class BodyEmitter
                 EmitTemporaryLocation(argument, writer, diagnostics);
                 break;
         }
+    }
+
+    internal static IEnumerable<Expression> PrivateLocations(Expression argument, bool acrossAwait)
+    {
+        var source = LocationOperand(argument);
+        return PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) switch
+        {
+            LocationKind.Temporary => [source],
+            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms)
+                .SelectMany(arm => PrivateLocations(arm.Result, acrossAwait: false)),
+            LocationKind.Coalesce when source is CoalesceExpression coalesce =>
+                ReachedField(coalesce, readOnly: false) is null
+                    ? PrivateLocations(coalesce.Left, acrossAwait: false).Concat(PrivateLocations(coalesce.Right, acrossAwait: false))
+                    : PrivateLocations(coalesce.Right, acrossAwait: false),
+            _ => [],
+        };
+    }
+
+    internal static bool SpillsAsTemporary(Expression argument, bool acrossAwait = false)
+    {
+        if(!LendingConvention.LendsStorage(argument.Type))
+        {
+            return true;
+        }
+
+        var source = LocationOperand(argument);
+        return !NeedsHeldLocation(source)
+            && PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) == LocationKind.Temporary;
+    }
+
+    private static bool NeedsHeldLocation(Expression value)
+    {
+        return LendingConvention.LendsStorage(value.Type) && LifetimeLowering.LentAt(value) is not null;
+    }
+
+    private static bool NeedsWritableTemporary(Expression argument)
+    {
+        return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
+            || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }
+                && ReferenceEquals(root, BodyView.ThisRoot))
+            || (argument is IndexExpression { Receiver.Type: ConstructedType { Definition.FullyQualifiedName: var name } }
+                && name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName)
+            || (argument is FieldReferenceExpression or MemberAccessExpression
+                && LenderStorage.Of(argument, WritableField) is null && LenderStorage.Of(argument) is not null);
     }
 
     private static string RenderDirectLocation(Expression source, DiagnosticBag diagnostics)
@@ -249,7 +375,13 @@ internal static partial class BodyEmitter
         CompoundAssignment,
     }
 
-    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource);
+    private readonly record struct LentLocation(LocationKind Kind, bool MayHoldSource, IMistType? TemporaryType = null)
+    {
+        public LocationKind KindFor(Expression argument, bool readOnly)
+        {
+            return Kind == LocationKind.Direct && !readOnly && NeedsWritableTemporary(argument) ? LocationKind.Temporary : Kind;
+        }
+    }
 
     internal static string RenderTemporaryLocation(Expression value, string rendered, DiagnosticBag diagnostics)
     {
@@ -258,17 +390,40 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
+    private static void EmitTemporaryLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics,
+        string? rendered = null, IMistType? target = null)
     {
-        if(EmitHeldLocation(value, writer, diagnostics, rendered))
+        if(target is null && NeedsHeldLocation(value) && EmitHeldLocation(value, writer, diagnostics, rendered))
         {
             return;
         }
 
-        LifetimeLowering.RequireRuntime();
-        writer.Append($"global::MistOwnership.Lent(ref (new {TypeNameEmitter.EmitInferable(value.Type)}[1])[0], ");
-        EmitLentValue(value, writer, diagnostics, rendered);
-        writer.Append(")");
+        // C# can retain an array across a later argument's await and reacquire its element, unlike a ref returned by a helper.
+        writer.Append($"(new {TypeNameEmitter.EmitInferable(target ?? value.Type)}[] {{ ");
+        if(target is not null)
+        {
+            EmitCoerced(value, target, writer, diagnostics);
+        }
+        else if(CloneDemand.PrivateCopy(value) is { } copy)
+        {
+            writer.Append(RenderPrivateCopy(value, copy, diagnostics, rendered));
+        }
+        else if(rendered is not null)
+        {
+            writer.Append(rendered);
+        }
+        else
+        {
+            EmitExpression(value, writer, diagnostics);
+        }
+
+        writer.Append(" })[0]");
+    }
+
+    private static string RenderPrivateCopy(Expression source, OwnedCopy copy, DiagnosticBag diagnostics, string? rendered = null)
+    {
+        var read = rendered ?? RenderAt(source, PostfixPrecedence, diagnostics);
+        return StructCopyEmitter.Copy(read, copy, CloneDemand.Clones!, ref temporaries);
     }
 
     private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

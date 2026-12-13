@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace PurityAccessors;
 
@@ -21,7 +21,7 @@ public class Program
 {
     public static int Turned(int by)
     {
-        PurityAccessors.Dial dial = new PurityAccessors.Dial();
+        global::PurityAccessors.Dial dial = new global::PurityAccessors.Dial();
         dial.Level = 4;
         dial.Level = dial.Level + by;
         return dial.Level;
@@ -29,7 +29,7 @@ public class Program
 
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Turned(3)={Turned(3)}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Turned(3)={Turned(3)}"));
     }
 
     public Program()

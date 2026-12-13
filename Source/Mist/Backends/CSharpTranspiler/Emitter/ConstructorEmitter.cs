@@ -44,7 +44,7 @@ internal static class ConstructorEmitter
 
         using var constructionScope = constructor.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
         var modifiers = ResolveModifiers(constructor, declaringType);
-        var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var concrete = declaringType as ConcreteType;
         var witnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : DefaultWitnesses.Stored(concrete);
         var constructionWitnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : ConstructorWitnesses.Stored(concrete);
@@ -69,7 +69,7 @@ internal static class ConstructorEmitter
         {
             var supplied = SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(concrete, factory: false)).ToList();
             supplied.AddRange(ContextKeyWitnesses.Erased(constructor));
-            supplied.AddRange(constructor.ParametersList.Select(parameter => ArgumentKeywords.For(parameter) + IdentifierSpelling.Of(parameter.Name)));
+            supplied.AddRange(constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)));
             var compatible = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters).Where(part => part.Length > 0));
 
             if(marker is not null)
@@ -126,50 +126,26 @@ internal static class ConstructorEmitter
                 }
             }
 
-            // Through the call path whenever nothing has to be hoisted, so a flat argument list into
-            // a value pack is packed exactly as a `new` of the same constructor packs it.
-            var hoists = constructor.ChainArgumentsList.Exists(argument => BodyEmitter.NeedsStatements(argument, discarded: false));
-
-            if(!hoists)
+            using var substitutions = new UnitHoisting.Hoisting([], []);
+            foreach(var argument in constructor.ChainArgumentsList)
             {
-                BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                    constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
-            }
-
-            for(var i = 0; hoists && i < constructor.ChainArgumentsList.Count; i++)
-            {
-                if(i > 0)
-                {
-                    writer.Append(", ");
-                }
-
-                var argument = constructor.ChainArgumentsList[i];
-                var parameter = constructor.ChainedConstructor is { } chained && i < chained.ParametersList.Count
-                    ? chained.ParametersList[i]
-                    : null;
-                var closed = constructor.ChainParameterTypes is { } types && i < types.Count ? types[i] : null;
-
                 if(!BodyEmitter.NeedsStatements(argument, discarded: false))
                 {
-                    if(parameter is not null)
-                    {
-                        writer.Append(ArgumentKeywords.For(parameter));
-                    }
-
-                    BodyEmitter.EmitArgument(argument, parameter, closed, writer, diagnostics, constructor.ChainedConstructor);
+                    continue;
                 }
-                else if(StatementHost.Emit(
-                    argument,
-                    $"__ChainArgument{argument.Node.Span.Start}",
-                    argument.Type,
-                    constructor.ParametersList,
-                    writer,
-                    diagnostics) is { } host)
+
+                var call = new CSharpWriter();
+                if(StatementHost.Emit(argument, $"__ChainArgument{argument.Node.Span.Start}", argument.Type,
+                    constructor.ParametersList, call, diagnostics) is { } host)
                 {
                     hosted.Add(host);
                 }
+
+                substitutions.Bind(argument, call.ToString());
             }
 
+            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
+                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
             writer.Append(")");
         }
 

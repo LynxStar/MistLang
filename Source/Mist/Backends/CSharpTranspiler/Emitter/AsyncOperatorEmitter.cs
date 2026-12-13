@@ -65,7 +65,7 @@ internal static class AsyncOperatorEmitter
             }
         }
 
-        if(operation.Modifiers.IsRef || operation.ParametersList.Exists(parameter => parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter)
+        if(operation.Modifiers.IsRef || operation.ParametersList.Exists(parameter => LendingConvention.RequiresOriginal(parameter)
             || RefStructs.Is(parameter.Type)) || RefStructs.Is(operation.ReturnType))
         {
             return "an operator with by-reference or stack-bound storage";
@@ -116,7 +116,7 @@ internal static class AsyncOperatorEmitter
         return true;
     }
 
-    private static (IReadOnlyList<Expression>, IReadOnlyList<IMistType>?) Operands(Expression expression)
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<IMistType>? Parameters) Operands(Expression expression)
     {
         return expression switch
         {

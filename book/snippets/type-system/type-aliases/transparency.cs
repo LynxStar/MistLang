@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     private static void PrintUserId(int id)
     {
-        System.Console.WriteLine(id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        global::System.Console.WriteLine(id.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public static void Main(string[] args)
@@ -14,7 +14,7 @@ public class Program
         int aliasedId = 100;
         int rawId = aliasedId;
         int plainInt = 7;
-        Snippet.Program.PrintUserId(plainInt);
+        global::Snippet.Program.PrintUserId(plainInt);
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class ReadonlyBlockDemo
         string result = "";
         {
             int v = this.Value;
-            result = System.FormattableString.Invariant($"SafeRead={v}");
+            result = global::System.FormattableString.Invariant($"SafeRead={v}");
         }
         return result;
     }
@@ -30,6 +30,6 @@ public class ReadonlyBlockDemo
         {
             after = this.Value;
         }
-        return System.FormattableString.Invariant($"before={before}, after={after}");
+        return global::System.FormattableString.Invariant($"before={before}, after={after}");
     }
 }

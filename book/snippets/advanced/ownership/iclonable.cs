@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-public class Tag : Standard.IClonable<Snippet.Tag>
+public class Tag : global::Standard.IClonable<global::Snippet.Tag>
 {
     public int Code;
 
@@ -12,18 +12,18 @@ public class Tag : Standard.IClonable<Snippet.Tag>
         this.Code = code;
     }
 
-    public Snippet.Tag Clone()
+    public global::Snippet.Tag Clone()
     {
-        return new Snippet.Tag(this.Code);
+        return new global::Snippet.Tag(this.Code);
     }
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Tag({this.Code})");
+        return global::System.FormattableString.Invariant($"Tag({this.Code})");
     }
 }
 
-public class Note : Standard.IClonable<Snippet.Note>
+public class Note : global::Standard.IClonable<global::Snippet.Note>
 {
     public string Text;
 
@@ -33,30 +33,30 @@ public class Note : Standard.IClonable<Snippet.Note>
         this.Text = text;
     }
 
-    public Snippet.Note Clone()
+    public global::Snippet.Note Clone()
     {
-        return new Snippet.Note(this.Text);
+        return new global::Snippet.Note(this.Text);
     }
 }
 
 public class IClonableDemo
 {
-    public static Snippet.Tag Keep(Snippet.Tag lent)
+    public static global::Snippet.Tag Keep(global::Snippet.Tag lent)
     {
-        Snippet.Tag fresh = lent.Clone();
+        global::Snippet.Tag fresh = lent.Clone();
         fresh.Code = fresh.Code + 1;
         return fresh;
     }
 
     public static void Main()
     {
-        Snippet.Tag original = new Snippet.Tag(7);
-        Snippet.Tag kept = Keep(original);
-        System.Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
-        Snippet.Note note = new Snippet.Note("draft");
-        Snippet.Note copy = note.Clone();
+        global::Snippet.Tag original = new global::Snippet.Tag(7);
+        global::Snippet.Tag kept = Keep(original);
+        global::System.Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
+        global::Snippet.Note note = new global::Snippet.Note("draft");
+        global::Snippet.Note copy = note.Clone();
         copy.Text = "final";
-        System.Console.WriteLine($"note={note.Text}, copy={copy.Text}");
+        global::System.Console.WriteLine($"note={note.Text}, copy={copy.Text}");
     }
 
     public IClonableDemo()

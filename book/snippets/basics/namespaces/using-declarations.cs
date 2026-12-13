@@ -1,6 +1,6 @@
-using Namespaces.Models;
-using Namespaces.Models.Game;
-using Standard;
+using global::Namespaces.Models;
+using global::Namespaces.Models.Game;
+using global::Standard;
 
 namespace Namespaces;
 
@@ -8,10 +8,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Namespaces.Models.Player player = new Namespaces.Models.Player("Alice", 100);
-        System.Console.WriteLine(player.Describe());
-        Namespaces.Models.Game.GameState state = new Namespaces.Models.Game.GameState(1, true);
-        System.Console.WriteLine(state.Summary());
+        global::Namespaces.Models.Player player = new global::Namespaces.Models.Player("Alice", 100);
+        global::System.Console.WriteLine(player.Describe());
+        global::Namespaces.Models.Game.GameState state = new global::Namespaces.Models.Game.GameState(1, true);
+        global::System.Console.WriteLine(state.Summary());
     }
 
     public Program()

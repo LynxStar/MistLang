@@ -1,10 +1,10 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class GenericBox<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T value;
 
     public GenericBox(T v)
@@ -14,7 +14,7 @@ public class GenericBox<T>
 
     public string Describe()
     {
-        return $"Box({MistInvariant.Text(this.value)})";
+        return $"Box({(global::MistInvariant.Text(this.value))})";
     }
 }
 
@@ -22,8 +22,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.GenericBox<int> intBox = new Snippet.GenericBox<int>(42);
-        Snippet.GenericBox<string> strBox = new Snippet.GenericBox<string>("Mist");
+        global::Snippet.GenericBox<int> intBox = new global::Snippet.GenericBox<int>(42);
+        global::Snippet.GenericBox<string> strBox = new global::Snippet.GenericBox<string>("Mist");
     }
 
     public Program()

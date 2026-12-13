@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -202,7 +203,8 @@ internal static partial class UsesTable
             _ => null,
         };
 
-        if(slot.As == StandsAs.Places && written is { } name && IsLeaseName(name, view))
+        if(written is { } name && IsLeaseName(name, view)
+            && (slot.As == StandsAs.Places || LendingConvention.Located(target.Type)))
         {
             return [RefusedAt(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: view.HolderOf(name)))];
         }

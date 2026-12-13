@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -23,10 +23,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Point p1 = new Snippet.Point();
-        Snippet.Point p2 = Snippet.Point.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"new: X={p1.X} Y={p1.Y}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"default: X={p2.X} Y={p2.Y}"));
+        global::Snippet.Point p1 = new global::Snippet.Point();
+        global::Snippet.Point p2 = global::Snippet.Point.__CreateDefault();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"new: X={p1.X} Y={p1.Y}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"default: X={p2.X} Y={p2.Y}"));
     }
 
     public Program()

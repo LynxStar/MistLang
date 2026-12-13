@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,8 +8,8 @@ public class Program
     {
         Union_Byte_Int32 childAge = 5;
         Union_Byte_Int32 byteVal = 50;
-        System.Console.WriteLine($"childAge = {childAge}");
-        System.Console.WriteLine($"byteVal = {byteVal}");
+        global::System.Console.WriteLine($"childAge = {childAge}");
+        global::System.Console.WriteLine($"byteVal = {byteVal}");
     }
 
     public Program()

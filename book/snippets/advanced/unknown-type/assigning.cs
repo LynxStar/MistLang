@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -7,11 +7,11 @@ public class Program
     public static void Main(string[] args)
     {
         object u = 42;
-        System.Console.WriteLine(MistInvariant.Text(u));
+        global::System.Console.WriteLine(global::MistInvariant.Text(u));
         u = "hello";
-        System.Console.WriteLine(MistInvariant.Text(u));
+        global::System.Console.WriteLine(global::MistInvariant.Text(u));
         u = true;
-        System.Console.WriteLine(MistInvariant.Text(u));
+        global::System.Console.WriteLine(global::MistInvariant.Text(u));
     }
 
     public Program()

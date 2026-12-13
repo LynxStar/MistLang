@@ -109,7 +109,7 @@ public sealed class UnionMemberLeaseEmissionTests
 
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, "o is Gauge _", "ref Gauge e = ref global::MistOwnership.PresentPayload(ref o)[0];")]
-    [InlineData(SubstructuralDiscipline.None, "o is Gauge e", null)]
+    [InlineData(SubstructuralDiscipline.None, "o is Gauge _", "ref Gauge e = ref global::MistOwnership.PresentPayload(ref o)[0];")]
     public void AnIsOverAnOptionalBorrowsThePresentPayload(SubstructuralDiscipline discipline, string test, string? lease)
     {
         var payload = Located("Gauge", discipline);
@@ -185,6 +185,23 @@ public sealed class UnionMemberLeaseEmissionTests
 
         Assert.Contains("m.AsGaugeOrNull is Gauge e", emitted);
         Assert.DoesNotContain("StoredGauge", emitted);
+    }
+
+    [Fact]
+    public void AMutablePayloadInAnOrdinaryUnionIsStoredInEachCarrierCopy()
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var union = new UnionType([plain, f.Int32]);
+        var writer = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit("Either", union, new Dictionary<string, UnionType>(), writer);
+
+        var carrier = writer.ToString();
+        Assert.Contains("private Plain _slot1;", carrier);
+        Assert.Contains("_slot1 = tag == 1 ? (Plain)value : default;", carrier);
+        Assert.Contains("1 => _slot1", carrier);
+        Assert.Contains("return ref _slot1;", carrier);
+        Assert.DoesNotContain("Unsafe.Unbox", carrier);
     }
 
     [Fact]

@@ -1,5 +1,5 @@
-using Standard;
-using System.IO;
+using global::Standard;
+using global::System.IO;
 
 namespace Snippets;
 
@@ -8,16 +8,16 @@ public class Program
     public static void Main()
     {
         {
-            var ms = new System.IO.MemoryStream();
-            MistContext.Push<System.IO.MemoryStream>(ms);
+            var ms = new global::System.IO.MemoryStream();
+            global::MistContext.Push<global::System.IO.MemoryStream>(ms);
             try
             {
                 ms.WriteByte(42);
-                System.Console.WriteLine(System.FormattableString.Invariant($"length={ms.Length}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"length={ms.Length}"));
             }
             finally
             {
-                MistContext.Pop<System.IO.MemoryStream>();
+                global::MistContext.Pop<global::System.IO.MemoryStream>();
             }
         }
     }

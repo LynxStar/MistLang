@@ -1,5 +1,5 @@
-using Standard;
-using System.Linq;
+using global::Standard;
+using global::System.Linq;
 
 namespace Snippet;
 
@@ -10,8 +10,8 @@ public class Program
         int[] numbers = new int[] { 1, 2, 3, 4, 5 };
         int count = numbers.Count();
         int first = numbers.First();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Count: {count}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"First: {first}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Count: {count}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"First: {first}"));
     }
 
     public Program()

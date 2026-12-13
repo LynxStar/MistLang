@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Color
 {
     public int r;
@@ -19,16 +19,16 @@ public struct Color
         this.b = b;
     }
 
-    private Color(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
+    private Color(int p0, int p1, int p2, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.r = p0;
         this.g = p1;
         this.b = p2;
     }
 
-    internal static Color __FromParts(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
+    internal static Color __FromParts(int p0, int p1, int p2, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Color(p0, p1, p2, default(Mist.Emission.CSharp.__StructInit));
+        return new Color(p0, p1, p2, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly int Brightness()

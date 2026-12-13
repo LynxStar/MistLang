@@ -1,19 +1,19 @@
-using Standard;
+using global::Standard;
 
-using Snippet;
+using global::Snippet;
 
-static Snippet.Result<Standard.Void> SuccessResult()
+static global::Snippet.Result<global::Standard.Void> SuccessResult()
 {
-    return new Snippet.Result<Standard.Void>(Standard.Void.Instance, true);
+    return new global::Snippet.Result<global::Standard.Void>(global::Standard.Void.Instance, true);
 }
-Snippet.Result<Standard.Void> success = SuccessResult();
-System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
+global::Snippet.Result<global::Standard.Void> success = SuccessResult();
+global::System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
 
 namespace Snippet
 {
     public class Result<T>
     {
-        [System.Diagnostics.CodeAnalysis.AllowNull]
+        [global::System.Diagnostics.CodeAnalysis.AllowNull]
         private T value;
         private bool success;
 

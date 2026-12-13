@@ -183,7 +183,10 @@ internal static partial class UsesTable
                 return ([], null);
             }
 
-            return (For(Takes.Location(stands, RunOn(!CannotChange(member, signature), pending), receiver.At, view, role: UseRole.Receiver), member), null);
+            var action = receiver.Type is { } type && LendingConvention.Located(type) && signature.Level is not (ThisTier.None or ThisTier.Owned)
+                ? OwnershipTable.Receiver(signature.Level)
+                : RunOn(!CannotChange(member, signature), pending);
+            return (For(Takes.Location(stands, action, receiver.At, view, role: UseRole.Receiver), member), null);
         }
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
@@ -232,6 +235,11 @@ internal static partial class UsesTable
 
         if(stands.As == StandsAs.Copy)
         {
+            if(LendingConvention.Located(value.Type) && Levels.OfArgument(parameter.Modifier) is { } grant && OwnershipTable.Granted(grant) is not null)
+            {
+                return (For(Takes.Location(stands, grant, value, view), parameter), null);
+            }
+
             if(!parameter.Modifier.IsRef || stands.Places.IsEmpty)
             {
                 return ([], null);

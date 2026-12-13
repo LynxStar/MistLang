@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -83,8 +84,8 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound when RefStorage(compound.Target, local) => qualification,
             ReplaceExpression replace when RefStorage(replace.Slot, local) => qualification,
             SwapExpression swap when RefStorage(swap.Left, local) || RefStorage(swap.Right, local) => qualification,
-            InvocationExpression call when RefArgumentsUse(call.Arguments, call.Parameters, local) => locationArgument,
-            NewExpression creation when RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local) => locationArgument,
+            InvocationExpression call when RefArgumentsUse(call.Arguments, call.Signature, call.ParameterTypes, local) => locationArgument,
+            NewExpression creation when RefArgumentsUse(creation.Arguments, creation.Constructor, creation.ParameterTypes, local) => locationArgument,
             LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } initializer }
                 when RefStorage(initializer, local) => qualification,
             ReturnStatement { IsRef: true, Value: { } value } when RefStorage(value, local) => qualification,
@@ -110,13 +111,36 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static bool RefArgumentsUse(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, LocalVariable local)
+    private static bool RefArgumentsUse(IReadOnlyList<Expression> arguments, Method? method,
+        IReadOnlyList<IMistType>? targets, LocalVariable local)
     {
-        return parameters is not null && arguments.Where((_, index) =>
+        if(method is null)
+        {
+            return false;
+        }
+
+        var declaration = AsyncPromotion.Declaration(method);
+        var parameters = declaration.ParametersList;
+        for(var index = 0; index < arguments.Count; index++)
         {
             var slot = ValuePack.SlotOf(parameters, arguments.Count, index);
-            return slot < parameters.Count && LendingConvention.PassesLocation(parameters[slot]);
-        }).Any(argument => RefStorage(argument, local));
+            var source = LocationOperand(arguments[index]);
+            if(slot >= parameters.Count || !RefStorage(source, local))
+            {
+                continue;
+            }
+
+            var parameter = parameters[slot];
+            var target = targets is not null && slot < targets.Count ? targets[slot] : null;
+            if(ArgumentKeywords.BorrowsByRef(parameter, method)
+                ? PlanArgument(arguments, index, target).KindFor(source, readOnly: false) != LocationKind.Temporary
+                : LendingConvention.PassesLocation(parameter, AsyncPromotion.EmitsAsync(declaration) ? declaration : null))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool RefReadsResumed(IReadOnlyList<Statement> following, LocalVariable local)
@@ -187,7 +211,7 @@ internal static partial class BodyEmitter
         if(step.Node is NewExpression creation)
         {
             return step.Kind == (creation.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate)
-                && RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local);
+                && RefArgumentsUse(creation.Arguments, creation.Constructor, creation.ParameterTypes, local);
         }
 
         if(step.Kind != FlowStepKind.Evaluate)
@@ -203,7 +227,7 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound => RefStorage(compound.Target, local),
             ReplaceExpression replace => RefStorage(replace.Slot, local),
             SwapExpression swap => RefStorage(swap.Left, local) || RefStorage(swap.Right, local),
-            InvocationExpression call => RefArgumentsUse(call.Arguments, call.Parameters, local)
+            InvocationExpression call => RefArgumentsUse(call.Arguments, call.Signature, call.ParameterTypes, local)
                 || (call.Receiver is MemberAccessExpression access && !TypeNameEmitter.IsReferenceKind(access.Receiver.Type)
                     && RefStorage(access.Receiver, local)),
             IndexExpression index => !TypeNameEmitter.IsReferenceKind(index.Receiver.Type) && RefStorage(index.Receiver, local),

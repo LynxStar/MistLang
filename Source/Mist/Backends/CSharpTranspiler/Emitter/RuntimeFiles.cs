@@ -11,6 +11,7 @@ internal static class RuntimeFiles
     public static void Emit(string outputDir, List<string> emittedFiles)
     {
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, emittedFiles);
+        Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, emittedFiles);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, emittedFiles);
         Write(NullableLocations.Used, "__Nullable.g.cs", NullableLocations.EmitRuntime, outputDir, emittedFiles);
         Write(NullableLocations.StorageUsed, "__NullableStorage.g.cs", NullableLocations.EmitStorage, outputDir, emittedFiles);

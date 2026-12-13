@@ -88,11 +88,11 @@ internal static class ExtensionBlockEmitter
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
-        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
-
-        writer.WriteLine(
-            $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(method))})");
+        var located = StructReceivers.ByLocation(method);
+        var target = name + TypeParameters(typeParameters);
+        var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
+        writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())

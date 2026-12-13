@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -14,19 +14,19 @@ public class Handle
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Handle({this.Id}) released"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Handle({this.Id}) released"));
     }
 }
 
 public class Session
 {
-    private Snippets.Handle Conn;
-    private Snippets.Handle Log;
+    private global::Snippets.Handle Conn;
+    private global::Snippets.Handle Log;
 
     public Session(int connId, int logId)
     {
-        this.Conn = new Snippets.Handle(connId);
-        this.Log = new Snippets.Handle(logId);
+        this.Conn = new global::Snippets.Handle(connId);
+        this.Log = new global::Snippets.Handle(logId);
     }
 
     public void Drop()
@@ -40,10 +40,10 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.Session session = new Snippets.Session(1, 2);
+        global::Snippets.Session session = new global::Snippets.Session(1, 2);
         try
         {
-            System.Console.WriteLine("Session active");
+            global::System.Console.WriteLine("Session active");
         }
         finally
         {

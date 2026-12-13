@@ -27,13 +27,7 @@ internal static partial class BodyEmitter
             return new PatternStorage($"{tag}.Value", $"({selector}) is var {tag}");
         }
 
-        var location = locations[^1];
-        for(var i = locations.Count - 2; i >= 0; i--)
-        {
-            location = $"({tag} == {i} ? ref {locations[i]} : ref {location})";
-        }
-
-        return new PatternStorage(location, $"({selector}) is var {tag}");
+        return new PatternStorage(SelectedLocation(tag, locations), $"({selector}) is var {tag}");
 
         void emitSelection(SwitchExpression selection)
         {
@@ -55,6 +49,17 @@ internal static partial class BodyEmitter
                 }
             });
         }
+    }
+
+    private static string SelectedLocation(string tag, IReadOnlyList<string> locations)
+    {
+        var location = locations[^1];
+        for(var i = locations.Count - 2; i >= 0; i--)
+        {
+            location = $"({tag} == {i} ? ref {locations[i]} : ref {location})";
+        }
+
+        return location;
     }
 
     private static bool HasOwnerCell(Expression source)

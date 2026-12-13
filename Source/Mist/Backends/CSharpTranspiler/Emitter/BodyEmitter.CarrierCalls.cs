@@ -25,7 +25,6 @@ internal static partial class BodyEmitter
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
         var declaredName = call.Method!.Name;
         writer.Append($"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
-        var declaredParameters = call.Method.SourceDeclaration?.ParametersList ?? call.Method.ParametersList;
         if(!call.Method.Modifiers.IsStatic)
         {
             if(StructReceivers.ByLocation(call.Method))
@@ -43,8 +42,8 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(call, writer, diagnostics, afterReceiver: !call.Method.Modifiers.IsStatic, callee.Receiver.Type, declaredParameters);
-        EmitArguments(call.Arguments, declaredParameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: !call.Method.Modifiers.IsStatic, callee.Receiver.Type, call.Parameters);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");
     }
 

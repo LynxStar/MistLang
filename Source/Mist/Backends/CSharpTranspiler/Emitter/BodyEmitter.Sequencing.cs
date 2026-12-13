@@ -121,7 +121,28 @@ internal static partial class BodyEmitter
         {
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                continue;
+            }
+
+            if(step.Kind == UnitHoisting.StepKind.Defer)
+            {
+                var name = TemporaryName();
+                var type = TypeNameEmitter.Emit(step.Expression.Type);
+                var signature = blockingAwaits ? type : $"async global::System.Threading.Tasks.Task<{type}>";
+                writer.WriteLine($"{signature} {name}()");
+                using(writer.Block())
+                {
+                    EmitSequenced(step.Expression, "return ", writer, diagnostics);
+                }
+
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                continue;
+            }
+
+            if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
+            {
+                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
                 continue;
             }
 
@@ -129,7 +150,7 @@ internal static partial class BodyEmitter
             {
                 if(step.ResumableLocation is { } root)
                 {
-                    hoisting.Bind(step, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics));
+                    hoisting.Bind(step.Expression, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics), isLocation: true);
                     continue;
                 }
 
@@ -138,16 +159,16 @@ internal static partial class BodyEmitter
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();
-                hoisting.Bind(step, location);
+                hoisting.Bind(step.Expression, location, isLocation: true);
                 continue;
             }
 
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics,
-                    location: step.Kind == UnitHoisting.StepKind.LowerLocation, readOnly: step.ReadOnly) is { } result)
+                var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly) is { } result)
                 {
-                    hoisting.Bind(step, result);
+                    hoisting.Bind(step.Expression, result, isLocation: location);
                 }
 
                 continue;
@@ -167,7 +188,7 @@ internal static partial class BodyEmitter
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }
 
-                hoisting.Bind(step, "global::Standard.Void.Instance");
+                hoisting.Bind(step.Expression, "global::Standard.Void.Instance");
                 continue;
             }
 
@@ -185,12 +206,40 @@ internal static partial class BodyEmitter
             else
             {
                 var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
-                writer.WriteLine($"{type} {temporary} = {Render(step.Expression, diagnostics)};");
+                var text = CloneDemand.PrivateCopy(step.Expression) is { } copy
+                    ? RenderPrivateCopy(step.Expression, copy, diagnostics)
+                    : Render(step.Expression, diagnostics);
+                writer.WriteLine($"{type} {temporary} = {text};");
             }
 
-            hoisting.Bind(step, temporary);
+            hoisting.Bind(step.Expression, temporary, isLocation: true, entered: step.Argument is not null);
         }
 
         return hoisting;
+    }
+
+    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var patterns = LocalNames.EnterPatterns();
+        var source = LocationOperand(argument);
+        if(LifetimeLowering.LentAt(source) is { } held)
+        {
+            EmitSequenced(source, "_ = ", writer, diagnostics);
+            return held.Temp;
+        }
+
+        var name = TemporaryName();
+        var lead = $"{TypeNameEmitter.EmitInferable(source.Type)} {name} = ";
+        if(CloneDemand.PrivateCopy(source) is { } copy)
+        {
+            using var nested = EmitHoisted(source, writer, diagnostics);
+            writer.WriteLine($"{lead}{RenderPrivateCopy(source, copy, diagnostics)};");
+        }
+        else
+        {
+            EmitSequenced(source, lead, writer, diagnostics);
+        }
+
+        return name;
     }
 }

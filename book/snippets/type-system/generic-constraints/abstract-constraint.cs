@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,11 +8,11 @@ internal interface IOrderable
 }
 
 internal class Sorter<T>
-    where T : Snippet.IOrderable
+    where T : global::Snippet.IOrderable
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T First;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T Second;
 
     public Sorter(T first, T second)

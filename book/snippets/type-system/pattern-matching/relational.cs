@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,7 +9,7 @@ public class Program
         int score = 85;
         if (score is > 0 and < 100)
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Score {score} is between 1 and 99"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Score {score} is between 1 and 99"));
         }
     }
 

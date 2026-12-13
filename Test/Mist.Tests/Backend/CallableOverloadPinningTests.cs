@@ -132,7 +132,7 @@ public sealed class CallableOverloadArgumentEmissionTests
         var emitted = Emit(call).ReplaceLineEndings("\n");
 
         Assert.Contains("N(((global::System.Func<int, bool>)", emitted, StringComparison.Ordinal);
-        Assert.Contains(block ? "=> \n{" : "=> true", emitted, StringComparison.Ordinal);
+        Assert.Contains(block ? "=>\n{" : "=> true", emitted, StringComparison.Ordinal);
     }
 
     [Theory]

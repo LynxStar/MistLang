@@ -1,5 +1,5 @@
-using Standard;
-using System.Collections.Generic;
+using global::Standard;
+using global::System.Collections.Generic;
 
 namespace DotnetInteropSnippets;
 
@@ -7,12 +7,12 @@ public class Program
 {
     public static void Main()
     {
-        System.Collections.Generic.Dictionary<string, int> dict = new System.Collections.Generic.Dictionary<string, int>();
+        global::System.Collections.Generic.Dictionary<string, int> dict = new global::System.Collections.Generic.Dictionary<string, int>();
         dict.Add("answer", 42);
         if (dict.ContainsKey("answer"))
         {
             int value = dict["answer"];
-            System.Console.WriteLine(System.FormattableString.Invariant($"Found={value}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Found={value}"));
         }
     }
 

@@ -1,10 +1,10 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class Container<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T value;
 
     public Container(T value)
@@ -25,7 +25,7 @@ public class InferenceDemo
         return value;
     }
 
-    public static T Unwrap<T>(Snippet.Container<T> container)
+    public static T Unwrap<T>(global::Snippet.Container<T> container)
     {
         return container.GetValue();
     }
@@ -34,7 +34,7 @@ public class InferenceDemo
     {
         int x = Identity<int>(42);
         int y = Identity<int>(42);
-        Snippet.Container<string> box = new Snippet.Container<string>("hello");
+        global::Snippet.Container<string> box = new global::Snippet.Container<string>("hello");
         string s = Unwrap<string>(box);
     }
 

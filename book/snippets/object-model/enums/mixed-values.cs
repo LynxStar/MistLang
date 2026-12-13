@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,21 +14,21 @@ public sealed record class HttpStatus(int Value)
 
     public static explicit operator HttpStatus?(int value)
     {
-        if(Equals(value, HttpStatus.Ok.Value)) return HttpStatus.Ok;
-        if(Equals(value, HttpStatus.Created.Value)) return HttpStatus.Created;
-        if(Equals(value, HttpStatus.BadRequest.Value)) return HttpStatus.BadRequest;
-        if(Equals(value, HttpStatus.NotFound.Value)) return HttpStatus.NotFound;
-        if(Equals(value, HttpStatus.InternalError.Value)) return HttpStatus.InternalError;
+        if(Equals(value, global::Snippet.HttpStatus.Ok.Value)) return global::Snippet.HttpStatus.Ok;
+        if(Equals(value, global::Snippet.HttpStatus.Created.Value)) return global::Snippet.HttpStatus.Created;
+        if(Equals(value, global::Snippet.HttpStatus.BadRequest.Value)) return global::Snippet.HttpStatus.BadRequest;
+        if(Equals(value, global::Snippet.HttpStatus.NotFound.Value)) return global::Snippet.HttpStatus.NotFound;
+        if(Equals(value, global::Snippet.HttpStatus.InternalError.Value)) return global::Snippet.HttpStatus.InternalError;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, HttpStatus.Ok)) return "Ok";
-        if(ReferenceEquals(this, HttpStatus.Created)) return "Created";
-        if(ReferenceEquals(this, HttpStatus.BadRequest)) return "BadRequest";
-        if(ReferenceEquals(this, HttpStatus.NotFound)) return "NotFound";
-        if(ReferenceEquals(this, HttpStatus.InternalError)) return "InternalError";
-        return Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if(ReferenceEquals(this, global::Snippet.HttpStatus.Ok)) return "Ok";
+        if(ReferenceEquals(this, global::Snippet.HttpStatus.Created)) return "Created";
+        if(ReferenceEquals(this, global::Snippet.HttpStatus.BadRequest)) return "BadRequest";
+        if(ReferenceEquals(this, global::Snippet.HttpStatus.NotFound)) return "NotFound";
+        if(ReferenceEquals(this, global::Snippet.HttpStatus.InternalError)) return "InternalError";
+        return Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
     }
 }

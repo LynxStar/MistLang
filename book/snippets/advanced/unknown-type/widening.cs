@@ -1,11 +1,11 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class MyList<T>
 {
     public int count;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T item0;
 
     public MyList()
@@ -35,22 +35,22 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.MyList<int> ints = new Snippet.MyList<int>();
+        global::Snippet.MyList<int> ints = new global::Snippet.MyList<int>();
         ints.Add(42);
         dynamic widened = ints;
-        System.Console.WriteLine(System.FormattableString.Invariant($"size: {widened.Size()}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"size: {widened.Size()}"));
         object first = widened.GetAt(0);
         {
             if (first is int number)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"first: {number}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"first: {number}"));
             }
         }
         {
-            if (widened is Snippet.MyList<int> narrowed)
+            if (widened is global::Snippet.MyList<int> narrowed)
             {
                 narrowed.Add(7);
-                System.Console.WriteLine(System.FormattableString.Invariant($"narrowed size: {narrowed.Size()}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"narrowed size: {narrowed.Size()}"));
             }
         }
     }

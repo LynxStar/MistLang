@@ -365,7 +365,7 @@ internal static partial class BodyEmitter
         return LifetimeLowering.Active.HoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
     }
 
-    internal static void EmitOwningSwitch(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitSequentialArms(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var plan = LifetimeLowering.Active;
         var held = new List<(string? Flag, string Release)>();
@@ -389,7 +389,7 @@ internal static partial class BodyEmitter
 
             foreach(var arm in arms)
             {
-                EmitOwningArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
+                EmitSequentialArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
             }
 
             writer.WriteLine("throw new global::System.Runtime.CompilerServices.SwitchExpressionException();");
@@ -397,7 +397,7 @@ internal static partial class BodyEmitter
         writer.WriteLine($"{done}:;");
     }
 
-    private static void EmitOwningArm(
+    private static void EmitSequentialArm(
         SwitchArm arm, SwitchExpression choice, PatternStorage? storage, string scrutinee, string? available, string done,
         Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -441,18 +441,14 @@ internal static partial class BodyEmitter
                     {
                         if(arm.Guard is { } guard)
                         {
-                            using var hoisted = EmitHoisted(guard, writer, diagnostics);
-                            writer.WriteLine($"if (!({Render(guard, diagnostics)}))");
-                            using(writer.Block())
+                            GuardChain.EmitBreaks(GuardChain.Split(guard), writer, diagnostics, () =>
                             {
                                 if(handoff is { Site.ResumesOnFailure: true } && bindingFlag is not null
                                     && LifetimeLowering.LentAt(choice.Scrutinee) is { } stored)
                                 {
                                     ReturnToSwitch(handoff, choice, stored, scrutinee, available, bindingFlag, writer);
                                 }
-
-                                writer.WriteLine("break;");
-                            }
+                            });
                         }
 
                         result(arm);

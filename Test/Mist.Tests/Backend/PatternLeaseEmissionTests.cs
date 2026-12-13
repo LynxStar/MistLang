@@ -22,7 +22,7 @@ public sealed class PatternLeaseEmissionTests
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, "ref Gauge e = ref m;")]
     [InlineData(SubstructuralDiscipline.Affine, "ref Gauge e = ref m;")]
-    [InlineData(SubstructuralDiscipline.None, "m is Gauge e")]
+    [InlineData(SubstructuralDiscipline.None, "ref Gauge e = ref m;")]
     public void ABranchBorrowsOnlyLocatedStructs(SubstructuralDiscipline discipline, string expected)
     {
         var gauge = HandBuiltModel.Struct("Gauge");
@@ -74,6 +74,65 @@ public sealed class PatternLeaseEmissionTests
         {
             Assert.Contains("switch (" + location + ")", emitted);
         }
+    }
+
+    [Fact]
+    public void AFieldPatternKeepsItsSelectedObjectAcrossTheGuard()
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var binding = f.Local("e", plain, OwnershipKind.Borrowed);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), plain, binding);
+        var box = f.Local("box", f.Box);
+        var field = OwnedSlotFragments.Hold(f.Box, "Slot", plain);
+        var source = OwnedSlotFragments.Access(Ref(box), field);
+        var guard = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Ready", f.Boolean);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), "Value", f.Int32);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), source,
+            [new SwitchArm(HandBuiltModel.Node(), pattern, guard, read)], f.Int32);
+        using var active = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+
+        var receiver = Regex.Match(emitted, @"box is var (__e\d+)").Groups[1].Value;
+        Assert.NotEmpty(receiver);
+        Assert.Contains(receiver + ".Slot.Ready", emitted);
+        Assert.Contains(receiver + ".Slot.Value", emitted);
+        Assert.DoesNotContain("box.Slot", emitted);
+    }
+
+    [Fact]
+    public void AnArrayPatternEvaluatesTheIndexOnceAndBorrowsThatElement()
+    {
+        var array = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Lease, 2)));
+        var source = new IndexExpression(HandBuiltModel.Node(), array, f.Call(f.Risky), f.Lease);
+        var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
+        var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        Assert.Matches(@"ref Lease e = ref (__e\d+)\.Item1\[\1\.Item2\];", emitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APatternSelectsTheFieldReceiverOnce(bool indexed)
+    {
+        var array = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Box, 2)));
+        Expression receiver = indexed ? new IndexExpression(HandBuiltModel.Node(), array, f.Call(f.Risky), f.Box)
+            : f.Call(new Method("Risky", f.Box, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var field = OwnedSlotFragments.Hold(f.Box, "Slot", f.Lease);
+        var source = OwnedSlotFragments.Access(receiver, field);
+        var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
+        var branch = new IfStatement(f.Is(source, binding), HandBuiltModel.Block(Return(Ref(binding))), null);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        Assert.Matches(@"ref Lease e = ref __e\d+\.Slot;", emitted);
     }
 
     [Fact]

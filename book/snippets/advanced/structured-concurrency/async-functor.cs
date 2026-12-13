@@ -1,30 +1,30 @@
-using Standard;
+using global::Standard;
 
 int ComputeSync()
 {
     return 2 + 2;
 }
-async System.Threading.Tasks.Task<int> ComputeAsync()
+async global::System.Threading.Tasks.Task<int> ComputeAsync()
 {
     return 3 + 3;
 }
-async System.Threading.Tasks.Task<int> ComputePromoted()
+async global::System.Threading.Tasks.Task<int> ComputePromoted()
 {
     return await ComputeAsync();
 }
-async System.Threading.Tasks.Task Main()
+async global::System.Threading.Tasks.Task Main()
 {
-    System.Threading.Tasks.Task<int> task1 = System.Threading.Tasks.Task.Run(() => ComputeSync());
+    global::System.Threading.Tasks.Task<int> task1 = global::System.Threading.Tasks.Task.Run(() => ComputeSync());
     try
     {
-        System.Threading.Tasks.Task<int> task2 = ComputeAsync();
+        global::System.Threading.Tasks.Task<int> task2 = ComputeAsync();
         try
         {
             int value = await ComputeAsync();
-            System.Threading.Tasks.Task<int> promotedTask = System.Threading.Tasks.Task.Run(async () => await ComputePromoted());
+            global::System.Threading.Tasks.Task<int> promotedTask = global::System.Threading.Tasks.Task.Run(async () => await ComputePromoted());
             try
             {
-                System.Console.WriteLine((await promotedTask).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                global::System.Console.WriteLine((await promotedTask).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
             }
             finally
             {

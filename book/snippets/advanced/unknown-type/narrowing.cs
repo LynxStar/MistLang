@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Program
             if (maybeInt is int narrowed)
             {
                 int doubled = narrowed + narrowed;
-                System.Console.WriteLine(System.FormattableString.Invariant($"narrowed int doubled: {doubled}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"narrowed int doubled: {doubled}"));
             }
         }
     }

@@ -143,7 +143,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
                 "{",
                 "int __c1;",
                 "__c1 = n;",
-                "global::Probe.Box<global::Probe.List<global::Probe.Ring>> c = lender;",
+                "ref global::Probe.Box<global::Probe.List<global::Probe.Ring>> c = ref lender;",
                 "for (; false; )",
                 "{",
                 "n = 9;",

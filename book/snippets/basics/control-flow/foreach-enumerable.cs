@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-internal class Countdown : System.Collections.Generic.IEnumerable<int>
+internal class Countdown : global::System.Collections.Generic.IEnumerable<int>
 {
     private int start;
 
@@ -12,17 +12,17 @@ internal class Countdown : System.Collections.Generic.IEnumerable<int>
         this.start = start;
     }
 
-    public Snippet.Countdown.Enumerator GetEnumerator()
+    public global::Snippet.Countdown.Enumerator GetEnumerator()
     {
-        return new Snippet.Countdown.Enumerator(this.start);
+        return new global::Snippet.Countdown.Enumerator(this.start);
     }
 
-    System.Collections.Generic.IEnumerator<int> System.Collections.Generic.IEnumerable<int>.GetEnumerator() => GetEnumerator();
+    global::System.Collections.Generic.IEnumerator<int> global::System.Collections.Generic.IEnumerable<int>.GetEnumerator() => GetEnumerator();
 
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    public struct Enumerator : System.Collections.Generic.IEnumerator<int>
+    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+    public struct Enumerator : global::System.Collections.Generic.IEnumerator<int>
     {
         private int current;
 
@@ -32,14 +32,14 @@ internal class Countdown : System.Collections.Generic.IEnumerable<int>
             this.current = start + 1;
         }
 
-        private Enumerator(int p0, Mist.Emission.CSharp.__StructInit marker)
+        private Enumerator(int p0, global::Mist.Emission.CSharp.__StructInit marker)
         {
             this.current = p0;
         }
 
-        internal static Enumerator __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
+        internal static Enumerator __FromParts(int p0, global::Mist.Emission.CSharp.__StructInit marker)
         {
-            return new Enumerator(p0, default(Mist.Emission.CSharp.__StructInit));
+            return new Enumerator(p0, default(global::Mist.Emission.CSharp.__StructInit));
         }
 
         public readonly int Current
@@ -53,9 +53,9 @@ internal class Countdown : System.Collections.Generic.IEnumerable<int>
             return this.current >= 0;
         }
 
-        object System.Collections.IEnumerator.Current => Current;
+        object global::System.Collections.IEnumerator.Current => Current;
 
-        public void Reset() { throw new System.NotSupportedException(); }
+        public void Reset() { throw new global::System.NotSupportedException(); }
 
         public void Dispose() { }
     }
@@ -65,12 +65,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Countdown countdown = new Snippet.Countdown(3);
+        global::Snippet.Countdown countdown = new global::Snippet.Countdown(3);
         foreach (int n in countdown)
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"T-{n}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"T-{n}"));
         }
-        System.Console.WriteLine("Liftoff!");
+        global::System.Console.WriteLine("Liftoff!");
     }
 
     public Program()

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -468,7 +469,7 @@ internal sealed partial class Origins
 
             if(capturesAreInputs)
             {
-                return !local.IsRef && IsOwnCopy(local.Type) && ReadableCapture(local) ? Origin.Frozen : Origin.External;
+                return !local.IsRef && IsOwnCopy(local) && ReadableCapture(local) ? Origin.Frozen : Origin.External;
             }
 
             return enclosing!.OfLocal(local);
@@ -488,8 +489,8 @@ internal sealed partial class Origins
             { Parameter.IsFlattened: true } => local.Type is ITupleType ? Origin.Own : Origin.Frozen,
             _ when bound.TryGetValue(local, out var source) && !assigned.Contains(local) && !aliased.Contains(local) =>
                 source.Narrowed ? Origin.External : source.Unboxed ? Origin.Own : ThroughHops(Of(source.Scrutinee), source.Hops),
-            _ when bound.ContainsKey(local) => IsOwnCopy(local.Type) ? Origin.Own : Origin.External,
-            _ when fresh.Contains(local) || IsOwnCopy(local.Type) => Origin.Own,
+            _ when bound.ContainsKey(local) => IsOwnCopy(local) ? Origin.Own : Origin.External,
+            _ when fresh.Contains(local) || IsOwnCopy(local) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -538,6 +539,11 @@ internal sealed partial class Origins
         }
 
         return origin;
+    }
+
+    private static bool IsOwnCopy(LocalVariable local)
+    {
+        return IsOwnCopy(local.Type) && !(LendingConvention.Located(local.Type) && LocalTiers.Current.IsLoan(local));
     }
 
     private static bool IsOwnCopy(IMistType type)

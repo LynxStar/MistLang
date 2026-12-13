@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -22,7 +22,7 @@ public class WideCounter<TLimit>
     }
 }
 
-public class NarrowCounter<TCap> : Snippet.WideCounter<TCap>
+public class NarrowCounter<TCap> : global::Snippet.WideCounter<TCap>
     where TCap : IConstIntegral
 {
     public static int Cap => ((int)TCap.Value);
@@ -41,8 +41,8 @@ public class Program
 {
     public static void Main()
     {
-        Snippet.WideCounter<Const_7> counter = new Snippet.NarrowCounter<Const_7>();
-        System.Console.WriteLine(counter.Remaining(2).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        global::Snippet.WideCounter<Const_7> counter = new global::Snippet.NarrowCounter<Const_7>();
+        global::System.Console.WriteLine(counter.Remaining(2).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -21,7 +21,7 @@ public class Pair
 
 public class Factory
 {
-    public static T Create<T>(System.Func<T> __default_T)
+    public static T Create<T>(global::System.Func<T> __default_T)
     {
         return __default_T();
     }
@@ -40,8 +40,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Pair p = Snippet.Factory.Create<Snippet.Pair>(() => Snippet.Pair.__CreateDefault());
-        System.Console.WriteLine(System.FormattableString.Invariant($"X={p.X} Y={p.Y}"));
+        global::Snippet.Pair p = global::Snippet.Factory.Create<global::Snippet.Pair>(() => global::Snippet.Pair.__CreateDefault());
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"X={p.X} Y={p.Y}"));
     }
 
     public Program()

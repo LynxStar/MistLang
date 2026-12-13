@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -10,13 +10,13 @@ internal class Program
         {
             if (point is { X: var x, Y: var y })
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Matched: X={x} Y={y}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Matched: X={x} Y={y}"));
             }
         }
         var status = new { Code = 200, Message = "OK" };
         if (status is { Code: 200 })
         {
-            System.Console.WriteLine($"Success: {status.Message}");
+            global::System.Console.WriteLine($"Success: {status.Message}");
         }
     }
 

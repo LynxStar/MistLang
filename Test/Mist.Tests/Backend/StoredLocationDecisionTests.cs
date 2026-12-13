@@ -17,7 +17,8 @@ public sealed class StoredLocationDecisionTests
     [InlineData("linear struct", "u.StoredTicket")]
     [InlineData("affine struct", "u.StoredChit")]
     [InlineData("refined linear struct", "u.StoredTicket")]
-    [InlineData("owned struct", null)]
+    [InlineData("owned struct", "u.StoredGauge")]
+    [InlineData("readonly owned struct", null)]
     [InlineData("linear class", null)]
     [InlineData("linear type parameter", null)]
     public void AUnionReachesOnlyALocatedStructMember(string member, string? expected)
@@ -70,7 +71,7 @@ public sealed class StoredLocationDecisionTests
     [Theory]
     [InlineData("linear struct", false, true)]
     [InlineData("affine struct", false, true)]
-    [InlineData("owned struct", false, false)]
+    [InlineData("owned struct", false, true)]
     [InlineData("linear class", false, false)]
     [InlineData("linear struct", true, false)]
     public void OnlyAUnionHoldingALocatedStructSharesItsValueWithACopy(string member, bool optional, bool expected)
@@ -80,6 +81,28 @@ public sealed class StoredLocationDecisionTests
             : new UnionType([LendingConventionTests.Type(member), LendingConventionTests.Type("owned class")]);
 
         Assert.Equal(expected, StoredLocations.SharedByCopy(held));
+    }
+
+    [Fact]
+    public void AnOrdinaryUnionNeedsNoCloneToSeparateItsMutableMember()
+    {
+        var union = new UnionType([LendingConventionTests.Type("owned struct"), LendingConventionTests.Type("readonly owned struct")]);
+
+        Assert.False(StoredLocations.SharedByCopy(union));
+    }
+
+    [Fact]
+    public void AnOwnedParameterNarrowedToAConcreteStructUsesItsStorageOnlyForTheMatchingClosing()
+    {
+        var open = LendingConventionTests.Type("owned type parameter");
+        var plain = LendingConventionTests.Type("owned struct");
+
+        var location = StoredLocations.Of("p", open, plain);
+
+        Assert.Contains("typeof(T) == typeof(Gauge)", location);
+        Assert.Contains("Unsafe.As<T, Gauge>(ref p)", location);
+        Assert.Contains("Unsafe.Unbox<Gauge>", location);
+        Assert.Null(StoredLocations.Of("p", open, LendingConventionTests.Type("readonly owned struct")));
     }
 
     [Theory]

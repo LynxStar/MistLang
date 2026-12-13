@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 (int a, int b) = (10, 20);
-System.Console.WriteLine(System.FormattableString.Invariant($"a={a} b={b}"));
+global::System.Console.WriteLine(global::System.FormattableString.Invariant($"a={a} b={b}"));

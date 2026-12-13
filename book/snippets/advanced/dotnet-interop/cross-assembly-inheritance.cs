@@ -1,5 +1,5 @@
-using Standard;
-using System.IO;
+using global::Standard;
+using global::System.IO;
 
 namespace Snippet;
 
@@ -7,12 +7,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.IO.MemoryStream memory = new System.IO.MemoryStream();
+        global::System.IO.MemoryStream memory = new global::System.IO.MemoryStream();
         memory.WriteByte(65);
         memory.WriteByte(66);
-        System.IO.Stream stream = memory;
-        System.Console.WriteLine(System.FormattableString.Invariant($"length={stream.Length}"));
-        System.Console.WriteLine($"canRead={stream.CanRead}");
+        global::System.IO.Stream stream = memory;
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"length={stream.Length}"));
+        global::System.Console.WriteLine($"canRead={stream.CanRead}");
     }
 
     public Program()

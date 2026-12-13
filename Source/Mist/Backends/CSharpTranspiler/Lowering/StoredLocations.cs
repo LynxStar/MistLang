@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -12,8 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Where a carrier keeps the value a pattern narrows to, spelled from the carrier's own location. Both spellings
 /// throw when the carrier holds something else, so a use the tag test does not dominate cannot reach another member.
-/// A union keeps a struct member in a box that every C# copy of the carrier shares, which is what lets a lent or
-/// moved carrier show the write; <see cref="DerivedCloneEmitter"/> gives a Mist copy a box of its own.
+/// An owning union shares its box with a lend or move until a clone gives it a new box. An ordinary union
+/// copies by assignment, so its mutable payload must live inside the carrier itself.
 /// </summary>
 internal static class StoredLocations
 {
@@ -25,6 +27,14 @@ internal static class StoredLocations
         }
 
         var held = Requirement.Unrefined(TypeNameEmitter.Closed(source));
+        if(held is TypeParameter && LendingConvention.Located(held) && InCarrier(bound))
+        {
+            var open = TypeNameEmitter.Emit(held);
+            var matched = TypeNameEmitter.Emit(bound);
+            const string access = "global::System.Runtime.CompilerServices.Unsafe";
+            return $"(typeof({open}) == typeof({matched}) ? ref {access}.As<{open}, {matched}>(ref {carrier}) : ref {access}.Unbox<{matched}>((object){carrier}!))";
+        }
+
         if(OptionalUnion.InnerType(held) is { } payload)
         {
             if(!TypeNameEmitter.IsValueKind(payload) || !BodyEmitter.SameLocationType(payload, bound))
@@ -52,6 +62,11 @@ internal static class StoredLocations
         return constituent is not TypeParameter && TypeNameEmitter.IsValueKind(constituent) && LendingConvention.Located(constituent);
     }
 
+    public static bool StoresInline(UnionType union)
+    {
+        return union.Constituents.Any(InCarrier) && !OwnedTypes.IsOwnedValue(union, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+    }
+
     public static bool SharedByCopy(IMistType type)
     {
         return SharedByCopy(type, []);
@@ -69,7 +84,8 @@ internal static class StoredLocations
                 return SharedByCopy(substitution.Apply(aliased, interner: null), visiting);
 
             case UnionType union:
-                return union.Constituents.Any(constituent => (!OptionalUnion.IsOptional(union) && InCarrier(constituent)) || SharedByCopy(constituent, visiting));
+                var boxed = !OptionalUnion.IsOptional(union) && !StoresInline(union);
+                return union.Constituents.Any(constituent => (boxed && InCarrier(constituent)) || SharedByCopy(constituent, visiting));
 
             case ITupleType tuple:
                 return tuple.ElementTypes.Any(element => SharedByCopy(element, visiting));

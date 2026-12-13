@@ -12,7 +12,7 @@ internal static partial class BodyEmitter
 {
     internal static string EmitPresentLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
-        if(ReachedField(coalesce) is { } reached)
+        if(ReachedField(coalesce, readOnly) is { } reached)
         {
             var holder = TemporaryName();
             if(HoldsValuePayload(reached.Receiver))
@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
         return $"{present}[0]";
     }
 
-    private static MemberAccessExpression? ReachedField(CoalesceExpression coalesce)
+    private static MemberAccessExpression? ReachedField(CoalesceExpression coalesce, bool readOnly)
     {
         var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
         return UnitHoisting.Substitution(coalesce.Left) is null
@@ -56,6 +56,7 @@ internal static partial class BodyEmitter
             {
                 IsConditional: true, Member: FieldResult { Field: { Modifiers.IsStatic: false } field }, Receiver: var receiver,
             } access
+            && (readOnly || WritableField(field, access, receiver))
             && !OptionalUnion.IsOptional(result)
             && OptionalUnion.InnerType(Requirement.Unrefined(TypeNameEmitter.Closed(access.Type))) is { } payload
             && SameLocationType(payload, result)

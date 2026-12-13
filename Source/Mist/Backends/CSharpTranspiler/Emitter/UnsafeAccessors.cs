@@ -61,8 +61,8 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         [
             $"{Attribute}.Method, Name = \"{accessor}\")]",
             isSetter
-                ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
-                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)});",
+                ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
+                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)});",
         ]);
     }
 
@@ -97,7 +97,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
         [
             $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics) }.Where(part => part.Length > 0))});",
+            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor) }.Where(part => part.Length > 0))});",
         ]);
     }
 

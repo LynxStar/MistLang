@@ -2,10 +2,13 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using OwnershipHolder = Mist.ProgramAnalysis.Ownership.Holder;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -26,8 +29,7 @@ internal static partial class BodyEmitter
                 {
                     if(release == LifetimeRelease.None)
                     {
-                        EmitStoredLocal(declaration, writer, diagnostics, awaitFollows,
-                            lease == StructLease.AsDeclared && declaration.Local.IsRef ? [loop] : null);
+                        EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, [loop]);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else
@@ -93,7 +95,11 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+            if(CanResumeByCopy(local, tiers))
+            {
+                lease = StructLease.Clone;
+            }
+            else if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
             {
                 var reason = lender is null
                     ? "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location"
@@ -208,6 +214,17 @@ internal static partial class BodyEmitter
                 }
             }
         }
+    }
+
+    internal static bool ResumesByCopy(LocalDeclarationStatement declaration, LocalTiers tiers, IEnumerable<Statement>? following)
+    {
+        return CanResumeByCopy(declaration.Local, tiers)
+            && (StructLeases.ResumableLender(declaration.Initializer, tiers) is null || following is null || ReplayRefusal(following, declaration.Local) is not null);
+    }
+
+    private static bool CanResumeByCopy(LocalVariable local, LocalTiers tiers)
+    {
+        return tiers.Of(local) == OwnershipHolder.Borrowed && LendingConvention.Located(local.Type) && LendingConvention.AllowsCopy(local.Type);
     }
 
     private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local)

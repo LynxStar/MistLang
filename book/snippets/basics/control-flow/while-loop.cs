@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,7 +9,7 @@ public class Program
         int count = 0;
         while (count < 3)
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Count: {count}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Count: {count}"));
             count = count + 1;
         }
     }

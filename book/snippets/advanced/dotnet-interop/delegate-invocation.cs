@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,9 +6,9 @@ public class Program
 {
     public static void Main()
     {
-        System.Predicate<int> isEven = new System.Predicate<int>((int x) => x % 2 == 0);
+        global::System.Predicate<int> isEven = new global::System.Predicate<int>((int x) => x % 2 == 0);
         bool result = isEven(4);
-        System.Console.WriteLine(result);
+        global::System.Console.WriteLine(result);
     }
 
     public Program()

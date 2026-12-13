@@ -1,0 +1,409 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class SuspendedLocationEmissionTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData("local", "x")]
+    [InlineData("parameter", "p")]
+    [InlineData("element", "items[7]")]
+    [InlineData("assignment", "x = 7")]
+    [InlineData("compound", "x += 7")]
+    [InlineData("coalesce", "maybe ?? 7")]
+    public void AValueArgumentIsEvaluatedBeforeTheAwaitAndLentAfterIt(string shape, string value)
+    {
+        var x = f.Local("x", f.Int32);
+        var seven = HandBuiltModel.Literal(f.Int32, 7L);
+        var node = HandBuiltModel.Node();
+        Expression argument = shape switch
+        {
+            "local" => Ref(x),
+            "parameter" => Ref(new Parameter("p", f.Int32)),
+            "element" => new IndexExpression(node, Ref(f.Local("items", SizedSequenceTypes.ArrayOf(f.Int32, null))), seven, f.Int32),
+            "assignment" => Assign(x, seven),
+            "compound" => new CompoundAssignmentExpression(node, Ref(x), BinaryOperatorKind.Add, seven, f.Int32, null, IncrementForm.None),
+            "coalesce" => new CoalesceExpression(node, Ref(f.Local("maybe", f.Optional(f.Int32))), seven, f.Int32),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        Assert.Equal($"ref (new int[] {{ {value} }})[0], await pending", Emit(argument));
+    }
+
+    [Theory]
+    [InlineData(false, "ref (new int[] { x })[0], 9")]
+    [InlineData(true, "ref (new int[] { x })[0], x = 9")]
+    public void ASubsequentAssignmentCannotChangeTheEarlierArgument(bool overwrite, string expected)
+    {
+        var x = f.Local("x", f.Int32);
+        var nine = HandBuiltModel.Literal(f.Int32, 9L);
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([Ref(x), overwrite ? Assign(x, nine) : nine],
+            [first, new Parameter("second", f.Int32)], [f.Int32, f.Int32], writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, "ref gauge, await pending")]
+    [InlineData(true, "await pending;\nref gauge, global::Standard.Void.Instance")]
+    public void AMutableStructStillLendsItsLocalAfterLaterEffects(bool unit, string expected)
+    {
+        var argument = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
+
+        Assert.Equal(expected, Emit(argument, unit));
+    }
+
+    [Fact]
+    public void AnInitializerEvaluatesTheBorrowAndAwaitAfterConstruction()
+    {
+        var node = HandBuiltModel.Node();
+        var update = Assign(f.Local("x", f.Int32), f.Call(f.Risky));
+        var entry = new ObjectInitializerAssignment(node, "Ready", Check(update), f.Boolean);
+        var creation = new NewExpression(node, f.Box, [], null, [entry], []);
+
+        var emitted = EmitReturn(creation);
+
+        Assert.Equal("return new Box() { Ready = Sink.Check(ref (new int[] { x = Sink.Risky() })[0], await pending) };", emitted.Trim());
+    }
+
+    [Fact]
+    public void AnInitializerSavesTheAssignedValueAtItsOwnEntry()
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var update = Assign(f.Local("g", type), new NewExpression(node, type, [], null, [], []));
+        var first = new ObjectInitializerAssignment(node, "Number", f.Call(f.Risky), f.Int32);
+        var second = new ObjectInitializerAssignment(node, "Ready", Check(update), f.Boolean);
+        var creation = new NewExpression(node, f.Box, [], null, [first, second], []);
+
+        var emitted = EmitReturn(creation);
+
+        Assert.Matches(@"(?s)Task<bool> (\w+)\(\).*Gauge (\w+) = g = new Gauge\(\);.*int (\w+) = await pending;.*return Sink.Check\(ref \2, \3\);.*return new Box\(\) \{ Number = Sink.Risky\(\), Ready = \(await \1\(\)\) \};", emitted);
+    }
+
+    [Fact]
+    public void AClassTemporaryRegistersItsReleaseInsideTheArgument()
+    {
+        var made = f.Call(f.Make);
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        var held = LifetimeLowering.Hold(made, new CSharpWriter());
+
+        var emitted = Emit(made);
+
+        Assert.Equal($"ref (new Token[] {{ global::MistOwnership.Taken({held.Temp} = Sink.Make(), ref {held.Flag}) }})[0], await pending", emitted);
+    }
+
+    [Fact]
+    public void AnAssignmentSavesItsResultBeforeTheAwaitWithoutReopeningTheElement()
+    {
+        var element = Element();
+        var node = HandBuiltModel.Node();
+        var update = new AssignmentExpression(node, element, new NewExpression(node, element.Type, [], null, [], []), element.Type);
+
+        var emitted = Emit(update);
+
+        Assert.Equal("Gauge __e1 = global::MistǀReceiver<Gauge>.RebindElement(items, Sink.Risky(), new Gauge());\nint __e2 = await pending;\nref __e1, __e2", emitted);
+    }
+
+    [Theory]
+    [InlineData(true, "ref (global::MistOwnership.PresentPayload(ref (new Gauge?[] { maybe?.Field })[0]) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback), 0")]
+    [InlineData(false, "ref (maybe is { } __e1 ? ref __e1.Field : ref fallback), 0")]
+    public void AConditionalFieldLendsWritableStorageOrItsPrivateValue(bool readOnly, string expected)
+    {
+        var argument = ConditionalField(readOnly);
+
+        Assert.Equal(expected, Emit(argument, awaitSecond: false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConditionalFieldSavesTheSelectedValueBeforeTheAwait(bool readOnly)
+    {
+        var argument = ConditionalField(readOnly);
+
+        Assert.Equal("Gauge __e1 = maybe?.Field ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+    }
+
+    [Fact]
+    public void AnUnchangedLocalOptionalStillLendsAPrivateValueAcrossAwait()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+    }
+
+    [Theory]
+    [InlineData(false, "maybe ?? await pending")]
+    [InlineData(true, "flag switch { var _ => maybe ?? await pending }")]
+    public void AnAwaitedFallbackKeepsThePresenceTestInsideTheValueExpression(bool nested, string selection)
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = Ref(f.Local("maybe", f.Optional(type)));
+        var fallback = Drop(f.Local("pending", f.ValueTaskOf(type)));
+        var node = HandBuiltModel.Node();
+        Expression argument = new CoalesceExpression(node, maybe, fallback, type);
+        if(nested)
+        {
+            var arm = new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, argument);
+            argument = new SwitchExpression(node, f.Condition(), [arm], type);
+        }
+
+        Assert.Equal($"Gauge __e1 = {selection};\nref __e1, 0", Emit(argument, awaitSecond: false));
+    }
+
+    [Theory]
+    [InlineData(true, "null")]
+    [InlineData(false, "replacement")]
+    public void AWriteInTheAwaitedArgumentCannotReplaceTheSelectedPayload(bool clear, string value)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(node, Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [new Parameter("updated", maybe.Type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var update = Assign(maybe, clear ? new VoidLiteralExpression(node, VoidReading.Absence, maybe.Type) : Ref(f.Local("replacement", maybe.Type)));
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, update)));
+
+        Assert.Equal($"Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(maybe = {value});\nref __e1, __e2", emitted);
+    }
+
+    [Theory]
+    [InlineData("static", "Sink.Maybe")]
+    [InlineData("instance", "box.Maybe")]
+    [InlineData("element", "items[Sink.Risky()]")]
+    public void ACallCanReplaceASharedOptionalWhileSuspended(string storage, string read)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var optional = f.Optional(type);
+        var field = new Field("Maybe", optional, default, new MemberModifiers { IsStatic = storage == "static" })
+        { DeclaringType = storage == "static" ? f.Sink : f.Box };
+        Expression source = storage switch
+        {
+            "static" => Ref(field),
+            "instance" => new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), field.Name, optional,
+                member: new FieldResult(field, f.Box, [])),
+            "element" => new IndexExpression(node, Ref(f.Local("items", SizedSequenceTypes.ArrayOf(optional, null))), f.Call(f.Risky), optional),
+            _ => throw new ArgumentOutOfRangeException(nameof(storage)),
+        };
+        var argument = new CoalesceExpression(node, source, Ref(f.Local("fallback", type)), type);
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later)));
+
+        Assert.Equal($"Gauge __e1 = {read} ?? fallback;\nint __e2 = await Sink.Later();\nref __e1, __e2", emitted);
+    }
+
+    [Fact]
+    public void PassingTheCarrierByRefCanReplaceItsPayloadBeforeTheAwait()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var slot = new Parameter("slot", maybe.Type, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var replace = new Method("Replace", f.Int32, [slot], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var later = new Method("Later", f.ValueTaskOf(f.Int32), [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+
+        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, f.Call(replace, Ref(maybe)))));
+
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(Sink.Replace(ref maybe));\nref __e1, __e2", emitted);
+    }
+
+    [Fact]
+    public void ACapturedWriteCanReplaceALocalPayloadDuringSuspension()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var replace = f.Lambda(HandBuiltModel.Block(Run(Assign(maybe, Ref(f.Local("replacement", maybe.Type))))));
+        using var scope = UnitHoisting.Enter(HandBuiltModel.Block(Run(replace)));
+
+        var emitted = Emit(argument);
+
+        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", emitted);
+    }
+
+    [Fact]
+    public void OnlyAnAbsentPayloadEvaluatesTheFallbackIndex()
+    {
+        var element = Element();
+        var maybe = Ref(f.Local("maybe", f.Optional(element.Type)));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), maybe, element, element.Type);
+
+        var emitted = Emit(argument);
+
+        Assert.Equal("Gauge __e1 = maybe ?? items[Sink.Risky()];\nint __e2 = await pending;\nref __e1, __e2", emitted);
+    }
+
+    [Theory]
+    [InlineData(false, "int __e2 = await pending;\nref __e1, __e2")]
+    [InlineData(true, "await pending;\nref __e1, global::Standard.Void.Instance")]
+    public void ASwitchSavesOnlyTheChosenValueBeforeAwait(bool unit, string call)
+    {
+        var node = HandBuiltModel.Node();
+        var element = Element();
+        var argument = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, element),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("other", element.Type))),
+        ], element.Type);
+
+        var emitted = Emit(argument, unit);
+
+        Assert.Equal("Gauge __e1 = flag switch { true => items[Sink.Risky()], var _ => other };\n" + call, emitted);
+    }
+
+    [Fact]
+    public void AGuardPreparesItsBorrowOnlyAfterMatchingAndBreaksToTheNextArmOnFailure()
+    {
+        var node = HandBuiltModel.Node();
+        var x = f.Local("x", f.Int32);
+        var pattern = new ComparisonPattern(node, f.Int32, ComparisonKind.Equal, HandBuiltModel.Literal(f.Int32, 1));
+        var guard = Check(Assign(x, HandBuiltModel.Literal(f.Int32, 7)));
+        var choice = new SwitchExpression(node, f.Call(f.Risky),
+        [
+            new SwitchArm(node, pattern, guard, Ref(x)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitReturn(choice);
+
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
+        Assert.Contains("1 when Sink.Check(ref (new int[] { x = 7 })[0], await pending) => x, var _ => 0", emitted);
+    }
+
+    [Fact]
+    public void AGuardBindingRemainsAssignedInTheNextLinkAndTheResult()
+    {
+        var node = HandBuiltModel.Node();
+        var binding = f.Local("n", f.Int32);
+        var test = f.Is(Ref(f.Local("input", f.Int32)), binding);
+        var check = Check(Assign(f.Local("x", f.Int32), Ref(binding)));
+        var guard = new BinaryExpression(node, test, BinaryOperatorKind.LogicalAnd, check, f.Boolean);
+        var choice = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), guard, Ref(binding)),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitReturn(choice);
+
+        Assert.Contains("when input is int n && Sink.Check(ref (new int[] { x = n })[0], await pending) => n", emitted);
+    }
+
+    [Fact]
+    public void ASequencedGuardAndItsResultUseTheSameBorrowedPatternStorage()
+    {
+        var node = HandBuiltModel.Node();
+        var element = Element();
+        var binding = f.Local("e", element.Type, OwnershipKind.Borrowed);
+        var pattern = new TypeTestPattern(node, element.Type, binding);
+        var guard = Check(Assign(f.Local("x", f.Int32), new MemberAccessExpression(node, Ref(binding), "Value", f.Int32)));
+        var read = new MemberAccessExpression(node, Ref(binding), "Value", f.Int32);
+        var choice = new SwitchExpression(node, element,
+        [
+            new SwitchArm(node, pattern, guard, read),
+            new SwitchArm(node, new CatchAllPattern(node, element.Type, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var emitted = EmitReturn(choice);
+
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
+        Assert.Matches(@"(?s)Gauge _.*x = (\w+\.Item1\[\w+\.Item2\])\.Value.*await pending.*=> \1\.Value", emitted);
+    }
+
+    [Fact]
+    public void AConditionalCallPreparesItsArgumentsOnlyForAPresentReceiver()
+    {
+        var node = HandBuiltModel.Node();
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var method = new Method("Show", f.Void, [first, new Parameter("second", f.Int32)], default) { DeclaringType = f.Box };
+        var receiver = Ref(f.Local("box", f.Optional(f.Box)));
+        var access = new MemberAccessExpression(node, receiver, method.Name, f.Void, isConditional: true);
+        var update = Assign(f.Local("x", f.Int32), f.Call(f.Risky));
+        var call = new InvocationExpression(node, access, [update, Drop(f.Local("pending", f.Task))], f.Void, method, [f.Int32, f.Int32]);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
+
+        Assert.Equal("box?.Show(ref (new int[] { x = Sink.Risky() })[0], await pending);", writer.ToString().Trim());
+    }
+
+    private InvocationExpression Check(Expression argument)
+    {
+        var node = HandBuiltModel.Node();
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var method = new Method("Check", f.Boolean, [first, new Parameter("second", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var access = new MemberAccessExpression(node, new TypeReferenceExpression(node, f.Sink), method.Name, f.Boolean);
+        return new InvocationExpression(node, access, [argument, Drop(f.Local("pending", f.ValueTaskOf(f.Int32)))], f.Boolean, method, [argument.Type, f.Int32]);
+    }
+
+    private static string EmitReturn(Expression expression)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitSequenced(expression, "return ", writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    private IndexExpression Element()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var items = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(type, null)));
+        return new IndexExpression(HandBuiltModel.Node(), items, f.Call(f.Risky), type);
+    }
+
+    private CoalesceExpression ConditionalField(bool readOnly)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("owned struct");
+        var field = new Field("Field", type, default, new MemberModifiers { IsReadonly = readOnly }) { DeclaringType = f.Box };
+        var receiver = Ref(f.Local("maybe", f.Optional(f.Box)));
+        var access = new MemberAccessExpression(node, receiver, field.Name, f.Optional(type),
+            isConditional: true, member: new FieldResult(field, f.Box, []));
+        return new CoalesceExpression(node, access, Ref(f.Local("fallback", type)), type);
+    }
+
+    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true, Expression? secondArgument = null)
+    {
+        var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var second = new Parameter("second", unit ? new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() } : f.Int32);
+        Parameter[] parameters = [first, second];
+        secondArgument ??= awaitSecond ? Drop(f.Local("pending", f.ValueTaskOf(second.Type))) : HandBuiltModel.Literal(f.Int32, 0L);
+        Expression[] arguments = [argument, secondArgument];
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        using var plan = BodyEmitter.EmitHoisted(UnitHoisting.Plan(arguments, parameters), writer, diagnostics);
+        BodyEmitter.EmitArguments(arguments, parameters, [argument.Type, second.Type], writer, diagnostics);
+        return writer.ToString().ReplaceLineEndings("\n");
+    }
+}

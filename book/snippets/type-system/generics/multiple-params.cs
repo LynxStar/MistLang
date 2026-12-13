@@ -1,12 +1,12 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class KeyValueStore<K, V>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private K key;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private V value;
 
     public KeyValueStore(K key, V value)
@@ -27,6 +27,6 @@ public class KeyValueStore<K, V>
 
     public string Describe()
     {
-        return $"{MistInvariant.Text(this.key)} => {MistInvariant.Text(this.value)}";
+        return $"{(global::MistInvariant.Text(this.key))} => {(global::MistInvariant.Text(this.value))}";
     }
 }

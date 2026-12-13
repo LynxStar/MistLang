@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class FixedArray<TValue, TSize>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"FixedArray<Size={((int)TSize.Value)}>");
+        return global::System.FormattableString.Invariant($"FixedArray<Size={((int)TSize.Value)}>");
     }
 
     public FixedArray()
@@ -58,10 +58,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.FixedArray<int, Const_5> arr = new Snippet.FixedArray<int, Const_5>();
-        System.Console.WriteLine(arr.Describe());
-        Snippet.Matrix<Const_3, Const_4> mat = new Snippet.Matrix<Const_3, Const_4>();
-        System.Console.WriteLine(System.FormattableString.Invariant($"Matrix<{mat.GetRows()}x{mat.GetCols()}>"));
+        global::Snippet.FixedArray<int, Const_5> arr = new global::Snippet.FixedArray<int, Const_5>();
+        global::System.Console.WriteLine(arr.Describe());
+        global::Snippet.Matrix<Const_3, Const_4> mat = new global::Snippet.Matrix<Const_3, Const_4>();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Matrix<{mat.GetRows()}x{mat.GetCols()}>"));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
-System.Type inferred = typeof(Standard.Void);
-System.Console.WriteLine($"var inferred type name: {inferred.Name}");
+global::System.Type inferred = typeof(global::Standard.Void);
+global::System.Console.WriteLine($"var inferred type name: {inferred.Name}");

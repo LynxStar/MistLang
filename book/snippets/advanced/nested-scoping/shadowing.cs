@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -7,12 +7,12 @@ public class ShadowingDemo
     public static void Main(string[] args)
     {
         int x = 10;
-        System.Console.WriteLine(System.FormattableString.Invariant($"outer x = {x}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"outer x = {x}"));
         {
             int x_1 = 99;
-            System.Console.WriteLine(System.FormattableString.Invariant($"inner x = {x_1}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"inner x = {x_1}"));
         }
-        System.Console.WriteLine(System.FormattableString.Invariant($"outer x after block = {x}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"outer x after block = {x}"));
     }
 
     public ShadowingDemo()

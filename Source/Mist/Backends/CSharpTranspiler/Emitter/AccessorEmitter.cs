@@ -39,6 +39,7 @@ internal static class AccessorEmitter
         };
         var receiving = structure is null ? null : FieldReceiver.Emitting as StructType ?? structure;
 
+        using var mutability = ReceiverSpelling.WithReadonly(isReadonly || memberReadonly || structure?.IsReadonly == true);
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -27,11 +27,11 @@ public class Animal
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"{this.name} (age {this.age})");
+        return global::System.FormattableString.Invariant($"{this.name} (age {this.age})");
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : global::Snippet.Animal
 {
     private string breed;
 
@@ -48,11 +48,11 @@ public class Dog : Snippet.Animal
 
     public string DescribeDog()
     {
-        return System.FormattableString.Invariant($"{GetName()} is a {this.breed}, age {GetAge()}");
+        return global::System.FormattableString.Invariant($"{GetName()} is a {this.breed}, age {GetAge()}");
     }
 }
 
-public class GuideDog : Snippet.Dog
+public class GuideDog : global::Snippet.Dog
 {
     private string handler;
 
@@ -64,6 +64,6 @@ public class GuideDog : Snippet.Dog
 
     public string DescribeGuideDog()
     {
-        return System.FormattableString.Invariant($"{GetName()} is a {GetBreed()} guide dog, age {GetAge()}, handler: {this.handler}");
+        return global::System.FormattableString.Invariant($"{GetName()} is a {GetBreed()} guide dog, age {GetAge()}, handler: {this.handler}");
     }
 }

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class Ticket
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"released seat {this.Seat}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"released seat {this.Seat}"));
     }
 }
 
@@ -26,31 +26,31 @@ public class Program
         {
             return "no such seat";
         }
-        return new Snippet.Ticket(seat);
+        return new global::Snippet.Ticket(seat);
     }
 
     public static void Main()
     {
         Union_String_Ticket reservation = Reserve(12);
-        var __e1309 = true;
+        var __e1 = true;
         try
         {
             {
                 {
-                    Snippet.Ticket ticket = default!;
-                    var __e1310 = false;
+                    global::Snippet.Ticket ticket = default!;
+                    var __e2 = false;
                     try
                     {
-                        if ((__e1309 && reservation.AsTicketOrNull is Snippet.Ticket __e1311 && MistOwnership.Bound(__e1311, out ticket) && !(__e1309 = false) && (__e1310 = true)))
+                        if ((__e1 && reservation.AsTicketOrNull is global::Snippet.Ticket __e3 && global::MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
                         {
-                            System.Console.WriteLine(System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
+                            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
                         }
                     }
                     finally
                     {
-                        if (__e1310)
+                        if (__e2)
                         {
-                            __e1310 = false; ticket.Drop();
+                            __e2 = false; ticket.Drop();
                         }
                     }
                 }
@@ -58,7 +58,7 @@ public class Program
         }
         finally
         {
-            if (__e1309)
+            if (__e1)
             {
                 reservation.Drop();
             }

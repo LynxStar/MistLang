@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,16 +8,16 @@ public interface IStringable
 }
 
 public interface IProducer<Output>
-    where Output : Snippet.IStringable
+    where Output : global::Snippet.IStringable
 {
     Output CreateOutput(string msg);
 }
 
-internal class MessageProducer : Snippet.IProducer<Snippet.MessageProducer.Output>
+internal class MessageProducer : global::Snippet.IProducer<global::Snippet.MessageProducer.Output>
 {
-    public Snippet.MessageProducer.Output CreateOutput(string msg)
+    public global::Snippet.MessageProducer.Output CreateOutput(string msg)
     {
-        return new Snippet.MessageProducer.Output(msg);
+        return new global::Snippet.MessageProducer.Output(msg);
     }
 
     public MessageProducer()
@@ -29,7 +29,7 @@ internal class MessageProducer : Snippet.IProducer<Snippet.MessageProducer.Outpu
         return new MessageProducer();
     }
 
-    public class Output : Snippet.IStringable
+    public class Output : global::Snippet.IStringable
     {
         public string Value;
 
@@ -50,9 +50,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.MessageProducer producer = new Snippet.MessageProducer();
-        Snippet.MessageProducer.Output output = producer.CreateOutput("hello");
-        System.Console.WriteLine(output.Stringify());
+        global::Snippet.MessageProducer producer = new global::Snippet.MessageProducer();
+        global::Snippet.MessageProducer.Output output = producer.CreateOutput("hello");
+        global::System.Console.WriteLine(output.Stringify());
     }
 
     public Program()

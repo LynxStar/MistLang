@@ -47,7 +47,7 @@ internal static class IndexerEmitter
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
         var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
         var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
         if(OverloadNames.Marker(indexer) is { } marker)
         {

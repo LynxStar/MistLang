@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -28,40 +28,40 @@ public class Program
 {
     public static string GetConfig()
     {
-        var config = (Snippet.Config)MistContext.Peek<Snippet.Config>();
+        var config = (global::Snippet.Config)global::MistContext.Peek<global::Snippet.Config>();
         return config.Connection;
     }
 
     public static string GetLocale()
     {
-        var locale = (Snippet.Locale)MistContext.Peek<Snippet.Locale>();
+        var locale = (global::Snippet.Locale)global::MistContext.Peek<global::Snippet.Locale>();
         return locale.Code;
     }
 
     public static void Main()
     {
         {
-            var config = new Snippet.Config("db-connection");
-            MistContext.Push<Snippet.Config>(config);
+            var config = new global::Snippet.Config("db-connection");
+            global::MistContext.Push<global::Snippet.Config>(config);
             try
             {
                 {
-                    var locale = new Snippet.Locale("fr-FR");
-                    MistContext.Push<Snippet.Locale>(locale);
+                    var locale = new global::Snippet.Locale("fr-FR");
+                    global::MistContext.Push<global::Snippet.Locale>(locale);
                     try
                     {
-                        System.Console.WriteLine(GetConfig());
-                        System.Console.WriteLine(GetLocale());
+                        global::System.Console.WriteLine(GetConfig());
+                        global::System.Console.WriteLine(GetLocale());
                     }
                     finally
                     {
-                        MistContext.Pop<Snippet.Locale>();
+                        global::MistContext.Pop<global::Snippet.Locale>();
                     }
                 }
             }
             finally
             {
-                MistContext.Pop<Snippet.Config>();
+                global::MistContext.Pop<global::Snippet.Config>();
             }
         }
     }

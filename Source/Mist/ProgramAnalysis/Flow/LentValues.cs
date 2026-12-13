@@ -43,19 +43,26 @@ internal static class LentValues
             _ => ([], null),
         };
 
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        for(var i = 0; i < arguments.Count && parameters is not null; i++)
         {
-            var byLocation = LendingConvention.ByLocation(parameters[i]);
-            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameters[i], CallArguments.Callee(node), FlowGraphs.Shared.Clones);
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot >= parameters.Count)
+            {
+                continue;
+            }
+
+            var parameter = parameters[slot];
+            var byLocation = LendingConvention.LendsStorage(parameter, arguments[i].Type);
+            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameter, CallArguments.Callee(node), FlowGraphs.Shared.Clones);
             if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
-                || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
+                || parameter.Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
                 continue;
             }
 
             foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary))
             {
-                yield return (leaf, parameters[i]);
+                yield return (leaf, parameter);
             }
         }
     }

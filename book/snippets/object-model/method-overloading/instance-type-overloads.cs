@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class Printer
 
     public string Format(int value)
     {
-        return System.FormattableString.Invariant($"{this._prefix} int={value}");
+        return global::System.FormattableString.Invariant($"{this._prefix} int={value}");
     }
 
     public string Format(bool value)
@@ -24,7 +24,7 @@ public class Printer
 
     public string Format(double value)
     {
-        return System.FormattableString.Invariant($"{this._prefix} double={value}");
+        return global::System.FormattableString.Invariant($"{this._prefix} double={value}");
     }
 
     public string Format(string value)

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Measurement
     }
 }
 
-public class Weight : Snippet.Measurement
+public class Weight : global::Snippet.Measurement
 {
     private double value;
 
@@ -28,9 +28,9 @@ public class Weight : Snippet.Measurement
         return this.value;
     }
 
-    public static explicit operator Snippet.Kelvin(Snippet.Weight w)
+    public static explicit operator global::Snippet.Kelvin(global::Snippet.Weight w)
     {
-        return new Snippet.Kelvin(w.GetValue());
+        return new global::Snippet.Kelvin(w.GetValue());
     }
 }
 
@@ -38,9 +38,9 @@ public class Program
 {
     public static void Main()
     {
-        Snippet.Weight w = new Snippet.Weight(72.5, "kg");
-        Snippet.Kelvin kelvin = ((Snippet.Kelvin)(w));
-        System.Console.WriteLine(kelvin.Describe());
+        global::Snippet.Weight w = new global::Snippet.Weight(72.5, "kg");
+        global::Snippet.Kelvin kelvin = ((global::Snippet.Kelvin)(w));
+        global::System.Console.WriteLine(kelvin.Describe());
     }
 
     public Program()

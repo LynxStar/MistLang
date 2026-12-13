@@ -20,8 +20,10 @@ internal static class RespelledGroups
 
     public static bool Applies(FunctionReferenceExpression reference)
     {
-        return AsyncLentLocations.NeedsLocationArgument(reference.Method)
-            || reference.Method.ParametersList.Any(parameter => ValuePack.PackParameterOf(parameter) is not null)
+        var declaration = AsyncPromotion.Declaration(reference.Method);
+        return AsyncLentLocations.NeedsLocationArgument(declaration)
+            || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
+                || ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
@@ -36,7 +38,9 @@ internal static class RespelledGroups
 
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        if(AsyncLentLocations.NeedsLocationArgument(reference.Method))
+        var declaration = AsyncPromotion.Declaration(reference.Method);
+        if(AsyncStructReceiver.NeedsCell(declaration) || declaration.ParametersList.Any(parameter =>
+            AsyncLentLocations.TakesCell(declaration, parameter) && !LendingConvention.AllowsPrivateCopy(parameter)))
         {
             AsyncLentLocations.Refuse(reference.Method, reference.Node, "the function value cannot supply the member's storage cell", diagnostics);
             return "default!";
@@ -161,7 +165,20 @@ internal static class RespelledGroups
         return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
             .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
-            .Concat(packed);
+            .Concat(packed.Select((argument, index) => Forward(reference, argument, index)));
+    }
+
+    private static string Forward(FunctionReferenceExpression reference, string argument, int index)
+    {
+        var method = AsyncPromotion.Declaration(reference.Method);
+        if(index >= method.ParametersList.Count || !LendingConvention.ByLocation(method.ParametersList[index]))
+        {
+            return argument;
+        }
+
+        return AsyncLentLocations.TakesCell(method, method.ParametersList[index])
+            ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(((IFunctionType)reference.Type).ParameterTypes[index]))}({argument})"
+            : ArgumentKeywords.Prefix(method.ParametersList[index], method) + argument;
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)

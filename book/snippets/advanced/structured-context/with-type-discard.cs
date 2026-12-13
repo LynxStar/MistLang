@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Consumers
 {
     public static string GetConfig()
     {
-        var cfg = (Snippet.Config)MistContext.Peek<Snippet.Config>();
+        var cfg = (global::Snippet.Config)global::MistContext.Peek<global::Snippet.Config>();
         return cfg.Value;
     }
 
@@ -36,16 +36,16 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            var __e1309 = new Snippet.Config("discarded-binding");
-            MistContext.Push<Snippet.Config>(__e1309);
+            var __e1 = new global::Snippet.Config("discarded-binding");
+            global::MistContext.Push<global::Snippet.Config>(__e1);
             try
             {
-                string result = Snippet.Consumers.GetConfig();
-                System.Console.WriteLine(result);
+                string result = global::Snippet.Consumers.GetConfig();
+                global::System.Console.WriteLine(result);
             }
             finally
             {
-                MistContext.Pop<Snippet.Config>();
+                global::MistContext.Pop<global::Snippet.Config>();
             }
         }
     }

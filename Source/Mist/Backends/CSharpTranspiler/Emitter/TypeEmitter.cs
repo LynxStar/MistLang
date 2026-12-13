@@ -552,15 +552,8 @@ internal static class TypeEmitter
         var name = interfaceName is null
             ? generatedName ?? routedName ?? (owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null)
             : $"{interfaceName}.{OverloadNames.Spelled(method)}";
-        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        WriteHeader($"{accessibility}{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics, name)}",
-            explicitClosing is null ? MethodEmitter.ConstraintLines(method, released) : [], writer);
-        using(writer.Block())
-        using(BodyEmitter.Releasing(released))
-        {
-            using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
-            EmitDefaultBody(method, writer, diagnostics, owner);
-        }
+        using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
+        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null);
     }
 
     /// <summary>
@@ -623,41 +616,49 @@ internal static class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics);
-        var hiding = hides ? "new " : "";
-        var constraints = MethodEmitter.ConstraintLines(method);
-
-        if(method.Body is null)
+        var prefix = hides ? "new " : "";
+        if(method.Body is not null && AbstractDispatch.Dispatched(method))
         {
-            writer.WriteLine(constraints.Count == 0 ? $"{hiding}{signature};" : hiding + signature);
-            writer.Indent();
-
-            for(var i = 0; i < constraints.Count; i++)
-            {
-                writer.WriteLine(i == constraints.Count - 1 ? $"{constraints[i]};" : constraints[i]);
-            }
-
-            writer.Dedent();
-            return;
-        }
-
-        if(AbstractDispatch.Dispatched(method))
-        {
-            WriteHeader($"{hiding}{signature}", constraints, writer);
+            var signature = MethodEmitter.EmitSignature(method, diagnostics);
+            WriteHeader(prefix + signature, MethodEmitter.ConstraintLines(method), writer);
             using(writer.Block())
             {
                 writer.WriteLine($"{AbstractDispatch.Returning(signature)}{AbstractDispatch.DefaultName(method)}{MethodEmitter.ForwardingTypeArguments(method)}({AbstractDispatch.DefaultArguments(method)});");
             }
 
             writer.WriteBlankLine();
-            hiding = $"{hiding}sealed ";
-            signature = MethodEmitter.EmitSignature(method, diagnostics, AbstractDispatch.DefaultName(method));
+            EmitSlot(method, writer, diagnostics, prefix + "sealed ", AbstractDispatch.DefaultName(method));
+            return;
         }
 
-        WriteHeader($"{hiding}{(method.Modifiers.IsAsync ? "async " : "")}{signature}", constraints, writer);
-        using(writer.Block())
+        EmitSlot(method, writer, diagnostics, prefix);
+    }
+
+    private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
+        string? name = null, MemberType? owner = null, bool constraints = true)
+    {
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
+        var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
+        var end = method.Body is null && lines.Count == 0 ? ";" : "";
+        writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");
+        writer.Indent();
+        for(var i = 0; i < lines.Count; i++)
         {
-            EmitDefaultBody(method, writer, diagnostics);
+            writer.WriteLine(method.Body is null && i == lines.Count - 1 ? $"{lines[i]};" : lines[i]);
+        }
+
+        writer.Dedent();
+        if(method.Body is null)
+        {
+            return;
+        }
+
+        using(writer.Block())
+        using(BodyEmitter.Releasing(released))
+        {
+            EmitDefaultBody(method, writer, diagnostics, owner);
         }
     }
 

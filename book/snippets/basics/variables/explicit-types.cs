@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 int count = 10;
 string greeting = "Hello, Mist!";

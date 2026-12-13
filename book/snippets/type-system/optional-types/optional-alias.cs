@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,8 +8,8 @@ public class Program
     {
         int? opt = 42;
         int? shorthand = opt;
-        System.Console.WriteLine(System.FormattableString.Invariant($"opt={(object?)opt ?? "Void"}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"shorthand={(object?)shorthand ?? "Void"}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"opt={(object?)opt ?? "Void"}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"shorthand={(object?)shorthand ?? "Void"}"));
     }
 
     public Program()

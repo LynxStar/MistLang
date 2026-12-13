@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,23 +14,23 @@ public class Container
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Container({this.Value})");
+        return global::System.FormattableString.Invariant($"Container({this.Value})");
     }
 }
 
 public class Program
 {
-    private static void ReplaceContainer(ref Snippet.Container c)
+    private static void ReplaceContainer(ref global::Snippet.Container c)
     {
-        c = new Snippet.Container(999);
+        c = new global::Snippet.Container(999);
     }
 
     public static void Main()
     {
-        Snippet.Container box = new Snippet.Container(42);
-        System.Console.WriteLine($"before: {box.Describe()}");
+        global::Snippet.Container box = new global::Snippet.Container(42);
+        global::System.Console.WriteLine($"before: {box.Describe()}");
         ReplaceContainer(ref box);
-        System.Console.WriteLine($"after: {box.Describe()}");
+        global::System.Console.WriteLine($"after: {box.Describe()}");
     }
 
     public Program()

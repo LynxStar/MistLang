@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Point
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
+        return global::System.FormattableString.Invariant($"Point({this.X}, {this.Y})");
     }
 }
 
@@ -25,8 +25,8 @@ public class OwnedBindingDemo
 {
     public static void Main()
     {
-        Snippet.Point p = new Snippet.Point(3, 7);
-        System.Console.WriteLine($"owned binding={p.Describe()}");
+        global::Snippet.Point p = new global::Snippet.Point(3, 7);
+        global::System.Console.WriteLine($"owned binding={p.Describe()}");
     }
 
     public OwnedBindingDemo()

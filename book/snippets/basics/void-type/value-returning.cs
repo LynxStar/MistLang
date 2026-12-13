@@ -1,9 +1,9 @@
-using Standard;
+using global::Standard;
 
 static void DoNothing()
 {
     return;
 }
 DoNothing();
-Standard.Void result = Standard.Void.Instance;
-System.Console.WriteLine($"DoNothing() returned: {result}");
+global::Standard.Void result = global::Standard.Void.Instance;
+global::System.Console.WriteLine($"DoNothing() returned: {result}");

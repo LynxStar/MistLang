@@ -1,12 +1,12 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 internal class Pair<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T First;
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T Second;
 
     public Pair(T first, T second)
@@ -17,7 +17,7 @@ internal class Pair<T>
 
     public string Describe()
     {
-        return $"Pair({MistInvariant.Text(this.First)}, {MistInvariant.Text(this.Second)})";
+        return $"Pair({(global::MistInvariant.Text(this.First))}, {(global::MistInvariant.Text(this.Second))})";
     }
 }
 
@@ -25,10 +25,10 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Pair<int> intPair = new Snippet.Pair<int>(1, 2);
-        Snippet.Pair<string> strPair = new Snippet.Pair<string>("hello", "world");
-        System.Console.WriteLine(intPair.Describe());
-        System.Console.WriteLine(strPair.Describe());
+        global::Snippet.Pair<int> intPair = new global::Snippet.Pair<int>(1, 2);
+        global::Snippet.Pair<string> strPair = new global::Snippet.Pair<string>("hello", "world");
+        global::System.Console.WriteLine(intPair.Describe());
+        global::System.Console.WriteLine(strPair.Describe());
     }
 
     public Program()

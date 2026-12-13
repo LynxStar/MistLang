@@ -1,11 +1,11 @@
-using Standard;
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
+using global::Standard;
+using global::System;
+using global::System.Collections.Generic;
+using global::System.Diagnostics;
 
 namespace Snippet;
 
-[System.Diagnostics.DebuggerTypeProxyAttribute(typeof(System.Collections.Generic.List<int>))]
+[global::System.Diagnostics.DebuggerTypeProxyAttribute(typeof(global::System.Collections.Generic.List<int>))]
 internal class CustomList
 {
     public CustomList()
@@ -18,11 +18,11 @@ internal class CustomList
     }
 }
 
-public class TaggedAttribute<T> : System.Attribute
+public class TaggedAttribute<T> : global::System.Attribute
 {
 }
 
-[Snippet.TaggedAttribute<int>]
+[global::Snippet.TaggedAttribute<int>]
 internal class TypedConfig
 {
     public TypedConfig()
@@ -39,8 +39,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Console.WriteLine("Type literal arg: [DebuggerTypeProxy(List<int>)]");
-        System.Console.WriteLine("Generic type arg: [Tagged<int>]");
+        global::System.Console.WriteLine("Type literal arg: [DebuggerTypeProxy(List<int>)]");
+        global::System.Console.WriteLine("Generic type arg: [Tagged<int>]");
     }
 
     public Program()

@@ -27,6 +27,9 @@ internal static class ReceiverSpelling
     [ThreadStatic]
     private static string? abstractDefaultReceiver;
 
+    [field: ThreadStatic]
+    public static bool IsReadonly { get; private set; }
+
     public static bool HasCell => asyncReceiverCell == true;
 
     public static bool QualifiesBackingStorage => asyncReceiverCell.HasValue;
@@ -53,6 +56,21 @@ internal static class ReceiverSpelling
         }
 
         return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
+    }
+
+    public static ReadonlyScope WithReadonly(bool isReadonly)
+    {
+        var scope = new ReadonlyScope(IsReadonly);
+        IsReadonly = isReadonly;
+        return scope;
+    }
+
+    internal readonly struct ReadonlyScope(bool previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            IsReadonly = previous;
+        }
     }
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null)

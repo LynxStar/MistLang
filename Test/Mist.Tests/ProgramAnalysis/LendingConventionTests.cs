@@ -19,21 +19,23 @@ public sealed class LendingConventionTests
     [InlineData("linear type parameter", "borrowed", true)]
     [InlineData("affine type parameter", "borrowed", true)]
     [InlineData("refined linear struct", "borrowed", true)]
-    [InlineData("owned struct", "borrowed", false)]
+    [InlineData("owned struct", "borrowed", true)]
+    [InlineData("readonly owned struct", "borrowed", false)]
     [InlineData("linear class", "borrowed", false)]
-    [InlineData("owned type parameter", "borrowed", false)]
+    [InlineData("owned type parameter", "borrowed", true)]
     [InlineData("optional linear struct", "borrowed", false)]
     [InlineData("linear struct", "frozen", false)]
     [InlineData("linear struct", "borrowed ref", false)]
     [InlineData("linear struct", "readonly ref", false)]
-    public void OnlyANonRefBorrowOfALinearOrAffineStructIsLentByLocation(string type, string tier, bool expected)
+    public void AMutableOwnedStructBorrowUsesTheLendersLocation(string type, string tier, bool expected)
     {
         Assert.Equal(expected, LendingConvention.ByLocation(Declared(Type(type), tier)));
     }
 
     [Theory]
     [InlineData("linear struct", "borrowed", true)]
-    [InlineData("owned struct", "borrowed", false)]
+    [InlineData("owned struct", "borrowed", true)]
+    [InlineData("readonly owned struct", "borrowed", false)]
     [InlineData("owned struct", "borrowed ref", true)]
     [InlineData("owned struct", "readonly ref", true)]
     [InlineData("owned struct", "frozen", false)]
@@ -48,28 +50,64 @@ public sealed class LendingConventionTests
     [InlineData("linear type parameter", "Location")]
     [InlineData("owned class", "Reference")]
     [InlineData("linear class", "Reference")]
-    [InlineData("owned struct", "Copy")]
-    [InlineData("owned type parameter", "Copy")]
-    public void AnObjectBorrowLendsAClassByReferenceAStructByCopyAndALinearStructByLocation(string type, string expected)
+    [InlineData("owned struct", "Location")]
+    [InlineData("readonly owned struct", "Copy")]
+    [InlineData("owned type parameter", "Location")]
+    public void AnObjectBorrowPreservesTheLenderForEveryMutableOwner(string type, string expected)
     {
         Assert.Equal(Enum.Parse<LendForm>(expected), LendingConvention.Of(Type(type), new CloneDerivation([])));
     }
 
-    [Fact]
-    public void AStructWhoseOwnedSlotsACopyWouldShareIsLentAsAClone()
+    [Theory]
+    [InlineData("readonly owned struct", false)]
+    [InlineData("owned class", false)]
+    [InlineData("owned struct", true)]
+    [InlineData("type parameter", true)]
+    [InlineData("owned type parameter", true)]
+    public void TheOwnershipCheckJudgesTheArgumentsStorage(string closing, bool expected)
     {
-        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var parameter = Declared(Type("owned type parameter"), "borrowed");
 
-        Assert.Equal(LendForm.Clone, LendingConvention.Of(type, clones));
+        Assert.Equal(expected, LendingConvention.LendsStorage(parameter, Type(closing)));
     }
 
     [Theory]
-    [InlineData("owned type parameter", "borrowed", true)]
+    [InlineData("borrowed", false, true)]
+    [InlineData("borrowed", true, false)]
+    [InlineData("frozen", false, false)]
+    [InlineData("readonly ref", false, false)]
+    public void ATypeParameterBorrowsByLocationOnlyInASynchronousSignature(string tier, bool asynchronous, bool expected)
+    {
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        Assert.Equal(expected, LendingConvention.ByLocation(Declared(type, tier), asynchronous));
+    }
+
+    [Theory]
+    [InlineData("linear type parameter", true)]
+    [InlineData("affine type parameter", true)]
+    [InlineData("owned type parameter", false)]
+    public void AnAsyncGenericBorrowRetainsStorageWhenTheConstraintForbidsCopying(string shape, bool expected)
+    {
+        var parameter = Declared(Type(shape), "borrowed");
+
+        Assert.Equal(expected, LendingConvention.ByLocation(parameter, asynchronous: true));
+    }
+
+    [Fact]
+    public void AFieldThatWouldRequireCloningDoesNotChangeTheLend()
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+
+        Assert.Equal(LendForm.Location, LendingConvention.Of(type, clones));
+    }
+
+    [Theory]
+    [InlineData("owned type parameter", "borrowed", false)]
     [InlineData("owned type parameter", "frozen", false)]
     [InlineData("owned type parameter", "borrowed ref", false)]
     [InlineData("linear type parameter", "borrowed", false)]
     [InlineData("owned struct", "borrowed", false)]
-    public void AnOpenOwnedArgumentOfAnObjectBorrowIsLentThroughACopyOfItsClosing(string type, string tier, bool expected)
+    public void ForwardingAnOwnedParameterDoesNotCopyItsClosing(string type, string tier, bool expected)
     {
         var argument = Type(type);
 
@@ -84,11 +122,13 @@ public sealed class LendingConventionTests
             "linear struct" => Disciplined(HandBuiltModel.OwnedStruct("Ticket"), SubstructuralDiscipline.Linear),
             "affine struct" => Disciplined(HandBuiltModel.OwnedStruct("Chit"), SubstructuralDiscipline.Affine),
             "owned struct" => HandBuiltModel.OwnedStruct("Gauge"),
+            "readonly owned struct" => UsesFragments.Struct("Point", new MemberModifiers { IsOwned = true, IsReadonly = true }),
             "owned class" => HandBuiltModel.OwnedClass("Engine"),
             "linear class" => Disciplined(HandBuiltModel.OwnedClass("Seal"), SubstructuralDiscipline.Linear),
             "refined linear struct" => HandBuiltModel.Refined(Type("linear struct")),
             "linear type parameter" => Constrained(scope, TypeParameterConstraintKind.Linear),
             "affine type parameter" => Constrained(scope, TypeParameterConstraintKind.Affine),
+            "type parameter" => new TypeParameter("T", 0, scope, null),
             "owned type parameter" => Constrained(scope, TypeParameterConstraintKind.Owned),
             _ when shape.StartsWith("optional ", StringComparison.Ordinal)
                 => new UnionType([Type(shape["optional ".Length..]), new StructType("Void", "Standard", scope, null, null)]),

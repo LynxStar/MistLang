@@ -381,6 +381,8 @@ internal static class OwnershipReports
         var spelled = place.Root switch
         {
             LocalVariable local => local.Name,
+            Field field => field.Name,
+            Property property => property.Name,
             Installed { Scope: IMistType context } => ContextValue(context),
             Installed => "the value this with scope installs",
             var root when ReferenceEquals(root, BodyView.ThisRoot) => "this",
@@ -395,6 +397,7 @@ internal static class OwnershipReports
             {
                 int position when previous is not null && SpreadMember.IsSpread(previous.Type) => $"{path}{position + 1}",
                 int position => $"{path}.{TupleType.PositionalName(position + 1)}",
+                ElementPosition position => $"{path}{position}",
                 Field field => $"{path}.{field.Name}",
                 Property property => $"{path}.{property.Name}",
                 _ => throw new NotSupportedException($"ICE: a Place's path holds a {key.GetType().Name}, which no field spelling names."),
@@ -403,7 +406,7 @@ internal static class OwnershipReports
         }
 
         return path.Length == 0 ? spelled
-            : place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) ? spelled + path
+            : UsesTable.IsHeldByAName(place) ? spelled + path
             : $"'{path[1..]}' of {spelled}";
     }
 

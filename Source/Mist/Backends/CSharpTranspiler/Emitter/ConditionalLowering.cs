@@ -208,10 +208,29 @@ internal static class ConditionalLowering
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
         }
 
-        if(BodyEmitter.SwitchOwns(switchExpression))
+        EmitArms(switchExpression, emitResult, writer, diagnostics);
+        return result;
+
+        void emitResult(SwitchArm arm)
         {
-            BodyEmitter.EmitOwningSwitch(switchExpression, emitResult, writer, diagnostics);
-            return result;
+            if(location)
+            {
+                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
+            }
+        }
+    }
+
+    private static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var patterns = LocalNames.EnterPatterns();
+        if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression))
+        {
+            BodyEmitter.EmitSequentialArms(switchExpression, emitResult, writer, diagnostics);
+            return;
         }
 
         writer.Write("switch (");
@@ -239,20 +258,6 @@ internal static class ConditionalLowering
             writer.Indent();
             writer.WriteLine("throw new global::System.Runtime.CompilerServices.SwitchExpressionException();");
             writer.Dedent();
-        }
-
-        return result;
-
-        void emitResult(SwitchArm arm)
-        {
-            if(location)
-            {
-                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
-            }
-            else
-            {
-                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics, slot: switchExpression.Type);
-            }
         }
     }
 

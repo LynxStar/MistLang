@@ -11,6 +11,31 @@ namespace Mist.Tests.Backend;
 public sealed class AsyncLentSlotDecisionTests
 {
     [Theory]
+    [InlineData("method", true)]
+    [InlineData("constructor", true)]
+    [InlineData("base", false)]
+    [InlineData("this", false)]
+    [InlineData("operator", false)]
+    [InlineData("conversion", false)]
+    public void OnlyAsyncMembersThatCanLendTheOriginalTakeACell(string form, bool expected)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var parameter = Owned("g", type, OwnershipKind.Borrowed);
+        var modifiers = new MemberModifiers { IsAsync = true };
+        var member = form switch
+        {
+            "method" => new Method("Tune", type, [parameter], modifiers) { Body = HandBuiltModel.Block() },
+            "operator" => new Operator(OperatorKind.Minus, type, [parameter], modifiers) { Body = HandBuiltModel.Block() },
+            "conversion" => new CastOperator(new HandBuiltModel().Type("Int32"), parameter, false, modifiers) { Body = HandBuiltModel.Block() },
+            "base" => new Constructor("Derived", type, [parameter], modifiers) { Body = HandBuiltModel.Block(), ChainKind = ConstructorChainKind.Base },
+            "this" => new Constructor("Gauge", type, [parameter], modifiers) { Body = HandBuiltModel.Block(), ChainKind = ConstructorChainKind.This },
+            _ => new Constructor("Gauge", type, [parameter], modifiers) { Body = HandBuiltModel.Block() },
+        };
+
+        Assert.Equal(expected, AsyncLentLocations.TakesCell(member, parameter));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ASlotAndItsAnswerMustAgreeOnTheBorrowedLocation(bool asyncSlot)

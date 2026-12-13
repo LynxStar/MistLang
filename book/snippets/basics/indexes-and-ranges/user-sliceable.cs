@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -22,7 +22,7 @@ public class Shelf
         }
     }
 
-    public string[] this[System.Range range]
+    public string[] this[global::System.Range range]
     {
         get
         {
@@ -51,12 +51,12 @@ public class Tape
         }
     }
 
-    public string this[System.Range range]
+    public string this[global::System.Range range]
     {
         get
         {
             (int Offset, int Length) offsets = range.GetOffsetAndLength(Length);
-            return System.FormattableString.Invariant($"start={offsets.Offset} length={offsets.Length}");
+            return global::System.FormattableString.Invariant($"start={offsets.Offset} length={offsets.Length}");
         }
     }
 
@@ -74,18 +74,18 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Shelf shelf = new Snippet.Shelf();
+        global::Snippet.Shelf shelf = new global::Snippet.Shelf();
         foreach (string book in shelf[1..3])
         {
-            System.Console.WriteLine(book);
+            global::System.Console.WriteLine(book);
         }
-        Snippet.Tape tape = new Snippet.Tape();
-        System.Console.WriteLine(tape[2..5]);
-        System.Console.WriteLine(tape[^3..]);
+        global::Snippet.Tape tape = new global::Snippet.Tape();
+        global::System.Console.WriteLine(tape[2..5]);
+        global::System.Console.WriteLine(tape[^3..]);
         {
             if (shelf is [var first, .. var rest])
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"{first} then {rest.Length} more"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{first} then {rest.Length} more"));
             }
         }
     }

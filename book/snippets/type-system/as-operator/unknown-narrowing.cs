@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -11,11 +11,11 @@ public class Program
         {
             if (maybeInt is int n)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Got int: {n}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Got int: {n}"));
             }
             else
             {
-                System.Console.WriteLine("Not an int");
+                global::System.Console.WriteLine("Not an int");
             }
         }
     }

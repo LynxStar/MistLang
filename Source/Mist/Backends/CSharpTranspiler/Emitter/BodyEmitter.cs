@@ -1089,13 +1089,7 @@ internal static partial class BodyEmitter
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } extended } extension
                 when ExtensionCalls.Carrier(extension.Method) is { } carrier:
-                if(SlotBindings(extension) is { Count: > 0 } carried)
-                {
-                    EmitBoundCall(extension, carried, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
-                    break;
-                }
-
-                EmitCarrierCall(extension, extended, carrier, writer, diagnostics);
+                EmitCallWithBindings(extension, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
                 break;
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } formatted } formatting
@@ -1118,18 +1112,7 @@ internal static partial class BodyEmitter
                     break;
                 }
 
-                void emitRestoringCall()
-                {
-                    EmitRestoringCall(invocation, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
-                }
-
-                if(SlotBindings(invocation) is { Count: > 0 } bindings)
-                {
-                    EmitBoundCall(invocation, bindings, emitRestoringCall, writer, diagnostics);
-                    break;
-                }
-
-                emitRestoringCall();
+                EmitCallWithBindings(invocation, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
                 break;
 
             case MemberAccessExpression memberAccess:

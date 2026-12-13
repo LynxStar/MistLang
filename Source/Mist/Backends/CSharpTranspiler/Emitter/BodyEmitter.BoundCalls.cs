@@ -301,6 +301,17 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static void EmitCallWithBindings(InvocationExpression call, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(SlotBindings(call) is { Count: > 0 } bindings)
+        {
+            EmitBoundCall(call, bindings, () => EmitRestoringCall(call, emit, writer, diagnostics), writer, diagnostics);
+            return;
+        }
+
+        EmitRestoringCall(call, emit, writer, diagnostics);
+    }
+
     private static void EmitBoundCall(
         InvocationExpression call, List<CallBinding> bindings, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
     {

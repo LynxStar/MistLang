@@ -93,10 +93,14 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                writer.Write("");
-                EmitExpression(call, writer, diagnostics);
-                writer.Append(";");
-                writer.AppendLine();
+                using var bound = BindAtStatement(call, writer, diagnostics);
+                EmitStatementCall(call, () =>
+                {
+                    writer.Write("");
+                    EmitExpression(call, writer, diagnostics);
+                    writer.Append(";");
+                    writer.AppendLine();
+                }, writer);
             }
         });
         return true;

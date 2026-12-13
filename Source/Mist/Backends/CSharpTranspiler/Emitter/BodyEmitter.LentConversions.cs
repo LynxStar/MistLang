@@ -186,7 +186,9 @@ internal static partial class BodyEmitter
                 (heldFills.TryGetValue(filling, out var fills) ? fills : heldFills[filling] = []).Add((held, conversion));
             }
 
-            if(LenderStorage.Of(conversion.Lender) is { RequiresSelection: true } storage)
+            if(LenderStorage.Of(conversion.Lender) is { RequiresSelection: true } storage
+                && UnitHoisting.ReplacementOf(conversion.Lender) is not { IsLocation: true }
+                && boundParts?.ContainsKey(conversion.Lender) != true)
             {
                 if(conditional)
                 {

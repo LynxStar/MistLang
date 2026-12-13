@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,6 +13,40 @@ internal static partial class SlotReads
     public static bool HasTupleSlots(IMistType type)
     {
         return Plain(type) is ITupleType tuple && tuple.ElementTypes.Any(element => HasSlots(element) || HasTupleSlots(element));
+    }
+
+    public static Value? TupleElement(FactState state, Term tuple, IReadOnlyList<int> path)
+    {
+        if(tuple is not { Constant.IsZero: true, Variables: [var owner] } || !tuple.Multipliers[0].IsOne)
+        {
+            return null;
+        }
+
+        foreach(var position in path)
+        {
+            var fields = TupleStorage.PositionalFields(owner.Type);
+            if(position >= fields.Count || state.Unseen.Contains(fields[position])
+                || state.Bindings.Get(new MemberHolder(owner, fields[position])) is not { } element)
+            {
+                return null;
+            }
+
+            owner = element;
+        }
+
+        return owner;
+    }
+
+    public static Term? Value(FactState state, Value owner, TypeParameter parameter)
+    {
+        var member = parameter.DeclaringType switch
+        {
+            AbstractType @abstract => (object)new AbstractSlot(parameter, Reaching(owner.Type, @abstract)?.FullyQualifiedName ?? ""),
+            ClassType or StructType => parameter,
+            _ => null,
+        };
+
+        return member is not null && state.Bindings.Get(new MemberHolder(owner, member)) is { } held ? new Term(held) : null;
     }
 
     public static FactState Copy(FactState state, FactReading reading, Value from, Value to, Expression value, IMistType type)

@@ -38,7 +38,16 @@ internal sealed partial class RefinementAnalyzer
                 {
                     nestedEntries?.Record(state, step);
                     Replayed(graph, flow, state, step, replacements);
-                }, (state, step) => JudgeTupleElement(state, step, tupleSites));
+                }, (state, step) =>
+                {
+                    if(step is { Kind: FlowStepKind.Evaluate, Node: Expression value } && SlotReads.HasTupleSlots(value.Type))
+                    {
+                        // Later arguments can write through the tuple's original storage before the call is checked.
+                        evaluated[value] = state;
+                    }
+
+                    JudgeTupleElement(state, step, tupleSites);
+                });
                 nestedEntries?.RecordUncalled(solution);
             }
 
@@ -64,7 +73,7 @@ internal sealed partial class RefinementAnalyzer
             var atCheck = step is { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call } ? flow.AtCall(state, call) : state;
             Judge(atCheck, step, replacements);
             parts ??= new(graph.Blocks.SelectMany(block => block.Steps).SelectMany(each => SlotIdentity.Parts(each.Node)), ReferenceEqualityComparer.Instance);
-            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part))
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression part } && parts.Contains(part) && !SlotReads.HasTupleSlots(part.Type))
             {
                 evaluated[part] = flow.Transfer(state, step);
             }

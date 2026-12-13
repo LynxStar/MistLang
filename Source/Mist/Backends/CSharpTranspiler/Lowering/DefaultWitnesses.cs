@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
@@ -105,7 +106,7 @@ internal static class DefaultWitnesses
         var value = $"default({DependentCarrierNames.Parameter(parameter)})";
         return TypeNameEmitter.IsValueKind(parameter)
             ? $"() => {value}"
-            : $"() => {value} ?? throw new global::System.InvalidOperationException(\"A semantic default witness is required when the CLR default is null.\")";
+            : $"() => {value} ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"A semantic default witness is required when the CLR default is null.\")";
     }
 
     public static List<string> Parameters(ConcreteType declaration)

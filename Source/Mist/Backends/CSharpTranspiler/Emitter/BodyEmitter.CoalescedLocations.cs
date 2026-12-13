@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
@@ -18,7 +19,7 @@ internal static partial class BodyEmitter
             if(HoldsValuePayload(reached.Receiver))
             {
                 LifetimeLowering.RequireRuntime();
-                writer.Append(readOnly ? "global::MistOwnership.PresentReadonlyPayload(in " : "global::MistOwnership.PresentPayload(ref ");
+                writer.Append(readOnly ? $"{TypeNames.Of("MistOwnership")}.PresentReadonlyPayload(in " : $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref ");
                 EmitLocation(reached.Receiver, writer, diagnostics, readOnly);
                 writer.Append($") is {{ IsEmpty: false }} {holder}");
                 return $"{holder}[0].{IdentifierSpelling.Of(reached.MemberName)}";
@@ -42,7 +43,7 @@ internal static partial class BodyEmitter
             (false, true) => "PresentReadonlyLocation(in ",
             (false, false) => "PresentLocation(ref ",
         };
-        writer.Append($"global::MistOwnership.{helper}");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.{helper}");
         EmitLocation(coalesce.Left, writer, diagnostics, readOnly);
         writer.Append($") is {{ IsEmpty: false }} {present}");
         return $"{present}[0]";

@@ -202,7 +202,7 @@ public sealed class LentCopyEmissionTests
 
         BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
 
-        Assert.Equal("Mixed __e1 = item.Clone();\nawait pending;\nChange(ref __e1, global::Standard.Void.Instance);\n", writer.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal("Mixed __e1 = item.Clone();\nawait pending;\nChange(ref __e1, Standard.Void.Instance);\n", writer.ToString().ReplaceLineEndings("\n"));
     }
 
     private static StructType MixedStruct(HandBuiltModel model)
@@ -416,7 +416,7 @@ public sealed class LentCopyEmissionTests
         model.Model.ConstructorConstraintClosures.RecordMethod(caller, [type], TypeSubstitution.Empty.With(open, type), call.Node);
         using var demand = CloneDemand.Enter(model.Model);
 
-        Assert.Equal("global::HolderExtensions.Read<T>(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("HolderExtensions.Read<T>(ref value)", BodyEmitter.Render(call, new DiagnosticBag()));
         Assert.False(CloneDemand.Constructs((StructType)type));
     }
 
@@ -447,7 +447,7 @@ public sealed class LentCopyEmissionTests
 
         var emitted = LifetimeFragments.Emitted(body);
 
-        Assert.Matches(@"Stamp\(ref global::MistOwnership\.Lent\(ref (__e\d+), new Ticket\(\), ref __e\d+\)\);[\s\S]*\1\.Drop\(\);", emitted);
+        Assert.Matches(@"Stamp\(ref MistOwnership\.Lent\(ref (__e\d+), new Ticket\(\), ref __e\d+\)\);[\s\S]*\1\.Drop\(\);", emitted);
     }
 
     private static void Root(HandBuiltModel model, Expression expression)

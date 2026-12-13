@@ -15,10 +15,10 @@ public sealed class ParamsCollectionEmissionTests
     [Theory]
     [InlineData("Array<,>", false, false, "params int[] xs")]
     [InlineData("Array<,>", true, false, "params int[]? xs")]
-    [InlineData("List<>", false, false, "params global::System.Collections.Generic.List<int> xs")]
-    [InlineData("IEnumerable<>", false, false, "params global::System.Collections.Generic.IEnumerable<int> xs")]
-    [InlineData("ReadOnlySpan<,>", false, false, "params global::System.ReadOnlySpan<int> xs")]
-    [InlineData("List<>", false, true, "string head, params global::System.Collections.Generic.List<int> xs")]
+    [InlineData("List<>", false, false, "params System.Collections.Generic.List<int> xs")]
+    [InlineData("IEnumerable<>", false, false, "params System.Collections.Generic.IEnumerable<int> xs")]
+    [InlineData("ReadOnlySpan<,>", false, false, "params System.ReadOnlySpan<int> xs")]
+    [InlineData("List<>", false, true, "string head, params System.Collections.Generic.List<int> xs")]
     public void AParamsCollectionIsDeclaredWithTheCSharpModifier(string definition, bool optional, bool headed, string expected)
     {
         var integer = built.Type("Int32");

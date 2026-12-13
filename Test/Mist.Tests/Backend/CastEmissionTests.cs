@@ -17,8 +17,8 @@ public sealed class CastEmissionTests
 
     [Theory]
     [InlineData("String", "(pattern).ToString()")]
-    [InlineData("Tag", "((global::Probe.Tag)((pattern).ToString()))")]
-    [InlineData("Feet", "((global::Probe.Feet)((global::Probe.Meters)((pattern).ToString())))")]
+    [InlineData("Tag", "((Probe.Tag)((pattern).ToString()))")]
+    [InlineData("Feet", "((Probe.Feet)((Probe.Meters)((pattern).ToString())))")]
     public void ACastReachingStringFromARegexReadsThePattern(string destination, string expected)
     {
         var regex = model.Type("Regex");
@@ -68,7 +68,7 @@ public sealed class CastEmissionTests
         var target = new UnionType([Class("Entity"), point]);
         var expression = new ImplicitConversionExpression(node, operand, target, [new ConversionFunction(cast, position, point)]);
 
-        Assert.Equal("((Union_Entity_Point)(((global::Probe.Point)(position))))", BodyEmitter.Render(expression, new DiagnosticBag()));
+        Assert.Equal("((Union_Entity_Point)(((Probe.Point)(position))))", BodyEmitter.Render(expression, new DiagnosticBag()));
     }
 
     private static ClassType Class(string name)

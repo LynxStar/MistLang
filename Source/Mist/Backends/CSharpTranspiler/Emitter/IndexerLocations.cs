@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Naming;
+
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class IndexerLocations
@@ -13,12 +15,12 @@ internal static class IndexerLocations
     public static string Carrier(string type)
     {
         Used = true;
-        return $"global::MistIndexLocation<{type}>";
+        return $"{TypeNames.Of("MistIndexLocation")}<{type}>";
     }
 
     public static void EmitRuntime(CSharpWriter writer)
     {
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("public readonly ref struct MistIndexLocation<T> where T : allows ref struct");
         using(writer.Block())
         {
@@ -28,13 +30,13 @@ internal static class IndexerLocations
             writer.WriteLine("internal MistIndexLocation(ref T slot)");
             using(writer.Block())
             {
-                writer.WriteLine("this.slot = ref global::System.Runtime.CompilerServices.Unsafe.As<T, byte>(ref slot);");
+                writer.WriteLine($"this.slot = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<T, byte>(ref slot);");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine("internal ref T Value => ref Reference(this);");
             writer.WriteBlankLine();
-            writer.WriteLine("internal static ref T Reference(MistIndexLocation<T> location) => ref global::System.Runtime.CompilerServices.Unsafe.As<byte, T>(ref location.slot);");
+            writer.WriteLine($"internal static ref T Reference(MistIndexLocation<T> location) => ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<byte, T>(ref location.slot);");
         }
     }
 }

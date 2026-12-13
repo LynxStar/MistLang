@@ -78,7 +78,7 @@ public sealed class AsyncSlotMemberTests
             Assert.Contains("""
                 void IBump.Bump()
                 {
-                    var __slotCell = new global::System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                    var __slotCell = new System.Runtime.CompilerServices.StrongBox<Meter>(this);
                     Meter.Bump(__slotCell).GetAwaiter().GetResult();
                     this = __slotCell.Value;
                 }
@@ -132,11 +132,11 @@ public sealed class AsyncSlotMemberTests
         var code = writer.ToString().Trim();
         if(structure && writes)
         {
-            var interfaceName = native ? "global::System.IComparable<int>" : "ICounter";
+            var interfaceName = native ? "System.IComparable<int>" : "ICounter";
             Assert.Equal($$"""
                 int {{interfaceName}}.{{name}}(int __slotCell)
                 {
-                    var __slotCell_ = new global::System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                    var __slotCell_ = new System.Runtime.CompilerServices.StrongBox<Meter>(this);
                     var __slotResult = Meter.{{name}}(__slotCell_, __slotCell).GetAwaiter().GetResult();
                     this = __slotCell_.Value;
                     return __slotResult;

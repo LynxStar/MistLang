@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -419,7 +420,7 @@ internal static partial class BodyEmitter
     private static void EmitAssignedLocation(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.RequireRuntime();
-        writer.Append("global::MistOwnership.Lent(ref ");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.Lent(ref ");
         writer.Append(RenderLocation(assignment.Target, diagnostics));
         writer.Append(", ");
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
@@ -453,7 +454,7 @@ internal static partial class BodyEmitter
             ? $"{slot} = {Operation(compound, slot, diagnostics)}"
             : OperatorUpdate(compound, slot, diagnostics, updatedLocation: true));
         LifetimeLowering.Close(marks, writer);
-        writer.Append($") is var _ ? ref {slot} : ref global::MistOwnership.NoMatchingLocation<{type}>())");
+        writer.Append($") is var _ ? ref {slot} : ref {TypeNames.Of("MistOwnership")}.NoMatchingLocation<{type}>())");
     }
 
     private static bool EmitHeldLocation(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, string? rendered = null)
@@ -464,7 +465,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append($"global::MistOwnership.Lent(ref {temp}, ");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.Lent(ref {temp}, ");
         EmitLentValue(value, writer, diagnostics, rendered);
         writer.Append($", ref {flag})");
         return true;
@@ -498,7 +499,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        writer.Append("global::MistOwnership.LendCopy(");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.LendCopy(");
         EmitExpression(argument, writer, diagnostics);
         writer.Append(")");
         return true;

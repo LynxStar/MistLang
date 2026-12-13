@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -47,12 +48,12 @@ internal static class IteratorBoilerplateEmitter
         ConcreteType type, IReadOnlyList<Method> declared, CSharpWriter writer, ref bool anyEmitted)
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine("object global::System.Collections.IEnumerator.Current => Current;");
+        writer.WriteLine($"object {TypeNames.Of("System.Collections.IEnumerator")}.Current => Current;");
 
         if(!Answered(type, declared, "Reset"))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine("public void Reset() { throw new global::System.NotSupportedException(); }");
+            writer.WriteLine($"public void Reset() {{ throw new {TypeNames.Of("System.NotSupportedException")}(); }}");
         }
 
         if(!Answered(type, declared, "Dispose"))
@@ -108,12 +109,12 @@ internal static class IteratorBoilerplateEmitter
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            $"global::System.Collections.Generic.IEnumerator<{element}>"
-            + $" global::System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();");
+            $"{TypeNames.Of("System.Collections.Generic.IEnumerator")}<{element}>"
+            + $" {TypeNames.Of("System.Collections.Generic.IEnumerable")}<{element}>.GetEnumerator() => GetEnumerator();");
 
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            "global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator()"
+            $"{TypeNames.Of("System.Collections.IEnumerator")} {TypeNames.Of("System.Collections.IEnumerable")}.GetEnumerator()"
             + " => GetEnumerator();");
     }
 

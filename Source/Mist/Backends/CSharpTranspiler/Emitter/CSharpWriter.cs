@@ -8,6 +8,8 @@ internal sealed class CSharpWriter
     private int indentLevel;
     private const string IndentUnit = "    ";
 
+    public int Length => sb.Length;
+
     public void Indent()
     {
         indentLevel++;

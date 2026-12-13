@@ -85,7 +85,7 @@ public sealed class CompilationUnitLayoutTests : IDisposable
         var files = Path.Combine(outputDir, "Probe");
         var imports = File.ReadLines(Path.Combine(files, "Imported.cs"))
             .Where(line => line.StartsWith("using ", StringComparison.Ordinal));
-        Assert.Equal(["using global::Standard;"], imports);
+        Assert.Equal(["using Standard;"], imports);
         Assert.DoesNotContain(File.ReadLines(Path.Combine(files, "Ordinary.cs")),
             line => line.StartsWith("using ", StringComparison.Ordinal));
     }

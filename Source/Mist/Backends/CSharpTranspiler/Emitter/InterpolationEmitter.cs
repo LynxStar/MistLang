@@ -24,9 +24,7 @@ internal static class InterpolationEmitter
 
                 case InterpolatedStringHole hole:
                     var (value, type) = holes[hole];
-                    var expression = InvariantCulture.Hole(value, type, provided);
-                    // Parentheses keep the alias separator from starting a C# interpolation format clause.
-                    _ = text.Append('{').Append(expression.Contains("global::", StringComparison.Ordinal) ? $"({expression})" : expression).Append('}');
+                    _ = text.Append('{').Append(InvariantCulture.Hole(value, type, provided)).Append('}');
                     break;
             }
         }

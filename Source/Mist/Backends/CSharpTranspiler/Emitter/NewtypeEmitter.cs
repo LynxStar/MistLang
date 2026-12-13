@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Types;
 
@@ -65,7 +66,7 @@ internal static class NewtypeEmitter
         if(inStruct)
         {
             writer.WriteLine(
-                "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
         writer.WriteLine($"{AccessibilityKeyword(type)}{readonlyModifier}{keyword} {IdentifierSpelling.Of(type.Name)}");

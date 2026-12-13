@@ -87,7 +87,7 @@ public sealed class EnumVariantIdentityTests
     public void AVariantIsNamedByWhichSingletonItIs(string enumName, string variant)
     {
         Assert.Contains(
-            $"ReferenceEquals(this, global::Probe.{enumName}.{variant})) return \"{variant}\";",
+            $"ReferenceEquals(this, Probe.{enumName}.{variant})) return \"{variant}\";",
             ToStringBody(Emit(enumName)));
     }
 
@@ -110,7 +110,7 @@ public sealed class EnumVariantIdentityTests
     public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant)
     {
         Assert.Contains(
-            $"if(Equals(value, global::Probe.{enumName}.{variant}.Value)) return global::Probe.{enumName}.{variant};",
+            $"if(Equals(value, Probe.{enumName}.{variant}.Value)) return Probe.{enumName}.{variant};",
             ConversionBody(Emit(enumName)));
     }
 }

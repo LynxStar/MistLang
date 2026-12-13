@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -65,7 +66,7 @@ internal static class ConstructorWitnesses
         var inputs = witness.Signature.Select(TypeNameEmitter.Emit).ToList();
         var types = UsesTuple(witness) ? [$"({string.Join(", ", inputs)})", TypeNameEmitter.Emit(witness.Parameter)]
             : inputs.Append(TypeNameEmitter.Emit(witness.Parameter)).ToList();
-        return $"global::System.Func<{string.Join(", ", types)}> {Name(witness)}";
+        return $"{TypeNames.Of("System.Func")}<{string.Join(", ", types)}> {Name(witness)}";
     }
 
     public static bool UsesTuple(ConstructorFactoryWitness witness)

@@ -25,10 +25,10 @@ public sealed class TaskCombinatorEmissionTests
         TaskCombinators.Emit(writer);
         var text = writer.ToString();
 
-        Assert.Contains("public static async global::System.Threading.Tasks.Task<global::Standard.Void[]> WhenAll(", text);
-        Assert.Contains("public static global::System.Threading.Tasks.Task<T[]> WhenAll<T>(", text);
-        Assert.Contains("public static global::System.Threading.Tasks.Task WhenAny(", text);
-        Assert.Contains("public static global::System.Threading.Tasks.Task<T> WhenAny<T>(", text);
+        Assert.Contains("public static async System.Threading.Tasks.Task<Standard.Void[]> WhenAll(", text);
+        Assert.Contains("public static System.Threading.Tasks.Task<T[]> WhenAll<T>(", text);
+        Assert.Contains("public static System.Threading.Tasks.Task WhenAny(", text);
+        Assert.Contains("public static System.Threading.Tasks.Task<T> WhenAny<T>(", text);
         Assert.Equal(1, text.Split("async ").Length - 1);
     }
 
@@ -37,7 +37,7 @@ public sealed class TaskCombinatorEmissionTests
     {
         var text = Emit(new ExpressionStatement(AwaitedWhenAll()));
 
-        Assert.Equal("await global::System.Threading.Tasks.Task.WhenAll(pending);", text.Trim());
+        Assert.Equal("await System.Threading.Tasks.Task.WhenAll(pending);", text.Trim());
         Assert.False(TaskCombinators.Used());
     }
 
@@ -47,7 +47,7 @@ public sealed class TaskCombinatorEmissionTests
         var call = AwaitedWhenAll();
         var text = Emit(new LocalDeclarationStatement(new LocalVariable("settled", call.Type), call));
 
-        Assert.Contains("settled = await global::MistTasks.WhenAll(pending);", text, StringComparison.Ordinal);
+        Assert.Contains("settled = await MistTasks.WhenAll(pending);", text, StringComparison.Ordinal);
         Assert.True(TaskCombinators.Used());
     }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -35,15 +36,15 @@ internal static class ConstructorConstraintInterfaces
     }
 
     /// <summary>
-    /// The interface as a constraint or base-list entry: fully qualified, because the closing type
-    /// and the generic that constrains it may sit in any namespace and the emitted usings cover
-    /// neither.
+    /// The interface as a constraint or base-list entry, named through <see cref="TypeNames"/> because
+    /// the closing type and the generic that constrains it may sit in any namespace and the emitted
+    /// usings cover neither.
     /// </summary>
     public static string Closed(IReadOnlyList<IMistType> signature, IReadOnlyList<IMistType> closedSignature, string product)
     {
         var open = OpenPositions(signature).Select(i => TypeNameEmitter.Emit(closedSignature[i]));
 
-        return $"global::{Namespace}.{InterfaceName(signature)}<{string.Join(", ", open.Prepend(product))}>";
+        return $"{TypeNames.Of(Namespace, InterfaceName(signature))}<{string.Join(", ", open.Prepend(product))}>";
     }
 
     /// <summary>

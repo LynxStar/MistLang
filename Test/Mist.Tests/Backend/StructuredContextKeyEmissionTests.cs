@@ -33,7 +33,7 @@ public sealed class StructuredContextKeyEmissionTests
         Assert.Equal("string?", TypeNameEmitter.Emit(Optional(text)));
         Assert.Equal("int?", TypeNameEmitter.Emit(Optional(integer)));
         Assert.Equal("string", TypeNameEmitter.EmitContextKey(text));
-        Assert.Equal("global::MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(Optional(text)));
+        Assert.Equal("MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(Optional(text)));
         Assert.Equal("int?", TypeNameEmitter.EmitContextKey(Optional(integer)));
         Assert.Equal("string?", TypeNameEmitter.Emit(Optional(text)));
     }
@@ -65,12 +65,12 @@ public sealed class StructuredContextKeyEmissionTests
         var nested = new TupleType([optional, new FunctionType([optional], Optional(integer), isPure: true)]);
         var holder = HandBuiltModel.Class("Holder<>");
 
-        Assert.Equal("(global::MistContext.Optional<string>, global::MistContext.Pure<global::System.Func<global::MistContext.Optional<string>, int?>>)",
+        Assert.Equal("(MistContext.Optional<string>, MistContext.Pure<System.Func<MistContext.Optional<string>, int?>>)",
             TypeNameEmitter.EmitContextKey(nested));
-        Assert.Equal("(global::MistContext.Optional<string>, global::MistContext.Pure<global::System.Func<global::MistContext.Optional<string>, int?>>)?",
+        Assert.Equal("(MistContext.Optional<string>, MistContext.Pure<System.Func<MistContext.Optional<string>, int?>>)?",
             TypeNameEmitter.EmitContextKey(Optional(nested)));
-        Assert.Equal("global::Probe.Holder<global::MistContext.Optional<string>>", TypeNameEmitter.EmitContextKey(new ConstructedType(holder, [optional])));
-        Assert.Equal("global::System.Func<string?, int?>", TypeNameEmitter.Emit(new FunctionType([optional], Optional(integer), isPure: true)));
+        Assert.Equal("Probe.Holder<MistContext.Optional<string>>", TypeNameEmitter.EmitContextKey(new ConstructedType(holder, [optional])));
+        Assert.Equal("System.Func<string?, int?>", TypeNameEmitter.Emit(new FunctionType([optional], Optional(integer), isPure: true)));
         Assert.NotEqual(TypeNameEmitter.EmitContextKey(new FunctionType([optional], text)), TypeNameEmitter.EmitContextKey(new FunctionType([text], optional)));
     }
 
@@ -86,9 +86,9 @@ public sealed class StructuredContextKeyEmissionTests
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closed)))
         {
-            Assert.Equal("global::Probe.Holder<global::MistContext.Optional<string>>", TypeNameEmitter.EmitContextKey(constructed));
-            Assert.Equal("global::MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(parameter));
-            Assert.Equal("global::Probe.Holder<string?>", TypeNameEmitter.Emit(constructed));
+            Assert.Equal("Probe.Holder<MistContext.Optional<string>>", TypeNameEmitter.EmitContextKey(constructed));
+            Assert.Equal("MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(parameter));
+            Assert.Equal("Probe.Holder<string?>", TypeNameEmitter.Emit(constructed));
         }
 
         Assert.Equal("T", TypeNameEmitter.EmitContextKey(parameter));
@@ -109,9 +109,9 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("var value = (string?)global::MistContext.Peek<global::MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("global::MistContext.Push<global::MistContext.Optional<string>>(", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("global::MistContext.Pop<global::MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("var value = (string?)MistContext.Peek<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("MistContext.Push<MistContext.Optional<string>>(", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("MistContext.Pop<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,10 +130,10 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal("T Read<T>(global::System.Type __context_0)", MethodEmitter.EmitSignature(method, diagnostics));
-        Assert.Contains("var value = (T)global::MistContext.Peek(__context_0);", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("global::MistContext.Push(__context_0, ", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("global::MistContext.Pop(__context_0);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal("T Read<T>(System.Type __context_0)", MethodEmitter.EmitSignature(method, diagnostics));
+        Assert.Contains("var value = (T)MistContext.Peek(__context_0);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("MistContext.Push(__context_0, ", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("MistContext.Pop(__context_0);", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Peek<", writer.ToString(), StringComparison.Ordinal);
     }
 
@@ -151,7 +151,7 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics);
 
         Assert.Equal("string Read<T>()", MethodEmitter.EmitSignature(method, diagnostics));
-        Assert.Contains("var value = (string?)global::MistContext.Peek<global::MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("var value = (string?)MistContext.Peek<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -171,7 +171,7 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("var s = (string)global::MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("var s = (string)MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains(readable ? "return s;" : "return \"unused\";", writer.ToString(), StringComparison.Ordinal);
     }
 
@@ -192,7 +192,7 @@ public sealed class StructuredContextKeyEmissionTests
         BodyEmitter.EmitConstructorBody(constructor, owner, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("var message = (string)global::MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("var message = (string)MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -216,7 +216,7 @@ public sealed class StructuredContextKeyEmissionTests
             };
         var diagnostics = new DiagnosticBag();
 
-        Assert.Contains("Get<string?>(typeof(global::MistContext.Optional<string>))",
+        Assert.Contains("Get<string?>(typeof(MistContext.Optional<string>))",
             BodyEmitter.Render(expression, diagnostics), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }

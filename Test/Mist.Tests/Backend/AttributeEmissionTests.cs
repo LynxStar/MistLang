@@ -18,7 +18,7 @@ public sealed class AttributeEmissionTests
     [Fact]
     public void AttributesAreEmittedInOrderOnSeparateLines()
     {
-        Assert.Equal("[global::System.MarkAttribute]\n[global::System.ProxyAttribute]\n", Render(
+        Assert.Equal("[System.MarkAttribute]\n[System.ProxyAttribute]\n", Render(
             new DeclaredAttribute(Type("MarkAttribute"), [], []),
             new DeclaredAttribute(Type("ProxyAttribute"), [], [])));
     }
@@ -29,7 +29,7 @@ public sealed class AttributeEmissionTests
         var parameter = new Parameter("given", model.Type("Int32"));
         parameter.DeclaredAttributesList.Add(new DeclaredAttribute(Type("MarkAttribute"), [], []));
 
-        Assert.Equal("[global::System.MarkAttribute] int given", ParameterEmitter.Emit([parameter], new DiagnosticBag()));
+        Assert.Equal("[System.MarkAttribute] int given", ParameterEmitter.Emit([parameter], new DiagnosticBag()));
     }
 
     [Fact]
@@ -40,19 +40,19 @@ public sealed class AttributeEmissionTests
             [HandBuiltModel.Literal(integer, 0), HandBuiltModel.Literal(integer, 100)],
             [("Label", HandBuiltModel.Literal(model.Type("String"), "x"))]);
 
-        Assert.Equal("[global::System.RangeAttribute(0, 100, Label = \"x\")]\n", Render(attribute));
+        Assert.Equal("[System.RangeAttribute(0, 100, Label = \"x\")]\n", Render(attribute));
     }
 
     [Theory]
     [InlineData(false, "int")]
-    [InlineData(true, "global::System.Box<int>")]
+    [InlineData(true, "System.Box<int>")]
     public void ATypeArgumentBecomesTypeof(bool constructed, string expected)
     {
         var integer = model.Type("Int32");
         IMistType type = constructed ? new ConstructedType(Type("Box<>"), [integer]) : integer;
         var argument = new TypeLiteralExpression(HandBuiltModel.Node(), type, model.Type("Type"));
 
-        Assert.Equal($"[global::System.ProxyAttribute(typeof({expected}))]\n", Render(new DeclaredAttribute(Type("ProxyAttribute"), [argument], [])));
+        Assert.Equal($"[System.ProxyAttribute(typeof({expected}))]\n", Render(new DeclaredAttribute(Type("ProxyAttribute"), [argument], [])));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class AttributeEmissionTests
     {
         var type = new ConstructedType(Type("TypedAttribute<>"), [model.Type("Int32")]);
 
-        Assert.Equal("[global::System.TypedAttribute<int>]\n", Render(new DeclaredAttribute(type, [], [])));
+        Assert.Equal("[System.TypedAttribute<int>]\n", Render(new DeclaredAttribute(type, [], [])));
     }
 
     private static ClassType Type(string name)

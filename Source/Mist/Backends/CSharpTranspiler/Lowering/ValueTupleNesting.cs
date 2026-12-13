@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
+using Mist.Backends.CSharpTranspiler.Naming;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -15,17 +16,17 @@ internal static class ValueTupleNesting
     {
         if(elements.Count == 0)
         {
-            return "global::System.ValueTuple";
+            return TypeNames.Of("System.ValueTuple");
         }
 
         if(elements.Count <= ClrValueTuple.RestPosition)
         {
-            return $"global::System.ValueTuple<{string.Join(", ", elements)}>";
+            return $"{TypeNames.Of("System.ValueTuple")}<{string.Join(", ", elements)}>";
         }
 
         var rest = Spelled([.. elements.Skip(ClrValueTuple.RestPosition)]);
 
-        return $"global::System.ValueTuple<{string.Join(", ", elements.Take(ClrValueTuple.RestPosition))}, {rest}>";
+        return $"{TypeNames.Of("System.ValueTuple")}<{string.Join(", ", elements.Take(ClrValueTuple.RestPosition))}, {rest}>";
     }
 
     public static string Path(int position)

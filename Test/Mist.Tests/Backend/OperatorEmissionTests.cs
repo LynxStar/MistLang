@@ -90,11 +90,11 @@ public sealed class OperatorEmissionTests : ProgramModelProbe
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("Plus", false, false, "global::Probe.Vec2 operator +(global::Probe.Vec2 a, global::Probe.Vec2 b)")]
-    [InlineData("Minus", true, false, "global::Probe.Vec2 operator -(global::Probe.Vec2 a)")]
-    [InlineData("EqualEqual", false, true, "bool operator ==(global::Probe.Vec2 a, global::Probe.Vec2 b)")]
-    [InlineData("NotEqual", false, true, "bool operator !=(global::Probe.Vec2 a, global::Probe.Vec2 b)")]
-    [InlineData("Exclamation", true, true, "bool operator !(global::Probe.Vec2 a)")]
+    [InlineData("Plus", false, false, "Probe.Vec2 operator +(Probe.Vec2 a, Probe.Vec2 b)")]
+    [InlineData("Minus", true, false, "Probe.Vec2 operator -(Probe.Vec2 a)")]
+    [InlineData("EqualEqual", false, true, "bool operator ==(Probe.Vec2 a, Probe.Vec2 b)")]
+    [InlineData("NotEqual", false, true, "bool operator !=(Probe.Vec2 a, Probe.Vec2 b)")]
+    [InlineData("Exclamation", true, true, "bool operator !(Probe.Vec2 a)")]
     public void AnOperatorIsDeclaredPublicStaticBySymbol(string kind, bool unary, bool predicate, string expected)
     {
         var vector = HandBuiltModel.Struct("Vec2");

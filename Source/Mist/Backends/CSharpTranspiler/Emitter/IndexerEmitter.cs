@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
@@ -32,7 +33,7 @@ internal static class IndexerEmitter
         var metadataName = IndexerMetadataName.Of(indexer.DeclaringType);
         if(metadataName != "Item")
         {
-            writer.WriteLine($"[global::System.Runtime.CompilerServices.IndexerName(\"{metadataName}\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.IndexerName")}(\"{metadataName}\")]");
         }
 
         if(IntrinsicCloneEmitter.Forwards(indexer.Modifiers, indexer.DeclaringType))

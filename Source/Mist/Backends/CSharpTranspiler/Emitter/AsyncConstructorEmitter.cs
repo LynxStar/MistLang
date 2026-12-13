@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
@@ -42,7 +43,7 @@ internal static class AsyncConstructorEmitter
             : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}))" : "";
         writer.WriteLine($"{inherited} {name}({marker} _) {allocationChain}{{ }}");
 
-        var task = "global::System.Threading.Tasks.Task";
+        var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
         var accessibility = MemberModifierEmitter.Spell(constructor.Modifiers.Accessibility);

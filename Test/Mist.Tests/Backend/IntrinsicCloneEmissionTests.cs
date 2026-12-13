@@ -25,7 +25,7 @@ public sealed class IntrinsicCloneEmissionTests
         Assert.Contains("readonly struct Age", emitted);
         Assert.Contains("public readonly int Value;", emitted);
         Assert.Contains("public Age(int value)", emitted);
-        Assert.Contains("public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);", emitted);
+        Assert.Contains("public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);", emitted);
     }
 
     [Fact]
@@ -34,10 +34,10 @@ public sealed class IntrinsicCloneEmissionTests
         var age = EmitDeclaration("Age");
         var label = EmitDeclaration("Label");
 
-        Assert.Contains("=> new global::Probe.Age((a.Value + b.Value));", age);
+        Assert.Contains("=> new Probe.Age((a.Value + b.Value));", age);
         Assert.Contains("=> (a.Value < b.Value);", age);
-        Assert.Contains("=> new global::Probe.Age(Value);", age);
-        Assert.Contains("=> new global::Probe.Label(Value.ToUpperInvariant());", label);
+        Assert.Contains("=> new Probe.Age(Value);", age);
+        Assert.Contains("=> new Probe.Label(Value.ToUpperInvariant());", label);
         Assert.Contains("Length => Value.Length;", label);
     }
 
@@ -78,8 +78,8 @@ public sealed class IntrinsicCloneEmissionTests
         var emitted = EmitDeclaration("Id<>");
 
         Assert.Contains("readonly struct Id<T>", emitted);
-        Assert.Contains("=> new global::Probe.Id<T>((a.Value + b.Value));", emitted);
-        Assert.Contains("explicit operator global::Probe.Id<T>(int value)", emitted);
+        Assert.Contains("=> new Probe.Id<T>((a.Value + b.Value));", emitted);
+        Assert.Contains("explicit operator Probe.Id<T>(int value)", emitted);
     }
 
     [Fact]
@@ -93,10 +93,10 @@ public sealed class IntrinsicCloneEmissionTests
     {
         var emitted = EmitDeclaration("Age");
 
-        Assert.Contains("implicit operator int(global::Probe.Age value)", emitted);
+        Assert.Contains("implicit operator int(Probe.Age value)", emitted);
         Assert.Contains("=> value.Value;", emitted);
-        Assert.Contains("explicit operator global::Probe.Age(int value)", emitted);
-        Assert.Contains("=> new global::Probe.Age(value);", emitted);
+        Assert.Contains("explicit operator Probe.Age(int value)", emitted);
+        Assert.Contains("=> new Probe.Age(value);", emitted);
     }
 
     [Fact]
@@ -104,9 +104,9 @@ public sealed class IntrinsicCloneEmissionTests
     {
         var emitted = EmitDeclaration("Flag");
 
-        Assert.Contains("operator &(global::Probe.Flag a, global::Probe.Flag b)", emitted);
-        Assert.Contains("operator |(global::Probe.Flag a, global::Probe.Flag b)", emitted);
-        Assert.Contains("public static bool operator true(global::Probe.Flag value) => value.Value;", emitted);
+        Assert.Contains("operator &(Probe.Flag a, Probe.Flag b)", emitted);
+        Assert.Contains("operator |(Probe.Flag a, Probe.Flag b)", emitted);
+        Assert.Contains("public static bool operator true(Probe.Flag value) => value.Value;", emitted);
         Assert.DoesNotContain("operator &&", emitted);
     }
 

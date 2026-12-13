@@ -51,6 +51,6 @@ public sealed class CastOperandEmissionTests
         var operand = new UnaryExpression(node, UnaryOperatorKind.Negate, HandBuiltModel.Literal(integer, 5L), integer);
         var cast = new CastExpression(node, operand, target, [new ConversionFunction(conversion, integer, target)], target);
 
-        Assert.Equal("((global::Probe.Age)(-5))", BodyEmitter.Render(cast, new DiagnosticBag()));
+        Assert.Equal("((Probe.Age)(-5))", BodyEmitter.Render(cast, new DiagnosticBag()));
     }
 }

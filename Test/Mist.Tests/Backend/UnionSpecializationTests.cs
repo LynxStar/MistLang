@@ -175,8 +175,8 @@ public sealed class UnionSpecializationTests
     [InlineData("Duo<[Int32, String]>", "public int Item1 { get => Item.Item1; set => Item.Item1 = value; }")]
     [InlineData("Duo<[String, Int32]>", "public int Item2 { get => Item.Item2; set => Item.Item2 = value; }")]
     [InlineData("Duo<[Int32, String]>", "return 2;")]
-    [InlineData("Nest<[String, Int32]>", "public global::Probe.Slot__Standard_Int32 Held;")]
-    [InlineData("Forward<[Boolean, Char]>", "public global::Probe.Duo__P2__Standard_Boolean__Standard_Char Inner;")]
+    [InlineData("Nest<[String, Int32]>", "public Probe.Slot__Standard_Int32 Held;")]
+    [InlineData("Forward<[Boolean, Char]>", "public Probe.Duo__P2__Standard_Boolean__Standard_Char Inner;")]
     public void AnInstanceOfAPackDeclaration_SpellsEachElementAsClosedCodeDoes(string instance, string expected)
     {
         Assert.Contains(expected, Lines(Declarations.EmitInstance(instance)));

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -58,7 +59,7 @@ internal static class GenericStructConstruction
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("""
+        writer.WriteLine($$"""
             private static TValue __ConstructSlot<TValue>(TValue value)
             {
                 return (TValue)__ConstructBox(value);
@@ -69,22 +70,22 @@ internal static class GenericStructConstruction
                 if(value is null) return null;
                 var type = value.GetType();
                 if(!type.IsValueType) return value;
-                var copy = type.GetMethod("__CopyOwned", global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public);
+                var copy = type.GetMethod("__CopyOwned", {{TypeNames.Of("System.Reflection.BindingFlags")}}.Instance | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Public);
                 if(copy is not null)
                 {
                     try
                     {
                         return copy.Invoke(value, null);
                     }
-                    catch(global::System.Reflection.TargetInvocationException failure) when(failure.InnerException is { } inner)
+                    catch({{TypeNames.Of("System.Reflection.TargetInvocationException")}} failure) when(failure.InnerException is { } inner)
                     {
-                        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+                        {{TypeNames.Of("System.Runtime.ExceptionServices.ExceptionDispatchInfo")}}.Capture(inner).Throw();
                         throw;
                     }
                 }
-                if(value is global::System.Runtime.CompilerServices.ITuple)
+                if(value is {{TypeNames.Of("System.Runtime.CompilerServices.ITuple")}})
                 {
-                    foreach(var field in type.GetFields(global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public))
+                    foreach(var field in type.GetFields({{TypeNames.Of("System.Reflection.BindingFlags")}}.Instance | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Public))
                     {
                         field.SetValue(value, __ConstructBox(field.GetValue(value)));
                     }

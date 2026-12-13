@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -53,7 +54,7 @@ internal static class UnionDropEmitter
     private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer, bool awaits = false)
     {
         writer.WriteBlankLine();
-        writer.WriteLine(awaits ? $"public async global::System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
+        writer.WriteLine(awaits ? $"public async {TypeNames.Of("System.Threading.Tasks.ValueTask")} {name}()" : $"public void {name}()");
 
         using(writer.Block())
         {

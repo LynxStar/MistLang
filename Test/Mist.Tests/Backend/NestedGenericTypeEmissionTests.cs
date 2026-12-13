@@ -16,6 +16,6 @@ public sealed class NestedGenericTypeEmissionTests
         var closed = new ConstructedType(outer, [model.Type("String")]);
         var nested = new ConstructedType(inner, [model.Type("Int32")], closed);
 
-        Assert.Equal("global::Probe.Outer<string>.Inner<int>", TypeNameEmitter.Emit(nested));
+        Assert.Equal("Probe.Outer<string>.Inner<int>", TypeNameEmitter.Emit(nested));
     }
 }

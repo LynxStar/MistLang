@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -114,7 +115,7 @@ internal static class DefaultEmitter
 
     private static IEnumerable<string> FactorySignature(ConcreteType type)
     {
-        return DefaultWitnesses.Of(type).Select(parameter => $"global::System.Func<{TypeNameEmitter.Emit(parameter)}>")
+        return DefaultWitnesses.Of(type).Select(parameter => $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(parameter)}>")
             .Concat(ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(type)).Select(parameter => parameter[..parameter.LastIndexOf(' ')]));
     }
 

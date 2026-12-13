@@ -283,7 +283,7 @@ public sealed partial class NominalBasePropertyPatternTests
         var expression = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "value"), pattern, slots.Refinements.Bool);
 
         var emitted = PropertyPatternEmissionTests.Emit(expression);
-        var ancestorTest = literalAncestor ? "global::Probe.Ancestor<Const_4>" : "object and Probe.Ancestorǀ1ǀAny";
+        var ancestorTest = literalAncestor ? "Probe.Ancestor<Const_4>" : "object and Probe.Ancestorǀ1ǀAny";
         var name = nominal ? "ǀProp_Own" : "Own";
         var receiver = testBeforeGuard ? "((Probe.Derivedǀ1ǀAny)(object)__e1)" : "__e1";
 

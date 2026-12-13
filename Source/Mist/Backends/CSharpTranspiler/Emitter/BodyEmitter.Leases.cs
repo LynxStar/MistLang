@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -142,7 +143,7 @@ internal static partial class BodyEmitter
         else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
         {
             var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {declared} = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();" : $"{declared};");
+            writer.WriteLine(reference ? $"scoped {declared} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
             EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
         }
         else

@@ -303,7 +303,7 @@ public sealed class SlotBaseDecisionTests
                 Assert.Equal(SlotBases.Entering(SlotBases.Converting(unknownSub, unknownTag)!), direct);
 
                 var present = BodyEmitter.EnteringBase(unknownSub, optional);
-                Assert.Equal(("((global::Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
+                Assert.Equal(("((Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
 
                 var arm = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, union));
                 Assert.EndsWith("(" + direct.Value.Opening, arm.Opening);

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -307,7 +308,7 @@ internal static partial class BodyEmitter
             EmitIsPattern(test, head, writer, diagnostics);
         }
 
-        writer.Append($" && global::MistOwnership.Bound({captured}, out {name})");
+        writer.Append($" && {TypeNames.Of("MistOwnership")}.Bound({captured}, out {name})");
         if(source is not null)
         {
             writer.Append($" && !({source} = false)");
@@ -392,7 +393,7 @@ internal static partial class BodyEmitter
                 EmitSequentialArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
             }
 
-            writer.WriteLine("throw new global::System.Runtime.CompilerServices.SwitchExpressionException();");
+            writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
         }, writer);
         writer.WriteLine($"{done}:;");
     }

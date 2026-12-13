@@ -21,7 +21,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessNestedEmissionTests
 {
-    private const string Ring5 = "new MistClosing<global::Probe.Ring>([(int)(5)], static (__v, __s) => (__v is global::Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
+    private const string Ring5 = "new MistClosing<Probe.Ring>([(int)(5)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
 
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType ring;
@@ -44,7 +44,7 @@ public sealed class ClosingWitnessNestedEmissionTests
         using var witnesses = ClosingWitnesses.Enter([t]);
 
         Assert.Equal(
-            "new global::Probe.Tester<global::Probe.Ring.Node>(new MistClosing<global::Probe.Ring.Node>([(int)(5)], static (__v, __s) => (__v is global::Probe.Ring.Node __w1 && __w1.__Capacity == (int)__s[0]), null))",
+            "new Probe.Tester<Probe.Ring.Node>(new MistClosing<Probe.Ring.Node>([(int)(5)], static (__v, __s) => (__v is Probe.Ring.Node __w1 && __w1.__Capacity == (int)__s[0]), null))",
             Emit(New(slots.Closed(tester, new ConstructedType(node, [], slots.Closed(ring, slots.Literal(5)))))));
     }
 
@@ -59,7 +59,7 @@ public sealed class ClosingWitnessNestedEmissionTests
         using var witnesses = ClosingWitnesses.Enter([t, u]);
 
         Assert.Equal(
-            "(x is global::Probe.Tester<U>.Node __e1 && __e1.__closing_T.Equals(__closing_U))",
+            "(x is Probe.Tester<U>.Node __e1 && __e1.__closing_T.Equals(__closing_U))",
             Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(new ConstructedType(node, [], slots.Closed(tester, u)), null))));
     }
 
@@ -73,8 +73,8 @@ public sealed class ClosingWitnessNestedEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         using var witnesses = ClosingWitnesses.Enter([t]);
 
-        Assert.Equal($"global::Probe.Tester<global::Probe.Ring>.Count.__StaticsOf({Ring5}).hits", Emit(Access(count, hits, slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
-        Assert.Equal("global::Probe.Ring.Cell.__StaticsOf(3).hits", Emit(Access(cell, size, slots.Closed(ring, slots.Literal(3)))));
+        Assert.Equal($"Probe.Tester<Probe.Ring>.Count.__StaticsOf({Ring5}).hits", Emit(Access(count, hits, slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
+        Assert.Equal("Probe.Ring.Cell.__StaticsOf(3).hits", Emit(Access(cell, size, slots.Closed(ring, slots.Literal(3)))));
     }
 
     private Field Hits(ClassType owner)

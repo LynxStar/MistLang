@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -74,14 +75,14 @@ internal static class AsyncAccessorEmitter
         }
 
         using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
-        writer.WriteLine($"{prefix}async global::System.Threading.Tasks.Task<{type}> {nameOf}({parameters})");
+        writer.WriteLine($"{prefix}async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {
             if(setter)
             {
                 writer.WriteLine("await __Write(value);");
                 writer.WriteLine("return value;");
-                writer.WriteLine($"async global::System.Threading.Tasks.Task __Write({type} value)");
+                writer.WriteLine($"async {TypeNames.Of("System.Threading.Tasks.Task")} __Write({type} value)");
             }
 
             using var localBody = setter ? writer.Block() : (CSharpWriter.BlockScope?)null;

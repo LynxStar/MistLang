@@ -54,9 +54,9 @@ public sealed class ValueRouteConversionEmissionTests
         var method = Emitted(into);
         var kept = Emitted(outOf);
 
-        Assert.Contains("public static global::Probe.Ring __Implicit(int __Capacity, int x)", method);
-        Assert.Contains("return new global::Probe.Ring(__Capacity);", method);
-        Assert.Contains("public static explicit operator int(global::Probe.Ring r)", kept);
+        Assert.Contains("public static Probe.Ring __Implicit(int __Capacity, int x)", method);
+        Assert.Contains("return new Probe.Ring(__Capacity);", method);
+        Assert.Contains("public static explicit operator int(Probe.Ring r)", kept);
         Assert.Contains("return r.__Capacity;", kept);
         Assert.True(OperatorMethods.Applies(into));
         Assert.False(OperatorMethods.Applies(outOf));
@@ -68,7 +68,7 @@ public sealed class ValueRouteConversionEmissionTests
         using var routes = SlotRoutes.Enter([]);
 
         Assert.False(OperatorMethods.Applies(into));
-        Assert.Contains("public static implicit operator global::Probe.Ring<TCapacity>(int x)", Emitted(into));
+        Assert.Contains("public static implicit operator Probe.Ring<TCapacity>(int x)", Emitted(into));
     }
 
     [Fact]
@@ -79,10 +79,10 @@ public sealed class ValueRouteConversionEmissionTests
         var counted = Capture(slots, Count(slots));
         using var routes = SlotRoutes.Enter([capacity, k]);
 
-        Assert.Equal("global::Probe.Ring.__Implicit(5, 4)", Emit(Cast(slots.Literal(5))));
-        Assert.Equal("global::Probe.Ring.__Implicit(n, 4)", Emit(Cast(n.Value, n)));
-        Assert.Equal("global::Probe.Ring.__Implicit(__K, 4)", Emit(Cast(k)));
-        Assert.Equal("global::Probe.Ring.__Implicit(p.Count, 4)", Emit(Cast(counted.Value, counted)));
+        Assert.Equal("Probe.Ring.__Implicit(5, 4)", Emit(Cast(slots.Literal(5))));
+        Assert.Equal("Probe.Ring.__Implicit(n, 4)", Emit(Cast(n.Value, n)));
+        Assert.Equal("Probe.Ring.__Implicit(__K, 4)", Emit(Cast(k)));
+        Assert.Equal("Probe.Ring.__Implicit(p.Count, 4)", Emit(Cast(counted.Value, counted)));
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class ValueRouteConversionEmissionTests
 
         var emitted = Emit(Cast(counted.Value, operand, counted));
 
-        Assert.Matches(@"^\(q\.Count switch \{ var (__e\d+) => global::Probe\.Ring\.__Implicit\(p\.Count, \1\) \}\)$", emitted);
+        Assert.Matches(@"^\(q\.Count switch \{ var (__e\d+) => Probe\.Ring\.__Implicit\(p\.Count, \1\) \}\)$", emitted);
     }
 
     [Fact]
@@ -104,8 +104,8 @@ public sealed class ValueRouteConversionEmissionTests
         var k = slots.Dependent("K");
         using var routes = SlotRoutes.Enter([capacity, k]);
 
-        Assert.Equal("global::Probe.Ring.__Implicit(5, x)", CastLowering.Implicit(Converted(slots.Literal(5)), "x"));
-        Assert.Equal("global::Probe.Ring.__Implicit(__K, x)", CastLowering.Implicit(Converted(k), "x"));
+        Assert.Equal("Probe.Ring.__Implicit(5, x)", CastLowering.Implicit(Converted(slots.Literal(5)), "x"));
+        Assert.Equal("Probe.Ring.__Implicit(__K, x)", CastLowering.Implicit(Converted(k), "x"));
     }
 
     [Fact]
@@ -123,8 +123,8 @@ public sealed class ValueRouteConversionEmissionTests
 
         var kept = Assert.Single(lines, line => line.StartsWith("int __c", StringComparison.Ordinal))[4..^1];
         Assert.Contains($"{kept} = n;", lines);
-        Assert.Contains($"global::Probe.Ring r = global::Probe.Ring.__Implicit({kept}, 1);", lines);
-        Assert.Contains($"r = global::Probe.Ring.__Implicit({kept}, 2);", lines);
+        Assert.Contains($"Probe.Ring r = Probe.Ring.__Implicit({kept}, 1);", lines);
+        Assert.Contains($"r = Probe.Ring.__Implicit({kept}, 2);", lines);
     }
 
     [Fact]
@@ -146,15 +146,15 @@ public sealed class ValueRouteConversionEmissionTests
         using(SlotRoutes.Enter([capacity]))
         {
             var routed = Emitted(plus);
-            Assert.Contains("public static int __op_Addition(int __Capacity, global::Probe.Ring a, int b)", routed);
+            Assert.Contains("public static int __op_Addition(int __Capacity, Probe.Ring a, int b)", routed);
             Assert.Contains("return __Capacity;", routed);
-            Assert.Equal("global::Probe.Ring.__op_Addition(1, o, 2)", Emit(sum));
+            Assert.Equal("Probe.Ring.__op_Addition(1, o, 2)", Emit(sum));
         }
 
         using(SlotRoutes.Enter([]))
         {
-            Assert.Contains("public static int __op_Addition(global::Probe.Ring<Const_1> a, int b)", Emitted(plus));
-            Assert.Equal("global::Probe.Ring<Const_1>.__op_Addition(o, 2)", Emit(sum));
+            Assert.Contains("public static int __op_Addition(Probe.Ring<Const_1> a, int b)", Emitted(plus));
+            Assert.Equal("Probe.Ring<Const_1>.__op_Addition(o, 2)", Emit(sum));
         }
     }
 
@@ -174,15 +174,15 @@ public sealed class ValueRouteConversionEmissionTests
 
             Assert.NotEqual(intName, doubleName);
             Assert.StartsWith("__Explicit_", intName, StringComparison.Ordinal);
-            Assert.Contains($"public static int {intName}(int __Capacity, global::Probe.Ring r)", Emitted(toInt));
-            Assert.Contains($"public static double {doubleName}(int __Capacity, global::Probe.Ring r)", Emitted(toDouble));
-            Assert.Equal($"global::Probe.Ring.{doubleName}(1, o)", Emit(cast));
+            Assert.Contains($"public static int {intName}(int __Capacity, Probe.Ring r)", Emitted(toInt));
+            Assert.Contains($"public static double {doubleName}(int __Capacity, Probe.Ring r)", Emitted(toDouble));
+            Assert.Equal($"Probe.Ring.{doubleName}(1, o)", Emit(cast));
         }
 
         using(SlotRoutes.Enter([]))
         {
-            Assert.Contains($"public static double {OperatorMethods.Name(toDouble)}(global::Probe.Ring<Const_1> r)", Emitted(toDouble));
-            Assert.Equal($"global::Probe.Ring<Const_1>.{OperatorMethods.Name(toDouble)}(o)", Emit(cast));
+            Assert.Contains($"public static double {OperatorMethods.Name(toDouble)}(Probe.Ring<Const_1> r)", Emitted(toDouble));
+            Assert.Equal($"Probe.Ring<Const_1>.{OperatorMethods.Name(toDouble)}(o)", Emit(cast));
         }
 
         Assert.Equal("__Implicit", OperatorMethods.Name(into));
@@ -201,12 +201,12 @@ public sealed class ValueRouteConversionEmissionTests
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.StartsWith("public static global::Probe.Ring \u01C0BorrowCast1(int __Capacity, scoped ref Ticket p)", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("return new global::Probe.Ring(__Capacity);", writer.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("public static Probe.Ring \u01C0BorrowCast1(int __Capacity, scoped ref Ticket p)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("return new Probe.Ring(__Capacity);", writer.ToString(), StringComparison.Ordinal);
 
         using(SlotRoutes.Enter([]))
         {
-            Assert.Contains("public static global::Probe.Ring<TCapacity> __mistBorrowCast1(scoped ref Ticket p)", Emitted(borrowing));
+            Assert.Contains("public static Probe.Ring<TCapacity> __mistBorrowCast1(scoped ref Ticket p)", Emitted(borrowing));
         }
     }
 
@@ -219,13 +219,13 @@ public sealed class ValueRouteConversionEmissionTests
         var value = HandBuiltRefinements.Local(ticket, "value");
         using var routes = SlotRoutes.Enter([capacity, k]);
 
-        Assert.Equal("global::Probe.Ring.\u01C0BorrowCast1(5, ref value)", Emit(BorrowingCast(borrowing, ticket, slots.Literal(5), value)));
-        Assert.Equal("global::Probe.Ring.\u01C0BorrowCast1(n, ref value)", Emit(BorrowingCast(borrowing, ticket, n.Value, value, n)));
-        Assert.Equal("global::Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(BorrowingCast(borrowing, ticket, k, value)));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(5, ref value)", Emit(BorrowingCast(borrowing, ticket, slots.Literal(5), value)));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(n, ref value)", Emit(BorrowingCast(borrowing, ticket, n.Value, value, n)));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(BorrowingCast(borrowing, ticket, k, value)));
 
         var closing = slots.Closed(ring, k);
         var converted = new ImplicitConversionExpression(HandBuiltModel.Node(), value, closing, [new ConversionFunction(borrowing, ticket, closing)]);
-        Assert.Equal("global::Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(converted));
+        Assert.Equal("Probe.Ring.\u01C0BorrowCast1(__K, ref value)", Emit(converted));
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class ValueRouteConversionEmissionTests
 
         var emitted = Emit(BorrowingCast(borrowing, ticket, counted.Value, location, counted));
 
-        Assert.Matches(@"^\(q\.Holder switch \{ var (__e\d+) => global::Probe\.Ring\.\u01C0BorrowCast1\(p\.Count, ref \1\.T\) \}\)$", emitted);
+        Assert.Matches(@"^\(q\.Holder switch \{ var (__e\d+) => Probe\.Ring\.\u01C0BorrowCast1\(p\.Count, ref \1\.T\) \}\)$", emitted);
     }
 
     private CastOperator Borrowing(out IMistType ticket)

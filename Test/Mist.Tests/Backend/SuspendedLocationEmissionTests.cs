@@ -64,7 +64,7 @@ public sealed class SuspendedLocationEmissionTests
 
     [Theory]
     [InlineData(false, "ref gauge, await pending")]
-    [InlineData(true, "await pending;\nref gauge, global::Standard.Void.Instance")]
+    [InlineData(true, "await pending;\nref gauge, Standard.Void.Instance")]
     public void AMutableStructStillLendsItsLocalAfterLaterEffects(bool unit, string expected)
     {
         var argument = Ref(f.Local("gauge", LendingConventionTests.Type("owned struct")));
@@ -109,7 +109,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(made);
 
-        Assert.Equal($"ref (new Token[] {{ global::MistOwnership.Taken({held.Temp} = Sink.Make(), ref {held.Flag}) }})[0], await pending", emitted);
+        Assert.Equal($"ref (new Token[] {{ MistOwnership.Taken({held.Temp} = Sink.Make(), ref {held.Flag}) }})[0], await pending", emitted);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "ref (global::MistOwnership.PresentPayload(ref (new Gauge?[] { maybe?.Field })[0]) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback), 0")]
+    [InlineData(true, "ref (MistOwnership.PresentPayload(ref (new Gauge?[] { maybe?.Field })[0]) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback), 0")]
     [InlineData(false, "ref (maybe is { } __e1 ? ref __e1.Field : ref fallback), 0")]
     public void AConditionalFieldLendsWritableStorageOrItsPrivateValue(bool readOnly, string expected)
     {
@@ -263,7 +263,7 @@ public sealed class SuspendedLocationEmissionTests
 
     [Theory]
     [InlineData(false, "int __e2 = await pending;\nref __e1, __e2")]
-    [InlineData(true, "await pending;\nref __e1, global::Standard.Void.Instance")]
+    [InlineData(true, "await pending;\nref __e1, Standard.Void.Instance")]
     public void ASwitchSavesOnlyTheChosenValueBeforeAwait(bool unit, string call)
     {
         var node = HandBuiltModel.Node();

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -7,7 +8,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class BorrowMarker
 {
     private const string TypeName = "__Borrow";
-    public const string Type = $"global::{ConstructorConstraintInterfaces.Namespace}.{TypeName}";
+    public static string Type => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, TypeName);
 
     [field: ThreadStatic]
     public static bool Used { get; set; }

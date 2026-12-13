@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -84,7 +85,7 @@ internal sealed class AsyncLentLocations
 
     public static string CellType(string type)
     {
-        return $"global::System.Runtime.CompilerServices.StrongBox<{type}>";
+        return $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<{type}>";
     }
 
     public static AsyncLentLocations In(Block body, Method? method)

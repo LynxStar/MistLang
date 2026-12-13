@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -93,8 +94,8 @@ internal static class PackSlotBridgeEmitter
 
                 arguments.Add(items.Count switch
                 {
-                    0 => "default(global::System.ValueTuple)",
-                    1 => $"global::System.ValueTuple.Create({items[0]})",
+                    0 => $"default({TypeNames.Of("System.ValueTuple")})",
+                    1 => $"{TypeNames.Of("System.ValueTuple")}.Create({items[0]})",
                     _ => $"({string.Join(", ", items)})",
                 });
             }

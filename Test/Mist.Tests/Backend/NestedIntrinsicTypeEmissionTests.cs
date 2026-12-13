@@ -14,8 +14,8 @@ public sealed class NestedIntrinsicTypeEmissionTests
 {
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("Span", "global::System.Span<int>.Enumerator")]
-    [InlineData("ReadOnlySpan", "global::System.ReadOnlySpan<int>.Enumerator")]
+    [InlineData("Span", "System.Span<int>.Enumerator")]
+    [InlineData("ReadOnlySpan", "System.ReadOnlySpan<int>.Enumerator")]
     public void AnIntrinsicEnumeratorIsSpelledThroughItsInstantiation(string name, string expected)
     {
         var integer = new HandBuiltModel().Type("Int32");
@@ -65,7 +65,7 @@ public sealed class NestedIntrinsicTypeEmissionTests
         ArrayEnumeration.Emit(writer);
         var runtime = writer.ToString();
 
-        Assert.Contains("internal struct MistArrayEnumerator<T> : global::System.Collections.Generic.IEnumerator<T>", runtime, StringComparison.Ordinal);
+        Assert.Contains("internal struct MistArrayEnumerator<T> : System.Collections.Generic.IEnumerator<T>", runtime, StringComparison.Ordinal);
         Assert.Contains("public bool MoveNext()", runtime, StringComparison.Ordinal);
         Assert.Contains("public T Current", runtime, StringComparison.Ordinal);
     }

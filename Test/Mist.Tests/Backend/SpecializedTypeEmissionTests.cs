@@ -26,7 +26,7 @@ public sealed class SpecializedTypeEmissionTests
     [InlineData("Int32", "String", "public Union_Int32_String Held;")]
     [InlineData("String", "Int32", "public Union_Int32_String Held;")]
     [InlineData("Int32", "Int32", "public int Held;")]
-    [InlineData("Int32", "Int32", "public global::Probe.Cell<int> Boxed;")]
+    [InlineData("Int32", "Int32", "public Probe.Cell<int> Boxed;")]
     public void AClosedInstanceSpellsItsUnionsAndConstructedTypesInFieldDeclarations(string first, string second, string expected)
     {
         var pair = Type("Pair<,>");
@@ -56,9 +56,9 @@ public sealed class SpecializedTypeEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "private static extern ref int? __Probe_KeepInt32_item(global::Probe.Keep__Standard_Int32 target);")]
-    [InlineData(true, "private static extern ref string? __Probe_KeptString_item(global::Probe.Kept__Standard_String target);")]
-    [InlineData(true, "private static extern ref string? __Probe_KeepString_item(global::Probe.Keep__Standard_String target);")]
+    [InlineData(false, "private static extern ref int? __Probe_KeepInt32_item(Probe.Keep__Standard_Int32 target);")]
+    [InlineData(true, "private static extern ref string? __Probe_KeptString_item(Probe.Kept__Standard_String target);")]
+    [InlineData(true, "private static extern ref string? __Probe_KeepString_item(Probe.Keep__Standard_String target);")]
     public void ACopyAccessorUsesTheSpecializedOwnerWithoutAGenericHolder(bool generic, string expected)
     {
         var keep = Type("Keep<>");
@@ -152,7 +152,7 @@ public sealed class SpecializedTypeEmissionTests
 
         var emitted = Emit(clone, cloneInstance);
         var stem = generic ? "HeldString" : "HeldInt32";
-        var type = $"global::Probe.Held__Standard_{closedArgument.Name}";
+        var type = $"Probe.Held__Standard_{closedArgument.Name}";
         var value = generic ? "string?" : "int?";
         Assert.Contains($"private static extern ref {value} __In_Probe_{stem}_item({type} __target);", emitted, StringComparison.Ordinal);
         Assert.Contains($"private static extern {type} __Out_Probe_{stem}_new({value} start, int tag);", emitted, StringComparison.Ordinal);
@@ -205,9 +205,9 @@ public sealed class SpecializedTypeEmissionTests
 
         var emitted = Emit(derived, null);
 
-        Assert.Contains("public class ClosedDuo : global::Probe.Duo__P2__Standard_Int32__Standard_String", emitted, StringComparison.Ordinal);
+        Assert.Contains("public class ClosedDuo : Probe.Duo__P2__Standard_Int32__Standard_String", emitted, StringComparison.Ordinal);
         Assert.Contains("public ClosedDuo() : base((1, \"c\"))", emitted, StringComparison.Ordinal);
-        Assert.Contains("public global::Probe.Duo__P2__Standard_Int32__Standard_String Again()", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Probe.Duo__P2__Standard_Int32__Standard_String Again()", emitted, StringComparison.Ordinal);
     }
 
     private ClassType Type(string name)

@@ -39,7 +39,7 @@ public sealed class ImplicitConversionEmissionTests
         var initializer = ToLevel(Local("priority", priority));
         var declaration = new LocalDeclarationStatement(new LocalVariable("level", level), initializer);
 
-        Assert.Equal("global::Probe.Level level = ((global::Probe.Level)((int)(priority)));", Emit(declaration));
+        Assert.Equal("Probe.Level level = ((Probe.Level)((int)(priority)));", Emit(declaration));
     }
 
     [Theory]
@@ -74,7 +74,7 @@ public sealed class ImplicitConversionEmissionTests
             _ => throw new ArgumentOutOfRangeException(nameof(site)),
         };
 
-        Assert.Contains("((global::Probe.Level)((int)(priority)))", Emit(expression), StringComparison.Ordinal);
+        Assert.Contains("((Probe.Level)((int)(priority)))", Emit(expression), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class ImplicitConversionEmissionTests
         var loop = new ForEachStatement(new LocalVariable("each", level), Local("priorities", array),
             HandBuiltModel.Block(), ToLevel(Local("element", priority)));
 
-        Assert.Matches(@"foreach \(global::Probe\.Priority (__element\d+) in priorities\)\s*\{\s*global::Probe\.Level each = \(\(global::Probe\.Level\)\(\(int\)\(\1\)\)\);", Emit(loop));
+        Assert.Matches(@"foreach \(Probe\.Priority (__element\d+) in priorities\)\s*\{\s*Probe\.Level each = \(\(Probe\.Level\)\(\(int\)\(\1\)\)\);", Emit(loop));
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class ImplicitConversionEmissionTests
         var deconstruction = new TupleDeconstructionStatement([new LocalVariable("first", level), new LocalVariable("second", integer)],
             Local("pair", tuple), [ToLevel(Local("element", priority)), null]);
 
-        Assert.Matches(@"\(global::Probe\.Priority, int\) (__tuple\d+) = pair;\s*global::Probe\.Level first = \(\(global::Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", Emit(deconstruction));
+        Assert.Matches(@"\(Probe\.Priority, int\) (__tuple\d+) = pair;\s*Probe\.Level first = \(\(Probe\.Level\)\(\(int\)\(\1\.Item1\)\)\);\s*int second = \1\.Item2;", Emit(deconstruction));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class ImplicitConversionEmissionTests
 
         FieldEmitter.Emit(field, inReadonlyType: false, writer, diagnostics);
 
-        Assert.Contains("((global::Probe.Level)((int)(global::Probe.Panel.Current())))", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("((Probe.Level)((int)(Probe.Panel.Current())))", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -129,7 +129,7 @@ public sealed class ImplicitConversionEmissionTests
         var operand = New(beacon);
         var conversion = Convert(operand, beacon, beacon, position, point);
 
-        Assert.Equal("global::Probe.Point p = ((global::Probe.Position)(new global::Probe.Beacon()));",
+        Assert.Equal("Probe.Point p = ((Probe.Position)(new Probe.Beacon()));",
             Emit(new LocalDeclarationStatement(new LocalVariable("p", point), conversion)));
     }
 
@@ -140,7 +140,7 @@ public sealed class ImplicitConversionEmissionTests
         var carrier = new UnionType([integer, text]);
         var conversion = Convert(New(tally), tally, tally, integer, carrier);
 
-        Assert.Contains("((int)(new global::Probe.Tally()))", Emit(conversion), StringComparison.Ordinal);
+        Assert.Contains("((int)(new Probe.Tally()))", Emit(conversion), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class ImplicitConversionEmissionTests
         var conversion = new ImplicitConversionExpression(node, HandBuiltModel.Literal(integer, 5), box,
             [new ConversionFunction(operation, wide, box)]);
 
-        Assert.Equal("global::Probe.Box<long> widened = ((global::Probe.Box<long>)((long)(5)));",
+        Assert.Equal("Probe.Box<long> widened = ((Probe.Box<long>)((long)(5)));",
             Emit(new LocalDeclarationStatement(new LocalVariable("widened", box), conversion)));
     }
 
@@ -173,7 +173,7 @@ public sealed class ImplicitConversionEmissionTests
 
         Assert.Equal("string declared = (pattern).ToString();", Emit(new LocalDeclarationStatement(destination, conversion)));
         Assert.Equal("assigned = (pattern).ToString()", Emit(new AssignmentExpression(node, Local("assigned", text), conversion, text)));
-        Assert.Equal("global::Probe.Sink.Length((pattern).ToString())", Emit(Call(length, [conversion])));
+        Assert.Equal("Probe.Sink.Length((pattern).ToString())", Emit(Call(length, [conversion])));
         Assert.Equal("return (pattern).ToString();", Emit(new ReturnStatement(conversion, text)));
     }
 
@@ -185,8 +185,8 @@ public sealed class ImplicitConversionEmissionTests
         var toLabel = Convert(Local("pattern", regex), label, text, label, label);
         var toRegex = Convert(New(pattern), pattern, pattern, regex, text);
 
-        Assert.Equal("((global::Probe.Label)((pattern).ToString()))", Emit(toLabel));
-        Assert.Equal("(((global::System.Text.RegularExpressions.Regex)(new global::Probe.Pattern()))).ToString()", Emit(toRegex));
+        Assert.Equal("((Probe.Label)((pattern).ToString()))", Emit(toLabel));
+        Assert.Equal("(((System.Text.RegularExpressions.Regex)(new Probe.Pattern()))).ToString()", Emit(toRegex));
     }
 
     private ImplicitConversionExpression ToLevel(Expression operand)

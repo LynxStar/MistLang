@@ -33,7 +33,7 @@ public sealed partial class InheritedGenericEmissionTests
         Assert.Contains($"{spelling} Get()", text);
         Assert.Contains($"Container<{spelling}> With({spelling} replacement)", text);
         Assert.Contains($"__Container_ctor({spelling} value)", text);
-        Assert.Contains($"new global::Probe.Container<{spelling}>(replacement)", text);
+        Assert.Contains($"new Probe.Container<{spelling}>(replacement)", text);
         Assert.DoesNotMatch(BaseParameter(), text);
     }
 
@@ -62,8 +62,8 @@ public sealed partial class InheritedGenericEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "private IntHeld(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)")]
-    [InlineData(true, "private RenamedHeld(U p0, global::Mist.Emission.CSharp.__StructInit marker)")]
+    [InlineData(false, "private IntHeld(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)")]
+    [InlineData(true, "private RenamedHeld(U p0, Mist.Emission.CSharp.__StructInit marker)")]
     public void AnInheritedAutoPropertyIsCarriedByTheAncestorFactoryAsTheBaseClauseClosesIt(bool open, string factory)
     {
         var held = Container(autoProperty: true);

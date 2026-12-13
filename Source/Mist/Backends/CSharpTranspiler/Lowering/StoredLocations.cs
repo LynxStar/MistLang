@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
@@ -31,7 +32,7 @@ internal static class StoredLocations
         {
             var open = TypeNameEmitter.Emit(held);
             var matched = TypeNameEmitter.Emit(bound);
-            const string access = "global::System.Runtime.CompilerServices.Unsafe";
+            var access = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
             return $"(typeof({open}) == typeof({matched}) ? ref {access}.As<{open}, {matched}>(ref {carrier}) : ref {access}.Unbox<{matched}>((object){carrier}!))";
         }
 
@@ -43,8 +44,8 @@ internal static class StoredLocations
             }
 
             return narrowed
-                ? $"global::MistOwnership.NarrowedPayload(in {carrier})"
-                : $"global::MistOwnership.PresentPayload(ref {carrier})[0]";
+                ? $"{TypeNames.Of("MistOwnership")}.NarrowedPayload(in {carrier})"
+                : $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref {carrier})[0]";
         }
 
         return held is UnionType union && Member(union, bound) is { } member

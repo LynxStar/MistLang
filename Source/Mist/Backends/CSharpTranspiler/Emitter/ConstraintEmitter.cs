@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -45,7 +46,7 @@ internal static class ConstraintEmitter
         {
             if(SlotRoutes.IsAnchored(parameter) && parameter.Domain is { } anchored && DependentCarrierNames.Witness(anchored) is { } anchor)
             {
-                lines.Add($"where {DependentCarrierNames.Parameter(parameter)} : {anchor}");
+                lines.Add($"where {DependentCarrierNames.Parameter(parameter)} : {TypeNames.Of("", anchor)}");
                 continue;
             }
 
@@ -68,7 +69,7 @@ internal static class ConstraintEmitter
                 && !parameter.IsPack
                 && DependentCarrierNames.Witness(domain) is { } witness)
             {
-                parts.Add(witness);
+                parts.Add(TypeNames.Of("", witness));
             }
 
             if(parts.Count > 0)

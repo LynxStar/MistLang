@@ -27,7 +27,7 @@ public sealed class ConstructorWitnessTests
         var witnesses = ConstructorWitnesses.Of([parameter]);
 
         Assert.Equal(["__construct_T_0", "__construct_T_1"], ConstructorWitnesses.Names(witnesses));
-        Assert.Equal(["global::System.Func<T> __construct_T_0", "global::System.Func<int, T> __construct_T_1"], ConstructorWitnesses.Parameters(witnesses));
+        Assert.Equal(["System.Func<T> __construct_T_0", "System.Func<int, T> __construct_T_1"], ConstructorWitnesses.Parameters(witnesses));
         Assert.Equal(["() => new T()", "(__arg0_0) => T.__New(__arg0_0)"], ConstructorWitnesses.DefaultArguments(witnesses));
     }
 
@@ -56,7 +56,7 @@ public sealed class ConstructorWitnessTests
         var fallback = Assert.Single(ConstructorWitnesses.DefaultArguments([witness]));
 
         Assert.Equal(tuple, ConstructorWitnesses.UsesTuple(witness));
-        Assert.StartsWith(tuple ? "global::System.Func<(int, " : "global::System.Func<int, ", ConstructorWitnesses.Parameter(witness), StringComparison.Ordinal);
+        Assert.StartsWith(tuple ? "System.Func<(int, " : "System.Func<int, ", ConstructorWitnesses.Parameter(witness), StringComparison.Ordinal);
         Assert.StartsWith(tuple ? "(__arguments0) => T.__New(" : "(__arg0_0, __arg0_1, ", fallback, StringComparison.Ordinal);
 
         for(var index = 0; index < width; index++)
@@ -77,7 +77,7 @@ public sealed class ConstructorWitnessTests
 
         var factory = Assert.Single(ConstructorWitnesses.Arguments([parameter], [Construct(box, shapes.Inner())]));
 
-        Assert.StartsWith("(__arguments0) => new global::Probe.Box<Inner>(() => Inner.__CreateDefault(), __arguments0.Item1", factory, StringComparison.Ordinal);
+        Assert.StartsWith("(__arguments0) => new Probe.Box<Inner>(() => Inner.__CreateDefault(), __arguments0.Item1", factory, StringComparison.Ordinal);
         Assert.EndsWith("__arguments0.Item17)", factory, StringComparison.Ordinal);
 
         for(var index = 1; index <= 17; index++)
@@ -110,7 +110,7 @@ public sealed class ConstructorWitnessTests
 
         var factory = Assert.Single(ConstructorWitnesses.Arguments([parameter], [product]));
 
-        Assert.Equal("() => new global::Probe.Box<Inner>(() => Inner.__CreateDefault())", factory);
+        Assert.Equal("() => new Probe.Box<Inner>(() => Inner.__CreateDefault())", factory);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ConstructorWitnessTests
 
         var factory = Assert.Single(ConstructorWitnesses.Arguments([parameter], [Construct(box, shapes.Inner())]));
 
-        Assert.Equal("(__arg0_0) => new global::Probe.Box<Inner>(() => Inner.__CreateDefault(), __arg0_0)", factory);
+        Assert.Equal("(__arg0_0) => new Probe.Box<Inner>(() => Inner.__CreateDefault(), __arg0_0)", factory);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class ConstructorWitnessTests
 
         var factory = Assert.Single(ConstructorWitnesses.Arguments([parameter], [Construct(holder, shapes.Inner())]));
 
-        Assert.Equal("() => new global::Probe.Holder<Inner>(() => new Inner())", factory);
+        Assert.Equal("() => new Probe.Holder<Inner>(() => new Inner())", factory);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public sealed class ConstructorWitnessTests
 
         var emitted = Emit(derived);
 
-        Assert.Contains("public Derived(global::System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Derived(System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
         Assert.Contains("this.__default_T = __default_T;", emitted, StringComparison.Ordinal);
         Assert.Contains("this.Value = __default_T();", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("__CreateDefault", emitted, StringComparison.Ordinal);
@@ -251,8 +251,8 @@ public sealed class ConstructorWitnessTests
 
         BodyEmitter.EmitExpression(allocation, writer, diagnostics);
 
-        Assert.Equal("new global::Probe.Native<Inner>()", writer.ToString());
-        Assert.Equal(["() => new global::Probe.Native<Inner>()"], ConstructorWitnesses.Arguments([Constrained([])], [product]));
+        Assert.Equal("new Probe.Native<Inner>()", writer.ToString());
+        Assert.Equal(["() => new Probe.Native<Inner>()"], ConstructorWitnesses.Arguments([Constrained([])], [product]));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

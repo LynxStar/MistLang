@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel;
@@ -183,30 +184,30 @@ internal sealed class SlotAnchors : IDisposable
         return $"{SlotRoutes.Hidden(slot)}{Stored}";
     }
 
-    public static string Carrier(TypeParameter slot, IMistType argument)
+    public static string Carrier(TypeParameter slot, IMistType argument, bool deferred = true)
     {
         switch(argument)
         {
             case LiftedType lifted when DependentDomains.KindOfValue(lifted.Value) is { } kind && DependentCarrierNames.Carrier(lifted.Value) is { } name:
                 Need(name, kind, lifted.Value);
-                return name;
+                return deferred ? TypeNames.Of("", name) : name;
 
             case TypeParameter { IsDependent: true } parameter when !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter):
                 return DependentCarrierNames.Parameter(parameter);
 
             case CapturedValue { Capture.Initializer: MemberAccessExpression access } when InstanceSlotReads.Through(access) is var (closing, read):
                 return !SlotRoutes.IsValueRouted(read) || SlotRoutes.IsAnchored(read)
-                    ? Carrier(slot, closing.TypeArguments[read.Ordinal])
-                    : Canonical(slot);
+                    ? Carrier(slot, closing.TypeArguments[read.Ordinal], deferred)
+                    : Canonical(slot, deferred);
 
             case CapturedValue:
-                return Of(slot, SlotPredicates.Values(slot, argument) ?? Missing(argument));
+                return Of(slot, SlotPredicates.Values(slot, argument) ?? Missing(argument), deferred);
 
             case RefinementArgument:
-                return Of(slot, SlotPredicates.Values(slot, argument) ?? IntegralSet.Everything);
+                return Of(slot, SlotPredicates.Values(slot, argument) ?? IntegralSet.Everything, deferred);
 
             default:
-                return Of(slot, IntegralSet.Everything);
+                return Canonical(slot, deferred);
         }
     }
 
@@ -229,7 +230,12 @@ internal sealed class SlotAnchors : IDisposable
 
     public static string Canonical(TypeParameter slot)
     {
-        return Of(slot, IntegralSet.Everything);
+        return Canonical(slot, deferred: true);
+    }
+
+    public static string Canonical(TypeParameter slot, bool deferred)
+    {
+        return Of(slot, IntegralSet.Everything, deferred);
     }
 
     public static string Canonical(MemberType type)
@@ -265,25 +271,21 @@ internal sealed class SlotAnchors : IDisposable
         };
     }
 
-    public static void Emit(string outputDir, List<string> emittedFiles)
+    public static bool Used => current is { } anchors && anchors.needed.Keys.Any(name => !anchors.declared.Contains(name));
+
+    public static void Emit(CSharpWriter writer)
     {
-        if(current is null || current.needed.Keys.All(current.declared.Contains))
+        if(current is not { } anchors)
         {
             return;
         }
 
-        var writer = new CSharpWriter();
-
-        foreach(var (name, carrier) in current.needed.Where(entry => !current.declared.Contains(entry.Key)))
+        foreach(var (name, carrier) in anchors.needed.Where(entry => !anchors.declared.Contains(entry.Key)))
         {
             writer.WriteLine(
                 $"public readonly struct {name} : {DependentCarrierNames.Witness(carrier.Kind)} "
                 + $"{{ public static {DependentCarrierNames.WitnessType(carrier.Kind)} Value => {DependentCarrierNames.Literal(carrier.Value)}; }}");
         }
-
-        var path = Path.Combine(outputDir, "__SlotAnchors.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
     }
 
     private static IntegralSet Missing(IMistType argument)
@@ -292,7 +294,7 @@ internal sealed class SlotAnchors : IDisposable
         return IntegralSet.Everything;
     }
 
-    private static string Of(TypeParameter slot, IntegralSet values)
+    private static string Of(TypeParameter slot, IntegralSet values, bool deferred)
     {
         var kind = Kind(slot);
         var anchor = Anchor(values);
@@ -302,12 +304,12 @@ internal sealed class SlotAnchors : IDisposable
         {
             var single = DependentCarrierNames.Carrier(value)!;
             Need(single, kind, value);
-            return single;
+            return deferred ? TypeNames.Of("", single) : single;
         }
 
         var name = $"Anchor_{kind}_{string.Join("_or_", values.Intervals.Select(interval => $"{Bound(interval.Low, "Min")}_{Bound(interval.High, "Max")}"))}";
         Need(name, kind, value);
-        return name;
+        return deferred ? TypeNames.Of("", name) : name;
     }
 
     private static void Need(string name, DependentKind kind, object value)

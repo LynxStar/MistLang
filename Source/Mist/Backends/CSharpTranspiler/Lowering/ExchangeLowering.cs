@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -28,7 +29,7 @@ internal static class ExchangeLowering
     public static string Swap(string left, string right, string? storage = null)
     {
         used |= storage is null;
-        return $"{storage ?? "global::MistExchange"}.Swap(ref {left}, ref {right})";
+        return $"{storage ?? TypeNames.Of("MistExchange")}.Swap(ref {left}, ref {right})";
     }
 
     public static string Replace(string slot, string value, string? slotType, string? storage = null)
@@ -39,7 +40,7 @@ internal static class ExchangeLowering
         }
 
         used = true;
-        return slotType is null ? $"global::MistExchange.Replace({value}, ref {slot})" : $"global::MistExchange.Replace<{slotType}>({value}, ref {slot})";
+        return slotType is null ? $"{TypeNames.Of("MistExchange")}.Replace({value}, ref {slot})" : $"{TypeNames.Of("MistExchange")}.Replace<{slotType}>({value}, ref {slot})";
     }
 
     public static string Assign(string slot, string value, string type, string old, string release, string? flag, bool take)
@@ -47,17 +48,17 @@ internal static class ExchangeLowering
         used = true;
         var args = take ? $"{value}, ref {slot}" : $"ref {slot}, {value}";
         var held = flag is null ? "" : $", ref {flag}";
-        return $"global::MistExchange.{(take ? "TakeInto" : "Assign")}<{type}>({args}, static {old} => {{ {release} }}{held})";
+        return $"{TypeNames.Of("MistExchange")}.{(take ? "TakeInto" : "Assign")}<{type}>({args}, static {old} => {{ {release} }}{held})";
     }
 
     public static string Conditional(string test, string store, string type)
     {
-        return $"global::MistExchange.Conditional<{type}>({test} ? {store} : default!)";
+        return $"{TypeNames.Of("MistExchange")}.Conditional<{type}>({test} ? {store} : default!)";
     }
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistExchange");
 
         using(writer.Block())

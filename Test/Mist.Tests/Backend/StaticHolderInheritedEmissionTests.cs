@@ -77,7 +77,7 @@ public sealed class StaticHolderInheritedEmissionTests
         var output = BodyEmitter.Render(group, diagnostics);
 
         Assert.Matches(@"Read\(__e\d+, __e\d+\)", output);
-        Assert.Contains("((int)(__M), (global::System.Func<int, T>)(__construct_T_0)) switch", output, StringComparison.Ordinal);
+        Assert.Contains("((int)(__M), (System.Func<int, T>)(__construct_T_0)) switch", output, StringComparison.Ordinal);
         Assert.False(diagnostics.HasErrors);
     }
 
@@ -106,14 +106,14 @@ public sealed class StaticHolderInheritedEmissionTests
         var emitted = BodyEmitter.Render(invocation, diagnostics);
 
         Assert.Contains("EqualityComparer<int>.Default.Equals(n, 5)", emitted, StringComparison.Ordinal);
-        Assert.Contains("? global::Probe.Outer<TM>.Read(__holderǀ__M) : global::Probe.Base<", emitted, StringComparison.Ordinal);
+        Assert.Contains("? Probe.Outer<TM>.Read(__holderǀ__M) : Probe.Base<", emitted, StringComparison.Ordinal);
         Assert.EndsWith(".Read(n))", emitted, StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Theory]
-    [InlineData(5, "global::Probe.Outer<TM>.Bump(__holderǀ__M)")]
-    [InlineData(6, "global::Probe.Base<Const_6>.Bump(6)")]
+    [InlineData(5, "Probe.Outer<TM>.Bump(__holderǀ__M)")]
+    [InlineData(6, "Probe.Base<Const_6>.Bump(6)")]
     public void AQualifiedCallInACopyUsesSlotsFromTheTypeItTargets(int value, string expected)
     {
         var slots = new HandBuiltSlots();

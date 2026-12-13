@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -24,7 +25,7 @@ internal static class TypeBaseList
             {
                 if(DerivedCloneEmitter.IsEmitted(concrete))
                 {
-                    bases.Add($"global::Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
+                    bases.Add($"{TypeNames.Of("Standard.IClonable")}<{DerivedCloneEmitter.SelfName(concrete)}>");
                 }
 
                 continue;

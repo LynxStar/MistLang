@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -109,7 +109,7 @@ internal static class MonomorphReference
 
             if(!SlotRoutes.IsValueRouted(parameters[i]))
             {
-                written.Add(DependentCarrierNames.SlotCarrier(parameters[i], typeArguments[i]) ?? emitType(typeArguments[i]));
+                written.Add(DependentCarrierNames.SlotCarrier(parameters[i], typeArguments[i]) is { } carrier ? TypeNames.Of("", carrier) : emitType(typeArguments[i]));
             }
         }
 
@@ -176,12 +176,12 @@ internal static class MonomorphReference
             }
             else if(!SlotRoutes.IsValueRouted(parameters[i]))
             {
-                arguments.Add(DependentCarrierNames.SlotCarrier(parameters[i], constructed.TypeArguments[i]) ?? emitType(constructed.TypeArguments[i]));
+                arguments.Add(DependentCarrierNames.SlotCarrier(parameters[i], constructed.TypeArguments[i]) is { } carrier ? TypeNames.Of("", carrier) : emitType(constructed.TypeArguments[i]));
             }
         }
 
         var name = MonomorphSet.SpecializedName(definition.Name, widths);
-        var qualified = IdentifierSpelling.Global(NamespaceOf(definition), name);
+        var qualified = TypeNames.Of(NamespaceOf(definition), name);
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }
 

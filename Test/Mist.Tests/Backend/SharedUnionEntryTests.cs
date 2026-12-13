@@ -38,7 +38,7 @@ public sealed class SharedUnionEntryTests
         var carriers = new Dictionary<string, UnionType> { [name] = union, [target] = wider };
 
         var shared = Carrier(name, union, carriers);
-        Assert.Contains($"implicit operator {name}(global::Probe.Ring value)", shared, StringComparison.Ordinal);
+        Assert.Contains($"implicit operator {name}(Probe.Ring value)", shared, StringComparison.Ordinal);
         Assert.Equal(2, shared.Split("implicit operator", StringSplitOptions.None).Length);
         var widened = Carrier(target, wider, carriers);
         Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
@@ -141,7 +141,7 @@ public sealed class SharedUnionEntryTests
     {
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);
 
-        Assert.Equal("_value is global::Probe.Ring matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, five, 1));
+        Assert.Equal("_value is Probe.Ring matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, five, 1));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class SharedUnionEntryTests
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);
         var test = new IsPatternExpression(HandBuiltModel.Node(), Read(), SevenPattern(), slots.Refinements.Bool);
 
-        Assert.Equal("u.AsRing_1_Int32OrNull is global::Probe.Ring { __N: 7 } r", Emit(test));
+        Assert.Equal("u.AsRing_1_Int32OrNull is Probe.Ring { __N: 7 } r", Emit(test));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class SharedUnionEntryTests
 
         var emitted = Emit(test);
         Assert.Contains("&& !(", emitted, StringComparison.Ordinal);
-        Assert.Contains(".AsRing_1_Int32OrNull is global::Probe.Ring { __N: 7 }", emitted, StringComparison.Ordinal);
+        Assert.Contains(".AsRing_1_Int32OrNull is Probe.Ring { __N: 7 }", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class SharedUnionEntryTests
         var conversion = new AsExpression(HandBuiltModel.Node(7), Read(), seven, AsConversionKind.Narrowing, seven,
             new UnionType([seven, slots.Refinements.Built.Type("Void")]));
 
-        Assert.Equal("(u.AsRing_1_Int32OrNull is global::Probe.Ring { __N: 7 } __as7 ? __as7 : default(global::Probe.Ring?))", Emit(conversion));
+        Assert.Equal("(u.AsRing_1_Int32OrNull is Probe.Ring { __N: 7 } __as7 ? __as7 : default(Probe.Ring?))", Emit(conversion));
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class SharedUnionEntryTests
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), union, null), null, HandBuiltModel.Literal(slots.Int, 0L)),
         ], slots.Int);
 
-        Assert.Equal("u switch { { AsRing_1_Int32OrNull: global::Probe.Ring r } when r.__N >= 6 && r.__N <= 8 => 7, var _ => 0 }", Emit(switched));
+        Assert.Equal("u switch { { AsRing_1_Int32OrNull: Probe.Ring r } when r.__N >= 6 && r.__N <= 8 => 7, var _ => 0 }", Emit(switched));
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class SharedUnionEntryTests
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, new LocalVariable("r", tested), tested);
         var test = new IsPatternExpression(HandBuiltModel.Node(), read, pattern, slots.Refinements.Bool);
 
-        Assert.Equal($"(u.AsTuple_2_Ring_1_Int32_Int32OrNull is global::System.ValueTuple<global::Probe.Ring, int> r && r.Item1 is not null && r.Item1.__N >= {low} && r.Item1.__N <= {high})", Emit(test));
+        Assert.Equal($"(u.AsTuple_2_Ring_1_Int32_Int32OrNull is System.ValueTuple<Probe.Ring, int> r && r.Item1 is not null && r.Item1.__N >= {low} && r.Item1.__N <= {high})", Emit(test));
     }
 
     [Fact]
@@ -252,8 +252,8 @@ public sealed class SharedUnionEntryTests
 
         var carrier = Carrier(name, boxes, new Dictionary<string, UnionType> { [name] = boxes });
 
-        Assert.Contains($"implicit operator {name}(global::Probe.Box<global::Probe.Cell<Const_5>> value)", carrier, StringComparison.Ordinal);
-        Assert.Contains($"implicit operator {name}(global::Probe.Box<global::Probe.Cell<Const_7>> value)", carrier, StringComparison.Ordinal);
+        Assert.Contains($"implicit operator {name}(Probe.Box<Probe.Cell<Const_5>> value)", carrier, StringComparison.Ordinal);
+        Assert.Contains($"implicit operator {name}(Probe.Box<Probe.Cell<Const_7>> value)", carrier, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public sealed class SharedUnionEntryTests
             var node = HandBuiltModel.Node();
             var test = new TypeTestPattern(node, member, new LocalVariable("matched", member), member);
 
-            Assert.Equal($"global::{name}.{factory}(f)", Emit(new CastExpression(node, value, functions, [], functions)));
+            Assert.Equal($"{name}.{factory}(f)", Emit(new CastExpression(node, value, functions, [], functions)));
             Assert.Contains($"=> new {name}({i + 1}, value);", carrier, StringComparison.Ordinal);
             Assert.Contains($"{accessors[i]} => _tag == {i + 1} ?", carrier, StringComparison.Ordinal);
             Assert.StartsWith($"u.{accessors[i]} is ", Emit(new IsPatternExpression(node, read, test, slots.Refinements.Bool)), StringComparison.Ordinal);
@@ -353,9 +353,9 @@ public sealed class SharedUnionEntryTests
 
         var emitted = Emit(conversion);
 
-        Assert.StartsWith($"(u.{accessor} is global::System.Func<global::Probe.Cell<Anchor_Integral_Min_Max>> __as7 ?", emitted, StringComparison.Ordinal);
+        Assert.StartsWith($"(u.{accessor} is System.Func<Probe.Cell<Anchor_Integral_Min_Max>> __as7 ?", emitted, StringComparison.Ordinal);
         Assert.Contains($".{SlotAnchors.Reencode}<Const_5>()", emitted, StringComparison.Ordinal);
-        Assert.EndsWith(": default(global::System.Func<global::Probe.Cell<Const_5>>?))", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(": default(System.Func<Probe.Cell<Const_5>>?))", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -428,7 +428,7 @@ public sealed class SharedUnionEntryTests
         var emitted = Emit(new IsPatternExpression(HandBuiltModel.Node(), read, pattern, slots.Refinements.Bool));
 
         Assert.Contains("&& !((", emitted, StringComparison.Ordinal);
-        Assert.Contains(".AsPureFunc_1_Int32OrNull is global::System.Func<int>", emitted, StringComparison.Ordinal);
+        Assert.Contains(".AsPureFunc_1_Int32OrNull is System.Func<int>", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

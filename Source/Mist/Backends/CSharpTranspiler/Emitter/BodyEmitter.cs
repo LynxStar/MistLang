@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -186,8 +187,8 @@ internal static partial class BodyEmitter
         {
             var type = TypeNameEmitter.Emit(binding.ContextType);
             var peek = ContextKeyWitnesses.Held(binding.ContextType) is { } held
-                ? $"global::MistContext.Peek({held})"
-                : $"global::MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
+                ? $"{TypeNames.Of("MistContext")}.Peek({held})"
+                : $"{TypeNames.Of("MistContext")}.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
 
             writer.WriteLine($"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
         }
@@ -659,7 +660,7 @@ internal static partial class BodyEmitter
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
         using var scopedFlag = LifetimeLowering.EnterScope(withBlock, writer);
-        writer.WriteLine(keyed is null ? $"global::MistContext.Push<{type}>({bound});" : $"global::MistContext.Push({type}, {bound});");
+        writer.WriteLine(keyed is null ? $"{TypeNames.Of("MistContext")}.Push<{type}>({bound});" : $"{TypeNames.Of("MistContext")}.Push({type}, {bound});");
         writer.WriteLine("try");
 
         using(writer.Block())
@@ -671,7 +672,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            writer.WriteLine(keyed is null ? $"global::MistContext.Pop<{type}>();" : $"global::MistContext.Pop({type});");
+            writer.WriteLine(keyed is null ? $"{TypeNames.Of("MistContext")}.Pop<{type}>();" : $"{TypeNames.Of("MistContext")}.Pop({type});");
 
             if(plan.ReleaseAt(withBlock) is var (held, release))
             {
@@ -882,7 +883,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.Captured(expression) is { } receiver)
         {
-            writer.Append("global::MistOwnership.Present(");
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Present(");
             EmitExpression(expression, writer, diagnostics);
             writer.Append($", out var {receiver})");
             return;
@@ -890,7 +891,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
-            writer.Append($"global::MistOwnership.Taken({temp} = ");
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Taken({temp} = ");
             EmitMarked(expression, writer, diagnostics);
             writer.Append($", ref {flag})");
             return;
@@ -1002,8 +1003,8 @@ internal static partial class BodyEmitter
             case AsyncExpression lift:
                 var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
                 writer.Append(needsAwait
-                    ? "global::System.Threading.Tasks.Task.Run(async () => "
-                    : "global::System.Threading.Tasks.Task.Run(() => ");
+                    ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1030,8 +1031,8 @@ internal static partial class BodyEmitter
             // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
                 writer.Append(asyncBlock.IsValueTask
-                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(global::System.Threading.Tasks.Task.Run(() =>"
-                    : "global::System.Threading.Tasks.Task.Run(() =>");
+                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}({TypeNames.Of("System.Threading.Tasks.Task")}.Run(() =>"
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() =>");
                 writer.AppendLine();
 
                 using(writer.Block())
@@ -1134,7 +1135,7 @@ internal static partial class BodyEmitter
             // METHOD case relies on. That is not available here: `get_IsEmpty` is a name the user
             // never wrote, so C#'s own extension lookup has nothing to find.
             case ExtensionPropertyAccessExpression extensionProperty:
-                var propertyCarrier = IdentifierSpelling.Global(extensionProperty.Block?.NamespaceName ?? "", extensionProperty.CarrierName);
+                var propertyCarrier = TypeNames.Of(extensionProperty.Block?.NamespaceName ?? "", extensionProperty.CarrierName);
                 writer.Append($"{propertyCarrier}.get_{extensionProperty.Property.Name}(");
                 if(!extensionProperty.Property.Modifiers.IsStatic)
                 {
@@ -1616,7 +1617,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
                         ? "null"
-                        : "global::Standard.Void.Instance");
+                        : $"{TypeNames.Of("Standard.Void")}.Instance");
                 break;
 
             case RegexLiteralExpression regexLiteral:
@@ -1924,7 +1925,7 @@ internal static partial class BodyEmitter
 
         if(live)
         {
-            writer.Append(", _ => throw new global::System.Runtime.CompilerServices.SwitchExpressionException()");
+            writer.Append($", _ => throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}()");
         }
 
         writer.Append(" }");
@@ -2278,7 +2279,7 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append("(null or global::Standard.Void)");
+            writer.Append($"(null or {TypeNames.Of("Standard.Void")})");
             return;
         }
 
@@ -2661,7 +2662,7 @@ internal static partial class BodyEmitter
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count, length => SlotValue(length, diagnostics)) is { } generated)
         {
             writer.Append(
-                $"global::MistArray.Generate<{generated.Element}>({generated.Length}, "
+                $"{TypeNames.Of("MistArray")}.Generate<{generated.Element}>({generated.Length}, "
                 + $"{Render(newExpression.Arguments[0], diagnostics)})");
             return;
         }
@@ -3043,7 +3044,7 @@ internal static partial class BodyEmitter
     {
         if(count <= 0)
         {
-            writer.Append("default(global::System.ValueTuple)");
+            writer.Append($"default({TypeNames.Of("System.ValueTuple")})");
             return;
         }
 
@@ -3053,7 +3054,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append(count == 1 ? "global::System.ValueTuple.Create(" : "(");
+        writer.Append(count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create(" : "(");
 
         var elements = tupleType switch
         {
@@ -3200,7 +3201,7 @@ internal static partial class BodyEmitter
             slot.Closed is LiftedType lifted
                 && slot.Parameter?.Domain is { } domain
                 && DependentCarrierNames.Carrier(domain, lifted) is { } carrier
-                    ? carrier
+                    ? TypeNames.Of("", carrier)
                     : TypeNameEmitter.Emit(slot.Argument));
 
         var fillers = parameters is null

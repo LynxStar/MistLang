@@ -31,7 +31,7 @@ public sealed class GeneralUnionLambdaEmissionTests
         var emitted = BodyEmitter.Render(lambda, new DiagnosticBag());
 
         var start = block ? "\n{" : " text";
-        Assert.StartsWith($"(global::System.Func<string, string>)((string text) =>{start}", emitted.ReplaceLineEndings("\n"));
+        Assert.StartsWith($"(System.Func<string, string>)((string text) =>{start}", emitted.ReplaceLineEndings("\n"));
         Assert.EndsWith(")", emitted);
     }
 

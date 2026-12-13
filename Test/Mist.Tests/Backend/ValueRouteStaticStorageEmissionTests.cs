@@ -131,7 +131,7 @@ public sealed class ValueRouteStaticStorageEmissionTests
 
         Assert.True(lines.IndexOf("this.initialized = 1;") < lines.IndexOf("this.hits = __N;"));
         Assert.DoesNotContain(lines, line => line.StartsWith("static Counter(", StringComparison.Ordinal));
-        Assert.Contains("_ = global::Probe.Counter.__StaticsOf(__N);", lines);
+        Assert.Contains("_ = Probe.Counter.__StaticsOf(__N);", lines);
     }
 
     [Fact]
@@ -141,14 +141,14 @@ public sealed class ValueRouteStaticStorageEmissionTests
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([n, k]);
 
-        Assert.Equal("global::Probe.Counter.__StaticsOf(4).hits", Emit(Through(slots.Literal(4))));
-        Assert.Equal("global::Probe.Counter.__StaticsOf(n).hits", Emit(Through(capture.Value, capture)));
-        Assert.Equal("global::Probe.Counter.__StaticsOf(__K).hits", Emit(Through(k)));
+        Assert.Equal("Probe.Counter.__StaticsOf(4).hits", Emit(Through(slots.Literal(4))));
+        Assert.Equal("Probe.Counter.__StaticsOf(n).hits", Emit(Through(capture.Value, capture)));
+        Assert.Equal("Probe.Counter.__StaticsOf(__K).hits", Emit(Through(k)));
         Assert.Equal(
-            "global::Probe.Counter.__StaticsOf(4).hits = 5",
+            "Probe.Counter.__StaticsOf(4).hits = 5",
             Emit(new AssignmentExpression(HandBuiltModel.Node(), Through(slots.Literal(4)), HandBuiltModel.Literal(slots.Int, 5L), slots.Int)));
         Assert.Equal(
-            "global::Probe.Counter.__StaticsOf(__K).hits = 5",
+            "Probe.Counter.__StaticsOf(__K).hits = 5",
             Emit(new AssignmentExpression(HandBuiltModel.Node(), Through(k), HandBuiltModel.Literal(slots.Int, 5L), slots.Int)));
     }
 
@@ -158,12 +158,12 @@ public sealed class ValueRouteStaticStorageEmissionTests
         var capture = Capture(slots, Count(slots));
         using var routes = SlotRoutes.Enter([n]);
 
-        Assert.Equal("global::Probe.Counter.__StaticsOf(p.Count).hits", Emit(Through(capture.Value, capture)));
+        Assert.Equal("Probe.Counter.__StaticsOf(p.Count).hits", Emit(Through(capture.Value, capture)));
         Assert.Equal(
-            "global::Probe.Counter.__StaticsOf(p.Count).hits = 5",
+            "Probe.Counter.__StaticsOf(p.Count).hits = 5",
             Emit(new AssignmentExpression(HandBuiltModel.Node(), Through(capture.Value, capture), HandBuiltModel.Literal(slots.Int, 5L), slots.Int)));
         Assert.Equal(
-            "global::Probe.Counter.__StaticsOf(p.Count).hits += 5",
+            "Probe.Counter.__StaticsOf(p.Count).hits += 5",
             Emit(new CompoundAssignmentExpression(HandBuiltModel.Node(), Through(capture.Value, capture), BinaryOperatorKind.Add, HandBuiltModel.Literal(slots.Int, 5L), slots.Int, null, IncrementForm.None)));
     }
 
@@ -179,7 +179,7 @@ public sealed class ValueRouteStaticStorageEmissionTests
 
         Assert.Contains("public static int Bump(int __N)", lines);
         Assert.Contains("public int Seen()", lines);
-        Assert.Equal(2, lines.Count(line => line == "return global::Probe.Counter.__StaticsOf(__N).hits;"));
+        Assert.Equal(2, lines.Count(line => line == "return Probe.Counter.__StaticsOf(__N).hits;"));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class ValueRouteStaticStorageEmissionTests
 
         var lines = TypeBody(counter);
 
-        Assert.Contains(lines, line => line.Contains("() => global::Probe.Counter.__StaticsOf(__N).hits", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.Contains("() => Probe.Counter.__StaticsOf(__N).hits", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("static ()", StringComparison.Ordinal));
     }
 
@@ -217,11 +217,11 @@ public sealed class ValueRouteStaticStorageEmissionTests
         var lines = TypeBody(counter);
         var plainLines = TypeBody(plain);
 
-        Assert.Contains("return global::Probe.Counter.__StaticsOf(__N).hits;", lines);
+        Assert.Contains("return Probe.Counter.__StaticsOf(__N).hits;", lines);
         Assert.Contains("int Read()", lines);
         Assert.DoesNotContain("static int Read()", lines);
-        Assert.Contains("return global::Probe.Counter.__StaticsOf(__K).hits;", plainLines);
-        Assert.Contains("return global::Probe.Counter.__StaticsOf(7).hits;", plainLines);
+        Assert.Contains("return Probe.Counter.__StaticsOf(__K).hits;", plainLines);
+        Assert.Contains("return Probe.Counter.__StaticsOf(7).hits;", plainLines);
         Assert.Equal(1, plainLines.Count(line => line == "int Read()"));
         Assert.Equal(1, plainLines.Count(line => line == "static int Read()"));
     }
@@ -236,8 +236,8 @@ public sealed class ValueRouteStaticStorageEmissionTests
         plain.FieldsList.Add(new Field("seven", slots.Closed(cell, slots.Literal(7)), OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = plain });
         using var routes = SlotRoutes.Enter([n, m]);
 
-        Assert.Contains("this.cell = global::Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__N);", TypeBody(counter));
-        Assert.Contains("public static global::Probe.Cell<Const_7> seven = global::Probe.Cell<Const_7>.__CreateDefault(7);", TypeBody(plain));
+        Assert.Contains("this.cell = Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__N);", TypeBody(counter));
+        Assert.Contains("public static Probe.Cell<Const_7> seven = Probe.Cell<Const_7>.__CreateDefault(7);", TypeBody(plain));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class ValueRouteStaticStorageEmissionTests
 
         Assert.Contains("public static int hits;", lines);
         Assert.DoesNotContain(lines, line => line.Contains("__Statics", StringComparison.Ordinal));
-        Assert.Equal("global::Probe.Counter<Const_4>.hits", Emit(Through(slots.Literal(4))));
+        Assert.Equal("Probe.Counter<Const_4>.hits", Emit(Through(slots.Literal(4))));
     }
 
     [Fact]

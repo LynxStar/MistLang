@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal sealed class UnsafeAccessors(MemberType home, string prefix, DiagnosticBag diagnostics)
 {
-    private const string Attribute = "[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind";
+    private static string Attribute => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}";
 
     private readonly Dictionary<object, string> names = [];
     private readonly List<IReadOnlyList<string>> declarations = [];

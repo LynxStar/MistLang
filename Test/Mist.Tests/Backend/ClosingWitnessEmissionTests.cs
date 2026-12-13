@@ -24,7 +24,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessEmissionTests
 {
-    private const string Ring5 = "new MistClosing<global::Probe.Ring>([(int)(5)], static (__v, __s) => (__v is global::Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
+    private const string Ring5 = "new MistClosing<Probe.Ring>([(int)(5)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
 
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType ring;
@@ -85,14 +85,14 @@ public sealed class ClosingWitnessEmissionTests
         using var witnesses = ClosingWitnesses.Enter([t]);
         using var kept = Kept((capture, 11, 29));
 
-        Assert.Equal($"new global::Probe.Tester<global::Probe.Ring>({Ring5})", Emit(New(slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
+        Assert.Equal($"new Probe.Tester<Probe.Ring>({Ring5})", Emit(New(slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
         Assert.Equal(
-            "new global::Probe.Tester<global::Probe.Ring>(new MistClosing<global::Probe.Ring>([(int)(n)], static (__v, __s) => (__v is global::Probe.Ring __w1 && __w1.__Capacity >= 11 && __w1.__Capacity <= 29), null))",
+            "new Probe.Tester<Probe.Ring>(new MistClosing<Probe.Ring>([(int)(n)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity >= 11 && __w1.__Capacity <= 29), null))",
             Emit(New(slots.Closed(tester, slots.Closed(ring, capture.Value)), capture)));
         Assert.Equal(
-            "new global::Probe.Tester<global::Probe.Ring>(new MistClosing<global::Probe.Ring>([(int)(__K)], static (__v, __s) => (__v is global::Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null))",
+            "new Probe.Tester<Probe.Ring>(new MistClosing<Probe.Ring>([(int)(__K)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null))",
             Emit(New(slots.Closed(tester, slots.Closed(ring, k)))));
-        Assert.Equal("new global::Probe.Tester<int>(MistClosing<int>.Plain)", Emit(New(slots.Closed(tester, slots.Int))));
+        Assert.Equal("new Probe.Tester<int>(MistClosing<int>.Plain)", Emit(New(slots.Closed(tester, slots.Int))));
     }
 
     [Fact]
@@ -121,12 +121,12 @@ public sealed class ClosingWitnessEmissionTests
 
         using(Kept((capture, 1, 1)))
         {
-            Assert.Contains("(__v is global::Probe.Flag __w1 && __w1.__V == true)", Emit(created), StringComparison.Ordinal);
+            Assert.Contains("(__v is Probe.Flag __w1 && __w1.__V == true)", Emit(created), StringComparison.Ordinal);
         }
 
         using(Kept((capture, 0, 0)))
         {
-            Assert.Contains("(__v is global::Probe.Flag __w1 && __w1.__V == false)", Emit(created), StringComparison.Ordinal);
+            Assert.Contains("(__v is Probe.Flag __w1 && __w1.__V == false)", Emit(created), StringComparison.Ordinal);
         }
     }
 
@@ -170,7 +170,7 @@ public sealed class ClosingWitnessEmissionTests
         Assert.Contains("private static readonly MistStatics.Table<MistClosing<T>, __Statics> __statics = new MistStatics.Table<MistClosing<T>, __Statics>(static key => new __Statics(key));", lines);
         Assert.Contains("public static __Statics __StaticsOf(MistClosing<T> __closing_T)", lines);
         Assert.Contains("return __statics.Of(__closing_T);", lines);
-        Assert.Equal($"global::Probe.Counter<global::Probe.Ring>.__StaticsOf({Ring5}).hits", Emit(access));
+        Assert.Equal($"Probe.Counter<Probe.Ring>.__StaticsOf({Ring5}).hits", Emit(access));
     }
 
     [Fact]
@@ -182,8 +182,8 @@ public sealed class ClosingWitnessEmissionTests
         using var witnesses = ClosingWitnesses.Enter([t, i, o]);
 
         Assert.Equal("Inner<U>(__closing_U, x)", Emit(Call(inner, [o], [HandBuiltRefinements.Local(UnknownType.Instance, "x")], [UnknownType.Instance])));
-        Assert.Equal("new global::Probe.Tester<U>(__closing_U)", Emit(New(slots.Closed(tester, o))));
-        Assert.Equal($"Outer<global::Probe.Ring>({Ring5}, x)", Emit(Call(outer, [slots.Closed(ring, slots.Literal(5))], [HandBuiltRefinements.Local(UnknownType.Instance, "x")], [UnknownType.Instance])));
+        Assert.Equal("new Probe.Tester<U>(__closing_U)", Emit(New(slots.Closed(tester, o))));
+        Assert.Equal($"Outer<Probe.Ring>({Ring5}, x)", Emit(Call(outer, [slots.Closed(ring, slots.Literal(5))], [HandBuiltRefinements.Local(UnknownType.Instance, "x")], [UnknownType.Instance])));
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class ClosingWitnessEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         using var witnesses = ClosingWitnesses.Enter([t, a]);
 
-        Assert.Equal("(x is global::Probe.Pair<T> __e1 && __e1.__closing_T.Equals(__closing_T))", Emit(TestOf(slots.Closed(pair, t))));
+        Assert.Equal("(x is Probe.Pair<T> __e1 && __e1.__closing_T.Equals(__closing_T))", Emit(TestOf(slots.Closed(pair, t))));
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public sealed class ClosingWitnessEmissionTests
         var element = slots.Closed(holder, t);
 
         Assert.Equal(
-            "MistArray.Stamp(new global::Probe.Holder<T>[2], global::Probe.Holder<T>.__FromParts(__closing_T.Stamp(), default(global::Mist.Emission.CSharp.__StructInit)))",
+            "MistArray.Stamp(new Probe.Holder<T>[2], Probe.Holder<T>.__FromParts(__closing_T.Stamp(), default(Mist.Emission.CSharp.__StructInit)))",
             Emit(new ArrayCreationExpression(HandBuiltModel.Node(), element, slots.Refinements.Literal(2L), slots.Closed(slots.Array, element, slots.Literal(2)))));
     }
 
@@ -237,7 +237,7 @@ public sealed class ClosingWitnessEmissionTests
         Assert.Contains("public Tester()", lines);
         Assert.Contains("return x is T;", lines);
         Assert.DoesNotContain(lines, line => line.Contains("__closing", StringComparison.Ordinal));
-        Assert.Equal("new global::Probe.Tester<global::Probe.Ring>()", Emit(New(slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
+        Assert.Equal("new Probe.Tester<Probe.Ring>()", Emit(New(slots.Closed(tester, slots.Closed(ring, slots.Literal(5))))));
     }
 
     [Fact]

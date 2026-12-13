@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Driver.Contracts;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -18,37 +19,35 @@ internal static class LocaleStartup
 
         // MSBuild reads a .g.cs with nullable annotations off; the runtime is written for the context Mist compiles it in.
         writer.WriteLine("#nullable enable");
-        writer.WriteLine("using global::System;");
+        writer.WriteLine("using System;");
         writer.Append(RuntimeSource().TrimEnd());
         writer.AppendLine();
         writer.WriteBlankLine();
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistLocaleStartup");
 
         using(writer.Block())
         {
-            writer.WriteLine("[global::System.Runtime.CompilerServices.ModuleInitializer]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.ModuleInitializer")}]");
             writer.WriteLine("internal static void Initialize()");
 
             using(writer.Block())
             {
-                writer.WriteLine("global::Mist.Backends.CSharpTranspiler.Runtime.PosixLocale.Apply();");
+                writer.WriteLine($"{TypeNames.Of("Mist.Backends.CSharpTranspiler.Runtime.PosixLocale")}.Apply();");
             }
         }
 
         return writer.ToString();
     }
 
-    public static void EmitFile(CompilerOptions options, string outputDir, List<string> emittedFiles)
+    public static void EmitFile(CompilerOptions options, string outputDir, GeneratedFiles files)
     {
         if(Source(options) is not { } source)
         {
             return;
         }
 
-        var path = Path.Combine(outputDir, "__Locale.g.cs");
-        File.WriteAllText(path, source);
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__Locale.g.cs"), source);
     }
 
     private static string RuntimeSource()

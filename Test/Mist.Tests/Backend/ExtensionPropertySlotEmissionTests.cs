@@ -53,10 +53,10 @@ public sealed class ExtensionPropertySlotEmissionTests
             HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), pick, []), [], pick.ReturnType, pick, []);
         using var routes = SlotRoutes.Enter([n, box.TypeParametersList[0]]);
 
-        Assert.Contains("public static int get_Size(this global::Probe.Box self, int __N)", Declared(), StringComparison.Ordinal);
-        Assert.Equal("global::Probe.BoxExtensions.get_Size(b, b.__N)", Emit(Read(HandBuiltRefinements.Local(slots.Closed(box, capture.Value), "b"), capture.Value)));
-        Assert.Equal("global::Probe.BoxExtensions.get_Size(c, 5)", Emit(Read(HandBuiltRefinements.Local(slots.Closed(box, slots.Literal(5)), "c"), slots.Literal(5))));
-        Assert.Equal("(Pick() switch { var __e1 => global::Probe.BoxExtensions.get_Size(__e1, __e1.__N) })", Emit(Read(picked, capture.Value)));
+        Assert.Contains("public static int get_Size(this Probe.Box self, int __N)", Declared(), StringComparison.Ordinal);
+        Assert.Equal("Probe.BoxExtensions.get_Size(b, b.__N)", Emit(Read(HandBuiltRefinements.Local(slots.Closed(box, capture.Value), "b"), capture.Value)));
+        Assert.Equal("Probe.BoxExtensions.get_Size(c, 5)", Emit(Read(HandBuiltRefinements.Local(slots.Closed(box, slots.Literal(5)), "c"), slots.Literal(5))));
+        Assert.Equal("(Pick() switch { var __e1 => Probe.BoxExtensions.get_Size(__e1, __e1.__N) })", Emit(Read(picked, capture.Value)));
     }
 
     [Fact]
@@ -67,9 +67,9 @@ public sealed class ExtensionPropertySlotEmissionTests
         var declared = Declared();
         var read = Emit(Read(HandBuiltRefinements.Local(slots.Closed(box, slots.Literal(5)), "c"), slots.Literal(5)));
 
-        Assert.Contains("public static int get_Size<TN>(this global::Probe.Box<TN> self)", declared, StringComparison.Ordinal);
+        Assert.Contains("public static int get_Size<TN>(this Probe.Box<TN> self)", declared, StringComparison.Ordinal);
         Assert.Contains("where TN : ", declared, StringComparison.Ordinal);
-        Assert.StartsWith("global::Probe.BoxExtensions.get_Size<", read, StringComparison.Ordinal);
+        Assert.StartsWith("Probe.BoxExtensions.get_Size<", read, StringComparison.Ordinal);
         Assert.EndsWith(">(c)", read, StringComparison.Ordinal);
     }
 
@@ -84,7 +84,7 @@ public sealed class ExtensionPropertySlotEmissionTests
         };
 
         Assert.Null(ExtensionPropertyCalls.Getter(access));
-        Assert.Equal("global::Probe.BoxExtensions.get_Size(c)", Emit(access));
+        Assert.Equal("Probe.BoxExtensions.get_Size(c)", Emit(access));
     }
 
     private ExtensionPropertyAccessExpression Read(Expression receiver, IMistType argument)

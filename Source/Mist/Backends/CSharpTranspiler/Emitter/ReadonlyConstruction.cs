@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -51,7 +52,7 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
 
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var accessibility = MemberModifierEmitter.Spell(constructor.Modifiers.Accessibility);
-        writer.WriteLine($"{accessibility}static async global::System.Threading.Tasks.Task<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
+        writer.WriteLine($"{accessibility}static async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
         using(writer.Block())
         {
             using var names = LocalNames.Enter(constructor.Body!, constructor.ParametersList.Select(parameter => parameter.Name), constructor);

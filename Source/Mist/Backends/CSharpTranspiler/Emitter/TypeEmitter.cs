@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
@@ -151,10 +152,10 @@ internal static class TypeEmitter
         if(type is StructType)
         {
             // Half of the offset guarantee FlattenedStruct.Fields describes; the field order is the
-            // other half. Fully qualified rather than importing InteropServices, which would add a
-            // using to every emitted file for the sake of the ones declaring a struct.
+            // other half. Named through TypeNames rather than importing InteropServices, which would
+            // add a using to every emitted file for the sake of the ones declaring a struct.
             writer.WriteLine(
-                "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);

@@ -25,7 +25,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessConstructionTests
 {
-    private const string Ring5 = "new MistClosing<global::Probe.Ring>([(int)(5)], static (__v, __s) => (__v is global::Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
+    private const string Ring5 = "new MistClosing<Probe.Ring>([(int)(5)], static (__v, __s) => (__v is Probe.Ring __w1 && __w1.__Capacity == (int)__s[0]), null)";
 
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType ring;
@@ -67,10 +67,10 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(wrap);
 
-        Assert.Contains("public global::Probe.Tester<T> inner;", lines);
-        Assert.DoesNotContain(lines, line => line.StartsWith("public global::Probe.Tester<T> inner =", StringComparison.Ordinal));
+        Assert.Contains("public Probe.Tester<T> inner;", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("public Probe.Tester<T> inner =", StringComparison.Ordinal));
         var set = lines.IndexOf("this.__closing_T = __closing_T;");
-        var initialized = lines.IndexOf("this.inner = new global::Probe.Tester<T>(__closing_T);");
+        var initialized = lines.IndexOf("this.inner = new Probe.Tester<T>(__closing_T);");
         Assert.True(set >= 0 && initialized > set, string.Join("\n", lines));
     }
 
@@ -107,10 +107,10 @@ public sealed class ClosingWitnessConstructionTests
         using var witnesses = ClosingWitnesses.Enter([t], [c]);
 
         Assert.Equal(
-            $"new global::Probe.Creator<global::Probe.Tester<global::Probe.Ring>>((({Ring5}) switch {{ var __closing0_0 => () => new global::Probe.Tester<global::Probe.Ring>(__closing0_0) }}))",
+            $"new Probe.Creator<Probe.Tester<Probe.Ring>>((({Ring5}) switch {{ var __closing0_0 => () => new Probe.Tester<Probe.Ring>(__closing0_0) }}))",
             Emit(New(slots.Closed(creator, slots.Closed(tester, slots.Closed(ring, slots.Literal(5)))))));
         Assert.Equal(
-            "new global::Probe.Creator<global::Probe.Tester<int>>(() => new global::Probe.Tester<int>(MistClosing<int>.Plain))",
+            "new Probe.Creator<Probe.Tester<int>>(() => new Probe.Tester<int>(MistClosing<int>.Plain))",
             Emit(New(slots.Closed(creator, slots.Closed(tester, slots.Int)))));
     }
 
@@ -125,7 +125,7 @@ public sealed class ClosingWitnessConstructionTests
         var built = Emit(New(slots.Closed(creator, slots.Closed(tester, slots.Closed(ring, capture.Value))), capture));
 
         Assert.Equal(1, built.Split("p.Count").Length - 1);
-        Assert.Contains("switch { var __closing0_0 => () => new global::Probe.Tester<global::Probe.Ring>(__closing0_0) }", built, StringComparison.Ordinal);
+        Assert.Contains("switch { var __closing0_0 => () => new Probe.Tester<Probe.Ring>(__closing0_0) }", built, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -148,12 +148,12 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(kept);
 
-        Assert.Contains("private readonly global::System.Func<T> __construct_T_0;", lines);
+        Assert.Contains("private readonly System.Func<T> __construct_T_0;", lines);
         Assert.Contains("this.made = __construct_T_0();", lines);
-        Assert.Contains("public static __Statics __StaticsOf(MistClosing<T> __closing_T, global::System.Func<T> __construct_T_0)", lines);
+        Assert.Contains("public static __Statics __StaticsOf(MistClosing<T> __closing_T, System.Func<T> __construct_T_0)", lines);
         Assert.Contains("return __statics.Of(__closing_T, key => new __Statics(key, __construct_T_0));", lines);
-        Assert.StartsWith("global::Probe.Kept<global::Probe.Tester<global::Probe.Ring>>.__StaticsOf(new MistClosing<global::Probe.Tester<global::Probe.Ring>>(", Emit(access), StringComparison.Ordinal);
-        Assert.Contains($"(({Ring5}) switch {{ var __closing0_0 => () => new global::Probe.Tester<global::Probe.Ring>(__closing0_0) }})).made", Emit(access), StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Kept<Probe.Tester<Probe.Ring>>.__StaticsOf(new MistClosing<Probe.Tester<Probe.Ring>>(", Emit(access), StringComparison.Ordinal);
+        Assert.Contains($"(({Ring5}) switch {{ var __closing0_0 => () => new Probe.Tester<Probe.Ring>(__closing0_0) }})).made", Emit(access), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class ClosingWitnessConstructionTests
         Assert.DoesNotContain(lines, line => line.StartsWith("static Made(", StringComparison.Ordinal));
         Assert.Contains("this.__construct_T_0 = __construct_T_0;", lines);
         Assert.Contains("T fresh = __construct_T_0();", lines);
-        Assert.Contains("public static __Statics __StaticsOf(MistClosing<T> __closing_T, global::System.Func<T> __construct_T_0)", lines);
+        Assert.Contains("public static __Statics __StaticsOf(MistClosing<T> __closing_T, System.Func<T> __construct_T_0)", lines);
     }
 
     [Fact]
@@ -198,8 +198,8 @@ public sealed class ClosingWitnessConstructionTests
 
         Assert.Equal("int __c1;", lines[0]);
         Assert.Equal("__c1 = n;", lines[1]);
-        Assert.Contains("new MistClosing<global::Probe.Ring>([(int)(__c1)]", lines[2], StringComparison.Ordinal);
-        Assert.Equal("global::Probe.Ring again = new global::Probe.Ring(__c1);", lines[3]);
+        Assert.Contains("new MistClosing<Probe.Ring>([(int)(__c1)]", lines[2], StringComparison.Ordinal);
+        Assert.Equal("Probe.Ring again = new Probe.Ring(__c1);", lines[3]);
     }
 
     [Fact]
@@ -212,11 +212,11 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(creator);
 
-        Assert.Contains("private readonly global::System.Func<T> __construct_T_0;", lines);
+        Assert.Contains("private readonly System.Func<T> __construct_T_0;", lines);
         Assert.Contains("this.__construct_T_0 = __construct_T_0;", lines);
         Assert.Contains("return __construct_T_0();", lines);
         Assert.DoesNotContain("where T : new()", lines);
-        Assert.Equal("new global::Probe.Creator<global::Probe.Ring>((((int)(5)) switch { var __slot0_0 => () => new global::Probe.Ring(__slot0_0) }))",
+        Assert.Equal("new Probe.Creator<Probe.Ring>((((int)(5)) switch { var __slot0_0 => () => new Probe.Ring(__slot0_0) }))",
             Emit(New(slots.Closed(creator, product))));
     }
 
@@ -257,7 +257,7 @@ public sealed class ClosingWitnessConstructionTests
             new LocalDeclarationStatement(new LocalVariable("make", lambda.Type), lambda));
 
         Assert.Contains("T Construct()", lines);
-        Assert.Contains("global::System.Func<T> make = () => Construct();", lines);
+        Assert.Contains("System.Func<T> make = () => Construct();", lines);
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(owner);
         var factory = isStruct ? "ǀ__construct_T_0" : "__construct_T_0";
-        var call = methodGroup ? $"global::Probe.Maker<T>.Number({factory})" : $"Number({factory})";
+        var call = methodGroup ? $"Probe.Maker<T>.Number({factory})" : $"Number({factory})";
         var forwarded = lines.FindIndex(line => line.Contains(call, StringComparison.Ordinal));
 
         Assert.True(forwarded >= 0, string.Join("\n", lines));
@@ -326,7 +326,7 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(structure);
         var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
-        var use = lines.IndexOf("return () => global::Probe.Creator<T>.__CreateDefault(ǀ__construct_T_0);");
+        var use = lines.IndexOf("return () => Probe.Creator<T>.__CreateDefault(ǀ__construct_T_0);");
         Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
     }
 
@@ -359,8 +359,8 @@ public sealed class ClosingWitnessConstructionTests
 
         var stamp = Emit(new DefaultExpression(allocation.Node, element));
 
-        Assert.Equal(factored ? $"MistArray.Stamp(new global::Probe.Maker<T>[2], {stamp})" : "new global::Probe.Maker<T>[2]", Emit(allocation));
-        Assert.Equal("global::Probe.Maker<T>.__CreateDefault(__construct_T_0)", stamp);
+        Assert.Equal(factored ? $"MistArray.Stamp(new Probe.Maker<T>[2], {stamp})" : "new Probe.Maker<T>[2]", Emit(allocation));
+        Assert.Equal("Probe.Maker<T>.__CreateDefault(__construct_T_0)", stamp);
     }
 
     [Fact]
@@ -376,7 +376,7 @@ public sealed class ClosingWitnessConstructionTests
 
         var lines = TypeBody(owner);
         var copy = lines.IndexOf("var ǀ__construct_T_0 = this.__construct_T_0;");
-        var use = lines.IndexOf("return () => MistArray.Stamp(new global::Probe.Box<T>[2], global::Probe.Box<T>.__CreateDefault(ǀ__construct_T_0));");
+        var use = lines.IndexOf("return () => MistArray.Stamp(new Probe.Box<T>[2], Probe.Box<T>.__CreateDefault(ǀ__construct_T_0));");
         Assert.True(copy >= 0 && copy < use, string.Join("\n", lines));
     }
 
@@ -393,9 +393,9 @@ public sealed class ClosingWitnessConstructionTests
         using var witnesses = ClosingWitnesses.Enter([], [c, box.TypeParametersList[0]]);
 
         var lines = TypeBody(creator);
-        Assert.Contains("public global::Probe.Box<T> Product;", lines);
+        Assert.Contains("public Probe.Box<T> Product;", lines);
         var assigned = lines.IndexOf("this.__construct_T_0 = __construct_T_0;");
-        var initialized = lines.IndexOf("this.Product = global::Probe.Box<T>.__CreateDefault(__construct_T_0);");
+        var initialized = lines.IndexOf("this.Product = Probe.Box<T>.__CreateDefault(__construct_T_0);");
         Assert.True(assigned >= 0 && assigned < initialized, string.Join("\n", lines));
     }
 
@@ -455,7 +455,7 @@ public sealed class ClosingWitnessConstructionTests
 
         Assert.Empty(ConstraintEmitter.Parts(p, liftSlots: false));
         Assert.Equal("__construct_P_0(7)", Emit(new NewExpression(HandBuiltModel.Node(), p, [tag], null, [], [slots.Int])));
-        Assert.Contains($"((int)({read})) switch {{ var __slot0_0 => (__arg0_0) => new global::Probe.Ring(__slot0_0, __arg0_0) }}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"((int)({read})) switch {{ var __slot0_0 => (__arg0_0) => new Probe.Ring(__slot0_0, __arg0_0) }}", emitted, StringComparison.Ordinal);
         Assert.Equal(1, emitted.Split(read, StringSplitOptions.None).Length - 1);
     }
 
@@ -492,8 +492,8 @@ public sealed class ClosingWitnessConstructionTests
         var emitted = Emit(New(slots.Closed(outer, holder), capture));
 
         Assert.Contains(o, found);
-        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new global::Probe.Ring(__slot1_0) }", emitted, StringComparison.Ordinal);
-        Assert.Contains("switch { var __factory1_0 => () => new global::Probe.Creator<global::Probe.Ring>(__factory1_0) }", emitted, StringComparison.Ordinal);
+        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new Probe.Ring(__slot1_0) }", emitted, StringComparison.Ordinal);
+        Assert.Contains("switch { var __factory1_0 => () => new Probe.Creator<Probe.Ring>(__factory1_0) }", emitted, StringComparison.Ordinal);
         Assert.Equal(1, emitted.Split("p.Count", StringSplitOptions.None).Length - 1);
     }
 
@@ -531,8 +531,8 @@ public sealed class ClosingWitnessConstructionTests
 
         var factory = Assert.Single(ConstructorWitnesses.Arguments([o], [holder]));
 
-        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new global::Probe.Ring(__slot1_0) }", factory, StringComparison.Ordinal);
-        Assert.Contains($"switch {{ var __factory1_0 => (__arg0_0) => new global::Probe.Creator<global::Probe.Ring>(default({marker}), __factory1_0, __arg0_0) }}", factory, StringComparison.Ordinal);
+        Assert.Contains("((int)(p.Count)) switch { var __slot1_0 => () => new Probe.Ring(__slot1_0) }", factory, StringComparison.Ordinal);
+        Assert.Contains($"switch {{ var __factory1_0 => (__arg0_0) => new Probe.Creator<Probe.Ring>(default({marker}), __factory1_0, __arg0_0) }}", factory, StringComparison.Ordinal);
     }
 
     [Fact]

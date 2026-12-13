@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -54,7 +55,7 @@ internal static class FieldEmitter
                 && !TypeNameEmitter.IsValueKind(type)
                 && Defaultability.IsUndecided(TypeNameEmitter.Closed(type)))
             {
-                writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.AllowNull]");
+                writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.AllowNull")}]");
             }
 
             var stamp = !deferInitializer && modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;

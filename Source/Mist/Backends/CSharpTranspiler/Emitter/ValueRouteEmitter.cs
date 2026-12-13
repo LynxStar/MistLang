@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
@@ -84,15 +85,14 @@ internal static class ValueRouteEmitter
         var self = TypeEmitter.EmitTypeName(type);
         var target = SlotAnchors.Retargeted(type);
         var parameters = string.Join(", ", own.Select(SlotAnchors.TargetParameter));
-        var services = "System.Runtime.CompilerServices";
-        var unsafeType = $"{services}.Unsafe";
+        var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
         var properties = SlotAnchors.NestedProperties(type).ToList();
 
         writer.WriteLine($"public readonly {target} {SlotAnchors.Reencode}<{parameters}>()");
 
         foreach(var slot in own)
         {
-            writer.WriteLine($"    where {SlotAnchors.TargetParameter(slot)} : {DependentCarrierNames.Witness(slot.Domain!)}");
+            writer.WriteLine($"    where {SlotAnchors.TargetParameter(slot)} : {TypeNames.Of("", DependentCarrierNames.Witness(slot.Domain!)!)}");
         }
 
         using(writer.Block())
@@ -124,7 +124,7 @@ internal static class ValueRouteEmitter
 
         foreach(var (property, _) in properties.Where(entry => BackingStorage.DeclaredField(entry.Property) is null))
         {
-            writer.WriteLine($"[{services}.UnsafeAccessor({services}.UnsafeAccessorKind.Field, Name = \"<{property.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{property.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(property.Type)} {Backing(property)}(ref {self} target);");
         }
 
@@ -193,7 +193,7 @@ internal static class ValueRouteEmitter
 
             for(var i = 0; i < own.Count; i++)
             {
-                writer.WriteLine($"    where {SlotAnchors.TargetParameter(own[i])} : {DependentCarrierNames.Witness(own[i].Domain!)}{(i == own.Count - 1 ? ";" : "")}");
+                writer.WriteLine($"    where {SlotAnchors.TargetParameter(own[i])} : {TypeNames.Of("", DependentCarrierNames.Witness(own[i].Domain!)!)}{(i == own.Count - 1 ? ";" : "")}");
             }
         }
     }

@@ -102,7 +102,7 @@ public sealed class DefaultSynthesisTests : ProgramModelProbe
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var emitted = writer.ToString();
-        Assert.Contains("var __default_Primary = global::Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
+        Assert.Contains("var __default_Primary = Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
         Assert.Contains("__default_Primary.Radius = 7;", emitted, StringComparison.Ordinal);
         Assert.Contains("this.Primary = __default_Primary;", emitted, StringComparison.Ordinal);
     }

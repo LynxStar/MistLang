@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -272,7 +273,7 @@ internal static class StaticHolders
     public static string Runtime()
     {
         used = true;
-        return "MistStatics";
+        return TypeNames.Of("MistStatics");
     }
 
     public static string Through(string type, IEnumerable<string> values)

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -88,15 +89,15 @@ internal sealed class OverloadNames : IDisposable
 
     public static string MarkerArgument(string marker)
     {
-        return $"default({marker})";
+        return $"default({TypeNames.Of(marker)})";
     }
 
     public static string MarkerParameter(string marker)
     {
-        return $"{marker} {Mark}";
+        return $"{TypeNames.Of(marker)} {Mark}";
     }
 
-    public static void Emit(string outputDir, List<string> emittedFiles)
+    public static void Emit(string outputDir, GeneratedFiles files)
     {
         if(current is not { markers.Count: > 0 } table)
         {
@@ -117,8 +118,7 @@ internal sealed class OverloadNames : IDisposable
         }
 
         var path = Path.Combine(outputDir, "__Overloads.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(path, writer.ToString());
     }
 
     private static IEnumerable<(object Member, string Marker)> Discriminated(MemberType type)

@@ -287,7 +287,7 @@ public sealed class ValueRouteSpecializationTests
         var closing = slots.Closed(bundle, slots.Capture(new LocalVariable("n", slots.Int)).Value, elements);
         using var routes = SlotRoutes.Enter([n]);
 
-        Assert.Equal("global::Probe.Bundle_2<int, string>", MonomorphReference.Emit(closing, TypeNameEmitter.Emit));
+        Assert.Equal("Probe.Bundle_2<int, string>", MonomorphReference.Emit(closing, TypeNameEmitter.Emit));
     }
 
     [Fact]
@@ -297,8 +297,8 @@ public sealed class ValueRouteSpecializationTests
         var leading = Bundle("Lead<>", packFirst: false);
         var trailing = Bundle("Trail<>", packFirst: true);
 
-        Assert.Equal("global::Probe.Lead_2<Const_3, int, string>", MonomorphReference.Emit(slots.Closed(leading, slots.Literal(3), elements), TypeNameEmitter.Emit));
-        Assert.Equal("global::Probe.Trail_2<int, string, Const_3>", MonomorphReference.Emit(slots.Closed(trailing, elements, slots.Literal(3)), TypeNameEmitter.Emit));
+        Assert.Equal("Probe.Lead_2<Const_3, int, string>", MonomorphReference.Emit(slots.Closed(leading, slots.Literal(3), elements), TypeNameEmitter.Emit));
+        Assert.Equal("Probe.Trail_2<int, string, Const_3>", MonomorphReference.Emit(slots.Closed(trailing, elements, slots.Literal(3)), TypeNameEmitter.Emit));
         Assert.Equal("<Const_3, int, string>", MonomorphReference.SpecializedArguments([slots.Literal(3), elements], leading.TypeParametersList, TypeNameEmitter.Emit));
         Assert.Equal("<int, string, Const_3>", MonomorphReference.SpecializedArguments([elements, slots.Literal(3)], trailing.TypeParametersList, TypeNameEmitter.Emit));
     }

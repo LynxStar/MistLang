@@ -275,7 +275,7 @@ public sealed class SlotSensitivityRefusalTests
         var throughEither = Emit(Is(HandBuiltRefinements.Local(either, "x"), new TypeTestPattern(HandBuiltModel.Node(), t, binding: null, constituent: t)));
         var throughUnknown = Emit(Is(HandBuiltRefinements.Local(UnknownType.Instance, "x"), Test(t)));
 
-        Assert.Equal("x is global::Probe.Ring", throughOptional);
+        Assert.Equal("x is Probe.Ring", throughOptional);
         Assert.DoesNotContain("__Capacity", throughEither, StringComparison.Ordinal);
         Assert.Contains("__Capacity >= 11 && ", throughUnknown, StringComparison.Ordinal);
     }

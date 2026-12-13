@@ -81,7 +81,7 @@ public sealed class LaterSlotCallEmissionTests
     [Theory]
     [InlineData("absence", "string?", "null")]
     [InlineData("tuple", "(int, (string?, int))", "(First(), (null, Second()))")]
-    [InlineData("lambda", "global::System.Func<int>", "() => 2")]
+    [InlineData("lambda", "System.Func<int>", "() => 2")]
     public void SwitchRetainsItsBoundTypeAndRunsBeforeTheCarrier(string shape, string target, string arm)
     {
         var model = slots.Refinements.Built;
@@ -168,7 +168,7 @@ public sealed class LaterSlotCallEmissionTests
         using var routes = SlotRoutes.Enter([slot]);
 
         var text = Statement(CallStatement(call, valued: true));
-        Assert.Equal("int __e1 = prior;\nChange();\nint result = (((int)(Second(global::Standard.Void.Instance))) switch"
+        Assert.Equal("int __e1 = prior;\nChange();\nint result = (((int)(Second(Standard.Void.Instance))) switch"
             + " { var __e2 => (((int[])(new int[m])) switch { var __e3 => Use(__e3.Length, (__e1, (null, __e2)), __e3) }) });", text);
     }
 
@@ -183,9 +183,9 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(group, groupType, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal("(((global::System.Func<int[], int>)(reader.Read)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })",
+        Assert.Equal("(((System.Func<int[], int>)(reader.Read)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })",
             Render(call));
-        Assert.Equal("global::System.Func<int[], int> __e1 = reader.Read;\nint[] __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
+        Assert.Equal("System.Func<int[], int> __e1 = reader.Read;\nint[] __e2 = (new int[m]);\nUse(__e2.Length, __e1, __e2);",
             Statement(new ExpressionStatement(call)));
     }
 
@@ -210,9 +210,9 @@ public sealed class LaterSlotCallEmissionTests
 
         var statement = Statement(CallStatement(call, valued: false));
         var expression = Statement(CallStatement(call, valued: true));
-        const string adapted = "(__arg0) => { __e1(__arg0); return global::Standard.Void.Instance; }";
-        Assert.StartsWith("global::System.Action<int[]> __e1 = Pick().Load;", statement, StringComparison.Ordinal);
-        Assert.StartsWith("int result = (((global::System.Action<int[]>)(Pick().Load)) switch", expression, StringComparison.Ordinal);
+        const string adapted = "(__arg0) => { __e1(__arg0); return Standard.Void.Instance; }";
+        Assert.StartsWith("System.Action<int[]> __e1 = Pick().Load;", statement, StringComparison.Ordinal);
+        Assert.StartsWith("int result = (((System.Action<int[]>)(Pick().Load)) switch", expression, StringComparison.Ordinal);
         Assert.Contains(adapted, statement, StringComparison.Ordinal);
         Assert.Contains(adapted, expression, StringComparison.Ordinal);
         Assert.Equal(2, statement.Split("Pick()", StringSplitOptions.None).Length);
@@ -229,7 +229,7 @@ public sealed class LaterSlotCallEmissionTests
         const string calls = "int[] __e1 = (new int[m]);\nUse(__e1.Length, 1, __e1);";
         Assert.Equal(calls + "\nreturn;", Statement(new ReturnStatement(call, nothing)));
         Assert.Contains(calls, Render(new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, new FunctionType([], nothing))), StringComparison.Ordinal);
-        Assert.Equal(calls + "\nVoid unit = global::Standard.Void.Instance;", Statement(new LocalDeclarationStatement(new LocalVariable("unit", nothing), call)));
+        Assert.Equal(calls + "\nVoid unit = Standard.Void.Instance;", Statement(new LocalDeclarationStatement(new LocalVariable("unit", nothing), call)));
     }
 
     [Fact]
@@ -259,7 +259,7 @@ public sealed class LaterSlotCallEmissionTests
         var text = Statement(CallStatement(call, valued));
 
         Assert.Equal("int __e1 = prior;\nint[] __e2 = array;\nChange();\n"
-            + (valued ? "int result = " : "") + "Use(__e2.Length, __e1, __e2, global::Standard.Void.Instance);", text);
+            + (valued ? "int result = " : "") + "Use(__e2.Length, __e1, __e2, Standard.Void.Instance);", text);
     }
 
     [Fact]
@@ -274,8 +274,8 @@ public sealed class LaterSlotCallEmissionTests
             wrapCarrier: carrier => HandBuiltRefinements.Local(carrier.Type, "array"), trailing: StaticCall("Mark", nothing));
         using var routes = SlotRoutes.Enter([slot, seed.TypeParametersList[0]]);
 
-        Assert.Equal("global::Probe.Seed __e1 = global::Probe.Seed.__CreateDefault(p.Count);\nint[] __e2 = array;\nMark();\n"
-            + "int result = Use(__e2.Length, __e1, __e2, global::Standard.Void.Instance);", Statement(CallStatement(call, valued: true)));
+        Assert.Equal("Probe.Seed __e1 = Probe.Seed.__CreateDefault(p.Count);\nint[] __e2 = array;\nMark();\n"
+            + "int result = Use(__e2.Length, __e1, __e2, Standard.Void.Instance);", Statement(CallStatement(call, valued: true)));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class LaterSlotCallEmissionTests
         var (call, slot) = LaterCall(HandBuiltRefinements.Local(span, "buffer"), span, slots.Int);
         using var routes = SlotRoutes.Enter([slot]);
 
-        Assert.Equal("(((global::System.Span<int>)(buffer)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })", Render(call));
+        Assert.Equal("(((System.Span<int>)(buffer)) switch { var __e1 => (((int[])(new int[m])) switch { var __e2 => Use(__e2.Length, __e1, __e2) }) })", Render(call));
     }
 
     [Theory]
@@ -337,8 +337,8 @@ public sealed class LaterSlotCallEmissionTests
         }
         else if(valued)
         {
-            Assert.Contains("new global::MistIndexLocation<int>(ref GetRef())", text, StringComparison.Ordinal);
-            Assert.Contains("ref global::MistIndexLocation<int>.Reference(__e1)", text, StringComparison.Ordinal);
+            Assert.Contains("new MistIndexLocation<int>(ref GetRef())", text, StringComparison.Ordinal);
+            Assert.Contains("ref MistIndexLocation<int>.Reference(__e1)", text, StringComparison.Ordinal);
         }
         else
         {
@@ -417,7 +417,7 @@ public sealed class LaterSlotCallEmissionTests
         else
         {
             Assert.StartsWith($"ref var __e1 = ref {receiverText};", statement, StringComparison.Ordinal);
-            Assert.Contains($"new global::MistIndexLocation<State>(ref {receiverText})", expression, StringComparison.Ordinal);
+            Assert.Contains($"new MistIndexLocation<State>(ref {receiverText})", expression, StringComparison.Ordinal);
             Assert.Contains(".Reference(__e1).Use(", expression, StringComparison.Ordinal);
         }
     }
@@ -449,7 +449,7 @@ public sealed class LaterSlotCallEmissionTests
 
         var (capture, access, effect) = shape switch
         {
-            "array" => ("global::MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()"),
+            "array" => ("MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()"),
             "class field" => ("(GetBox() ?? throw new global::System.NullReferenceException())", "__e1.State", "GetBox()"),
             _ => ("global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in Store.State)", "Store.State", "IsNullRef"),
         };
@@ -497,7 +497,7 @@ public sealed class LaterSlotCallEmissionTests
 
         var text = Statement(CallStatement(call, valued));
 
-        var capture = $"global::MistArrayLocation.Capture(GetValues(), GetIndex(){(readOnly ? ", readOnly: true" : "")})";
+        var capture = $"MistArrayLocation.Capture(GetValues(), GetIndex(){(readOnly ? ", readOnly: true" : "")})";
         Assert.StartsWith(valued && !hoisted ? $"int result = ({capture} switch {{ var __e1 =>" : $"var __e1 = {capture};",
             text, StringComparison.Ordinal);
         Assert.Equal(2, text.Split("GetValues()", StringSplitOptions.None).Length);

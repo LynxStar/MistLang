@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -75,7 +76,7 @@ internal static class RespelledGroups
         var lambda = BoundLambda(reference, receiver is null ? null : Bound, receiverType, unitFunction is not null);
         return receiver is null || receiverType is null
             ? $"(({function})({lambda}))"
-            : $"((global::System.Func<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
+            : $"(({TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(receiverType)}, {function}>)({Bound} => {lambda}))({receiver})";
     }
 
     private static string AbsorbedLambda(
@@ -152,7 +153,7 @@ internal static class RespelledGroups
         }
 
         return unitResult
-            ? $"({string.Join(", ", arguments)}) => {{ {call}; return global::Standard.Void.Instance; }}"
+            ? $"({string.Join(", ", arguments)}) => {{ {call}; return {TypeNames.Of("Standard.Void")}.Instance; }}"
             : $"({string.Join(", ", arguments)}) => {call}";
     }
 
@@ -193,8 +194,8 @@ internal static class RespelledGroups
         var elements = string.Join(", ", arguments.Skip(slot).Take(count));
         var tuple = count switch
         {
-            0 => "default(global::System.ValueTuple)",
-            1 => $"global::System.ValueTuple.Create({elements})",
+            0 => $"default({TypeNames.Of("System.ValueTuple")})",
+            1 => $"{TypeNames.Of("System.ValueTuple")}.Create({elements})",
             _ => $"({elements})",
         };
         return [.. arguments.Take(slot), tuple, .. arguments.Skip(slot + count)];

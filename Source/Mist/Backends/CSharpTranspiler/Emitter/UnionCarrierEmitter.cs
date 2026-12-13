@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -15,7 +16,7 @@ internal static class UnionCarrierEmitter
         var inline = StoredLocations.StoresInline(union);
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} {modifier}struct {name}");
 
         using(writer.Block())
@@ -148,7 +149,7 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"case {source.Tag}: return {entry};");
             }
 
-            writer.WriteLine("default: throw new global::System.InvalidOperationException(\"Union holds no present value\");");
+            writer.WriteLine($"default: throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union holds no present value\");");
         }
     }
 
@@ -165,7 +166,7 @@ internal static class UnionCarrierEmitter
         writer.WriteLine($"public {typeName} As{constituentName} => _tag == {tag}");
         writer.WriteLine($"    ? {read}");
         writer.WriteLine(
-            $"    : throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+            $"    : throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union does not hold {constituentName}\");");
         writer.WriteBlankLine();
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
@@ -189,7 +190,7 @@ internal static class UnionCarrierEmitter
             writer.WriteBlankLine();
             if(inline)
             {
-                writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.UnscopedRef]");
+                writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.UnscopedRef")}]");
             }
 
             writer.WriteLine($"public ref {typeName} {UnionCarrierNames.StoredAccessor(constituent, union)}");
@@ -204,10 +205,10 @@ internal static class UnionCarrierEmitter
                     writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
                     {
-                        writer.WriteLine($"throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+                        writer.WriteLine($"throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union does not hold {constituentName}\");");
                     }
 
-                    writer.WriteLine(inline ? $"return ref _slot{tag};" : $"return ref global::System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
+                    writer.WriteLine(inline ? $"return ref _slot{tag};" : $"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Unbox<{typeName}>(_value);");
                 }
             }
         }

@@ -33,7 +33,7 @@ public sealed class GenericMethodGroupEmissionTests
         var type = name == "K" ? (IMistType)new TypeParameter("K", 0, api.Scope, api) : built.Type(name);
         var same = Generic("Same", isStatic: true);
 
-        Assert.Equal($"global::Probe.Api.Same<{spelling}>", Emit(Group(same, type, type)));
+        Assert.Equal($"Probe.Api.Same<{spelling}>", Emit(Group(same, type, type)));
     }
 
     [Fact]
@@ -65,13 +65,13 @@ public sealed class GenericMethodGroupEmissionTests
             TypeArguments = [type],
         };
 
-        Assert.Equal($"global::Probe.Api.Lift__Standard_{name}", BodyEmitter.Render(reference, diagnostics));
+        Assert.Equal($"Probe.Api.Lift__Standard_{name}", BodyEmitter.Render(reference, diagnostics));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Theory]
-    [InlineData(false, "global::Probe.Api.Apply(global::Probe.Api.Same<int>, 3)")]
-    [InlineData(true, "global::Probe.Api.Twice<int>(3, global::Probe.Api.Same<int>)")]
+    [InlineData(false, "Probe.Api.Apply(Probe.Api.Same<int>, 3)")]
+    [InlineData(true, "Probe.Api.Twice<int>(3, Probe.Api.Same<int>)")]
     public void AMethodValueKeptInAnArgumentRetainsItsQualificationAndTypeArgument(bool generic, string expected)
     {
         var integer = built.Type("Int32");
@@ -95,7 +95,7 @@ public sealed class GenericMethodGroupEmissionTests
         var lambda = new LambdaExpression(node, [argument], predicate, null, false, new FunctionType([integer], boolean));
         var method = new Method("Pass", boolean, [], new MemberModifiers { IsStatic = true }) { DeclaringType = api };
 
-        Assert.Equal("global::Probe.Api.Pass<int, bool>(3, (int x) => x > 1)",
+        Assert.Equal("Probe.Api.Pass<int, bool>(3, (int x) => x > 1)",
             Emit(Call(method, [HandBuiltModel.Literal(integer, 3), lambda], [integer, boolean])));
     }
 

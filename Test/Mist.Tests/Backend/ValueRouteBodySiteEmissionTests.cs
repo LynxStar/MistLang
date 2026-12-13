@@ -50,7 +50,7 @@ public sealed class ValueRouteBodySiteEmissionTests
             Captures = [capture],
         };
 
-        Assert.Equal(["_ = p.Count;", "foreach (global::Probe.Ring r in rings)", "{", "}"], Statements(loop));
+        Assert.Equal(["_ = p.Count;", "foreach (Probe.Ring r in rings)", "{", "}"], Statements(loop));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         var pair = HandBuiltRefinements.Local(slots.Refinements.Built.Interner.GetOrCreateTupleType([closing, slots.Int]), "pair");
         var deconstruction = new TupleDeconstructionStatement([new LocalVariable("x", closing), new LocalVariable("y", slots.Int)], pair) { Captures = [capture] };
 
-        Assert.Equal(["_ = p.Count;", "(global::Probe.Ring x, int y) = pair;"], Statements(deconstruction));
+        Assert.Equal(["_ = p.Count;", "(Probe.Ring x, int y) = pair;"], Statements(deconstruction));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         var ambient = new WithBlockStatement(HandBuiltRefinements.Local(closing, "made"), HandBuiltModel.Block(), new LocalVariable("w", closing), closing) { Captures = [capture] };
 
-        Assert.Equal(["{", "_ = p.Count;", "var w = made;", "global::MistContext.Push<global::Probe.Ring>(w);"], Statements(ambient).Take(4));
+        Assert.Equal(["{", "_ = p.Count;", "var w = made;", "MistContext.Push<Probe.Ring>(w);"], Statements(ambient).Take(4));
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class ValueRouteBodySiteEmissionTests
         var stamped = new DefaultExpression(HandBuiltModel.Node(), slots.Closed(cell, capture.Value)) { Captures = [capture] };
         var nested = new DefaultExpression(HandBuiltModel.Node(), slots.Closed(bag, closing)) { Captures = [capture] };
 
-        Assert.Equal("global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count)", Emit(stamped));
-        Assert.Equal("(p.Count switch { _ => global::Probe.Bag<global::Probe.Ring>.__CreateDefault() })", Emit(nested));
+        Assert.Equal("Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count)", Emit(stamped));
+        Assert.Equal("(p.Count switch { _ => Probe.Bag<Probe.Ring>.__CreateDefault() })", Emit(nested));
     }
 
     [Fact]
@@ -98,9 +98,9 @@ public sealed class ValueRouteBodySiteEmissionTests
         var span = ((ConstructedType)slots.Refinements.Sequence("Span")).Definition;
         var stack = new StackallocExpression(HandBuiltModel.Node(), cellOf, two, slots.Closed(span, cellOf, slots.Literal(2))) { Captures = [capture] };
 
-        Assert.Equal("MistArray.Stamp(new global::Probe.Cell<Anchor_Integral_1_9>[2], global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(array));
-        Assert.Equal("(p.Count switch { _ => new global::Probe.Pair<global::Probe.Ring>[2] })", Emit(nested));
-        Assert.Equal("MistArray.Stamp(stackalloc global::Probe.Cell<Anchor_Integral_1_9>[2], global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(stack));
+        Assert.Equal("MistArray.Stamp(new Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(array));
+        Assert.Equal("(p.Count switch { _ => new Probe.Pair<Probe.Ring>[2] })", Emit(nested));
+        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(p.Count))", Emit(stack));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         var target = slots.Refinements.Built.Interner.GetOrCreateFunctionType([slots.Closed(bag, closing)], closing);
         var reference = new FunctionReferenceExpression(HandBuiltModel.Node(), null, first, target) { TypeArguments = [closing], Captures = [capture] };
 
-        Assert.Equal("(p.Count switch { _ => ((global::System.Func<global::Probe.Bag<global::Probe.Ring>, global::Probe.Ring>)(First<global::Probe.Ring>)) })", Emit(reference));
+        Assert.Equal("(p.Count switch { _ => ((System.Func<Probe.Bag<Probe.Ring>, Probe.Ring>)(First<Probe.Ring>)) })", Emit(reference));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], reference, null, false, outer);
 
         Assert.Equal(
-            ["global::System.Func<global::System.Func<global::Probe.Ring>> f = () =>", "{", "int __c1;", "return ((__c1 = p.Count) switch { var __e1 => ((global::System.Func<global::Probe.Ring>)(((global::System.Func<global::Probe.Ring>)(() => Make(__e1))))) });", "}", ";"],
+            ["System.Func<System.Func<Probe.Ring>> f = () =>", "{", "int __c1;", "return ((__c1 = p.Count) switch { var __e1 => ((System.Func<Probe.Ring>)(((System.Func<Probe.Ring>)(() => Make(__e1))))) });", "}", ";"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("f", outer), lambda)));
     }
 
@@ -143,7 +143,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         var defaulted = new DefaultExpression(HandBuiltModel.Node(), nested) { Captures = [capture] };
 
         Assert.Equal(
-            ["int __c1;", "__c1 = p.Count;", "global::Probe.Duo<global::Probe.Cell<Anchor_Integral_1_9>> d = global::Probe.Duo<global::Probe.Cell<Anchor_Integral_1_9>>.__CreateDefault(() => global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
+            ["int __c1;", "__c1 = p.Count;", "Probe.Duo<Probe.Cell<Anchor_Integral_1_9>> d = Probe.Duo<Probe.Cell<Anchor_Integral_1_9>>.__CreateDefault(() => Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("d", nested), defaulted)));
     }
 
@@ -157,7 +157,7 @@ public sealed class ValueRouteBodySiteEmissionTests
         var array = new ArrayCreationExpression(HandBuiltModel.Node(), cellOf, length, slots.Closed(slots.Array, cellOf, UnknownType.Instance)) { Captures = [capture] };
 
         Assert.Equal(
-            ["int __c1;", "__c1 = p.Count;", "global::Probe.Cell<Anchor_Integral_1_9>[] cells = MistArray.Stamp(new global::Probe.Cell<Anchor_Integral_1_9>[q.Count], global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
+            ["int __c1;", "__c1 = p.Count;", "Probe.Cell<Anchor_Integral_1_9>[] cells = MistArray.Stamp(new Probe.Cell<Anchor_Integral_1_9>[q.Count], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(__c1));"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("cells", array.Type), array)));
     }
 
@@ -169,6 +169,6 @@ public sealed class ValueRouteBodySiteEmissionTests
         var declared = HandBuiltSlots.Declare(r, HandBuiltRefinements.Local(closing, "other"), capture);
         var renewed = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Read(r), new NewExpression(HandBuiltModel.Node(), closing, [], null, [], null)));
 
-        Assert.Equal(["int __c1;", "__c1 = p.Count;", "global::Probe.Ring r = other;", "r = new global::Probe.Ring(__c1);"], Statements(declared, renewed));
+        Assert.Equal(["int __c1;", "__c1 = p.Count;", "Probe.Ring r = other;", "r = new Probe.Ring(__c1);"], Statements(declared, renewed));
     }
 }

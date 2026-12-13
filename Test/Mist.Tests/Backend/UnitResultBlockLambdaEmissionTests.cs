@@ -30,7 +30,7 @@ public sealed class UnitResultBlockLambdaEmissionTests
             Apply<Void>(() =>
             {
                 Record();
-                return global::Standard.Void.Instance;
+                return Standard.Void.Instance;
             }
             )
             """.ReplaceLineEndings("\n"), EmitCall(apply, body, [Void]));

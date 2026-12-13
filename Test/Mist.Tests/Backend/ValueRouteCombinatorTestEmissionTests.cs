@@ -35,7 +35,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
         using var kept = Kept((capture, 11, 29));
         var negated = new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Tested(slots.Closed(ring, capture.Value), "r"));
 
-        Assert.Equal("(x is var __e1 && !((__e1 is global::Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)))", Emit(Is(slots, x, negated)));
+        Assert.Equal("(x is var __e1 && !((__e1 is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)))", Emit(Is(slots, x, negated)));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
             HandBuiltModel.Node(), UnknownType.Instance, [Tested(slots.Closed(ring, n.Value), null), Tested(slots.Closed(ring, m.Value), null)]);
 
         Assert.Equal(
-            "(x is var __e1 && ((__e1 is global::Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29) || (__e1 is global::Probe.Ring __e3 && __e3.__Capacity == 5)))",
+            "(x is var __e1 && ((__e1 is Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29) || (__e1 is Probe.Ring __e3 && __e3.__Capacity == 5)))",
             Emit(Is(slots, x, either)));
     }
 
@@ -64,7 +64,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
             HandBuiltModel.Node(), UnknownType.Instance, [Tested(slots.Closed(ring, n.Value), null), Tested(slots.Closed(ring, m.Value), null)]));
 
         Assert.Equal(
-            "(x is var __e1 && !(((__e1 is global::Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29) || (__e1 is global::Probe.Ring __e3 && __e3.__Capacity == 5))))",
+            "(x is var __e1 && !(((__e1 is Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29) || (__e1 is Probe.Ring __e3 && __e3.__Capacity == 5))))",
             Emit(Is(slots, x, neither)));
     }
 
@@ -80,7 +80,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
             [Tested(slots.Closed(ring, n.Value), "r"), new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Tested(slots.Closed(ring, m.Value), null))]);
 
         Assert.Equal(
-            "(x is global::Probe.Ring r and var __e1 && r.__Capacity >= 11 && r.__Capacity <= 29 && !((__e1 is global::Probe.Ring __e2 && __e2.__Capacity == 5)))",
+            "(x is Probe.Ring r and var __e1 && r.__Capacity >= 11 && r.__Capacity <= 29 && !((__e1 is Probe.Ring __e2 && __e2.__Capacity == 5)))",
             Emit(Is(slots, x, both)));
     }
 
@@ -93,7 +93,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
         var negated = new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Tested(slots.Closed(ring, capture.Value), null));
 
         Assert.Equal(
-            "x switch { var __e1 when !((__e1 is global::Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29)) => 1, var _ => 0 }",
+            "x switch { var __e1 when !((__e1 is Probe.Ring __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29)) => 1, var _ => 0 }",
             Emit(Switch(slots, x, negated)));
     }
 
@@ -107,7 +107,7 @@ public sealed class ValueRouteCombinatorTestEmissionTests
         var negated = new NegatedPattern(
             HandBuiltModel.Node(), UnknownType.Instance, new PropertyPattern(HandBuiltModel.Node(), closing, [], null, Tested(closing, null)));
 
-        Assert.Equal("(x is var __e1 && !((__e1 is global::Probe.Ring { } __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29)))", Emit(Is(slots, x, negated)));
+        Assert.Equal("(x is var __e1 && !((__e1 is Probe.Ring { } __e2 && __e2.__Capacity >= 11 && __e2.__Capacity <= 29)))", Emit(Is(slots, x, negated)));
     }
 
     [Fact]
@@ -118,6 +118,6 @@ public sealed class ValueRouteCombinatorTestEmissionTests
         var closing = slots.Closed(ring, capture.Value);
         var negated = new NegatedPattern(HandBuiltModel.Node(), closing, Tested(closing, null));
 
-        Assert.Equal("r is not global::Probe.Ring", Emit(Is(slots, HandBuiltRefinements.Local(closing, "r"), negated)));
+        Assert.Equal("r is not Probe.Ring", Emit(Is(slots, HandBuiltRefinements.Local(closing, "r"), negated)));
     }
 }

@@ -30,7 +30,7 @@ public sealed class ArgumentBoundSlotCallEmissionTests
     }
 
     [Theory]
-    [InlineData("creation", "new global::Probe.Ring(m)")]
+    [InlineData("creation", "new Probe.Ring(m)")]
     [InlineData("call result", "Make()")]
     [InlineData("element read", "rings[Pick()]")]
     [InlineData("member read", "GetBox().Held")]
@@ -42,13 +42,13 @@ public sealed class ArgumentBoundSlotCallEmissionTests
         {
             var call = Two(kind, result);
 
-            Assert.Equal($"int __e1 = First();\nglobal::Probe.Ring __e2 = {carrier};\nTwo(__e2.__Capacity, __e1, __e2, x, Last());",
+            Assert.Equal($"int __e1 = First();\nProbe.Ring __e2 = {carrier};\nTwo(__e2.__Capacity, __e1, __e2, x, Last());",
                 Statement(new ExpressionStatement(call)));
         }
     }
 
     [Theory]
-    [InlineData("creation", "new global::Probe.Ring(m)")]
+    [InlineData("creation", "new Probe.Ring(m)")]
     [InlineData("call result", "Make()")]
     [InlineData("element read", "rings[Pick()]")]
     [InlineData("member read", "GetBox().Held")]
@@ -57,13 +57,13 @@ public sealed class ArgumentBoundSlotCallEmissionTests
         using var routes = SlotRoutes.Enter([capacity, n]);
         var call = Two(kind, slots.Int);
 
-        Assert.Equal($"int result = (((int)(First())) switch {{ var __e1 => (((global::Probe.Ring)({carrier})) switch"
+        Assert.Equal($"int result = (((int)(First())) switch {{ var __e1 => (((Probe.Ring)({carrier})) switch"
             + " { var __e2 => Two(__e2.__Capacity, __e1, __e2, x, Last()) }) });",
             Statement(new LocalDeclarationStatement(new LocalVariable("result", slots.Int), call)));
     }
 
     [Theory]
-    [InlineData("creation", "new global::Probe.Ring(m)")]
+    [InlineData("creation", "new Probe.Ring(m)")]
     [InlineData("call result", "Make()")]
     [InlineData("element read", "rings[Pick()]")]
     [InlineData("member read", "GetBox().Held")]
@@ -77,15 +77,15 @@ public sealed class ArgumentBoundSlotCallEmissionTests
         model.Model.TaskDrops.RecordDrop(valued.Method!);
         using var promotion = AsyncPromotion.Enter(model.Model);
 
-        var bound = $"(((int)(First())) switch {{ var __e1 => (((global::Probe.Ring)({carrier})) switch"
+        var bound = $"(((int)(First())) switch {{ var __e1 => (((Probe.Ring)({carrier})) switch"
             + " { var __e2 => Two(__e2.__Capacity, __e1, __e2, x, Last()) }) })";
-        Assert.Equal($"int __e1 = First();\nglobal::Probe.Ring __e2 = {carrier};\nawait Two(__e2.__Capacity, __e1, __e2, x, Last());",
+        Assert.Equal($"int __e1 = First();\nProbe.Ring __e2 = {carrier};\nawait Two(__e2.__Capacity, __e1, __e2, x, Last());",
             Statement(new ExpressionStatement(discarded)));
         Assert.Equal($"int result = await {bound};", Statement(new LocalDeclarationStatement(new LocalVariable("result", slots.Int), valued)));
     }
 
     [Theory]
-    [InlineData("creation", "new global::Probe.Ring(m)")]
+    [InlineData("creation", "new Probe.Ring(m)")]
     [InlineData("call result", "Make()")]
     [InlineData("element read", "rings[Pick()]")]
     [InlineData("member read", "GetBox().Held")]
@@ -95,15 +95,15 @@ public sealed class ArgumentBoundSlotCallEmissionTests
         var unit = Two(kind, nothing);
         var valued = Two(kind, slots.Int);
 
-        Assert.Equal($"() =>\n{{\nint __e1 = First();\nglobal::Probe.Ring __e2 = {carrier};\nTwo(__e2.__Capacity, __e1, __e2, x, Last());\n}}",
+        Assert.Equal($"() =>\n{{\nint __e1 = First();\nProbe.Ring __e2 = {carrier};\nTwo(__e2.__Capacity, __e1, __e2, x, Last());\n}}",
             Render(new LambdaExpression(HandBuiltModel.Node(), [], unit, null, false, new FunctionType([], nothing))));
-        Assert.Equal($"() => (((int)(First())) switch {{ var __e1 => (((global::Probe.Ring)({carrier})) switch"
+        Assert.Equal($"() => (((int)(First())) switch {{ var __e1 => (((Probe.Ring)({carrier})) switch"
             + " { var __e2 => Two(__e2.__Capacity, __e1, __e2, x, Last()) }) })",
             Render(new LambdaExpression(HandBuiltModel.Node(), [], valued, null, false, new FunctionType([], slots.Int))));
     }
 
     [Theory]
-    [InlineData("creation", "new global::Probe.Ring(m)")]
+    [InlineData("creation", "new Probe.Ring(m)")]
     [InlineData("call result", "Make()")]
     [InlineData("element read", "rings[Pick()]")]
     [InlineData("member read", "GetBox().Held")]
@@ -115,13 +115,13 @@ public sealed class ArgumentBoundSlotCallEmissionTests
 
         foreach(var result in new[] { nothing, slots.Int })
         {
-            Assert.Equal($"if (user is {{ }} __e1)\n{{\nvar __e2 = __e1;\nint __e3 = First();\nglobal::Probe.Ring __e4 = {carrier};\n"
+            Assert.Equal($"if (user is {{ }} __e1)\n{{\nvar __e2 = __e1;\nint __e3 = First();\nProbe.Ring __e4 = {carrier};\n"
                 + "__e2.Two(__e4.__Capacity, __e3, __e4, x, Last());\n}",
                 Statement(new ExpressionStatement(Two(kind, result, conditional: true))));
         }
 
         Assert.Equal($"int? result = (user is {{ }} __e1 ? (__e1 switch {{ var __e2 => (((int)(First())) switch {{ var __e3 =>"
-            + $" (((global::Probe.Ring)({carrier})) switch {{ var __e4 => __e2.Two(__e4.__Capacity, __e3, __e4, x, Last()) }}) }}) }}) : default(int?));",
+            + $" (((Probe.Ring)({carrier})) switch {{ var __e4 => __e2.Two(__e4.__Capacity, __e3, __e4, x, Last()) }}) }}) }}) : default(int?));",
             Statement(new LocalDeclarationStatement(new LocalVariable("result", optional), Two(kind, slots.Int, conditional: true))));
     }
 

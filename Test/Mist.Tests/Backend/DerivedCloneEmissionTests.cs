@@ -34,14 +34,14 @@ public sealed class DerivedCloneEmissionTests
         using var demand = Demand(page, style, margin, page);
         var emitted = EmitDeclaration(page);
 
-        Assert.Contains("public global::Probe.Page Clone()", emitted);
-        Assert.Contains("var copy = (global::Probe.Page)MemberwiseClone();", emitted);
+        Assert.Contains("public Probe.Page Clone()", emitted);
+        Assert.Contains("var copy = (Probe.Page)MemberwiseClone();", emitted);
         Assert.Contains("copy.__CloneSlots_Page();", emitted);
         Assert.Contains("this.Title = this.Title?.Clone()!;", emitted);
-        Assert.Contains("global::System.Runtime.CompilerServices.Unsafe.AsRef(in this.Footer) = this.Footer?.Clone()!;", emitted);
+        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in this.Footer) = this.Footer?.Clone()!;", emitted);
         Assert.Contains("this.Edge = this.Edge.Clone();", emitted);
-        Assert.Contains("this.Note = (this.Note is { } __present0 ? (global::Probe.Style?)(__present0?.Clone()!) : default(global::Probe.Style?));", emitted);
-        Assert.Contains(": global::Standard.IClonable<global::Probe.Page>", emitted);
+        Assert.Contains("this.Note = (this.Note is { } __present0 ? (Probe.Style?)(__present0?.Clone()!) : default(Probe.Style?));", emitted);
+        Assert.Contains(": Standard.IClonable<Probe.Page>", emitted);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class DerivedCloneEmissionTests
         using var demand = Demand(margin, style, margin);
         var emitted = EmitDeclaration(margin);
 
-        Assert.Contains("public global::Probe.Margin Clone()", emitted);
+        Assert.Contains("public Probe.Margin Clone()", emitted);
         Assert.Contains("var copy = this;", emitted);
         Assert.Contains("copy.Rule = copy.Rule?.Clone()!;", emitted);
         Assert.DoesNotContain("copy.Inset =", emitted);
@@ -68,11 +68,11 @@ public sealed class DerivedCloneEmissionTests
         var animal = EmitDeclaration(animalType);
         var dog = EmitDeclaration(dogType);
 
-        Assert.Contains("public virtual global::Probe.Animal Clone()", animal);
-        Assert.Contains("var copy = (global::Probe.Animal)MemberwiseClone();", animal);
+        Assert.Contains("public virtual Probe.Animal Clone()", animal);
+        Assert.Contains("var copy = (Probe.Animal)MemberwiseClone();", animal);
         Assert.Contains("protected void __CloneSlots_Animal()", animal);
-        Assert.Contains("public override global::Probe.Dog Clone()", dog);
-        Assert.Contains("var copy = (global::Probe.Dog)base.Clone();", dog);
+        Assert.Contains("public override Probe.Dog Clone()", dog);
+        Assert.Contains("var copy = (Probe.Dog)base.Clone();", dog);
         Assert.Contains("copy.__CloneSlots_Dog();", dog);
         Assert.DoesNotContain("copy.__CloneSlots_Animal();", dog);
     }
@@ -88,7 +88,7 @@ public sealed class DerivedCloneEmissionTests
         var emitted = EmitDeclaration(holder);
 
         Assert.Contains("this.Item = __CloneSlot(this.Item);", emitted);
-        Assert.Contains("public global::Probe.Style Clone()", EmitDeclaration(style));
+        Assert.Contains("public Probe.Style Clone()", EmitDeclaration(style));
     }
 
     [Fact]

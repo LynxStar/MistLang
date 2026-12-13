@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -13,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class RegexLowering
 {
-    public static readonly string ClrType = ClrSpelling.Spelling(WellKnownTypes.Regex)!;
+    public static string ClrType => ClrSpelling.Spelling(WellKnownTypes.Regex)!;
 
     public static bool Is(IMistType? type)
     {
@@ -34,7 +35,7 @@ internal static class RegexLowering
     /// </summary>
     public static string Construct(string csharpPatternExpression)
     {
-        return $"new {ClrType}({csharpPatternExpression}, {ClrType}Options.Compiled | {InvariantCulture.RegexOption})";
+        return $"new {ClrType}({csharpPatternExpression}, {TypeNames.Of("System.Text.RegularExpressions.RegexOptions")}.Compiled | {InvariantCulture.RegexOption})";
     }
 
     public static string PatternOf(string receiverExpression)

@@ -44,7 +44,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
 
         AssertOnce(
-            ["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "Use(global::Standard.Void.Instance);"],
+            ["_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "Use(Standard.Void.Instance);"],
             Statements(HandBuiltRefinements.Evaluate(Call(use, [], [Do()], [nothing]))));
     }
 
@@ -56,7 +56,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
             HandBuiltModel.Node(), [Do(), HandBuiltModel.Literal(slots.Int, 1L)], [], slots.Refinements.Built.Interner.GetOrCreateTupleType([nothing, slots.Int]));
 
         AssertOnce(
-            ["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "(Void, int) t = (global::Standard.Void.Instance, 1);"],
+            ["_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "(Void, int) t = (Standard.Void.Instance, 1);"],
             Statements(new LocalDeclarationStatement(new LocalVariable("t", tuple.Type), tuple)));
     }
 
@@ -66,7 +66,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
 
         AssertOnce(
-            ["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "v = global::Standard.Void.Instance;"],
+            ["_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "v = Standard.Void.Instance;"],
             Statements(HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(HandBuiltRefinements.Local(nothing, "v"), Do()))));
     }
 
@@ -79,7 +79,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
             HandBuiltModel.Node(), [new InterpolatedStringHole(Do()), new InterpolatedStringText("!")], text);
 
         AssertOnce(
-            ["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "string s = $\"{(global::Standard.Void.Instance)}!\";"],
+            ["_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "string s = $\"{Standard.Void.Instance}!\";"],
             Statements(new LocalDeclarationStatement(new LocalVariable("s", text), interpolated)));
     }
 
@@ -96,7 +96,7 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
 
         var lines = Statements(new LocalDeclarationStatement(new LocalVariable("r", slots.Int), call));
 
-        Assert.Equal("int __e1 = (p.Count switch { _ => global::Probe.Counter<global::Probe.Ring>.Count() });", lines[0]);
+        Assert.Equal("int __e1 = (p.Count switch { _ => Probe.Counter<Probe.Ring>.Count() });", lines[0]);
         Assert.StartsWith("int r = Two(__e1, ", lines[^1], StringComparison.Ordinal);
         _ = Assert.Single(lines, line => line.Contains("p.Count", StringComparison.Ordinal));
     }
@@ -129,16 +129,16 @@ public sealed class ValueRouteHoistedCaptureEmissionTests
             : Statements(HandBuiltRefinements.Evaluate(Call(Static("Use", nothing, new Parameter("v", nothing)), [], [call], [nothing])));
 
         string[] receiverPrefix = computedReceiver ? ["Mark();"] : [];
-        var receiverValue = computedReceiver ? "Find(global::Standard.Void.Instance)" : "o";
+        var receiverValue = computedReceiver ? "Find(Standard.Void.Instance)" : "o";
         Assert.Equal(
             [
                 .. receiverPrefix,
                 $"if ({receiverValue} is {{ }} __e1)",
                 "{",
                 "_ = p.Count;",
-                "await __e1.Touch<global::Probe.Ring>();",
+                "await __e1.Touch<Probe.Ring>();",
                 "}",
-                inTuple ? "(Void, int) t = (global::Standard.Void.Instance, 1);" : "Use(global::Standard.Void.Instance);",
+                inTuple ? "(Void, int) t = (Standard.Void.Instance, 1);" : "Use(Standard.Void.Instance);",
             ],
             lines);
     }

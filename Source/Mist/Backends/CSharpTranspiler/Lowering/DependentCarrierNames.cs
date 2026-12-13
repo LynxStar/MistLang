@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -108,7 +109,7 @@ internal static class DependentCarrierNames
     {
         return kind switch
         {
-            DependentKind.Integral => "global::System.Int128",
+            DependentKind.Integral => TypeNames.Of("System.Int128"),
             DependentKind.Bool => "bool",
             DependentKind.Char => "char",
             _ => null,

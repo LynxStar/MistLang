@@ -56,7 +56,7 @@ internal static class UnionTypeKey
                     return "routed";
                 }
 
-                var carrier = SlotAnchors.Whole(constructed) ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, argument);
+                var carrier = SlotAnchors.Whole(constructed) ? SlotAnchors.Canonical(slot, deferred: false) : SlotAnchors.Carrier(slot, argument, deferred: false);
                 return $"anchor({carrier})";
             }
 

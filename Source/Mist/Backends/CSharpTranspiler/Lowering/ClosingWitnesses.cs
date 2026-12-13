@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
@@ -264,25 +265,25 @@ internal sealed class ClosingWitnesses : IDisposable
     public static string Of(string type)
     {
         used = true;
-        return $"{Runtime}<{type}>";
+        return $"{TypeNames.Of(Runtime)}<{type}>";
     }
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine($"public sealed class {Runtime}<T> : System.IEquatable<{Runtime}<T>>");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"public sealed class {Runtime}<T> : {TypeNames.Of("System.IEquatable")}<{Runtime}<T>>");
 
         using(writer.Block())
         {
-            writer.WriteLine($"public static readonly {Runtime}<T> Plain = new {Runtime}<T>(System.Array.Empty<object>(), static (value, values) => value is T, null);");
+            writer.WriteLine($"public static readonly {Runtime}<T> Plain = new {Runtime}<T>({TypeNames.Of("System.Array")}.Empty<object>(), static (value, values) => value is T, null);");
             writer.WriteBlankLine();
             writer.WriteLine("public readonly object[] Values;");
             writer.WriteBlankLine();
-            writer.WriteLine("private readonly System.Func<object, object[], bool> test;");
+            writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object, object[], bool> test;");
             writer.WriteBlankLine();
-            writer.WriteLine("private readonly System.Func<object[], T> stamp;");
+            writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
             writer.WriteBlankLine();
-            writer.WriteLine($"public {Runtime}(object[] values, System.Func<object, object[], bool> test, System.Func<object[], T> stamp)");
+            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp)");
 
             using(writer.Block())
             {

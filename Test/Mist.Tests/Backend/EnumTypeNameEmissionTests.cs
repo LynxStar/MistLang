@@ -21,13 +21,13 @@ public sealed class EnumTypeNameEmissionTests
     [Fact]
     public void ATopLevelEnum_IsSpelledThroughItsNamespace()
     {
-        Assert.Equal("global::Probe.Mode", TypeNameEmitter.Emit(Enum("Mode", declaring: null)));
+        Assert.Equal("Probe.Mode", TypeNameEmitter.Emit(Enum("Mode", declaring: null)));
     }
 
     [Fact]
     public void ANestedEnum_IsSpelledThroughItsDeclaringType()
     {
-        Assert.Equal("global::Probe.Gauge.Mode", TypeNameEmitter.Emit(Enum("Mode", Class("Gauge", declaring: null))));
+        Assert.Equal("Probe.Gauge.Mode", TypeNameEmitter.Emit(Enum("Mode", Class("Gauge", declaring: null))));
     }
 
     [Fact]
@@ -35,12 +35,12 @@ public sealed class EnumTypeNameEmissionTests
     {
         var inner = Class("Inner", Class("Outer", declaring: null));
 
-        Assert.Equal("global::Probe.Outer.Inner.Mode", TypeNameEmitter.Emit(Enum("Mode", inner)));
+        Assert.Equal("Probe.Outer.Inner.Mode", TypeNameEmitter.Emit(Enum("Mode", inner)));
     }
 
     [Theory]
-    [InlineData(false, "global::value.value.A")]
-    [InlineData(true, "global::value.Outer.value.A")]
+    [InlineData(false, "value.value.A")]
+    [InlineData(true, "value.Outer.value.A")]
     public void SingletonReferencesAreRootedEvenWhenTheEnumMatchesTheConversionParameter(bool nested, string member)
     {
         var declaring = nested ? new ClassType("Outer", "value", null, null, null) { Assembly = Source } : null;

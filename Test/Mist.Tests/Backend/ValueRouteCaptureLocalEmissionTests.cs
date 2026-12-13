@@ -53,7 +53,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
             [
                 "int __c1;",
                 "__c1 = n;",
-                "global::Probe.List<global::Probe.Ring> list = new global::Probe.List<global::Probe.Ring>();",
+                "Probe.List<Probe.Ring> list = new Probe.List<Probe.Ring>();",
                 "n = 9;",
                 "Len(__c1, list);",
             ],
@@ -69,7 +69,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
         using var routes = SlotRoutes.Enter([capacity, n, m]);
 
         Assert.Equal(
-            ["int __c1;", "__c1 = n;", "global::Probe.List<global::Probe.Ring> list = new global::Probe.List<global::Probe.Ring>();", "Len(__c1, list);", "Count(__c1, list);"],
+            ["int __c1;", "__c1 = n;", "Probe.List<Probe.Ring> list = new Probe.List<Probe.Ring>();", "Len(__c1, list);", "Count(__c1, list);"],
             Statements(Declare(), HandBuiltRefinements.Evaluate(Read(len)), HandBuiltRefinements.Evaluate(Read(count))));
     }
 
@@ -103,7 +103,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
                 "{",
                 "int __c1;",
                 "__c1 = n;",
-                "global::Probe.List<global::Probe.Ring> list = new global::Probe.List<global::Probe.Ring>();",
+                "Probe.List<Probe.Ring> list = new Probe.List<Probe.Ring>();",
                 "n = 9;",
                 "Len(__c1, list);",
                 "}",
@@ -143,7 +143,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
                 "{",
                 "int __c1;",
                 "__c1 = n;",
-                "ref global::Probe.Box<global::Probe.List<global::Probe.Ring>> c = ref lender;",
+                "ref Probe.Box<Probe.List<Probe.Ring>> c = ref lender;",
                 "for (; false; )",
                 "{",
                 "n = 9;",
@@ -163,7 +163,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
         var call = Call(len, [capture.Value], [creation], [rings]);
 
         Assert.Equal(
-            ["int __c1;", "int k = (((global::Probe.List<global::Probe.Ring>)(((__c1 = n) switch { _ => new global::Probe.List<global::Probe.Ring>() })))"
+            ["int __c1;", "int k = (((Probe.List<Probe.Ring>)(((__c1 = n) switch { _ => new Probe.List<Probe.Ring>() })))"
                 + " switch { var __e1 => Len(__c1, __e1) });"],
             Statements(new LocalDeclarationStatement(new LocalVariable("k", slots.Int), call)));
     }
@@ -179,7 +179,7 @@ public sealed class ValueRouteCaptureLocalEmissionTests
         var creation = new NewExpression(HandBuiltModel.Node(), closing, [], null, [], null) { Captures = [capture] };
 
         Assert.Equal(
-            ["global::Probe.Ring r = new global::Probe.Ring(n);", "Size(r.__Capacity, r);"],
+            ["Probe.Ring r = new Probe.Ring(n);", "Size(r.__Capacity, r);"],
             Statements(new LocalDeclarationStatement(r, creation), HandBuiltRefinements.Evaluate(Call(size, [capture.Value], [HandBuiltRefinements.Read(r)], [closing]))));
     }
 

@@ -220,8 +220,8 @@ public sealed partial class PartlyUnknownClosingEmissionTests
 
         Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀCall_Apply((int n) => 1)", PropertyPatternEmissionTests.Emit(call));
         var body = TypeBody(ring);
-        Assert.Contains("int Rǀ1ǀAny.ǀCall_Apply(global::System.Func<int, int> f) => this.Apply(f);", body);
-        Assert.Contains("int ǀCall_Apply(global::System.Func<int, int> f);", body);
+        Assert.Contains("int Rǀ1ǀAny.ǀCall_Apply(System.Func<int, int> f) => this.Apply(f);", body);
+        Assert.Contains("int ǀCall_Apply(System.Func<int, int> f);", body);
     }
 
     [Fact]
@@ -238,9 +238,9 @@ public sealed partial class PartlyUnknownClosingEmissionTests
 
         Assert.Equal("((Probe.Rǀ1ǀAny)(object)r).ǀField_Held", PropertyPatternEmissionTests.Emit(read));
         var body = TypeBody(ring);
-        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀCall_Same(Probe.Rǀ1ǀAny other) => this.Same((global::Probe.R<TCapacity>)other);", body);
+        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀCall_Same(Probe.Rǀ1ǀAny other) => this.Same((Probe.R<TCapacity>)other);", body);
         Assert.Contains("Probe.Rǀ1ǀAny ǀCall_Same(Probe.Rǀ1ǀAny other);", body);
-        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀField_Held { get => this.Held; set => this.Held = (global::Probe.R<TCapacity>)value; }", body);
+        Assert.Contains("Probe.Rǀ1ǀAny Rǀ1ǀAny.ǀField_Held { get => this.Held; set => this.Held = (Probe.R<TCapacity>)value; }", body);
         Assert.Contains("Probe.Rǀ1ǀAny ǀField_Held { get; set; }", body);
     }
 
@@ -256,8 +256,8 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         using var routes = Routed([], []);
         using var bases = SlotBases.Enter([ring], []);
 
-        Assert.Equal("ref ((global::Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.Ref));
-        Assert.Equal("((global::Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.None));
+        Assert.Equal("ref ((Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.Ref));
+        Assert.Equal("((Probe.Parent)(object)r).Count", Lent(access, ByRefDirection.None));
     }
 
     [Fact]
@@ -347,8 +347,8 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         {
             Assert.True(SlotRoutes.IsValueRouted(ring.TypeParametersList[0]));
             Assert.True(SlotRoutes.IsValueRouted(tag.TypeParametersList[0]));
-            Assert.Equal("global::Probe.Box<global::Probe.R>", TypeNameEmitter.Emit(boxed));
-            Assert.Equal("global::Probe.Tag<Anchor_Integral_Min_Max>[]", TypeNameEmitter.Emit(tags));
+            Assert.Equal("Probe.Box<Probe.R>", TypeNameEmitter.Emit(boxed));
+            Assert.Equal("Probe.Tag<Anchor_Integral_Min_Max>[]", TypeNameEmitter.Emit(tags));
         }
     }
 
@@ -483,11 +483,11 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         using var bases = SlotBases.Enter([ring, tag, derivedTag, derivedRing], []);
 
         Assert.Equal("((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s"), slots.Closed(tag, UnknownType.Instance)));
-        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)(global::Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), slots.Closed(tag, UnknownType.Instance)));
+        Assert.Equal("((Probe.Tagǀ1ǀAny)(object)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), slots.Closed(tag, UnknownType.Instance)));
         Assert.Equal("((Probe.Rǀ1ǀAny)(object)w)", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, UnknownType.Instance), "w"), slots.Closed(ring, UnknownType.Instance)));
         Assert.Equal("v", Entering(HandBuiltRefinements.Local(slots.Closed(derivedRing, slots.Literal(4)), "v"), slots.Closed(ring, UnknownType.Instance)));
         var body = TypeBody(derivedTag);
-        Assert.Contains("object Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (global::Probe.Tag<TM>)this;", body);
+        Assert.Contains("object Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
         Assert.Contains("object ǀTo_ProbeǀTagǀ1 { get; }", body);
     }
 
@@ -514,12 +514,12 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [derived, wide, HandBuiltModel.Literal(slots.Int, 1)], [null, null, null],
             new TupleType([derived.Type, wide.Type, slots.Int]));
 
-        Assert.Equal("((global::Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(derived, unknownTag));
-        Assert.Equal("((global::Probe.Tag<Anchor_Integral_Min_Max>)(global::Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), unknownTag));
-        Assert.Equal("(((global::Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1), ((global::Probe.R)(object)w), 1)", Entering(tuple, entered));
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1)", Entering(derived, unknownTag));
+        Assert.Equal("((Probe.Tag<Anchor_Integral_Min_Max>)(Probe.Tag<Const_4>)(k))", Entering(HandBuiltRefinements.Local(slots.Closed(derivedTag, slots.Literal(4)), "k"), unknownTag));
+        Assert.Equal("(((Probe.Tag<Anchor_Integral_Min_Max>)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1), ((Probe.R)(object)w), 1)", Entering(tuple, entered));
         var body = TypeBody(derivedTag);
-        Assert.Contains("global::Probe.Tag<Anchor_Integral_Min_Max> Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (global::Probe.Tag<TM>)this;", body);
-        Assert.Contains("global::Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> Subǀ1ǀAny.ǀTo_ProbeǀTagǀ1 => (Probe.Tag<TM>)this;", body);
+        Assert.Contains("Probe.Tag<Anchor_Integral_Min_Max> ǀTo_ProbeǀTagǀ1 { get; }", body);
     }
 
     [Theory]
@@ -567,7 +567,7 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         var deconstruction = new TupleDeconstructionStatement([new LocalVariable("a", unknownBase), new LocalVariable("n", slots.Int)],
             HandBuiltRefinements.Local(new TupleType([derived.Type, slots.Int]), "t"));
 
-        var spelled = asClass ? "global::Probe.Cell" : "global::Probe.Tag<Anchor_Integral_Min_Max>";
+        var spelled = asClass ? "Probe.Cell" : "Probe.Tag<Anchor_Integral_Min_Max>";
         string entered(string value)
         {
             return asClass ? $"(({spelled})(object){value})" : $"(({spelled})((Probe.Subǀ1ǀAny)(object){value}).ǀTo_ProbeǀTagǀ1)";
@@ -582,8 +582,8 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         Assert.Contains($"{spelled} a = {entered("__tuple0.Item1")};", Emitted(deconstruction));
         Assert.Equal($"new Bag() {{ {value} }}", Emitted(collected));
         Assert.Equal($"new Bag() {{ Item = {value} }}", Emitted(assigned));
-        Assert.Equal($"global::CellExtensions.Twice({value})", Emitted(CloneFragments.Call(twice, derived, 0)));
-        Assert.Equal($"global::CellExtensions.get_Triple({value})",
+        Assert.Equal($"CellExtensions.Twice({value})", Emitted(CloneFragments.Call(twice, derived, 0)));
+        Assert.Equal($"CellExtensions.get_Triple({value})",
             Emitted(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), derived, triple, "CellExtensions", slots.Int) { Block = block }));
         Assert.Equal($"o ?? {value}", Emitted(new CoalesceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(optional, "o"), derived, unknownBase)));
         Assert.Equal($"o ??= {value}",
@@ -606,7 +606,7 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         var derived = HandBuiltRefinements.Local(slots.Closed(derivedTag, UnknownType.Instance), "s");
         var own = HandBuiltRefinements.Local(unknownTag, "t");
 
-        const string factory = "global::Union_String_Tag_1_unknown.FromTag_1_unknown";
+        const string factory = "Union_String_Tag_1_unknown.FromTag_1_unknown";
         const string converted = $"{factory}(((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)s.ǀCopy).ǀTo_ProbeǀTagǀ1))";
 
         Assert.Equal(converted, Entering(derived, union));

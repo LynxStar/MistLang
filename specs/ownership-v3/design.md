@@ -53,6 +53,11 @@ fields, so `linear struct Ticket { int Id; }` is Unchangeable, yet copying it wo
 that must have one holder and be dropped exactly once. The exemption therefore excludes linear and
 affine types and any type with a declared or synthesized `Drop()`. A Copyable_Value is what remains.
 
+The exemption has one limit (Requirement 1.12). A `borrowed`, `frozen` or `readonly ref` name of a
+Mutable_Owned_Struct is a Lease of its lender even when the struct is a Copyable_Value, and so is
+such a name of a union or tuple that has one among its members (Requirement 4.4). The lender is held
+and the Lease is judged as any Lease is. With no Tier the value is still a copy.
+
 The field rule (Requirement 4.1) reads each field type's settled standing: the judgment made once at
 that type's declaration, which `CloneDerivation.Unchangeable` computes, including that type's own
 fields, bases and subclasses. Nothing is recomputed from the owner. `Origins.IsUnchangeable` keeps its

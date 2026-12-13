@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -386,9 +387,8 @@ internal sealed partial class SlotBases : IDisposable
     {
         var definition = (MemberType)closing.Definition;
         var ordinary = closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Select(TypeNameEmitter.Emit).ToList();
-        var name = ordinary.Count == 0 ? Name(definition) : $"{Name(definition)}<{string.Join(", ", ordinary)}>";
-
-        return string.IsNullOrEmpty(definition.NamespaceName) ? name : $"{IdentifierSpelling.Qualified(definition.NamespaceName)}.{name}";
+        var name = TypeNames.Of(definition.NamespaceName, Name(definition));
+        return ordinary.Count == 0 ? name : $"{name}<{string.Join(", ", ordinary)}>";
     }
 
     public static IEnumerable<TypeParameter> Getters(MemberType definition)

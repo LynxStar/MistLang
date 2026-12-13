@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -59,7 +60,7 @@ internal static class StructCopyEmitter
                 else
                 {
                     writer.WriteLine(storage.Field!.Modifiers.IsReadonly || type.IsReadonly
-                        ? $"global::System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
+                        ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {target}) = {copied};"
                         : $"{target} = {copied};");
                 }
             }
@@ -69,7 +70,7 @@ internal static class StructCopyEmitter
 
         foreach(var slot in slots.Where(slot => slot.Storage.Property is not null))
         {
-            writer.WriteLine($"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{slot.Storage.Name}(ref {DerivedCloneEmitter.SelfName(type)} target);");
         }
 

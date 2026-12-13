@@ -148,8 +148,8 @@ public sealed class OverloadNameEmissionTests
             [created], four.ReturnType, four, [Ring(4)]);
         var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, three, new FunctionType([Ring(3)], three.ReturnType));
 
-        Assert.Contains($" Name{Mark}Ring_l3_g(global::Probe.Ring r)", MethodEmitter.EmitSignature(three, new DiagnosticBag()), StringComparison.Ordinal);
-        Assert.Contains($".Name{Mark}Ring_l4_g(new global::Probe.Ring(4))", Emit(call), StringComparison.Ordinal);
+        Assert.Contains($" Name{Mark}Ring_l3_g(Probe.Ring r)", MethodEmitter.EmitSignature(three, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains($".Name{Mark}Ring_l4_g(new Probe.Ring(4))", Emit(call), StringComparison.Ordinal);
         Assert.Equal($"Name{Mark}Ring_l3_g", BodyEmitter.FunctionName(group));
     }
 
@@ -216,8 +216,8 @@ public sealed class OverloadNameEmissionTests
 
         Assert.Equal($"Mist.Emission.CSharp.{Mark}New{Mark}Probe_dShow{Mark}Ring_l3_g", marker);
         Assert.NotEqual(marker, OverloadNames.Marker(show.ConstructorsList[1]));
-        Assert.Contains($"public Show({marker} {Mark}, global::Probe.Ring r)", Lines(writer));
-        Assert.Equal($"new Show(default({marker}), new global::Probe.Ring(3))", Emit(creation));
+        Assert.Contains($"public Show({marker} {Mark}, Probe.Ring r)", Lines(writer));
+        Assert.Equal($"new Show(default({marker}), new Probe.Ring(3))", Emit(creation));
     }
 
     [Fact]
@@ -234,8 +234,8 @@ public sealed class OverloadNameEmissionTests
 
         IndexerEmitter.Emit(three, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
 
-        Assert.Contains($"public int this[{marker} {Mark}, global::Probe.Ring r]", Lines(writer));
-        Assert.Equal($"s[default({marker}), new global::Probe.Ring(3)]", Emit(access));
+        Assert.Contains($"public int this[{marker} {Mark}, Probe.Ring r]", Lines(writer));
+        Assert.Equal($"s[default({marker}), new Probe.Ring(3)]", Emit(access));
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed class OverloadNameEmissionTests
         DistinctAnswerEmitter.Emit(both, writer, new DiagnosticBag(), ref anyEmitted);
 
         Assert.Null(OverloadNames.Of(slot));
-        Assert.Contains($"int ITake.Take(global::Probe.Ring r) => this.Take{Mark}Ring_l3_g(r);", Lines(writer));
+        Assert.Contains($"int ITake.Take(Probe.Ring r) => this.Take{Mark}Ring_l3_g(r);", Lines(writer));
         Assert.Equal($"Take{Mark}Ring_l3_g{Mark}Default", AbstractDispatch.DefaultName(both.MethodsList[0]));
     }
 

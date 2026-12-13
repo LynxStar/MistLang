@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -67,6 +69,32 @@ public sealed class StructLeaseDecisionTests
         var tiers = new LocalTiers(_ => Holder.Borrowed, _ => null, clones);
 
         Assert.Equal(Enum.Parse<StructLease>(expected), StructLeases.Of(local, tiers, addressable: true, asynchronous: false));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, false, false, "AsDeclared")]
+    [InlineData(OwnershipKind.Unrestricted, false, true, "Location")]
+    [InlineData(OwnershipKind.Borrowed, false, false, "Location")]
+    [InlineData(OwnershipKind.Unrestricted, true, false, "AsDeclared")]
+    public void ATupleLeaseUsesTheLendersLocationOnlyWhereItWritesBorrowedOrIsBoundFromALease(OwnershipKind written, bool isReadonlyRef, bool bound, string expected)
+    {
+        var local = new LocalVariable("lease", LendingConventionTests.Type("tuple owned struct")) { Ownership = written, IsRef = isReadonlyRef, IsReadonly = isReadonlyRef };
+        var tiers = new LocalTiers(_ => Holder.Borrowed, _ => null, bound: bound ? _ => true : null);
+
+        Assert.Equal(Enum.Parse<StructLease>(expected), StructLeases.Of(local, tiers, addressable: true, asynchronous: false));
+        Assert.Equal(expected == "Location", StructLeases.PatternUsesLocation(local, tiers, switchHoldsValue: false));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    public void ATupleLeaseResumesByCopyOnlyWhereItWritesBorrowed(OwnershipKind written, bool resumes)
+    {
+        var type = LendingConventionTests.Type("tuple owned struct");
+        var declaration = new LocalDeclarationStatement(new LocalVariable("lease", type) { Ownership = written }, LifetimeFragments.Ref(new LocalVariable("lender", type)));
+        var tiers = new LocalTiers(_ => Holder.Borrowed, _ => null);
+
+        Assert.Equal(resumes, BodyEmitter.ResumesByCopy(declaration, tiers, null));
     }
 
     [Fact]

@@ -193,7 +193,7 @@ internal static partial class BodyEmitter
 
     private static bool CanResumeByCopy(LocalVariable local, LocalTiers tiers)
     {
-        return tiers.Of(local) == Holder.Borrowed && LendingConvention.Located(local.Type) && LendingConvention.AllowsCopy(local.Type);
+        return tiers.Of(local) == Holder.Borrowed && tiers.Located(local) && LendingConvention.AllowsCopy(local.Type);
     }
 
     private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local)

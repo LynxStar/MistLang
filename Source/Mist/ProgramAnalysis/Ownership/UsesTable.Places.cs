@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -49,7 +50,19 @@ internal static partial class UsesTable
 
     private static bool HoldsLease(object root, BodyView view)
     {
-        return root is LocalVariable { IsReceiver: false, IsClauseBound: false } local && Lends(view.TierOf(local)) is not null;
+        return root is LocalVariable local && Lends(view.TierOf(local)) is not null && LocalTiers.LendsComposite(local, name => BoundFromLease(name, view));
+    }
+
+    internal static bool BoundFromLease(LocalVariable name, BodyView view)
+    {
+        return name is { Parameter: null, IsRef: false } && BodyTiers.Written(name) is null && LocalTiers.Composite(name.Type)
+            && view.DeclarationOf(name) is Pattern pattern
+            && Scrutinee(pattern, view).Stands.Places.Any(place => HoldsLease(place.Root, view));
+    }
+
+    private static bool Located(LocalVariable local, BodyView view)
+    {
+        return LocalTiers.Located(local, name => BoundFromLease(name, view));
     }
 
     private static Stands CopyAt(object node, Place place, BodyView view)

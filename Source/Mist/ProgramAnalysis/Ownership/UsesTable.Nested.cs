@@ -210,7 +210,7 @@ internal static partial class UsesTable
 
     private static bool IsEnclosing(Place place, BodyView view)
     {
-        return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && LocalTiers.Applies(local, view.TierOf(local), view.Clones));
+        return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && LocalTiers.Applies(local, view.TierOf(local), view.Clones, name => BoundFromLease(name, view)));
     }
 
     private static bool IsDeclaredIn(HashSet<object> nodes, Place place, BodyView view)

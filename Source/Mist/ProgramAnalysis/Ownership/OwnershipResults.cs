@@ -27,6 +27,7 @@ internal sealed class OwnershipResults
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
 
     private OwnershipResults(SignaturePass pass, CloneDerivation derivation)
     {
@@ -43,7 +44,9 @@ internal sealed class OwnershipResults
 
             under.Add((body.Member, found));
 
-            foreach(var (local, tier) in found.Annotation.Tiers.Where(named => LocalTiers.Applies(named.Key, named.Value, derivation)))
+            bound.UnionWith(found.Annotation.Tiers.Keys.Where(local => UsesTable.BoundFromLease(local, found.View)));
+
+            foreach(var (local, tier) in found.Annotation.Tiers.Where(named => LocalTiers.Applies(named.Key, named.Value, derivation, bound.Contains)))
             {
                 tiers[local] = tier;
             }
@@ -64,7 +67,7 @@ internal sealed class OwnershipResults
             }
         }
 
-        Locals = new LocalTiers(TierOf, Takes, derivation);
+        Locals = new LocalTiers(TierOf, Takes, derivation, bound.Contains);
     }
 
     public Signatures Signatures { get; }

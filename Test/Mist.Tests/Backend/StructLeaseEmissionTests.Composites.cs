@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -15,20 +16,45 @@ namespace Mist.Tests.Backend;
 public sealed partial class StructLeaseEmissionTests
 {
     [Theory]
-    [InlineData("optional")]
-    [InlineData("tuple")]
-    public void AnOptionalOrTupleOfAnOwnedStructIsLentByTheLendersLocation(string shape)
+    [InlineData("optional", OwnershipKind.Owned)]
+    [InlineData("optional", OwnershipKind.Unrestricted)]
+    [InlineData("tuple", OwnershipKind.Owned)]
+    [InlineData("tuple", OwnershipKind.Unrestricted)]
+    public void AnOptionalOrTupleOfAnOwnedStructIsLentByTheLendersLocation(string shape, OwnershipKind written)
     {
         var gauge = HandBuiltModel.OwnedStruct("Gauge");
         IMistType composite = shape == "optional"
             ? new UnionType([gauge, model.Type("Void")])
             : new TupleType([gauge, LendingConventionTests.Type("readonly owned struct")]);
-        var lender = Ref(new LocalVariable("held", composite) { Ownership = OwnershipKind.Owned });
+        var lender = Ref(new LocalVariable("held", composite) { Ownership = written });
 
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new ExpressionStatement(Call(Bump(composite), null, 0, lender))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
         Assert.Equal("Bump(ref held);\n", code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AKeywordFreeTupleCopiedOrBoundByAPatternHoldsItsOwnValue(bool pattern)
+    {
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var pair = new TupleType([gauge, model.Type("Int32")]);
+        var held = new LocalVariable("held", pair);
+        var named = new LocalVariable("copy", pair) { DeclarationNode = HandBuiltModel.Node(3) };
+        var lend = new ExpressionStatement(Call(Bump(pair), null, 0, Ref(named)));
+        Statement statement = pattern
+            ? new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), Ref(held), new TypeTestPattern(HandBuiltModel.Node(), pair, named, pair), model.Type("Boolean")), HandBuiltModel.Block(lend), null)
+            : new LocalDeclarationStatement(named, Ref(held));
+        var body = pattern ? HandBuiltModel.Block(statement) : HandBuiltModel.Block(statement, lend);
+
+        var (code, diagnostics) = Emit(body, Tiers(named, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(pattern
+            ? "if (held is System.ValueTuple<Gauge, int> copy)\n{\n    Bump(ref copy);\n}\n"
+            : "(Gauge, int) copy = held;\nBump(ref copy);\n", code);
     }
 
     [Fact]
@@ -258,18 +284,19 @@ public sealed partial class StructLeaseEmissionTests
         var (gauge, optional, _) = Composites();
         var tool = HandBuiltModel.Class("Tool");
         var returned = valued ? model.Type("Int32") : model.Type("Void");
+        IMistType called = valued ? new UnionType([returned, model.Type("Void")]) : returned;
         var nudge = new Method("Nudge", returned, [Borrowed("a", optional)], Public) { DeclaringType = tool };
         var receiver = Ref(new LocalVariable("tool", new UnionType([tool, model.Type("Void")])));
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, nudge.Name, returned, isConditional: true);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, nudge.Name, called, isConditional: true);
         var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
-        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Ref(lender)], returned, nudge, [optional]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Ref(lender)], called, nudge, [optional]);
         Statement statement = valued ? new LocalDeclarationStatement(new LocalVariable("r", call.Type), call) : new ExpressionStatement(call);
 
         var (code, diagnostics) = Emit(HandBuiltModel.Block(statement), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
         Assert.Equal(valued
-            ? "int r = MistOwnership.Restored(MistOwnership.Unheld(out Gauge?[]? __e1), tool?.Nudge(ref MistOwnership.Held(new Gauge?[] { gauge }, out __e1)[0]), ref gauge, __e1 is null ? gauge : MistOwnership.PresentPayload(ref __e1[0])[0]);\n"
+            ? "int? r = MistOwnership.Restored(MistOwnership.Unheld(out Gauge?[]? __e1), tool?.Nudge(ref MistOwnership.Held(new Gauge?[] { gauge }, out __e1)[0]), ref gauge, __e1 is null ? gauge : MistOwnership.PresentPayload(ref __e1[0])[0]);\n"
             : "MistOwnership.Unheld(out Gauge?[]? __e1); tool?.Nudge(ref MistOwnership.Held(new Gauge?[] { gauge }, out __e1)[0]);\ngauge = __e1 is null ? gauge : MistOwnership.PresentPayload(ref __e1[0])[0];\n", code);
     }
 

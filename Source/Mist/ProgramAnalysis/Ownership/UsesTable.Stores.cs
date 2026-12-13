@@ -204,7 +204,7 @@ internal static partial class UsesTable
         };
 
         if(written is { } name && IsLeaseName(name, view)
-            && (slot.As == StandsAs.Places || LendingConvention.Located(target.Type)))
+            && (slot.As == StandsAs.Places || LendingConvention.LocatedStruct(target.Type) || (LendingConvention.Located(target.Type) && HoldsLease(name.Root, view))))
         {
             return [RefusedAt(new RowRefusal(RowReason.LeaseNameAssigned, target, Holder: view.HolderOf(name)))];
         }

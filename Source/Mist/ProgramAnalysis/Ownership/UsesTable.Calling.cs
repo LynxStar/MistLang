@@ -183,7 +183,7 @@ internal static partial class UsesTable
                 return ([], null);
             }
 
-            var action = receiver.Type is { } type && LendingConvention.Located(type) && signature.Level is not (ThisTier.None or ThisTier.Owned)
+            var action = receiver.Type is { } type && LentInPlace(type, stands, view) && signature.Level is not (ThisTier.None or ThisTier.Owned)
                 ? OwnershipTable.Receiver(signature.Level)
                 : RunOn(!CannotChange(member, signature), pending);
             return (For(Takes.Location(stands, action, receiver.At, view, role: UseRole.Receiver), member), null);
@@ -213,6 +213,11 @@ internal static partial class UsesTable
             : ([], new RowRefusal(RowReason.Shared, receiver.At, member, offered, target ?? offered, name));
     }
 
+    private static bool LendsComposite(Parameter parameter)
+    {
+        return LocalTiers.Composite(parameter.Type) && LocalTiers.WritesLease(parameter.Modifier);
+    }
+
     private static UseAction RunOn(bool changes, bool pending)
     {
         return (changes, pending) switch
@@ -235,7 +240,8 @@ internal static partial class UsesTable
 
         if(stands.As == StandsAs.Copy)
         {
-            if(LendingConvention.Located(value.Type) && Levels.OfArgument(parameter.Modifier) is { } grant && OwnershipTable.Granted(grant) is not null)
+            if((LendingConvention.LocatedStruct(value.Type) || (LendingConvention.Located(value.Type) && LendsComposite(parameter)))
+                && Levels.OfArgument(parameter.Modifier) is { } grant && OwnershipTable.Granted(grant) is not null)
             {
                 return (For(Takes.Location(stands.Places.IsEmpty ? LentStorage(value, view, stands) : stands, grant, value, view), parameter), null);
             }

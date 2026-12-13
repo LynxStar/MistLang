@@ -59,7 +59,7 @@ public sealed class ConstraintOwnershipDecisionTests
     [InlineData(true)]
     public void ALendableCompositeDoesNotSatisfyOwned(bool withClass)
     {
-        IMistType other = withClass ? Type("Box", SubstructuralDiscipline.None) : HandBuiltModel.Struct("Void");
+        IMistType other = withClass ? Type("Box", SubstructuralDiscipline.None) : new StructType("Void", "Standard", new Scope(null), null, null);
         var argument = new UnionType([HandBuiltModel.OwnedStruct("Gauge"), other]);
 
         Assert.False(ConstraintAnalyzer.Satisfies(argument, new KeywordConstraint(TypeParameterConstraintKind.Owned), fragment.Built.Interner, Clones));

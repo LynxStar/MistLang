@@ -187,11 +187,13 @@ public sealed class UnionMemberLeaseEmissionTests
         Assert.DoesNotContain("StoredGauge", emitted);
     }
 
-    [Fact]
-    public void AMutablePayloadInACopyableUnionIsStoredInEachCarrierCopy()
+    [Theory]
+    [InlineData("class")]
+    [InlineData("readonly owned struct")]
+    public void AMutablePayloadBesideAClassOrACopyableMemberIsStoredInEachCarrierCopy(string beside)
     {
         var plain = HandBuiltModel.OwnedStruct("Plain");
-        var union = new UnionType([plain, LendingConventionTests.Type("readonly owned struct")]);
+        var union = new UnionType([plain, beside == "class" ? HandBuiltModel.Class("Box") : LendingConventionTests.Type(beside)]);
         var writer = new CSharpWriter();
 
         UnionCarrierEmitter.Emit("Either", union, new Dictionary<string, UnionType>(), writer);

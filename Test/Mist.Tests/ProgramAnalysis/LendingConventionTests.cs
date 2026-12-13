@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -33,6 +34,9 @@ public sealed class LendingConventionTests
     [InlineData("optional owned class", "borrowed", false)]
     [InlineData("optional owned type parameter", "borrowed", false)]
     [InlineData("optional owned struct", "frozen", false)]
+    [InlineData("newtype optional owned struct", "borrowed", true)]
+    [InlineData("generic alias optional owned struct", "borrowed", true)]
+    [InlineData("tuple optional owned struct", "borrowed", true)]
     [InlineData("linear struct", "frozen", false)]
     [InlineData("linear struct", "borrowed ref", false)]
     [InlineData("linear struct", "readonly ref", false)]
@@ -142,12 +146,22 @@ public sealed class LendingConventionTests
             "affine type parameter" => Constrained(scope, TypeParameterConstraintKind.Affine),
             "type parameter" => new TypeParameter("T", 0, scope, null),
             "owned type parameter" => Constrained(scope, TypeParameterConstraintKind.Owned),
+            _ when shape.StartsWith("newtype ", StringComparison.Ordinal)
+                => new Newtype("Slot", "Probe", scope, null, DeclarationFragments.At<NewtypeDeclarationNode>()) { SourceType = Type(shape["newtype ".Length..]) },
+            _ when shape.StartsWith("generic alias ", StringComparison.Ordinal) => GenericAlias(Type(shape["generic alias ".Length..])),
             _ when shape.StartsWith("optional ", StringComparison.Ordinal)
                 => new UnionType([Type(shape["optional ".Length..]), new StructType("Void", "Standard", scope, null, null)]),
             _ when shape.StartsWith("union ", StringComparison.Ordinal) => new UnionType([Type(shape["union ".Length..]), Type("owned class")]),
             _ when shape.StartsWith("tuple ", StringComparison.Ordinal) => new TupleType([Type(shape["tuple ".Length..]), Type("readonly owned struct")]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+    }
+
+    private static ConstructedType GenericAlias(IMistType closing)
+    {
+        var alias = new TypeAlias("Held<>", "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>());
+        alias.AliasedType = DeclarationFragments.Parameter(alias, alias.Scope, "T");
+        return new ConstructedType(alias, [closing]);
     }
 
     internal static Parameter Declared(IMistType type, string tier)

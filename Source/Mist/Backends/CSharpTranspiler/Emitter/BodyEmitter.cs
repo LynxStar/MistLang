@@ -856,7 +856,7 @@ internal static partial class BodyEmitter
         }
         else if(initializer is ExpressionStatement initExpr)
         {
-            EmitExpression(initExpr.Expression, writer, diagnostics);
+            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
         }
 
         writer.Append("; ");
@@ -884,8 +884,11 @@ internal static partial class BodyEmitter
 
         if(forStmt.Iterator is not null)
         {
-            writer.Append(StatementLead(forStmt.Iterator));
-            EmitExpression(forStmt.Iterator, writer, diagnostics);
+            EmitStatementCall(forStmt.Iterator, () =>
+            {
+                writer.Append(StatementLead(forStmt.Iterator));
+                EmitExpression(forStmt.Iterator, writer, diagnostics);
+            }, writer, inline: true);
         }
 
         writer.Append(")");
@@ -1868,18 +1871,6 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static int temporaries;
 
-    /// <summary>
-    /// A name for a value a pattern has to bind in order to be TESTED -- an enum variant compared in
-    /// a guard, a regex matched against.
-    /// <para>
-    /// COUNTED RATHER THAN DERIVED FROM THE NODE, because one node can be emitted at many sites. A
-    /// refinement's predicate is written once in its alias and reached by every test of that
-    /// refinement, so a name taken from its span repeats within one scope. Deterministic because
-    /// emission walks in a fixed order and the count starts over for each program, so what a process
-    /// emitted before it leaves no mark; thread-static so parallel emissions cannot hand out the same
-    /// number.
-    /// </para>
-    /// </summary>
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The member access is emitted from HERE when it carries type arguments, because
@@ -1919,6 +1910,18 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
+    /// <summary>
+    /// A name for a value a pattern has to bind in order to be TESTED -- an enum variant compared in
+    /// a guard, a regex matched against.
+    /// <para>
+    /// COUNTED RATHER THAN DERIVED FROM THE NODE, because one node can be emitted at many sites. A
+    /// refinement's predicate is written once in its alias and reached by every test of that
+    /// refinement, so a name taken from its span repeats within one scope. Deterministic because
+    /// emission walks in a fixed order and the count starts over for each program, so what a process
+    /// emitted before it leaves no mark; thread-static so parallel emissions cannot hand out the same
+    /// number.
+    /// </para>
+    /// </summary>
     internal static string TemporaryName()
     {
         return $"__e{++temporaries}";

@@ -65,10 +65,13 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Write(lead ?? StatementLead(value));
-        EmitEntering(value, slot, writer, diagnostics);
-        writer.Append(";");
-        writer.AppendLine();
+        EmitStatementCall(value, () =>
+        {
+            writer.Write(lead ?? StatementLead(value));
+            EmitEntering(value, slot, writer, diagnostics);
+            writer.Append(";");
+            writer.AppendLine();
+        }, writer);
     }
 
     internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)

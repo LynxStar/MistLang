@@ -67,7 +67,7 @@ internal static class LendingConvention
 
     public static bool Located(IMistType type)
     {
-        return Requirement.Unrefined(type) switch
+        return OwnedTypes.Unwrapped(type) switch
         {
             TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter),
             StructType structure => MutableOwner(structure),
@@ -78,9 +78,9 @@ internal static class LendingConvention
         };
     }
 
-    private static bool LocatedMember(IMistType member)
+    public static bool LocatedMember(IMistType member)
     {
-        return Requirement.Unrefined(member) is not TypeParameter && Located(member);
+        return OwnedTypes.Unwrapped(member) is not TypeParameter && Located(member);
     }
 
     private static bool MutableOwner(StructType structure)

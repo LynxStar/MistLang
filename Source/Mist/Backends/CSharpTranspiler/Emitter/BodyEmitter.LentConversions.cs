@@ -2,10 +2,12 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -16,51 +18,131 @@ internal static partial class BodyEmitter
     private static Dictionary<Expression, string>? heldConversions;
 
     [ThreadStatic]
+    private static Dictionary<Expression, List<(string Held, LentConversion Conversion)>>? heldFills;
+
+    [ThreadStatic]
     private static Expression? statementCall;
 
     [ThreadStatic]
     private static Dictionary<InvocationExpression, List<string>>? restoredAfterStatement;
 
-    // A member value lent to a union or optional parameter is converted into a carrier C# cannot alias, so the carrier is
-    // named and its member is stored back into the lender when the call returns (ownership-v3 Requirement 7.1).
+    private static bool RestoresAfterStatement(Expression value)
+    {
+        return Operands.Unwrapped(value) is InvocationExpression invocation && OptionalUnion.IsVoid(invocation.Type)
+            && LentConversions(invocation, statement: true).Count > 0;
+    }
+
     private static List<LentConversion> LentConversions(InvocationExpression invocation)
+    {
+        return LentConversions(invocation, ReferenceEquals(statementCall, invocation));
+    }
+
+    // A member value lent to a union or optional parameter is converted into a carrier C# cannot alias, so the carrier is
+    // named and its member is stored back into the lender when the call returns (ownership-v3 Requirement 7.1). The carrier
+    // is filled from the lender by the last argument passed by value, so that it sees what the arguments before it write
+    // to the lender, as a location lent by ref would.
+    private static List<LentConversion> LentConversions(InvocationExpression invocation, bool statement)
     {
         var method = invocation.Method;
         var parameters = method?.SourceDeclaration is not null ? AsyncPromotion.Declaration(method).ParametersList : invocation.Parameters;
-        if(method is null || parameters is null || FlattenedTupleSlot(parameters) is not null || method.Modifiers.IsRef
-            || invocation.Type is ErrorType)
+        var arguments = invocation.Arguments;
+        if(method is null || parameters is null || invocation.ParameterTypes is not { } targets || invocation.Type is ErrorType
+            || arguments.Any(argument => argument is SpreadExpression))
         {
             return [];
         }
 
-        var arguments = invocation.Arguments;
+        var slots = Slots(arguments.Count, parameters).Where(slot => slot.Parameter < targets.Count).ToList();
         var lent = new List<LentConversion>();
-        for(var index = 0; index < arguments.Count && index < parameters.Count; index++)
+        foreach(var (parameter, index) in slots)
         {
             var argument = arguments[index];
             var operand = argument is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : argument;
-            if(ArgumentKeywords.BorrowsByRef(parameters[index], method) && !AsyncLentLocations.TakesCell(method, parameters[index])
-                && invocation.ParameterTypes is { } targets && index < targets.Count
-                && TypeNameEmitter.Closed(targets[index]) is var carrier && !SameLocationType(operand.Type, carrier)
+            if(ArgumentKeywords.BorrowsByRef(parameters[parameter], method) && !AsyncLentLocations.TakesCell(method, parameters[parameter])
+                && TypeNameEmitter.Closed(targets[parameter]) is var carrier && !SameLocationType(operand.Type, carrier)
                 && LentMember(LocationOperand(operand), carrier) is { } lender
-                && !arguments.Skip(index + 1).Any(ContainsAwait))
+                && FillingArgument(slots, parameters, method, index) is var filling
+                && !arguments.Skip((filling ?? index) + 1).Any(ContainsAwait))
             {
-                lent.Add(new LentConversion(argument, lender, carrier));
+                lent.Add(new LentConversion(argument, lender, carrier, filling is { } at ? arguments[at] : null));
             }
         }
 
-        return OptionalUnion.IsVoid(invocation.Type) && !ReferenceEquals(statementCall, invocation) ? [] : lent;
+        return OptionalUnion.IsVoid(invocation.Type) && !statement ? [] : lent;
+    }
+
+    private static IEnumerable<(int Parameter, int Argument)> Slots(int arguments, IReadOnlyList<Parameter> parameters)
+    {
+        var flattened = FlattenedTupleSlot(parameters);
+        var count = flattened is null ? Math.Min(arguments, parameters.Count) : parameters.Count;
+        var next = 0;
+        for(var parameter = 0; parameter < count; parameter++)
+        {
+            if(parameter == flattened)
+            {
+                next += arguments - count + 1;
+                continue;
+            }
+
+            yield return (parameter, next++);
+        }
+    }
+
+    private static int? FillingArgument(List<(int Parameter, int Argument)> slots, IReadOnlyList<Parameter> parameters, Method method, int lent)
+    {
+        return slots.LastOrDefault(slot => slot.Argument > lent && ArgumentKeywords.Prefix(parameters[slot.Parameter], method).Length == 0
+            && !AsyncLentLocations.TakesCell(method, parameters[slot.Parameter])) is { Argument: > 0 } filling
+                ? filling.Argument
+                : null;
     }
 
     private static Expression? LentMember(Expression lender, IMistType carrier)
     {
-        return lender is not LocalReferenceExpression { IsNarrowed: true }
-            && LendingConvention.Located(lender.Type) && LendingConvention.Located(carrier)
+        return LendingConvention.Located(lender.Type) && LendingConvention.Located(carrier)
             && !NeedsHeldLocation(lender)
             && PlanLocation(lender).KindFor(lender, readOnly: false) == LocationKind.Direct
-            && StoredLocations.Of("_", carrier, lender.Type) is not null
+            && LenderLocation(lender) is not null
+            && RestoredValue("_", carrier, lender.Type, "_") is not null
                 ? lender
                 : null;
+    }
+
+    private static string? LenderLocation(Expression lender, DiagnosticBag? diagnostics = null)
+    {
+        if(lender is LocalReferenceExpression { IsNarrowed: true } narrowed)
+        {
+            return StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true);
+        }
+
+        return diagnostics is null ? "" : RenderLocation(lender, diagnostics);
+    }
+
+    private static string? RestoredValue(string cell, IMistType carrier, IMistType lender, string current)
+    {
+        if(StoredLocations.Of(cell, carrier, lender) is { } stored)
+        {
+            return stored;
+        }
+
+        if(Requirement.Unrefined(TypeNameEmitter.Closed(carrier)) is not UnionType wide || OptionalUnion.IsOptional(wide)
+            || Requirement.Unrefined(TypeNameEmitter.Closed(lender)) is not UnionType narrow || OptionalUnion.IsOptional(narrow))
+        {
+            return null;
+        }
+
+        var arms = new List<string>();
+        foreach(var member in narrow.Constituents.Where(StoredLocations.InCarrier))
+        {
+            if(wide.Constituents.FirstOrDefault(constituent => SameLocationType(constituent, member)) is not { } held
+                || StoredLocations.Of(cell, wide, member) is not { } payload)
+            {
+                return null;
+            }
+
+            arms.Add($"{cell}.{UnionCarrierNames.TagTest(held, wide)} ? {payload} : ");
+        }
+
+        return arms.Count == 0 ? null : $"({string.Concat(arms)}{current})";
     }
 
     private static void EmitRestoringCall(InvocationExpression invocation, Action emitCall, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -74,22 +156,30 @@ internal static partial class BodyEmitter
 
         LifetimeLowering.RequireRuntime();
         var outer = heldConversions;
+        var outerFills = heldFills;
         heldConversions = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        heldFills = new Dictionary<Expression, List<(string Held, LentConversion Conversion)>>(ReferenceEqualityComparer.Instance);
         var restores = new List<(string Lender, string Value)>();
         foreach(var conversion in lent)
         {
             var held = TemporaryName();
             heldConversions[conversion.Argument] = held;
-            restores.Add((RenderLocation(conversion.Lender, diagnostics),
-                StoredLocations.Of($"{held}[0]", conversion.Carrier, conversion.Lender.Type)!));
+            if(conversion.FilledBy is { } filling)
+            {
+                (heldFills.TryGetValue(filling, out var fills) ? fills : heldFills[filling] = []).Add((held, conversion));
+            }
+
+            var location = LenderLocation(conversion.Lender, diagnostics)!;
+            restores.Add((location, RestoredValue($"{held}[0]", conversion.Carrier, conversion.Lender.Type, location)!));
         }
 
         var returnsValue = !OptionalUnion.IsVoid(invocation.Type);
+        var restored = invocation.Method!.Modifiers.IsRef ? "RestoredLocation(ref " : "Restored(";
         try
         {
             if(returnsValue)
             {
-                writer.Append(string.Concat(restores.Select(_ => $"{TypeNames.Of("MistOwnership")}.Restored(")));
+                writer.Append(string.Concat(restores.Select(_ => $"{TypeNames.Of("MistOwnership")}.{restored}")));
             }
 
             emitCall();
@@ -97,6 +187,7 @@ internal static partial class BodyEmitter
         finally
         {
             heldConversions = outer;
+            heldFills = outerFills;
         }
 
         if(returnsValue)
@@ -105,7 +196,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        (restoredAfterStatement ??= new(ReferenceEqualityComparer.Instance))[invocation] = [.. restores.Select(restore => $"{restore.Lender} = {restore.Value};")];
+        (restoredAfterStatement ??= new(ReferenceEqualityComparer.Instance))[invocation] = [.. restores.Select(restore => $"{restore.Lender} = {restore.Value}")];
     }
 
     private static bool EmitHeldConversion(Expression argument, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -115,13 +206,40 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        writer.Append($"{TypeNames.Of("MistOwnership")}.Held(new {TypeNameEmitter.EmitInferable(target)}[] {{ ");
+        var cell = TypeNameEmitter.EmitInferable(target);
+        if(heldFills!.Values.Any(fills => fills.Exists(fill => ReferenceEquals(fill.Conversion.Argument, argument))))
+        {
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Held(new {cell}[1], out var {held})[0]");
+            return true;
+        }
+
+        writer.Append($"{TypeNames.Of("MistOwnership")}.Held(new {cell}[] {{ ");
         EmitCoerced(argument, target, writer, diagnostics);
         writer.Append($" }}, out var {held})[0]");
         return true;
     }
 
-    private static void EmitStatementCall(Expression expression, Action emit, CSharpWriter writer)
+    private static void EmitFilling(Expression argument, IMistType target, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(heldFills is null || !heldFills.TryGetValue(argument, out var fills))
+        {
+            emit();
+            return;
+        }
+
+        var value = TypeNameEmitter.EmitInferable(target);
+        writer.Append(string.Concat(fills.Select(fill
+            => $"{TypeNames.Of("MistOwnership")}.Filled<{value}, {TypeNameEmitter.EmitInferable(fill.Conversion.Carrier)}>(")));
+        emit();
+        foreach(var (held, conversion) in fills)
+        {
+            writer.Append($", {held}[0] = ");
+            EmitCoerced(conversion.Argument, conversion.Carrier, writer, diagnostics);
+            writer.Append(")");
+        }
+    }
+
+    private static void EmitStatementCall(Expression expression, Action emit, CSharpWriter writer, bool inline = false)
     {
         var outerCall = statementCall;
         var outerRestores = restoredAfterStatement;
@@ -132,7 +250,14 @@ internal static partial class BodyEmitter
             emit();
             foreach(var restore in restoredAfterStatement?.Values.SelectMany(restores => restores) ?? [])
             {
-                writer.WriteLine(restore);
+                if(inline)
+                {
+                    writer.Append($", {restore}");
+                }
+                else
+                {
+                    writer.WriteLine($"{restore};");
+                }
             }
         }
         finally
@@ -142,5 +267,5 @@ internal static partial class BodyEmitter
         }
     }
 
-    private readonly record struct LentConversion(Expression Argument, Expression Lender, IMistType Carrier);
+    private readonly record struct LentConversion(Expression Argument, Expression Lender, IMistType Carrier, Expression? FilledBy);
 }

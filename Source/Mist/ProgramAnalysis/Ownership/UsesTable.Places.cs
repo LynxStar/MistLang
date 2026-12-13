@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -42,7 +41,7 @@ internal static partial class UsesTable
 
     private static bool TracksStorage(IMistType type)
     {
-        return LendingConvention.Located(type) || (type is UnionType union && union.Constituents.Any(LendingConvention.Located));
+        return LendingConvention.Located(type);
     }
 
     private static Stands CopyAt(object node, Place place, BodyView view)

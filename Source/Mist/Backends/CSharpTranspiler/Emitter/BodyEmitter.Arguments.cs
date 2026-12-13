@@ -56,7 +56,13 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee);
+            if(target is null)
+            {
+                EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee);
+                continue;
+            }
+
+            EmitFilling(argument, target, () => EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee), writer, diagnostics);
         }
     }
 

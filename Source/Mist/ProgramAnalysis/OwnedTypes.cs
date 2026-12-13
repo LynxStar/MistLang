@@ -59,7 +59,17 @@ internal static class OwnedTypes
 
     public static bool IsOwnedValue(IMistType type, CloneDerivation clones)
     {
-        return IsOwnedType(type, clones) && !IsCopyable(type, clones);
+        return IsOwnedType(type, clones) && !IsCopyable(type, clones) && !IsLendableComposite(type, clones);
+    }
+
+    public static bool IsLendableComposite(IMistType type, CloneDerivation clones)
+    {
+        return Unwrapped(type) switch
+        {
+            UnionType union => LendingConvention.Located(union) && !union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
+            ITupleType tuple => LendingConvention.Located(tuple) && !tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
+            _ => false,
+        };
     }
 
     private static bool Restricted(IMistType type)
@@ -223,7 +233,7 @@ internal static class OwnedTypes
             ErrorType or NotProjectedType or UnknownValueType => true,
             SpreadType spread => Holdable(spread.Operand, clones),
             TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter),
-            var unwrapped when IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
+            var unwrapped when(IsOwnedType(unwrapped, clones) && !IsLendableComposite(unwrapped, clones)) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
             UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones)),
             _ => false,

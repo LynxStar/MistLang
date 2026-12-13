@@ -355,11 +355,26 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static TValue Filled<TValue, T>(TValue value, T filled) where TValue : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static TResult Restored<TResult, T>(TResult result, ref T lender, T value) where TResult : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("lender = value;");
                 writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref TResult RestoredLocation<TResult, T>(ref TResult result, scoped ref T lender, T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return ref result;");
             }
 
             writer.WriteBlankLine();

@@ -22,7 +22,7 @@ public sealed class AsyncLentSlotDecisionTests
         var type = HandBuiltModel.OwnedStruct("Gauge");
         var parameter = Owned("g", type, OwnershipKind.Borrowed);
         var modifiers = new MemberModifiers { IsAsync = true };
-        Method member = form switch
+        var member = form switch
         {
             "method" => new Method("Tune", type, [parameter], modifiers) { Body = HandBuiltModel.Block() },
             "operator" => new Operator(OperatorKind.Minus, type, [parameter], modifiers) { Body = HandBuiltModel.Block() },

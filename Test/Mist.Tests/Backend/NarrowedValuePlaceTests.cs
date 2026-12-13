@@ -19,7 +19,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class NarrowedValuePlaceTests
 {
-    private const string InPlace = "(global::MistNullable.Value(ref s))";
+    private const string InPlace = "(MistNullable.Value(ref s))";
 
     private readonly HandBuiltModel built = new();
     private readonly StructType point = HandBuiltModel.Struct("Point");
@@ -139,7 +139,7 @@ public sealed class NarrowedValuePlaceTests
         using var promotion = AsyncPromotion.Enter(built.Model);
 
         var emitted = EmitWithOptional(Set(argument));
-        Assert.Contains("new global::MistSharedNullableStorage<Point>(", emitted, StringComparison.Ordinal);
+        Assert.Contains("new MistSharedNullableStorage<Point>(", emitted, StringComparison.Ordinal);
         Assert.Contains($"s.Checked().Slot.Item.Set({orderedArguments});", emitted, StringComparison.Ordinal);
         Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
     }
@@ -249,7 +249,7 @@ public sealed class NarrowedValuePlaceTests
         using var promotion = AsyncPromotion.Enter(built.Model);
 
         var emitted = EmitWithDeclaration(declaration, write);
-        Assert.Contains("s = new global::MistNullableStorage<Point>(", emitted, StringComparison.Ordinal);
+        Assert.Contains("s = new MistNullableStorage<Point>(", emitted, StringComparison.Ordinal);
         Assert.Contains("s.Checked().Item.Set(await Read());", emitted, StringComparison.Ordinal);
         Assert.Contains("Point copy = s.Value;", emitted, StringComparison.Ordinal);
     }

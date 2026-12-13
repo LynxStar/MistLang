@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Naming;
+
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class NullableLocations
@@ -21,7 +23,7 @@ internal static class NullableLocations
     public static string Value(string local)
     {
         Used = true;
-        return $"(global::MistNullable.Value(ref {local}))";
+        return $"({TypeNames.Of("MistNullable")}.Value(ref {local}))";
     }
 
     public static string StoredValue(string storage, bool canSuspend, bool hasLoans, bool usesNativeStorage, bool sharesNativeStorage)
@@ -42,18 +44,18 @@ internal static class NullableLocations
     public static string Storage(string payload)
     {
         StorageUsed = true;
-        return $"global::MistNullableStorage<{payload}>";
+        return $"{TypeNames.Of("MistNullableStorage")}<{payload}>";
     }
 
     public static string SharedStorage(string payload)
     {
         SharedStorageUsed = true;
-        return $"global::MistSharedNullableStorage<{payload}>";
+        return $"{TypeNames.Of("MistSharedNullableStorage")}<{payload}>";
     }
 
     public static void EmitRuntime(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistNullable");
 
         using(writer.Block())
@@ -64,14 +66,14 @@ internal static class NullableLocations
             {
                 // The location must fail on an empty optional just as a read through Nullable.Value does.
                 writer.WriteLine("_ = optional.Value;");
-                writer.WriteLine("return ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref optional));");
+                writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(ref optional));");
             }
         }
     }
 
     public static void EmitStorage(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal sealed class MistNullableStorage<T>(T? optional) where T : struct");
 
         using(writer.Block())
@@ -126,7 +128,7 @@ internal static class NullableLocations
                 writer.WriteLine("if (borrowed)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("return ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref Native));");
+                    writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(ref Native));");
                 }
 
                 writer.WriteLine("return ref Item;");

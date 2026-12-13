@@ -1,22 +1,28 @@
+using Mist.Backends.CSharpTranspiler.Naming;
+
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class SharedNullableStorage
 {
     public static void Emit(CSharpWriter writer)
     {
+        var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
+        var layout = TypeNames.Attribute("System.Runtime.InteropServices.StructLayout");
+        var layoutKind = TypeNames.Of("System.Runtime.InteropServices.LayoutKind");
+
         // The two projections must alias even while the compiler spills the payload field across an await.
-        writer.Append("""
-            [global::System.Runtime.CompilerServices.CompilerGenerated]
+        writer.Append($$"""
+            [{{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}}]
             internal sealed class MistSharedNullableStorage<T> where T : struct
             {
-                [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+                [{{layout}}({{layoutKind}}.Sequential)]
                 public struct Layout
                 {
                     public bool Present;
                     public T Item;
                 }
 
-                [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+                [{{layout}}({{layoutKind}}.Sequential)]
                 private struct Alignment<TStorage>
                 {
                     public byte Prefix;
@@ -30,7 +36,7 @@ internal static class SharedNullableStorage
                 {
                     if (!LayoutMatches)
                     {
-                        throw new global::System.PlatformNotSupportedException("Nullable storage has an unexpected layout.");
+                        throw new {{TypeNames.Of("System.PlatformNotSupportedException")}}("Nullable storage has an unexpected layout.");
                     }
 
                     Optional = optional;
@@ -50,16 +56,16 @@ internal static class SharedNullableStorage
                     return this;
                 }
 
-                public ref T? Native => ref global::System.Runtime.CompilerServices.Unsafe.As<Layout, T?>(ref Slot);
+                public ref T? Native => ref {{unsafeType}}.As<Layout, T?>(ref Slot);
 
                 private static bool CheckLayout()
                 {
                     T? native = default(T);
                     Layout slot = default;
-                    ref var item = ref global::System.Runtime.CompilerServices.Unsafe.AsRef(
-                        in global::System.Nullable.GetValueRefOrDefaultRef(in native));
+                    ref var item = ref {{unsafeType}}.AsRef(
+                        in {{TypeNames.Of("System.Nullable")}}.GetValueRefOrDefaultRef(in native));
 
-                    return global::System.Runtime.CompilerServices.Unsafe.SizeOf<T?>() == global::System.Runtime.CompilerServices.Unsafe.SizeOf<Layout>()
+                    return {{unsafeType}}.SizeOf<T?>() == {{unsafeType}}.SizeOf<Layout>()
                         && AlignmentOf<T?>() == AlignmentOf<Layout>()
                         && Offset(ref native, ref item) == Offset(ref slot, ref slot.Item)
                         && Offset(ref native, ref Present(ref native)) == Offset(ref slot, ref slot.Present);
@@ -73,13 +79,13 @@ internal static class SharedNullableStorage
 
                 private static nint Offset<TStorage, TField>(ref TStorage storage, ref TField field)
                 {
-                    return global::System.Runtime.CompilerServices.Unsafe.ByteOffset(
-                        ref global::System.Runtime.CompilerServices.Unsafe.As<TStorage, byte>(ref storage),
-                        ref global::System.Runtime.CompilerServices.Unsafe.As<TField, byte>(ref field));
+                    return {{unsafeType}}.ByteOffset(
+                        ref {{unsafeType}}.As<TStorage, byte>(ref storage),
+                        ref {{unsafeType}}.As<TField, byte>(ref field));
                 }
 
-                [global::System.Runtime.CompilerServices.UnsafeAccessor(
-                    global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "hasValue")]
+                [{{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}}(
+                    {{TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}}.Field, Name = "hasValue")]
                 private static extern ref bool Present(ref T? value);
             }
             """);

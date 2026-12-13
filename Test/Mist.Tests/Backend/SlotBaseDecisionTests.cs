@@ -389,7 +389,7 @@ public sealed class SlotBaseDecisionTests
 
         static string inPlace(string local)
         {
-            return $"(global::MistNullable.Value(ref {local}))";
+            return $"(MistNullable.Value(ref {local}))";
         }
     }
 

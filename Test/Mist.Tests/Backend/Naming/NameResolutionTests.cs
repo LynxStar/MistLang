@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -87,6 +88,40 @@ public sealed class NameResolutionTests
             new NamespaceIndex());
 
         Assert.Contains("System.Func<int> f;", resolved[1]);
+    }
+
+    [Theory]
+    [InlineData("Other", "")]
+    [InlineData("Probe", "global::")]
+    public void NullableHelpersAreRootedOnlyWhenShadowed(string shadowNamespace, string prefix)
+    {
+        using var names = TypeNames.Defer();
+        var resolved = NameResolution.Resolve(
+            [
+                new GeneratedSource("Shadows.cs", $$"""
+                    namespace {{shadowNamespace}};
+                    class MistNullable { }
+                    class MistNullableStorage<T> { }
+                    class MistSharedNullableStorage<T> { }
+                    """, []),
+                new GeneratedSource("Use.cs", $$"""
+                    namespace Probe;
+                    class Use
+                    {
+                        void Mutate(int? slot)
+                        {
+                            {{NullableLocations.Value("slot")}} = 1;
+                            var stored = new {{NullableLocations.Storage("int")}}(slot);
+                            var shared = new {{NullableLocations.SharedStorage("int")}}(slot);
+                        }
+                    }
+                    """, []),
+            ],
+            new NamespaceIndex());
+
+        Assert.Contains($"({prefix}MistNullable.Value(ref slot)) = 1;", resolved[1]);
+        Assert.Contains($"new {prefix}MistNullableStorage<int>(slot);", resolved[1]);
+        Assert.Contains($"new {prefix}MistSharedNullableStorage<int>(slot);", resolved[1]);
     }
 
     [Fact]

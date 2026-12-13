@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -198,6 +199,40 @@ public sealed class NestedSlotValueFlowTests
         var written = new LocalVariable("pairs", Pairs(pair, first.Value, second.Value));
 
         Refused(Analyze(HandBuiltSlots.Declare(written, made, first, second)), message);
+    }
+
+    [Theory]
+    [InlineData("Size", "Range")]
+    [InlineData("Other", "box.Other")]
+    public void RepeatedFieldCapturesAreNamedConsistentlyAcrossTheHeadingAndComparison(string writtenField, string expectedName)
+    {
+        var boxType = HandBuiltModel.Class("Box");
+        var box = new LocalVariable("box", boxType);
+        var size = new Field("Size", m.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = boxType };
+        var writtenSize = writtenField == size.Name ? size
+            : new Field(writtenField, size.Type, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = boxType };
+
+        SlotCapture capture(Field field, int position)
+        {
+            var read = new MemberAccessExpression(HandBuiltModel.Node(position), HandBuiltRefinements.Read(box), field.Name, field.Type,
+                member: new FieldResult(field, boxType, []));
+            return new SlotCapture($"box.{field.Name}", slots.Int, slots.Int, read, position);
+        }
+
+        var pair = Pair();
+        var returned = capture(size, 1);
+        var result = Pairs(pair, returned.Value, returned.Value);
+        var make = new Method("Make", result, [], new MemberModifiers { IsStatic = true });
+        var made = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [returned.Value]), [], result, make, [])
+        {
+            Captures = [returned],
+        };
+        var first = capture(writtenSize, 2);
+        var second = capture(writtenSize, 3);
+        var written = new LocalVariable("pairs", Pairs(pair, first.Value, second.Value));
+
+        Refused(Analyze(HandBuiltSlots.Declare(written, made, first, second)),
+            $"'Pair<box.Size, box.Size>[]' is not proven to be 'Pair<{expectedName}, {expectedName}>[]': 'box.Size' and '{expectedName}' are not proven identical");
     }
 
     [Theory]

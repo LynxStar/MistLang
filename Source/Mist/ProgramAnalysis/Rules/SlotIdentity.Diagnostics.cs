@@ -31,16 +31,18 @@ internal static partial class SlotIdentity
         var refuted = refusal.Proof as Refuted;
         var owner = fitting.TupleElement ?? (fitting.Written is { } sourceRead
             ? SingleValue(state.Results.GetValueOrDefault(sourceRead) ?? Terms.Read(sourceRead, state.Bindings)) : null);
-        var sourceSlots = CapturedSlots(state, refusal.Source, owner);
-        var targetSlots = CapturedSlots(state, refusal.Target, owner: null);
+        var sourceIsCallValue = pair.Nested && CallsOwn(fitting.Meeting, pair.Argument) is not null;
+        var targetIsCallValue = pair.Nested && CallsOwn(fitting.Meeting, pair.Slot) is not null;
+        var sourceRefinements = !sourceIsCallValue && targetIsCallValue ? NestedRefinementNames(fitting.Meeting, refusal.Source, constituent) : null;
+        var targetRefinements = sourceIsCallValue && !targetIsCallValue ? NestedRefinementNames(fitting.Meeting, refusal.Target, fitting.Held) : null;
+        var sourceSlots = CapturedSlots(state, refusal.Source, owner, sourceRefinements);
+        var targetSlots = CapturedSlots(state, refusal.Target, owner: null, targetRefinements);
         var captures = sourceSlots.Values.Concat(targetSlots.Values).ToArray();
         var values = new[] { left, right }.OfType<Value>()
             .Concat(refuted?.FailingCase.Facts.SelectMany(fact => fact.Term.Variables) ?? [])
             .Concat(captures.Select(capture => capture.Value)).Distinct().ToArray();
         var names = HeldNames.ForSlot(state.Bindings, values, right,
             via is null ? [] : [RefinementFindings.Display(SlotReads.Read(via, pair.Read ?? pair.Parameter))]);
-        var sourceRefinements = refusal.Holding is { Returned: false } ? NestedRefinementNames(fitting.Meeting, refusal.Source, constituent) : null;
-        var targetRefinements = refusal.Holding is { Returned: true } ? NestedRefinementNames(fitting.Meeting, refusal.Target, fitting.Held) : null;
         var leftName = sourceRefinements?.GetValueOrDefault(pair.Argument) ?? Spelling(left, refusal.Left, names);
         var rightName = targetRefinements?.GetValueOrDefault(pair.Slot) ?? Spelling(right, refusal.Right, names);
 
@@ -110,9 +112,14 @@ internal static partial class SlotIdentity
         {
             var argument = closing.TypeArguments[ordinal];
             var name = argument is CapturedValue capture ? capture.WrittenName : TypeDisplay.Mist(argument);
-            if(callNames.Contains(name) && WrittenRefinement(meeting, argument) is { } refinement)
+            if(WrittenRefinement(meeting, argument) is { } refinement)
             {
-                refinements[argument] = callNames.Contains(refinement) ? $"refinement of {refinement}" : refinement;
+                if(callNames.Contains(name))
+                {
+                    name = callNames.Contains(refinement) ? $"refinement of {refinement}" : refinement;
+                }
+
+                refinements[argument] = name;
             }
 
             return null;
@@ -123,12 +130,13 @@ internal static partial class SlotIdentity
 
     private readonly record struct DisplayedCapture(Value Value, string WrittenName);
 
-    private static Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> CapturedSlots(FactState state, IMistType type, Value? owner)
+    private static Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> CapturedSlots(
+        FactState state, IMistType type, Value? owner, IReadOnlyDictionary<IMistType, string>? refinements)
     {
         var slots = new Dictionary<(ConstructedType, int), DisplayedCapture>();
         _ = TypeDisplay.Mist(type, (closing, ordinal) =>
         {
-            if(closing.TypeArguments[ordinal] is CapturedValue captured)
+            if(closing.TypeArguments[ordinal] is CapturedValue captured && refinements?.ContainsKey(captured) != true)
             {
                 var held = owner is not null && ReferenceEquals(SlotReads.Plain(type), closing)
                     && closing.Definition is IHasTypeParameters declared

@@ -229,8 +229,8 @@ internal static partial class SlotIdentity
 
         return (CallsOwn(meeting, pair.Argument), CallsOwn(meeting, pair.Slot)) switch
         {
-            ({ } own, null) when WrittenRefinement(meeting, pair.Slot) is { } written => new NestedHolding(own, Returned: true, TypeDisplay.Mist(element), written, container),
-            (null, { } own) when WrittenRefinement(meeting, pair.Argument) is { } written => new NestedHolding(own, Returned: false, TypeDisplay.Mist(element), written, container),
+            ({ } own, null) when WrittenRefinement(meeting, pair.Slot, own.Name) is { } written => new NestedHolding(own, Returned: true, TypeDisplay.Mist(element), written, container),
+            (null, { } own) when WrittenRefinement(meeting, pair.Argument, own.Name) is { } written => new NestedHolding(own, Returned: false, TypeDisplay.Mist(element), written, container),
             _ => null,
         };
     }
@@ -240,12 +240,18 @@ internal static partial class SlotIdentity
         return slot is CapturedValue captured && meeting.Values.Contains(captured.Capture) ? captured.Capture : null;
     }
 
-    private static string? WrittenRefinement(SlotMeeting meeting, IMistType slot)
+    private static string? WrittenRefinement(SlotMeeting meeting, IMistType slot, string? matchMemberName = null)
     {
         return slot switch
         {
             RefinementArgument => TypeDisplay.Mist(slot),
-            CapturedValue captured when !meeting.IsExact(slot) && SlotReads.Written(captured.Capture.Initializer) is LocalReferenceExpression read => TypeDisplay.Mist(read.Type),
+            CapturedValue captured when !meeting.IsExact(slot) => SlotReads.Written(captured.Capture.Initializer) switch
+            {
+                LocalReferenceExpression read => TypeDisplay.Mist(read.Type),
+                var read when(matchMemberName is null || captured.WrittenName == matchMemberName)
+                    && read is FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Member: FieldResult or PropertyResult } => TypeDisplay.Mist(read.Type),
+                _ => null,
+            },
             _ => null,
         };
     }

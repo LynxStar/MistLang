@@ -51,7 +51,7 @@ internal static partial class BodyEmitter
             }
 
             using var held = Subject(null, matched?[i]);
-            EmitPattern(element, 0, hoisted, writer, diagnostics);
+            EmitStoredElementPattern(element, hoisted, writer, diagnostics);
         }
 
         writer.Append(")");
@@ -69,11 +69,8 @@ internal static partial class BodyEmitter
 
     private static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple)
     {
-        if((tuple.TestedType ?? matchedSubject) is not { } scrutinee || Unaliased(TypeNameEmitter.Closed(scrutinee)) is not ITupleType { ElementTypes: var types })
-        {
-            return null;
-        }
-
-        return types.Count == tuple.Elements.Count ? types : null;
+        var types = TypeNameEmitter.TupleSlots(tuple.TestedType ?? tuple.Constituent ?? matchedSubject)
+            ?? TypeNameEmitter.TupleSlots(tuple.NarrowedType);
+        return types?.Count == tuple.Elements.Count ? types : null;
     }
 }

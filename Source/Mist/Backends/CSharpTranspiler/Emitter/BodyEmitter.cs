@@ -2448,7 +2448,8 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            EmitListElementPattern(positional, element.ScrutineeType, hoisted, writer, diagnostics);
+            using var held = Subject(null, element.ScrutineeType);
+            EmitStoredElementPattern(positional, hoisted, writer, diagnostics);
         }
 
         writer.Append("]");
@@ -2546,12 +2547,20 @@ internal static partial class BodyEmitter
         {
             writer.Append($"{{ {string.Join(", ", shape)}");
             writer.Append(shape.Count > 0 && subpatterns.Count > 0 ? ", " : "");
+            var tuple = TypeNameEmitter.TupleSlots(property?.NarrowedType) is not null;
             EmitList.Separated(subpatterns, ", ", writer, subpattern =>
             {
                 using var member = Subject(subpattern.MemberType);
                 var name = property is null ? null : BaseMembers.PatternForwarder(property, subpattern);
                 writer.Append($"{name ?? IdentifierSpelling.Of(subpattern.MemberName)}: ");
-                EmitPattern(subpattern.Pattern, 0, hoisted, writer, diagnostics);
+                if(tuple)
+                {
+                    EmitStoredElementPattern(subpattern.Pattern, hoisted, writer, diagnostics);
+                }
+                else
+                {
+                    EmitPattern(subpattern.Pattern, 0, hoisted, writer, diagnostics);
+                }
             });
             writer.Append(" }");
         }

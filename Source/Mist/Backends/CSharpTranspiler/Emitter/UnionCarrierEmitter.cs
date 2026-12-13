@@ -182,7 +182,7 @@ internal static class UnionCarrierEmitter
             writer.WriteBlankLine();
             writer.WriteLine(
                 $"public {Optional(constituent, typeName)} {UnionCarrierNames.TestAccessor(constituent, union)} "
-                + $"=> _tag is {tags} ? {payload} : null;");
+                + $"=> _tag is {tags} ? {ReadForPattern(constituent, payload)} : null;");
         }
 
         if(located)
@@ -216,9 +216,17 @@ internal static class UnionCarrierEmitter
 
     internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
     {
+        var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
         return TestsPayload(union, constituent)
-            ? $"_value is {PayloadPattern(union, constituent)} matched ? matched : null"
-            : $"_tag == {tag} ? ({TypeNameEmitter.EmitErased(constituent)})_value : null";
+            ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : null"
+            : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : null";
+    }
+
+    private static string ReadForPattern(IMistType constituent, string payload)
+    {
+        return SlotBases.Answered(constituent) is { } based && SlotBases.IsCopied(based)
+            ? $"({payload})?.{SlotBases.Copy}"
+            : payload;
     }
 
     private static string PayloadPattern(UnionType union, IMistType constituent)

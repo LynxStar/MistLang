@@ -90,6 +90,74 @@ public sealed partial class NominalBasePropertyPatternTests
 
     [Theory]
     [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait("Tier", "2")]
+    public void TupleMemberTestsReadOneCopyOfTheOptionalElementAndPreserveAbsence(bool nested, bool negated)
+    {
+        var node = HandBuiltModel.Node();
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var optional = new UnionType([closing, slots.Refinements.Built.Type("Void")]);
+        var property = new PropertyPattern(node, closing, [ReadId()]);
+        var first = negated ? (Pattern)new NegatedPattern(node, optional, property) : property;
+        var zero = new ComparisonPattern(node, slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 0));
+        var pair = new TupleType([optional, slots.Int]);
+        var pattern = new TuplePattern(node, [first, zero], pair, testedType: null, binding: null);
+        if(nested)
+        {
+            var outer = new TupleType([pair, slots.Int]);
+            pattern = new TuplePattern(node, [pattern, zero], outer, testedType: null, binding: null);
+        }
+
+        var expression = new IsPatternExpression(node, HandBuiltRefinements.Local(pattern.NarrowedType), pattern, slots.Refinements.Bool);
+        using var bases = SlotBases.Enter(ModelWithTest(pattern.NarrowedType, pattern).Model);
+        var element = negated ? "(null or { ǀCopy: not { ǀRef_Id: 0 } })" : "{ ǀCopy: { ǀRef_Id: 0 } }";
+        var positional = $"({element}, 0)";
+
+        Assert.Equal(nested ? $"value is ({positional}, 0)" : $"value is {positional}", PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APositionalTuplePatternUsesTheStorageOfItsSelectedUnionConstituent()
+    {
+        var node = HandBuiltModel.Node();
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var optional = new UnionType([closing, slots.Refinements.Built.Type("Void")]);
+        var pair = new TupleType([optional, slots.Int]);
+        var union = new UnionType([pair, new TupleType([slots.Int, slots.Int, slots.Int])]);
+        var property = new PropertyPattern(node, closing, [ReadId()]);
+        var pattern = new TuplePattern(node, [property, new CatchAllPattern(node, slots.Int, null)], pair, testedType: null, binding: null)
+        {
+            Constituent = pair,
+            CorrelatedInput = union,
+        };
+        var expression = new IsPatternExpression(node, HandBuiltRefinements.Local(union), pattern, slots.Refinements.Bool);
+        using var bases = SlotBases.Enter(ModelWithTest(union, pattern).Model);
+
+        Assert.Contains(" is ({ ǀCopy: { ǀRef_Id: 0 } }, var _)", PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APropertyPatternNamingATupleElementReadsACopy()
+    {
+        var node = HandBuiltModel.Node();
+        var closing = slots.Closed(root, UnknownType.Instance);
+        var optional = new UnionType([closing, slots.Refinements.Built.Type("Void")]);
+        var pair = new TupleType([optional, slots.Int]);
+        var property = new PropertyPattern(node, closing, [ReadId()]);
+        var field = pair.PositionalFields[0];
+        var item = new PropertySubpattern(node, field.Name, property, optional, new FieldResult(field, pair, []));
+        var pattern = new PropertyPattern(node, pair, [item]);
+        var expression = new IsPatternExpression(node, HandBuiltRefinements.Local(pair), pattern, slots.Refinements.Bool);
+        using var bases = SlotBases.Enter(ModelWithTest(pair, pattern).Model);
+
+        Assert.Equal("value is { Item1: { ǀCopy: { ǀRef_Id: 0 } } }", PropertyPatternEmissionTests.Emit(expression));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [Trait("Tier", "2")]

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -38,7 +39,7 @@ internal static class AbstractClosingEmitter
 
     public static string Predicate(IMistType definition)
     {
-        return $"System.Func<{string.Join(", ", Slots(definition).Select(SlotRoutes.Keyword))}, bool>";
+        return $"{TypeNames.Of("System.Func")}<{string.Join(", ", Slots(definition).Select(SlotRoutes.Keyword))}, bool>";
     }
 
     public static bool EmitDeclarations(MemberType type, CSharpWriter writer)

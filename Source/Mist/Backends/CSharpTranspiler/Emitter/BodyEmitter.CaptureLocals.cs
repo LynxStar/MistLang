@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
@@ -320,7 +321,7 @@ internal static partial class BodyEmitter
     {
         if(trailing is not null && trailing.Remove(expression, out var after))
         {
-            writer.Append($"System.Runtime.CompilerServices.Unsafe.Add(ref {Render(expression, diagnostics)}, {WrapDiscarded(after, "0", diagnostics)})");
+            writer.Append($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Add(ref {Render(expression, diagnostics)}, {WrapDiscarded(after, "0", diagnostics)})");
             return true;
         }
 

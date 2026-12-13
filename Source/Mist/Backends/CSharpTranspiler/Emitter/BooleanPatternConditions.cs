@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -120,7 +121,7 @@ internal static class BooleanPatternConditions
                 var working = BodyEmitter.TemporaryName();
                 var condition = structural(property, working);
                 var passed = BodyEmitter.TemporaryName();
-                var storage = $"global::System.Runtime.CompilerServices.Unsafe.Unbox<{testedType}>((object){value})";
+                var storage = $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Unbox<{testedType}>((object){value})";
                 return $"({receiver} is var {working} && {condition} is var {passed} && ({storage} = {working}) is var _ && {passed})";
             }
 

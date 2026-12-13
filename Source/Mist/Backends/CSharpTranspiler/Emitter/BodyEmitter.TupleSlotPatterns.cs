@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -77,7 +78,7 @@ internal static partial class BodyEmitter
         var subpatterns = property?.Subpatterns ?? [];
         var needsValue = binding is not null || subpatterns.Count > 0;
         var result = new CSharpWriter();
-        var answer = needsValue ? $"System.Nullable<{TypeNameEmitter.Emit(tuple)}>" : "bool";
+        var answer = needsValue ? $"{TypeNames.Of("System.Nullable")}<{TypeNameEmitter.Emit(tuple)}>" : "bool";
         writer.Append($"var {carrier}");
 
         // Each arm tests the active tuple in its erased representation before the result supplies one binding in the tested type.
@@ -148,7 +149,7 @@ internal static partial class BodyEmitter
         }
 
         var contents = string.Join(", ", values);
-        return values.Count < 2 ? $"System.ValueTuple.Create({contents})" : $"({contents})";
+        return values.Count < 2 ? $"{TypeNames.Of("System.ValueTuple")}.Create({contents})" : $"({contents})";
     }
 
     private static string? TestTupleElement(

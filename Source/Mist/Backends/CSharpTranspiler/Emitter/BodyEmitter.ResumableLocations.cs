@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
@@ -37,7 +38,7 @@ internal static partial class BodyEmitter
 
         if(root is MemberAccessExpression member)
         {
-            var saved = $"({RenderAt(member.Receiver, CoalescePrecedence + 1, diagnostics)} ?? throw new global::System.NullReferenceException())";
+            var saved = $"({RenderAt(member.Receiver, CoalescePrecedence + 1, diagnostics)} ?? throw new {TypeNames.Of("System.NullReferenceException")}())";
             return new CapturedLocation(saved, member.Receiver, storage => storage);
         }
 
@@ -98,7 +99,7 @@ internal static partial class BodyEmitter
 
             var address = RenderBoundLocation(root, readOnly: true, diagnostics);
             var access = readOnly ? address : RenderBoundLocation(root, readOnly, diagnostics);
-            return new StaticLocationCapture($"global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in {address})", "(bool?)null", _ => access);
+            return new StaticLocationCapture($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.IsNullRef(in {address})", "(bool?)null", _ => access);
         }
     }
 

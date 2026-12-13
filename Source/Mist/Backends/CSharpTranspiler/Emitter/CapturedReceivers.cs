@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -299,7 +300,7 @@ internal sealed class CapturedReceivers : IDisposable
     public static string BoxType(IMistType type)
     {
         Used = true;
-        return $"global::MistǀReceiver<{TypeNameEmitter.Emit(type)}>";
+        return $"{TypeNames.Of("MistǀReceiver")}<{TypeNameEmitter.Emit(type)}>";
     }
 
     public static string? Read(LocalVariable local)
@@ -368,15 +369,20 @@ internal sealed class CapturedReceivers : IDisposable
 
     public static void EmitRuntime(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        var weakTable = TypeNames.Of("System.Runtime.CompilerServices.ConditionalWeakTable");
+        var function = TypeNames.Of("System.Func");
+        var indexType = TypeNames.Of("System.Index");
+        var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
+
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal sealed class MistǀReceiver<T>");
         using(writer.Block())
         {
-            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MistǀReceiver<T>, Target> targets = new();");
-            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MistǀReceiver<T>, object> locations = new();");
+            writer.WriteLine($"private static readonly {weakTable}<MistǀReceiver<T>, Target> targets = new();");
+            writer.WriteLine($"private static readonly {weakTable}<MistǀReceiver<T>, object> locations = new();");
             writer.WriteLine("private static readonly object present = new();");
-            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<T[], System.Collections.Generic.Dictionary<int, MistǀReceiver<T>>> elements = new();");
-            writer.WriteLine("private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<MistǀReceiver<T>>> fields = new();");
+            writer.WriteLine($"private static readonly {weakTable}<T[], {TypeNames.Of("System.Collections.Generic.Dictionary")}<int, MistǀReceiver<T>>> elements = new();");
+            writer.WriteLine($"private static readonly {weakTable}<object, {TypeNames.Of("System.Collections.Generic.List")}<MistǀReceiver<T>>> fields = new();");
             writer.WriteLine("private T local;");
             writer.WriteLine("private readonly T[]? array;");
             writer.WriteLine("private readonly int index;");
@@ -407,7 +413,7 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return ref location;");
             }
 
-            writer.WriteLine("public static ref T TrackElement(T[] items, System.Index index) { return ref TrackElement(items, index.GetOffset(items.Length)); }");
+            writer.WriteLine($"public static ref T TrackElement(T[] items, {indexType} index) {{ return ref TrackElement(items, index.GetOffset(items.Length)); }}");
             writer.WriteLine("public static ref readonly T TrackReadonlyElement(T[] items, int index)");
             using(writer.Block())
             {
@@ -415,8 +421,8 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return ref items[index];");
             }
 
-            writer.WriteLine("public static ref readonly T TrackReadonlyElement(T[] items, System.Index index) { return ref TrackReadonlyElement(items, index.GetOffset(items.Length)); }");
-            writer.WriteLine("[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(items))]");
+            writer.WriteLine($"public static ref readonly T TrackReadonlyElement(T[] items, {indexType} index) {{ return ref TrackReadonlyElement(items, index.GetOffset(items.Length)); }}");
+            writer.WriteLine($"[return: {TypeNames.Attribute("System.Diagnostics.CodeAnalysis.NotNullIfNotNull")}(nameof(items))]");
             writer.WriteLine("public static T[]? TrackArray(T[]? items)");
             using(writer.Block())
             {
@@ -424,20 +430,20 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return items;");
             }
 
-            writer.WriteLine("public static TDelegate BindLocation<TDelegate>(in T location, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            writer.WriteLine($"public static TDelegate BindLocation<TDelegate>(in T location, {function}<Target, TDelegate> structure, {function}<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("return typeof(T).IsValueType && Find(in location) is { } receiver ? receiver.Bind(structure, reference) : reference(location);");
             }
 
-            writer.WriteLine("public TDelegate Bind<TDelegate>(System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            writer.WriteLine($"public TDelegate Bind<TDelegate>({function}<Target, TDelegate> structure, {function}<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("if (!typeof(T).IsValueType) return reference(Value);");
                 writer.WriteLine("return structure(CurrentTarget());");
             }
 
-            writer.WriteLine("public TDelegate BindBorrowed<TDelegate>(T value, System.Func<Target, TDelegate> structure, System.Func<T, TDelegate> reference)");
+            writer.WriteLine($"public TDelegate BindBorrowed<TDelegate>(T value, {function}<Target, TDelegate> structure, {function}<T, TDelegate> reference)");
             using(writer.Block())
             {
                 writer.WriteLine("return typeof(T).IsValueType ? Bind(structure, reference) : reference(value);");
@@ -472,7 +478,7 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("return items[index] = replacement;");
             }
 
-            writer.WriteLine("public static T RebindElement(T[] items, System.Index index, T replacement) { return RebindElement(items, index.GetOffset(items.Length), replacement); }");
+            writer.WriteLine($"public static T RebindElement(T[] items, {indexType} index, T replacement) {{ return RebindElement(items, index.GetOffset(items.Length), replacement); }}");
 
             writer.WriteLine("public static T Rebind(ref T location, T replacement)");
             using(writer.Block())
@@ -491,7 +497,7 @@ internal sealed class CapturedReceivers : IDisposable
             writer.WriteLine("public static void Swap(ref T left, ref T right)");
             using(writer.Block())
             {
-                writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref left, ref right)) return;");
+                writer.WriteLine($"if ({unsafeType}.AreSame(ref left, ref right)) return;");
                 writer.WriteLine("var held = Replace(right, ref left);");
                 writer.WriteLine("_ = Rebind(ref right, held);");
             }
@@ -503,13 +509,13 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("foreach (var (items, _) in elements)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("ref var first = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(items);");
-                    writer.WriteLine("ref var candidate = ref System.Runtime.CompilerServices.Unsafe.AsRef(in location);");
-                    writer.WriteLine("var offset = System.Runtime.CompilerServices.Unsafe.ByteOffset(ref first, ref candidate);");
-                    writer.WriteLine("var size = System.Runtime.CompilerServices.Unsafe.SizeOf<T>();");
+                    writer.WriteLine($"ref var first = ref {TypeNames.Of("System.Runtime.InteropServices.MemoryMarshal")}.GetArrayDataReference(items);");
+                    writer.WriteLine($"ref var candidate = ref {unsafeType}.AsRef(in location);");
+                    writer.WriteLine($"var offset = {unsafeType}.ByteOffset(ref first, ref candidate);");
+                    writer.WriteLine($"var size = {unsafeType}.SizeOf<T>();");
                     writer.WriteLine("if (offset < 0 || offset % size != 0 || offset / size >= items.Length) continue;");
                     writer.WriteLine("var index = (int)(offset / size);");
-                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref items[index], ref candidate))");
+                    writer.WriteLine($"if ({unsafeType}.AreSame(ref items[index], ref candidate))");
                     using(writer.Block())
                     {
                         writer.WriteLine("return Element(items, index);");
@@ -525,7 +531,7 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("foreach (var entry in locations)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref entry.Key.Value, ref System.Runtime.CompilerServices.Unsafe.AsRef(in location))) return entry.Key;");
+                    writer.WriteLine($"if ({unsafeType}.AreSame(ref entry.Key.Value, ref {unsafeType}.AsRef(in location))) return entry.Key;");
                 }
 
                 writer.WriteLine("return null;");
@@ -545,6 +551,8 @@ internal sealed class CapturedReceivers : IDisposable
 
     private static void EmitFieldTracking(CSharpWriter writer)
     {
+        var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
+
         writer.WriteLine("public delegate ref T FieldLocation();");
         writer.WriteLine("public delegate ref T ClassField<TOwner>(TOwner owner);");
         writer.WriteLine("public delegate ref T StructField<TOwner>(ref TOwner owner);");
@@ -567,7 +575,7 @@ internal sealed class CapturedReceivers : IDisposable
         writer.WriteLine("public static ref T TrackStructField<TOwner>(in TOwner owner, StructField<TOwner> access)");
         using(writer.Block())
         {
-            writer.WriteLine("ref var location = ref access(ref System.Runtime.CompilerServices.Unsafe.AsRef(in owner));");
+            writer.WriteLine($"ref var location = ref access(ref {unsafeType}.AsRef(in owner));");
             writer.WriteLine("if (typeof(T).IsValueType && MistǀReceiver<TOwner>.Find(in owner) is { } root)");
             using(writer.Block())
             {
@@ -588,7 +596,7 @@ internal sealed class CapturedReceivers : IDisposable
                 writer.WriteLine("foreach (var receiver in receivers)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("if (System.Runtime.CompilerServices.Unsafe.AreSame(ref location, ref receiver.Value)) return;");
+                    writer.WriteLine($"if ({unsafeType}.AreSame(ref location, ref receiver.Value)) return;");
                 }
 
                 writer.WriteLine("receivers.Add(new MistǀReceiver<T>(access));");

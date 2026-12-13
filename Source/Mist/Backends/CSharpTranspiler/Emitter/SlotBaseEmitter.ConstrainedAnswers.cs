@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
@@ -100,7 +101,7 @@ internal static partial class SlotBaseEmitter
         using(writer.Block())
         {
             var arguments = AbstractDispatch.DefaultArguments(method);
-            var receiver = method.Modifiers.IsRef ? "System.Runtime.CompilerServices.Unsafe.AsRef(in this)" : "this";
+            var receiver = method.Modifiers.IsRef ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in this)" : "this";
             writer.WriteLine($"{AbstractDispatch.Returning(signature)}ǀforward(ref {receiver}{Tail(arguments)});");
             writer.WriteLine($"static {local} where ǀSelf : {carrier} => {(method.Modifiers.IsRef ? "ref " : "")}{MethodCall(type, forward, method, "ǀreceiver")};");
         }

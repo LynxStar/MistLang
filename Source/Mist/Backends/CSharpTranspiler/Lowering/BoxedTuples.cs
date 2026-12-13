@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -64,7 +65,7 @@ internal static class BoxedTuples
             .Select(each => Boxed(each.element) ? CopyBox(each.path, preserveDefault) : Holds(each.element) ? Rebuilt(each.element, each.path, preserveDefault) : each.path)
             .ToList();
 
-        return parts.Count == 1 ? $"System.ValueTuple.Create({parts[0]})" : $"({string.Join(", ", parts)})";
+        return parts.Count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create({parts[0]})" : $"({string.Join(", ", parts)})";
     }
 
     private static bool Boxed(IMistType? type)

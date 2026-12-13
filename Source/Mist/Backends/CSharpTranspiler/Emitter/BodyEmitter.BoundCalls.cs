@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -329,7 +330,7 @@ internal static partial class BodyEmitter
             var name = TemporaryName();
             if(binding.ByLocation)
             {
-                var reference = binding.ReadOnly ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {rendered})" : rendered;
+                var reference = binding.ReadOnly ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {rendered})" : rendered;
                 var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type));
                 rendered = $"new {carrier}(ref {reference})";
                 replacements.Add(part, $"{carrier}.{(binding.ReadOnly ? "ReadonlyReference" : "Reference")}({name})");

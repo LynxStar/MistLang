@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -270,7 +271,7 @@ internal static partial class BodyEmitter
                 var elements = TypeNameEmitter.Expand(tuple.ElementTypes);
                 var held = TemporaryName();
                 var parts = elements.Select((element, i) => Reencoded($"{held}.{ValueTupleNesting.Path(i)}", element, erasing) ?? $"{held}.{ValueTupleNesting.Path(i)}");
-                var built = elements.Count < 2 ? $"System.ValueTuple.Create({string.Join(", ", parts)})" : $"({string.Join(", ", parts)})";
+                var built = elements.Count < 2 ? $"{TypeNames.Of("System.ValueTuple")}.Create({string.Join(", ", parts)})" : $"({string.Join(", ", parts)})";
                 return $"({value} is var {held} ? {built} : default)";
 
             case FunctionType function:

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -202,7 +203,7 @@ internal static partial class BodyEmitter
             writer.Append($"{CapturedReceivers.BoxType(field.Type)}.TrackStaticField(static () => ref ");
             if(readOnlyField)
             {
-                writer.Append("System.Runtime.CompilerServices.Unsafe.AsRef(in ");
+                writer.Append($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ");
             }
 
             EmitExpression(receiver, writer, diagnostics);
@@ -238,7 +239,7 @@ internal static partial class BodyEmitter
         var access = UnsafeReach.Access(field, () => name) ?? $"{name}.{IdentifierSpelling.Of(member.Name)}";
         if(readOnlyField)
         {
-            access = $"System.Runtime.CompilerServices.Unsafe.AsRef(in {access})";
+            access = $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {access})";
         }
 
         writer.Append($", static ({(structure ? "ref " : "")}{ownerType} {name}) => ref {access})");

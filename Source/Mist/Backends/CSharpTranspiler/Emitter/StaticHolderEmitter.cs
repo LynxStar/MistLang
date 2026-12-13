@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Enums;
@@ -254,7 +255,7 @@ internal static class StaticHolderEmitter
             && !TypeNameEmitter.IsValueKind(field.Type)
             && Defaultability.IsUndecided(TypeNameEmitter.Closed(field.Type)))
         {
-            writer.WriteLine("[System.Diagnostics.CodeAnalysis.AllowNull]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.AllowNull")}]");
         }
 
         var modifiers = MemberModifierEmitter.Emit(

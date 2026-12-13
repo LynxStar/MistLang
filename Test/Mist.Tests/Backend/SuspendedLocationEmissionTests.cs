@@ -121,7 +121,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = Emit(update);
 
-        Assert.Equal("Gauge __e1 = global::MistǀReceiver<Gauge>.RebindElement(items, Sink.Risky(), new Gauge());\nint __e2 = await pending;\nref __e1, __e2", emitted);
+        Assert.Equal("Gauge __e1 = MistǀReceiver<Gauge>.RebindElement(items, Sink.Risky(), new Gauge());\nint __e2 = await pending;\nref __e1, __e2", emitted);
     }
 
     [Theory]

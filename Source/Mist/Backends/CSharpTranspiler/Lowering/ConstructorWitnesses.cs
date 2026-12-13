@@ -328,7 +328,7 @@ internal static class ConstructorWitnesses
     {
         if(product is TypeParameter factored && ClosingWitnesses.IsFactored(factored))
         {
-            return $"({LambdaParameters(signature, depth)}) => throw new System.InvalidOperationException(\"{TypeNameEmitter.Emit(product)} is built only with its closing witness\")";
+            return $"({LambdaParameters(signature, depth)}) => throw new {TypeNames.Of("System.InvalidOperationException")}(\"{TypeNameEmitter.Emit(product)} is built only with its closing witness\")";
         }
 
         var arguments = string.Join(", ", ArgumentNames(signature, depth));

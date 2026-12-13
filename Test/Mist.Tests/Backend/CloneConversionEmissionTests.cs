@@ -11,7 +11,7 @@ public sealed class CloneConversionEmissionTests
         var emitted = declarations.Emit("Jaguar");
 
         Assert.Contains("public static explicit operator Probe.Jaguar(Probe.Tiger @this)", emitted);
-        Assert.Contains("global::MistǀReceiver<int>.Rebind(ref Probe.Jaguar.made, Probe.Jaguar.made + 1);", emitted);
+        Assert.Contains("MistǀReceiver<int>.Rebind(ref Probe.Jaguar.made, Probe.Jaguar.made + 1);", emitted);
         Assert.Contains("new Probe.Jaguar(__In_Probe_Tiger_Doubled(@this) + __In_Probe_Cat_lives(@this))", emitted);
         Assert.Contains("copy.Name = @this.Name;", emitted);
         Assert.Contains("private static extern ref int __In_Probe_Cat_lives(Probe.Cat __target);", emitted);
@@ -23,7 +23,7 @@ public sealed class CloneConversionEmissionTests
         var emitted = declarations.Emit("Jaguar");
 
         Assert.Contains("public static explicit operator Probe.Tiger(Probe.Jaguar @this)", emitted);
-        Assert.Contains("global::MistǀReceiver<int>.Rebind(ref __Out_Probe_Tiger_made(null), __Out_Probe_Tiger_made(null) + 1);", emitted);
+        Assert.Contains("MistǀReceiver<int>.Rebind(ref __Out_Probe_Tiger_made(null), __Out_Probe_Tiger_made(null) + 1);", emitted);
         Assert.Contains("__Out_Probe_Tiger_new(@this.Doubled() + @this.lives)", emitted);
         Assert.Contains(
             "__Out_Initialized(new Probe.Tiger(@this.Name), __initialized0 => { __Out_Probe_Tiger_stripes(__initialized0) = __Out_Probe_Tiger_stripes(copy); })",
@@ -46,8 +46,8 @@ public sealed class CloneConversionEmissionTests
     {
         var emitted = declarations.Emit("IntCell");
 
-        Assert.Contains("global::MistǀReceiver<int>.Rebind(ref Probe.Cell<int>.Cloned, Probe.Cell<int>.Cloned + 1);", emitted);
-        Assert.Contains("global::MistǀReceiver<int>.Rebind(ref __Out_Probe_Cell_Access<int>.__made(null), __Out_Probe_Cell_Access<int>.__made(null) + 1);", emitted);
+        Assert.Contains("MistǀReceiver<int>.Rebind(ref Probe.Cell<int>.Cloned, Probe.Cell<int>.Cloned + 1);", emitted);
+        Assert.Contains("MistǀReceiver<int>.Rebind(ref __Out_Probe_Cell_Access<int>.__made(null), __Out_Probe_Cell_Access<int>.__made(null) + 1);", emitted);
         Assert.Contains("return __Out_Probe_Cell_Access<int>.__new(@this.content, __Out_Probe_Cell_Access<int>.__made(null));", emitted);
         Assert.Contains("public static extern Probe.Cell<T> __new(T content, int serial);", emitted);
     }

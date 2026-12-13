@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -240,7 +241,7 @@ internal static partial class SlotBaseEmitter
 
             case Field field:
                 var location = type is StructType && reached == "this"
-                    ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {IdentifierSpelling.Of(field.Name)})"
+                    ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {IdentifierSpelling.Of(field.Name)})"
                     : $"{reached}.{IdentifierSpelling.Of(field.Name)}";
                 return $"ref {(BaseMembers.IsWritable(field) ? "" : "readonly ")}{Read(type, forward, field.Type)} {name} => ref {location};";
 

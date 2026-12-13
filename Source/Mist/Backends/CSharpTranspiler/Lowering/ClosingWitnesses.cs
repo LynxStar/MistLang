@@ -358,7 +358,7 @@ internal sealed class ClosingWitnesses : IDisposable
 
             using(writer.Block())
             {
-                writer.WriteLine("var hash = new System.HashCode();");
+                writer.WriteLine($"var hash = new {TypeNames.Of("System.HashCode")}();");
                 writer.WriteBlankLine();
                 writer.WriteLine("foreach (var value in Values)");
 

@@ -1,5 +1,6 @@
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -224,7 +225,7 @@ internal static partial class BodyEmitter
             case TupleType or NamedTupleType when ClosingWitnesses.Carries(closed):
                 var elements = closed is TupleType tuple ? tuple.ElementTypes : ((NamedTupleType)closed).ElementTypes;
                 var bound = $"__w{cursor.Next()}";
-                var spelled = $"System.ValueTuple<{string.Join(", ", elements.Select(TypeNameEmitter.Emit))}>";
+                var spelled = $"{TypeNames.Of("System.ValueTuple")}<{string.Join(", ", elements.Select(TypeNameEmitter.Emit))}>";
                 var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.Item{i + 1}", cursor)).ToList();
                 return $"({value} is {spelled} {bound} && {string.Join(" && ", parts)})";
 

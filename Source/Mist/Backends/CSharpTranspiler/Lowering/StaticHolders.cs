@@ -330,7 +330,7 @@ internal static class StaticHolders
         var keyword = SlotRoutes.Keyword(slot);
         return ByValue(slot)
             ? $"new {Runtime()}.Value<{keyword}>({supplied}).Equals(new {Runtime()}.Value<{keyword}>({expected}))"
-            : $"System.Collections.Generic.EqualityComparer<{keyword}>.Default.Equals({supplied}, {expected})";
+            : $"{TypeNames.Of("System.Collections.Generic.EqualityComparer")}<{keyword}>.Default.Equals({supplied}, {expected})";
     }
 
     private static string KeyPart(TypeParameter slot)
@@ -355,14 +355,20 @@ internal static class StaticHolders
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        var initializationException = TypeNames.Of("System.TypeInitializationException");
+        var function = TypeNames.Of("System.Func");
+        var exception = TypeNames.Of("System.Exception");
+        var dictionary = TypeNames.Of("System.Collections.Generic.Dictionary");
+        var concurrentDictionary = TypeNames.Of("System.Collections.Concurrent.ConcurrentDictionary");
+
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistStatics");
 
         using(writer.Block())
         {
             writer.WriteLine("private static readonly object gate = new object();");
             writer.WriteBlankLine();
-            writer.WriteLine("internal readonly struct Value<T> : System.IEquatable<Value<T>> where T : struct");
+            writer.WriteLine($"internal readonly struct Value<T> : {TypeNames.Of("System.IEquatable")}<Value<T>> where T : struct");
 
             using(writer.Block())
             {
@@ -386,12 +392,12 @@ internal static class StaticHolders
 
             using(writer.Block())
             {
-                writer.WriteLine("private readonly System.Collections.Concurrent.ConcurrentDictionary<TKey, THolder> made = new System.Collections.Concurrent.ConcurrentDictionary<TKey, THolder>();");
-                writer.WriteLine("private readonly System.Collections.Generic.Dictionary<TKey, THolder> making = new System.Collections.Generic.Dictionary<TKey, THolder>();");
-                writer.WriteLine("private readonly System.Collections.Generic.Dictionary<TKey, System.Exception> failed = new System.Collections.Generic.Dictionary<TKey, System.Exception>();");
-                writer.WriteLine("private readonly System.Func<TKey, THolder> create;");
+                writer.WriteLine($"private readonly {concurrentDictionary}<TKey, THolder> made = new {concurrentDictionary}<TKey, THolder>();");
+                writer.WriteLine($"private readonly {dictionary}<TKey, THolder> making = new {dictionary}<TKey, THolder>();");
+                writer.WriteLine($"private readonly {dictionary}<TKey, {exception}> failed = new {dictionary}<TKey, {exception}>();");
+                writer.WriteLine($"private readonly {function}<TKey, THolder> create;");
                 writer.WriteBlankLine();
-                writer.WriteLine("public Table(System.Func<TKey, THolder> create)");
+                writer.WriteLine($"public Table({function}<TKey, THolder> create)");
 
                 using(writer.Block())
                 {
@@ -407,7 +413,7 @@ internal static class StaticHolders
                 }
 
                 writer.WriteBlankLine();
-                writer.WriteLine("public THolder Of(TKey key, System.Func<TKey, THolder> create)");
+                writer.WriteLine($"public THolder Of(TKey key, {function}<TKey, THolder> create)");
 
                 using(writer.Block())
                 {
@@ -435,7 +441,7 @@ internal static class StaticHolders
 
                         using(writer.Block())
                         {
-                            writer.WriteLine("throw new System.TypeInitializationException(typeof(THolder).DeclaringType?.FullName, cause);");
+                            writer.WriteLine($"throw new {initializationException}(typeof(THolder).DeclaringType?.FullName, cause);");
                         }
 
                         writer.WriteBlankLine();
@@ -446,12 +452,12 @@ internal static class StaticHolders
                             writer.WriteLine("held = create(key);");
                         }
 
-                        writer.WriteLine("catch (System.Exception thrown)");
+                        writer.WriteLine($"catch ({exception} thrown)");
 
                         using(writer.Block())
                         {
                             writer.WriteLine("failed[key] = thrown;");
-                            writer.WriteLine("throw new System.TypeInitializationException(typeof(THolder).DeclaringType?.FullName, thrown);");
+                            writer.WriteLine($"throw new {initializationException}(typeof(THolder).DeclaringType?.FullName, thrown);");
                         }
 
                         writer.WriteLine("finally");

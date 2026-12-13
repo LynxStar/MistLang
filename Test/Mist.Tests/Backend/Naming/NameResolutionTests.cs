@@ -124,6 +124,24 @@ public sealed class NameResolutionTests
         Assert.Contains($"new {prefix}MistSharedNullableStorage<int>(slot);", resolved[1]);
     }
 
+    [Theory]
+    [InlineData("Other", "")]
+    [InlineData("Probe", "global::")]
+    public void ReceiverStorageIsRootedOnlyWhenShadowed(string shadowNamespace, string prefix)
+    {
+        using var names = TypeNames.Defer();
+        var type = new ClassType("Cell", "Probe", null, null, null) { Assembly = Source };
+        var resolved = NameResolution.Resolve(
+            [
+                new GeneratedSource("Runtime.cs", "internal class MistǀReceiver<T> { }", []),
+                new GeneratedSource("Shadow.cs", $"namespace {shadowNamespace}; class MistǀReceiver<T> {{ }}", []),
+                new GeneratedSource("Use.cs", $"namespace Probe; class Use {{ {CapturedReceivers.BoxType(type)} storage; }}", []),
+            ],
+            new NamespaceIndex());
+
+        Assert.Contains($"{prefix}MistǀReceiver<Cell> storage;", resolved[2]);
+    }
+
     [Fact]
     public void AHoleWhoseNameNeedsTheGlobalAliasIsParenthesized()
     {

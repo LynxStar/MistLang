@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Facts;
@@ -413,6 +414,18 @@ public sealed class LaterSlotCallEmissionTests
             Assert.StartsWith($"ref readonly var __e1 = ref {receiverText};", statement, StringComparison.Ordinal);
             Assert.Contains($"Unsafe.AsRef(in {receiverText})", expression, StringComparison.Ordinal);
             Assert.Contains(".ReadonlyReference(__e1).Use(", expression, StringComparison.Ordinal);
+
+            using var names = TypeNames.Defer();
+            var deferred = Statement(CallStatement(call, valued: true));
+            var resolved = NameResolution.Resolve(
+                [
+                    new GeneratedSource("Plain.cs", $"class Plain {{ void M() {{ {deferred} }} }}", []),
+                    new GeneratedSource("Shadow.cs", $"class Shadow {{ void M(int System) {{ {deferred} }} }}", []),
+                ],
+                new NamespaceIndex());
+
+            Assert.Contains($"ref System.Runtime.CompilerServices.Unsafe.AsRef(in {receiverText})", resolved[0], StringComparison.Ordinal);
+            Assert.Contains($"ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in {receiverText})", resolved[1], StringComparison.Ordinal);
         }
         else
         {
@@ -450,8 +463,8 @@ public sealed class LaterSlotCallEmissionTests
         var (capture, access, effect) = shape switch
         {
             "array" => ("MistArrayLocation.Capture(states, GetIndex())", "__e1.Array[__e1.Index]", "GetIndex()"),
-            "class field" => ("(GetBox() ?? throw new global::System.NullReferenceException())", "__e1.State", "GetBox()"),
-            _ => ("global::System.Runtime.CompilerServices.Unsafe.IsNullRef(in Store.State)", "Store.State", "IsNullRef"),
+            "class field" => ("(GetBox() ?? throw new System.NullReferenceException())", "__e1.State", "GetBox()"),
+            _ => ("System.Runtime.CompilerServices.Unsafe.IsNullRef(in Store.State)", "Store.State", "IsNullRef"),
         };
         if(valued && !hoisted)
         {

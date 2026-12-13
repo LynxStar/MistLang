@@ -23,7 +23,16 @@ public sealed class LendingConventionTests
     [InlineData("readonly owned struct", "borrowed", false)]
     [InlineData("linear class", "borrowed", false)]
     [InlineData("owned type parameter", "borrowed", true)]
-    [InlineData("optional linear struct", "borrowed", false)]
+    [InlineData("optional linear struct", "borrowed", true)]
+    [InlineData("optional owned struct", "borrowed", true)]
+    [InlineData("union owned struct", "borrowed", true)]
+    [InlineData("tuple owned struct", "borrowed", true)]
+    [InlineData("tuple linear struct", "borrowed", true)]
+    [InlineData("optional readonly owned struct", "borrowed", false)]
+    [InlineData("tuple readonly owned struct", "borrowed", false)]
+    [InlineData("optional owned class", "borrowed", false)]
+    [InlineData("optional owned type parameter", "borrowed", false)]
+    [InlineData("optional owned struct", "frozen", false)]
     [InlineData("linear struct", "frozen", false)]
     [InlineData("linear struct", "borrowed ref", false)]
     [InlineData("linear struct", "readonly ref", false)]
@@ -53,6 +62,9 @@ public sealed class LendingConventionTests
     [InlineData("owned struct", "Location")]
     [InlineData("readonly owned struct", "Copy")]
     [InlineData("owned type parameter", "Location")]
+    [InlineData("optional owned struct", "Location")]
+    [InlineData("union owned struct", "Location")]
+    [InlineData("tuple owned struct", "Location")]
     public void AnObjectBorrowPreservesTheLenderForEveryMutableOwner(string type, string expected)
     {
         Assert.Equal(Enum.Parse<LendForm>(expected), LendingConvention.Of(Type(type), new CloneDerivation([])));
@@ -132,6 +144,8 @@ public sealed class LendingConventionTests
             "owned type parameter" => Constrained(scope, TypeParameterConstraintKind.Owned),
             _ when shape.StartsWith("optional ", StringComparison.Ordinal)
                 => new UnionType([Type(shape["optional ".Length..]), new StructType("Void", "Standard", scope, null, null)]),
+            _ when shape.StartsWith("union ", StringComparison.Ordinal) => new UnionType([Type(shape["union ".Length..]), Type("owned class")]),
+            _ when shape.StartsWith("tuple ", StringComparison.Ordinal) => new TupleType([Type(shape["tuple ".Length..]), Type("readonly owned struct")]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

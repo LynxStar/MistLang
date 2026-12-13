@@ -45,8 +45,8 @@ internal static class OwnedTypes
     {
         return Unwrapped(type) switch
         {
-            UnionType union => union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
+            UnionType union => LendingConvention.Located(union) || union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
+            ITupleType tuple => LendingConvention.Located(tuple) || tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
             TypeParameter parameter => ConstrainedOwned(parameter),
             var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };

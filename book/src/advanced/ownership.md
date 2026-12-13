@@ -10,6 +10,9 @@ Declare a class or struct `owned` to make each new value start with one owner.
 [cleanup](./drop-semantics.md). A subclass, newtype or alias of an owned type
 keeps its ownership. An optional, union or tuple that holds an owned value
 also needs one owner. For example, `Node?` has one owner when `Node` does.
+So does one that holds a struct declared `owned` and not `readonly`, even a
+struct of plain numbers: `Gauge?` and `(Gauge, int)` are owned when `Gauge`
+is. `int?` stays ordinary, because nothing can change through an `int`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -87,7 +90,12 @@ struct is linear or affine. A method that changes a field through that name
 changes the lender's value. While the borrow lasts, use the borrowed name
 to reach the struct. The lender remains responsible for ending the value.
 A `frozen` or `readonly ref` name also denotes the lender's value and
-allows only reads. In the example below, even the `owned` call leaves the
+allows only reads. An optional, union or tuple of such a struct is lent the
+same way. A change made through a `borrowed Gauge?` name, through a pattern
+variable bound from it or through one of its elements reaches the lender, and
+so does one made through a `borrowed Gauge | Meter` parameter that was lent a
+`Gauge`. Without a keyword, a local or parameter of these types holds its own
+copy. In the example below, even the `owned` call leaves the
 original vector available because the numbers in `Vec2` are copyable.
 
 {{#tabs }}

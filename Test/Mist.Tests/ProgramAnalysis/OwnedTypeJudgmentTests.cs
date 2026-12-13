@@ -35,6 +35,9 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("string")]
     [InlineData("readonly-owned-struct")]
     [InlineData("owned-struct-holding-a-copyable-struct")]
+    [InlineData("optional-owned-struct")]
+    [InlineData("union-of-owned-structs")]
+    [InlineData("tuple-of-owned-struct-and-int")]
     public void AnUnchangeableOwnedTypeIsCopyableAndNoOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -67,6 +70,8 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("affine-parameter")]
     [InlineData("value-task")]
     [InlineData("recursive")]
+    [InlineData("optional-linear-struct")]
+    [InlineData("tuple-of-linear-struct-and-int")]
     public void AnOwnedTypeThatIsNotCopyableIsAnOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -90,6 +95,9 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("owned-abstract")]
     [InlineData("function")]
     [InlineData("void")]
+    [InlineData("optional-readonly-owned-struct")]
+    [InlineData("tuple-of-int-and-readonly-owned-struct")]
+    [InlineData("optional-counter")]
     public void AnOrdinaryTypeIsNeitherOwnedNorAnOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -168,6 +176,15 @@ public sealed class OwnedTypeJudgmentTests
             "recursive" => Recursive(),
             "counter" => counter,
             "optional-int" => new UnionType([int32, nothing]),
+            "optional-owned-struct" => new UnionType([Of("owned-struct"), nothing]),
+            "union-of-owned-structs" => new UnionType([Of("owned-struct"), Holding(Struct("Meter", new MemberModifiers { IsOwned = true }), int32)]),
+            "tuple-of-owned-struct-and-int" => new TupleType([Of("owned-struct"), int32]),
+            "optional-linear-struct" => new UnionType([Of("linear-struct"), nothing]),
+            "tuple-of-linear-struct-and-int" => new TupleType([Of("linear-struct"), int32]),
+            "optional-readonly-owned-struct" => new UnionType([Of("readonly-owned-struct"), nothing]),
+            "tuple-of-int-and-readonly-owned-struct" => new TupleType([int32, Of("readonly-owned-struct")]),
+            "optional-counter" => new UnionType([counter, nothing]),
+            "owned-struct" => Holding(Struct("Gauge", new MemberModifiers { IsOwned = true }), int32),
             "tuple-of-int-and-list" => new TupleType([int32, new ConstructedType(list, [int32])]),
             "unconstrained-parameter" => Parameter(null),
             "relevant-parameter" => Parameter(TypeParameterConstraintKind.Relevant),

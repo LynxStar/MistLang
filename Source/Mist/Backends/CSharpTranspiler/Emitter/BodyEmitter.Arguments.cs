@@ -74,6 +74,11 @@ internal static partial class BodyEmitter
         if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
+            if(EmitHeldConversion(argument, closedTarget, writer, diagnostics))
+            {
+                return;
+            }
+
             EmitLocation(argument, PlanArgument(arguments, index, closedTarget), writer, diagnostics, readOnly: false);
             return;
         }

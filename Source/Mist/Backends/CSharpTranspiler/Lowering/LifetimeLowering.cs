@@ -347,6 +347,22 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static T[] Held<T>(T[] cell, out T[] held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("held = cell;");
+                writer.WriteLine("return cell;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TResult Restored<TResult, T>(TResult result, ref T lender, T value) where TResult : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T LendCopy<T>(T value)");
             using(writer.Block())
             {

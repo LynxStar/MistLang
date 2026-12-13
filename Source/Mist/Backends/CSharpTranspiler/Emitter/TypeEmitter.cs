@@ -207,7 +207,8 @@ internal static class TypeEmitter
                 ClassStorageEmitter.Emit(classOwner, writer, diagnostics, ref anyEmitted);
             }
 
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, writer, diagnostics);
+            var explicitDispatchers = new HashSet<(Method Slot, string Signature)>();
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics);
 
             if(concrete is not null)
             {
@@ -409,7 +410,7 @@ internal static class TypeEmitter
                 SeparateMember(writer, ref anyEmitted);
                 if(inherited.RoutedClosing)
                 {
-                    EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
                 }
                 else
                 {
@@ -558,18 +559,22 @@ internal static class TypeEmitter
 
     /// <summary>
     /// A default that a call on the type could not name (<see cref="AbstractDefaultCallAnalyzer"/>) answers only its own
-    /// closing, so its slot is implemented explicitly, and C# never takes a public member of the type or of a base class
-    /// for it by its name and parameters. The copy it forwards to is named for the closing, so a restated default that
-    /// calls it on <c>this</c> reaches it without a cast, which would copy a struct.
+    /// closing. An explicit dispatcher can already implement that slot. The named copy is still required for a
+    /// restated default that calls it on <c>this</c>, since a cast to the closing would copy a struct.
     /// </summary>
-    private static void EmitClosingRestatedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitClosingRestatedDefault(Method method, IMistType closing, ConcreteType owner,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = AbstractDispatch.ClosingRestatedName(method, closing);
         var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
         var signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
 
-        writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
-        writer.WriteBlankLine();
+        if(!explicitDispatchers.Contains((method, signature)))
+        {
+            writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
+            writer.WriteBlankLine();
+        }
+
         EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
     }
 

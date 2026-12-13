@@ -22,7 +22,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ValueRouteEmitter
 {
-    public static bool EmitMembers(MemberType type, IReadOnlyList<InheritedSlot> inherited, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static bool EmitMembers(MemberType type, IReadOnlyList<InheritedSlot> inherited,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var written = false;
 
@@ -52,7 +53,7 @@ internal static class ValueRouteEmitter
 
         written |= EmitReencoding(type, writer, diagnostics);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
-        written |= AbstractDispatch.EmitDispatchers(type, writer, diagnostics);
+        written |= AbstractDispatch.EmitDispatchers(type, explicitDispatchers, writer, diagnostics);
 
         foreach(var closing in Answered(type))
         {

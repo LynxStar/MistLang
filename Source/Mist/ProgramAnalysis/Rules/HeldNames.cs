@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -90,7 +91,7 @@ internal static class HeldNames
         {
             Field field => field.Name,
             Property property => property.Name,
-            TypeParameter length when Equals(FactReading.LengthMember(holder.Receiver.Type), length) => "Length",
+            TypeParameter length when Lengths.IsSized(holder.Receiver.Type) && Equals(FactReading.LengthMember(holder.Receiver.Type), length) => "Length",
             TypeParameter parameter => parameter.Name,
             AbstractSlot slot => slot.Parameter.Name,
             var member => (string)member,

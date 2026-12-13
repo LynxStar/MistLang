@@ -159,6 +159,46 @@ public sealed class SlotIdentityDecisionTests
         Assert.DoesNotContain("n <= 6", Case(refused), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "n", "pair.A", "Pair<n, n>", "n", "fails when pair.A <= n - 1")]
+    [InlineData(true, "n", "pair.A", "Pair<7, 7>", "7", "fails when n == 7 and pair.A <= 6")]
+    [InlineData(false, "m", "m", "Pair<n, n>", "n", "fails when pair.A <= n - 1")]
+    public void BothSlotsInARefusalNameTheValueTheyHold(
+        bool known, string secondHeldName, string secondSlotName, string targetType, string requiredName, string failingCase)
+    {
+        var pair = HandBuiltSlots.Generic(HandBuiltModel.Class("Pair<,>"), "A", slots.Int);
+        var firstSlot = pair.TypeParametersList[0];
+        var secondSlot = new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int };
+        pair.TypeParametersList.Add(secondSlot);
+        var named = new LocalVariable("n", slots.Int);
+        var writtenA = slots.Capture(named);
+        var writtenB = slots.Capture(named);
+        var required = slots.Capture(named);
+        var source = slots.Closed(pair, writtenA.Value, writtenB.Value);
+        var target = slots.Closed(pair, required.Value, required.Value);
+        var owner = new LocalVariable("pair", source);
+        var instance = new Value(source, owner.Name, HandBuiltModel.Node());
+        var current = new Value(slots.Int, named.Name, HandBuiltModel.Node());
+        var secondHeld = secondHeldName == named.Name ? n : m;
+        var state = FactState.Empty with
+        {
+            Bindings = Bindings.Empty.Set(named, current).Set(writtenA, n).Set(writtenB, n).Set(required, current)
+                .Set(owner, instance).Set(new MemberHolder(instance, firstSlot), n).Set(new MemberHolder(instance, secondSlot), secondHeld),
+        };
+        if(known)
+        {
+            state = Knowing(state, Equal(new Term(current), new Term(7)));
+        }
+
+        var refused = SlotIdentity.Judge(state, HandBuiltRefinements.Read(owner), target, reading, meeting: new SlotMeeting([required]));
+
+        Assert.NotNull(refused);
+        Assert.Equal($"Pair<pair.A, {secondSlotName}>", refused.SourceSpelling);
+        Assert.Equal(targetType, refused.TargetSpelling ?? DiagnosticSnapshot.Type(refused.Target).Spelling);
+        Assert.Equal(("pair.A", requiredName), (refused.Left, refused.Right));
+        Assert.Equal(failingCase, Case(refused));
+    }
+
     [Fact]
     public void AFactAboutTheNameAfterItsCaptureLeavesTheKeptRefinementAsItWas()
     {

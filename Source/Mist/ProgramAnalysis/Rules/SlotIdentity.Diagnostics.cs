@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -20,16 +21,22 @@ internal static partial class SlotIdentity
             Holding = Holding(pair, meeting, closing),
         };
 
-        return result.Refinement is null ? NameValues(state, pair, refusal, result, via) : refusal;
+        return result.Refinement is null ? NameValues(state, pair, refusal, result, fitting, via) : refusal;
     }
 
-    private static UnprovenSlot NameValues(FactState state, Pair pair, UnprovenSlot refusal, SlotProof result, Expression? via)
+    private static UnprovenSlot NameValues(FactState state, Pair pair, UnprovenSlot refusal, SlotProof result, Fitting fitting, Expression? via)
     {
         var left = SingleValue(result.Left);
         var right = SingleValue(result.Right);
         var refuted = refusal.Proof as Refuted;
+        var owner = fitting.TupleElement ?? (fitting.Written is { } sourceRead
+            ? SingleValue(state.Results.GetValueOrDefault(sourceRead) ?? Terms.Read(sourceRead, state.Bindings)) : null);
+        var sourceSlots = CapturedSlots(state, refusal.Source, owner);
+        var targetSlots = CapturedSlots(state, refusal.Target, owner: null);
+        var captures = sourceSlots.Values.Concat(targetSlots.Values).ToArray();
         var values = new[] { left, right }.OfType<Value>()
-            .Concat(refuted?.FailingCase.Facts.SelectMany(fact => fact.Term.Variables) ?? []).Distinct().ToArray();
+            .Concat(refuted?.FailingCase.Facts.SelectMany(fact => fact.Term.Variables) ?? [])
+            .Concat(captures.Select(capture => capture.Value)).Distinct().ToArray();
         var names = HeldNames.ForSlot(state.Bindings, values, right,
             via is null ? [] : [RefinementFindings.Display(SlotReads.Read(via, pair.Read ?? pair.Parameter))]);
         var leftName = Spelling(left, refusal.Left, names);
@@ -58,12 +65,17 @@ internal static partial class SlotIdentity
             leftName = $"held value of {leftName}";
         }
 
+        var ambiguous = captures.Concat(values.Select(value => new DisplayedCapture(value, value.DisplayName)))
+            .GroupBy(capture => capture.WrittenName)
+            .Where(group => group.Select(capture => capture.Value).Distinct().Skip(1).Any())
+            .Select(group => group.Key).ToHashSet();
+
         return refusal with
         {
             Left = leftName,
             Right = rightName,
-            SourceSpelling = TypeSpelling(refusal.Source, pair.Argument, refusal.Left, leftName),
-            TargetSpelling = TypeSpelling(refusal.Target, pair.Slot, refusal.Right, rightName),
+            SourceSpelling = TypeSpelling(refusal.Source, pair.Argument, (pair.Read ?? pair.Parameter).Ordinal, left, refusal.Left, leftName, sourceSlots, names, ambiguous),
+            TargetSpelling = TypeSpelling(refusal.Target, pair.Slot, pair.Parameter.Ordinal, right, refusal.Right, rightName, targetSlots, names, ambiguous),
             Proof = refuted is not null && names.Count > 0 ? refuted with { Names = names } : refusal.Proof,
         };
     }
@@ -78,8 +90,60 @@ internal static partial class SlotIdentity
         return value?.DisplayName == written ? names.GetValueOrDefault(value) ?? written : written;
     }
 
-    private static string? TypeSpelling(IMistType type, IMistType slot, string written, string name)
+    private readonly record struct DisplayedCapture(Value Value, string WrittenName);
+
+    private static Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> CapturedSlots(FactState state, IMistType type, Value? owner)
     {
-        return written == name ? null : TypeDisplay.Mist(type, argument => ReferenceEquals(argument, slot) ? name : null);
+        var slots = new Dictionary<(ConstructedType, int), DisplayedCapture>();
+        _ = TypeDisplay.Mist(type, (closing, ordinal) =>
+        {
+            if(closing.TypeArguments[ordinal] is CapturedValue captured)
+            {
+                var held = owner is not null && ReferenceEquals(SlotReads.Plain(type), closing)
+                    && closing.Definition is IHasTypeParameters declared
+                    && declared.TypeParametersList.Find(parameter => parameter.Ordinal == ordinal) is { } parameter
+                    ? SingleValue(SlotReads.Value(state, owner, parameter)) : null;
+                if((held ?? state.Bindings.Get(captured.Capture)) is { } value)
+                {
+                    slots[(closing, ordinal)] = new DisplayedCapture(value, captured.WrittenName);
+                }
+            }
+
+            return null;
+        });
+
+        return slots;
+    }
+
+    private static string? TypeSpelling(
+        IMistType type, IMistType slot, int position, Value? compared, string written, string name,
+        Dictionary<(ConstructedType Closing, int Ordinal), DisplayedCapture> slots, IReadOnlyDictionary<Value, string> names, IReadOnlySet<string> ambiguous)
+    {
+        var changed = false;
+        var spelling = TypeDisplay.Mist(type, (closing, ordinal) =>
+        {
+            var argument = closing.TypeArguments[ordinal];
+            var hasCapture = slots.TryGetValue((closing, ordinal), out var capture);
+            if(written != name && ReferenceEquals(argument, slot)
+                && (ordinal == position || !hasCapture || compared == capture.Value))
+            {
+                changed = true;
+                return name;
+            }
+
+            if(hasCapture && (capture.Value.DisplayName == capture.WrittenName || ambiguous.Contains(capture.WrittenName)))
+            {
+                var sibling = names.GetValueOrDefault(capture.Value) ?? capture.Value.DisplayName;
+                if(sibling != capture.WrittenName)
+                {
+                    changed = true;
+                    return sibling;
+                }
+            }
+
+            return null;
+        });
+
+        return changed ? spelling : null;
     }
 }

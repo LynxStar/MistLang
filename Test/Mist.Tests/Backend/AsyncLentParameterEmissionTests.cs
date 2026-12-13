@@ -196,7 +196,7 @@ public sealed class AsyncLentParameterEmissionTests
         BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal("new global::System.Runtime.CompilerServices.StrongBox<Plain>(new Plain())", writer.ToString());
+        Assert.Equal("new System.Runtime.CompilerServices.StrongBox<Plain>(new Plain())", writer.ToString());
     }
 
     [Fact]

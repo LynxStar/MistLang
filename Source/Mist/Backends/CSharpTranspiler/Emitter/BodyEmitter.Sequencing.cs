@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,7 +37,7 @@ internal static partial class BodyEmitter
         }
         else if(returnStmt is { IsExitCode: true, Value: { } exitCode })
         {
-            EmitSequenced(exitCode, "global::System.Environment.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
+            EmitSequenced(exitCode, $"{TypeNames.Of("System.Environment")}.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
         else if(returnStmt.Value is not null)
@@ -113,7 +114,7 @@ internal static partial class BodyEmitter
             {
                 var name = TemporaryName();
                 var type = TypeNameEmitter.Emit(step.Expression.Type);
-                var signature = blockingAwaits ? type : $"async global::System.Threading.Tasks.Task<{type}>";
+                var signature = blockingAwaits ? type : $"async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}>";
                 writer.WriteLine($"{signature} {name}()");
                 using(writer.Block())
                 {
@@ -164,7 +165,7 @@ internal static partial class BodyEmitter
                     writer.WriteLine($"{Render(step.Expression, diagnostics)};");
                 }
 
-                hoisting.Bind(step.Expression, "global::Standard.Void.Instance");
+                hoisting.Bind(step.Expression, $"{TypeNames.Of("Standard.Void")}.Instance");
                 continue;
             }
 

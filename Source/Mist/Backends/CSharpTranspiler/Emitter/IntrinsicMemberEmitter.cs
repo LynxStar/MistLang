@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -20,7 +21,7 @@ internal static class IntrinsicMemberEmitter
     }
 
     public static void EmitFile(
-        ProgramModelClass programModel, string outputDir, List<string> emittedFiles, DiagnosticBag diagnostics)
+        ProgramModelClass programModel, string outputDir, GeneratedFiles files, DiagnosticBag diagnostics)
     {
         var types = IntrinsicSupply.IntrinsicTypes(programModel).ToList();
 
@@ -33,14 +34,12 @@ internal static class IntrinsicMemberEmitter
         var writer = new CSharpWriter();
         Emit(types, writer, diagnostics);
 
-        var path = Path.Combine(outputDir, "__Intrinsics.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__Intrinsics.g.cs"), writer.ToString());
     }
 
     public static void Emit(IReadOnlyList<ConcreteType> types, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistIntrinsics");
 
         using(writer.Block())

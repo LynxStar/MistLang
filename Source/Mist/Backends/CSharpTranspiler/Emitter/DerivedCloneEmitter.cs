@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -144,7 +145,7 @@ internal static class DerivedCloneEmitter
         foreach(var slot in CloneDemand.SlotsNeedingCopy(type, clones).Where(slot => slot.Property is not null))
         {
             writer.WriteBlankLine();
-            writer.WriteLine($"[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{slot.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Type)} {BackingName(slot)}({(type is StructType ? "ref " : "")}{self} target);");
         }
     }
@@ -152,7 +153,7 @@ internal static class DerivedCloneEmitter
     private static string Write(string target, string copied, bool isReadonly)
     {
         return isReadonly
-            ? $"global::System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
+            ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {target}) = {copied};"
             : $"{target} = {copied};";
     }
 

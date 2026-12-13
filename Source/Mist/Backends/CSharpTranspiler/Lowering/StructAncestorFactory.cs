@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -30,7 +31,7 @@ internal static class StructAncestorFactory
     /// the struct's own members, so a plausible user signature can match them exactly, and a
     /// constructor cannot be renamed out of the way the way <see cref="Name"/> can.
     /// </summary>
-    public const string MarkerType = $"global::{ConstructorConstraintInterfaces.Namespace}.__StructInit";
+    public static string MarkerType => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, MarkerTypeName);
 
     public const string MarkerTypeName = "__StructInit";
 

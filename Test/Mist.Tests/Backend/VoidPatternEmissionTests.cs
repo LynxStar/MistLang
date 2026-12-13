@@ -80,7 +80,7 @@ public sealed class VoidPatternEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "Union_Int32_String_Void held = global::Standard.Void.Instance;")]
+    [InlineData(false, "Union_Int32_String_Void held = Standard.Void.Instance;")]
     [InlineData(true, "int? held = null;")]
     public void AVoidLiteralEntersACarrierAsUnitAndAnOptionalAsNull(bool optional, string expected)
     {
@@ -104,7 +104,7 @@ public sealed class VoidPatternEmissionTests
         nothing.Assembly = Standard;
         var held = new LocalVariable("held", new UnionType([built.Type("Int32"), built.Type("String"), nothing]));
 
-        Assert.Equal("held.AsVoidOrNull is global::Standard.Void", Test(held, new TypeTestPattern(node, nothing, binding: null, constituent: nothing)));
+        Assert.Equal("held.AsVoidOrNull is Standard.Void", Test(held, new TypeTestPattern(node, nothing, binding: null, constituent: nothing)));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class VoidPatternEmissionTests
     {
         var widened = new LocalVariable("widened", UnknownType.Instance);
 
-        Assert.Equal("widened is (null or global::Standard.Void)",
+        Assert.Equal("widened is (null or Standard.Void)",
             Test(widened, new TypeTestPattern(node, built.Type("Void"), binding: null)));
     }
 

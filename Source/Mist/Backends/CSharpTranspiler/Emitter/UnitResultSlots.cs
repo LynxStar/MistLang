@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -23,6 +24,6 @@ internal static class UnitResultSlots
 
     public static string Function(IFunctionType function)
     {
-        return $"global::System.Func<{string.Join(", ", function.ParameterTypes.Append(function.ReturnType).Select(TypeNameEmitter.Emit))}>";
+        return $"{TypeNames.Of("System.Func")}<{string.Join(", ", function.ParameterTypes.Append(function.ReturnType).Select(TypeNameEmitter.Emit))}>";
     }
 }

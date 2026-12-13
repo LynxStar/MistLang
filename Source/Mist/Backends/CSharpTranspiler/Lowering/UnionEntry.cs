@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -28,7 +29,7 @@ internal static class UnionEntry
             return null;
         }
 
-        return $"global::{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}";
+        return $"{TypeNames.Of("", UnionCarrierNames.CarrierName(union))}.{UnionCarrierNames.EntryFactory(constituent, union)}";
     }
 
     /// <summary>C# will not chain the enum's operator, which reaches only its underlying type, into the carrier's.</summary>

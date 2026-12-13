@@ -81,7 +81,7 @@ public sealed class LocalFunctionEmissionTests : ProgramModelProbe
 
         BodyEmitter.EmitBlock(body, writer, diagnostics);
 
-        Assert.Contains("async global::System.Threading.Tasks.Task<int> Fetch()", writer.ToString());
+        Assert.Contains("async System.Threading.Tasks.Task<int> Fetch()", writer.ToString());
         Assert.Contains("await Fetch()", writer.ToString());
         Assert.Empty(diagnostics.ToImmutableArray());
     }

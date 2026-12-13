@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -42,7 +43,7 @@ internal static class ClrCatchEmitter
         var invocation = $"{operation}({string.Join(", ", arguments)})";
 
         // Passing prepared values into the adapter leaves their evaluation outside its try, including for async adapters.
-        writer.Append($"((global::System.Func<{signature}>)({(adapter.Awaits ? "async " : "")}({prepared}) =>");
+        writer.Append($"(({TypeNames.Of("System.Func")}<{signature}>)({(adapter.Awaits ? "async " : "")}({prepared}) =>");
         writer.AppendLine();
         WriteAdapter(writer, invocation, adapter.Result, adapter.Awaits);
 
@@ -102,7 +103,7 @@ internal static class ClrCatchEmitter
                 if(returnsVoid)
                 {
                     writer.WriteLine($"{value};");
-                    writer.WriteLine($"return {resultName}.Success(global::Standard.Void.Instance);");
+                    writer.WriteLine($"return {resultName}.Success({TypeNames.Of("Standard.Void")}.Instance);");
                 }
                 else
                 {
@@ -111,7 +112,7 @@ internal static class ClrCatchEmitter
             }
 
             var error = BodyEmitter.TemporaryName();
-            writer.WriteLine($"catch (global::System.Exception {error})");
+            writer.WriteLine($"catch ({TypeNames.Of("System.Exception")} {error})");
             using(writer.Block())
             {
                 writer.WriteLine($"return {resultName}.Failure({error});");

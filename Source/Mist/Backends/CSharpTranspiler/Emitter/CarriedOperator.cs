@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -91,7 +92,7 @@ internal static class CarriedOperator
         }
 
         var owner = declaring is ConcreteType { IsIntrinsic: true }
-            ? "global::MistIntrinsics." + declaring.Name + "_"
+            ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
         return $"{owner}{name}({string.Join(", ", operands)})";
     }

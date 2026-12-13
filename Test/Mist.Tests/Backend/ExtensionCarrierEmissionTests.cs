@@ -21,8 +21,8 @@ public sealed class ExtensionCarrierEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, "global::Probe.Dog")]
-    [InlineData(true, "global::Probe.Animal")]
+    [InlineData(false, "Probe.Dog")]
+    [InlineData(true, "Probe.Animal")]
     public void AGenericCarrierCallWritesTheBlockArgumentBeforeTheMethodArgument(bool widened, string argument)
     {
         var integer = new HandBuiltModel().Type("Int32");
@@ -51,17 +51,17 @@ public sealed class ExtensionCarrierEmissionTests
         var call = new InvocationExpression(HandBuiltModel.Node(), member, [item], integer, method, [closedArgument]);
         var diagnostics = new DiagnosticBag();
 
-        Assert.Equal($"global::Probe.BoxExtensions.Put<global::Probe.Animal, {argument}>(box, new global::Probe.Dog())",
+        Assert.Equal($"Probe.BoxExtensions.Put<Probe.Animal, {argument}>(box, new Probe.Dog())",
             BodyEmitter.Render(call, diagnostics));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("block", "Put<T, U>(this global::Probe.Box<T> self, U item)", "where U : T")]
-    [InlineData("type", "Count<U>(this global::Probe.Holder self, U item)", "where U : global::Probe.IShape")]
-    [InlineData("value", "Plus<TN>(this global::Probe.Holder self, int item)", "where TN : IConstIntegral")]
-    [InlineData("default", "Blank<U>(this global::Probe.Holder self, global::System.Func<U> __default_U)", "{")]
+    [InlineData("block", "Put<T, U>(this Probe.Box<T> self, U item)", "where U : T")]
+    [InlineData("type", "Count<U>(this Probe.Holder self, U item)", "where U : Probe.IShape")]
+    [InlineData("value", "Plus<TN>(this Probe.Holder self, int item)", "where TN : IConstIntegral")]
+    [InlineData("default", "Blank<U>(this Probe.Holder self, System.Func<U> __default_U)", "{")]
     public void AMethodConstraintIsWrittenOnItsCarrier(string kind, string signature, string clause)
     {
         var integer = new HandBuiltModel().Type("Int32");
@@ -165,20 +165,20 @@ public sealed class ExtensionCarrierEmissionTests
         ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted);
 
         var text = writer.ToString();
-        var keys = hasContext ? "global::System.Type __context_0, global::System.Type __context_1" : "";
-        Assert.Contains(isStatic ? $"Read<T, U>({keys})" : $"Read<T, U>(this global::Probe.Box<T> self{(hasContext ? ", " + keys : "")})", text);
+        var keys = hasContext ? "System.Type __context_0, System.Type __context_1" : "";
+        Assert.Contains(isStatic ? $"Read<T, U>({keys})" : $"Read<T, U>(this Probe.Box<T> self{(hasContext ? ", " + keys : "")})", text);
         Assert.Equal(hasContext, ContextLowering.Used());
 
         if(hasContext)
         {
-            Assert.Contains("var value = (U)global::MistContext.Peek(__context_0);", text);
-            Assert.Contains("var ignored = (T)global::MistContext.Peek(__context_1);", text);
-            Assert.True(text.IndexOf("global::MistContext.Peek(__context_0)", StringComparison.Ordinal)
+            Assert.Contains("var value = (U)MistContext.Peek(__context_0);", text);
+            Assert.Contains("var ignored = (T)MistContext.Peek(__context_1);", text);
+            Assert.True(text.IndexOf("MistContext.Peek(__context_0)", StringComparison.Ordinal)
                 < text.IndexOf("return value;", StringComparison.Ordinal));
         }
         else
         {
-            Assert.DoesNotContain("global::MistContext.Peek", text);
+            Assert.DoesNotContain("MistContext.Peek", text);
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());

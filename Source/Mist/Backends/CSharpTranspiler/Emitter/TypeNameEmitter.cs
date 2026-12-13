@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -210,7 +211,7 @@ internal static class TypeNameEmitter
 
         if(keying && !valueKind)
         {
-            return $"global::MistContext.Optional<{name}>";
+            return $"{TypeNames.Of("MistContext")}.Optional<{name}>";
         }
 
         return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
@@ -232,7 +233,7 @@ internal static class TypeNameEmitter
     {
         return OptionalUnion.InnerType(union) is { } inner
             ? EmitOptional(inner)
-            : UnionCarrierNames.CarrierName(union)
+            : TypeNames.Of("", UnionCarrierNames.CarrierName(union))
             ;
     }
 
@@ -295,7 +296,7 @@ internal static class TypeNameEmitter
     {
         var spelled = EmitDelegate(function);
 
-        return keying && function.IsPure ? $"global::MistContext.Pure<{spelled}>" : spelled;
+        return keying && function.IsPure ? $"{TypeNames.Of("MistContext")}.Pure<{spelled}>" : spelled;
     }
 
     private static string EmitDelegate(FunctionType function)
@@ -306,13 +307,13 @@ internal static class TypeNameEmitter
         if(OptionalUnion.IsVoid(function.ReturnType))
         {
             return parameters.Count == 0
-                ? "global::System.Action"
-                : $"global::System.Action<{string.Join(", ", parameters)}>"
+                ? TypeNames.Of("System.Action")
+                : $"{TypeNames.Of("System.Action")}<{string.Join(", ", parameters)}>"
                 ;
         }
 
         parameters.Add(Emit(function.ReturnType));
-        return $"global::System.Func<{string.Join(", ", parameters)}>";
+        return $"{TypeNames.Of("System.Func")}<{string.Join(", ", parameters)}>";
     }
 
     /// <summary>
@@ -338,8 +339,8 @@ internal static class TypeNameEmitter
 
         return parts.Length switch
         {
-            0 => "global::System.ValueTuple",
-            1 => $"global::System.ValueTuple<{parts[0]}>",
+            0 => TypeNames.Of("System.ValueTuple"),
+            1 => $"{TypeNames.Of("System.ValueTuple")}<{parts[0]}>",
             _ => $"({string.Join(", ", parts)})",
         };
     }
@@ -420,7 +421,7 @@ internal static class TypeNameEmitter
 
         if(UnionSpecialization.NameOf(constructed) is { } specializedName)
         {
-            return Qualify(constructed.Definition, specializedName);
+            return Qualify(constructed.Definition, specializedName, "");
         }
 
         // A variadic construction names the SPECIALIZATION its arity asks for, with the pack
@@ -432,23 +433,23 @@ internal static class TypeNameEmitter
             return specialized;
         }
 
-        var baseName = IdentifierSpelling.Of(MistType.StripArity(constructed.Definition.Name));
+        var baseName = MistType.StripArity(constructed.Definition.Name);
         var args = string.Join(", ", constructed.TypeArguments.Select(
             (argument, ordinal) => EmitArgument(constructed.Definition, ordinal, argument)));
 
-        return Qualify(constructed.Definition, $"{baseName}<{args}>");
+        return Qualify(constructed.Definition, baseName, $"<{args}>");
     }
 
-    private static string Qualify(IMistType definition, string name)
+    private static string Qualify(IMistType definition, string name, string arguments)
     {
         if(definition is MemberType { DeclaringType: MemberType declaring })
         {
-            return $"{Qualified(declaring)}.{name}";
+            return $"{Qualified(declaring)}.{IdentifierSpelling.Of(name)}{arguments}";
         }
 
         return definition is DeclaredType declared
-            ? IdentifierSpelling.Global(declared.NamespaceName, name)
-            : name
+            ? TypeNames.Of(declared.NamespaceName, name) + arguments
+            : IdentifierSpelling.Of(name) + arguments
             ;
     }
 
@@ -498,7 +499,7 @@ internal static class TypeNameEmitter
             return Emit(argument);
         }
 
-        return DependentCarrierNames.Carrier(domain, lifted) ?? Emit(argument);
+        return DependentCarrierNames.Carrier(domain, lifted) is { } carrier ? TypeNames.Of("", carrier) : Emit(argument);
     }
 
     private static bool ContainsUnknown(IMistType type)
@@ -531,26 +532,22 @@ internal static class TypeNameEmitter
     /// </summary>
     private static string Qualified(DeclaredType type)
     {
-        var segment = type is MemberType { TypeParametersList.Count: > 0 } generic
-            ? $"{IdentifierSpelling.Of(MistType.StripArity(generic.Name))}<{string.Join(", ", generic.TypeParametersList.Select(p => IdentifierSpelling.Of(p.Name)))}>"
-            : IdentifierSpelling.Of(type.Name);
+        var (name, parameters) = type is MemberType { TypeParametersList.Count: > 0 } generic
+            ? (MistType.StripArity(generic.Name), $"<{string.Join(", ", generic.TypeParametersList.Select(p => IdentifierSpelling.Of(p.Name)))}>")
+            : (type.Name, "");
 
         if(type.DeclaringType is DeclaredType declaring)
         {
-            return $"{Qualified(declaring)}.{segment}";
+            return $"{Qualified(declaring)}.{IdentifierSpelling.Of(name)}{parameters}";
         }
 
-        return IdentifierSpelling.Global(type.NamespaceName, segment);
+        return TypeNames.Of(type.NamespaceName, name) + parameters;
     }
 
-    /// <summary>
-    /// The first segment of a type reference must resolve in the global namespace, independent
-    /// of the names in scope where the reference is emitted.
-    /// </summary>
     private static bool ShouldQualify(DeclaredType type)
     {
-        // Synthetic types have no declaration to qualify against. An AMBIENT type is qualified like
-        // any other, since EmitUsings writes only what the source imported.
+        // Synthetic types have no declaration to qualify against. An AMBIENT type is named through
+        // TypeNames like any other, since EmitUsings writes only what the source imported.
         if(!type.Assembly.HasMistSource && type.Assembly.Kind != MistAssemblyKind.Ambient)
         {
             return false;

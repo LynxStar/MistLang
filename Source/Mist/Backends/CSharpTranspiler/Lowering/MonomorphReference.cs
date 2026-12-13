@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -162,7 +162,7 @@ internal static class MonomorphReference
         }
 
         var name = MonomorphSet.SpecializedName(definition.Name, widths);
-        var qualified = IdentifierSpelling.Global(NamespaceOf(definition), name);
+        var qualified = TypeNames.Of(NamespaceOf(definition), name);
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }
 

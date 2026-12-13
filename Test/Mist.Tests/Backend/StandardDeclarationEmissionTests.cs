@@ -71,14 +71,14 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
         var carrier = writer.ToString();
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        AssertCarries(carrier, "extension(global::Probe.Widget @this)");
+        AssertCarries(carrier, "extension(Probe.Widget @this)");
         AssertCarries(carrier, "return @this.Value % 2 == 0;");
         AssertCarries(carrier, "return !@this.IsEven();");
         AssertCarries(carrier, "return @this;");
         AssertCarries(carrier, "return !@this.Negative;");
-        AssertCarries(carrier, "extension(global::Probe.Widget)");
+        AssertCarries(carrier, "extension(Probe.Widget)");
         AssertCarries(carrier, "public static int One()");
-        AssertCarries(carrier, "return global::Probe.Widget.Zero() + 1;");
+        AssertCarries(carrier, "return Probe.Widget.Zero() + 1;");
 
         Method add(string name, Expression result, bool isStatic = false)
         {
@@ -138,7 +138,7 @@ public sealed class StandardDeclarationEmissionTests : ProgramModelProbe
         Assert.All(declared.OperatorsList, op => Assert.Contains($"operator {op.Symbol}(Void ", standIn));
         Assert.All(
             declared.CastOperatorsList,
-            cast => Assert.Contains($"{(cast.IsImplicit ? "implicit" : "explicit")} operator global::System.{cast.TargetType.Name}(Void ", standIn));
+            cast => Assert.Contains($"{(cast.IsImplicit ? "implicit" : "explicit")} operator System.{cast.TargetType.Name}(Void ", standIn));
         Assert.All(declared.ConstructorsList, constructor => Assert.Empty(constructor.ParametersList));
         Assert.NotEmpty(declared.OperatorsList);
     }

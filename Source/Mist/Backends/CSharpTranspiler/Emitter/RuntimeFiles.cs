@@ -8,20 +8,20 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class RuntimeFiles
 {
-    public static void Emit(string outputDir, List<string> emittedFiles)
+    public static void Emit(string outputDir, GeneratedFiles files)
     {
-        Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, emittedFiles);
-        Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, emittedFiles);
-        Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, emittedFiles);
-        Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, emittedFiles);
-        Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, emittedFiles);
-        Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, emittedFiles);
-        Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, emittedFiles);
-        Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, emittedFiles);
+        Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, files);
+        Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, files);
+        Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, files);
+        Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, files);
+        Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, files);
+        Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, files);
+        Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, files);
+        Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
 
         using(TypeNameEmitter.Oblivious())
         {
-            Write(StorageStamping.Used(), "__Stamping.g.cs", StorageStamping.Emit, outputDir, emittedFiles);
+            Write(StorageStamping.Used(), "__Stamping.g.cs", StorageStamping.Emit, outputDir, files);
         }
     }
 
@@ -43,7 +43,7 @@ internal static class RuntimeFiles
         }
     }
 
-    private static void Write(bool used, string name, Action<CSharpWriter> emit, string outputDir, List<string> emittedFiles)
+    private static void Write(bool used, string name, Action<CSharpWriter> emit, string outputDir, GeneratedFiles files)
     {
         if(!used)
         {
@@ -53,8 +53,6 @@ internal static class RuntimeFiles
         var writer = new CSharpWriter();
         emit(writer);
 
-        var path = Path.Combine(outputDir, name);
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, name), writer.ToString());
     }
 }

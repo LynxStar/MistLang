@@ -38,7 +38,7 @@ public sealed class AsyncConstructionTests
         var code = writer.ToString();
         Assert.Contains("__Create_Derived_0(Gauge p)", code);
         Assert.Contains("__Initialize_Derived_0(Gauge p)", code);
-        Assert.Contains("await base.__Initialize_Base_0(new global::System.Runtime.CompilerServices.StrongBox<Gauge>(p))", code);
+        Assert.Contains("await base.__Initialize_Base_0(new System.Runtime.CompilerServices.StrongBox<Gauge>(p))", code);
         Assert.Contains("Derived.__Create_Derived_0(source)", code);
     }
 

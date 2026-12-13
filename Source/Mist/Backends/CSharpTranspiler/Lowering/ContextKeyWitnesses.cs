@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -70,7 +71,7 @@ internal static class ContextKeyWitnesses
 
     public static List<string> Parameters(Method method)
     {
-        return Ordinals(method).Select(ordinal => $"global::System.Type {Name(ordinal)}").ToList();
+        return Ordinals(method).Select(ordinal => $"{TypeNames.Of("System.Type")} {Name(ordinal)}").ToList();
     }
 
     public static List<string> Names(Method method)

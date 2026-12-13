@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Naming;
+
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
@@ -17,8 +19,8 @@ internal static class VoidStandIn
         writer.WriteLine("#nullable enable");
         writer.WriteLine("namespace Standard;");
         writer.WriteBlankLine();
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine("public readonly struct Void : global::System.IEquatable<Void>");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"public readonly struct Void : {TypeNames.Of("System.IEquatable")}<Void>");
 
         using(writer.Block())
         {
@@ -36,7 +38,7 @@ internal static class VoidStandIn
             writer.WriteBlankLine();
             writer.WriteLine("public override string ToString() => \"Void\";");
             writer.WriteBlankLine();
-            writer.WriteLine("public static implicit operator global::System.Type(Void v) => typeof(Void);");
+            writer.WriteLine($"public static implicit operator {TypeNames.Of("System.Type")}(Void v) => typeof(Void);");
         }
     }
 }

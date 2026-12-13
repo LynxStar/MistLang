@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -15,7 +16,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool returnsUnit;
 
-    private const string UnitReturn = "return global::Standard.Void.Instance;";
+    private static string UnitReturn => $"return {TypeNames.Of("Standard.Void")}.Instance;";
 
     private static bool YieldsUnit(LambdaExpression lambda)
     {

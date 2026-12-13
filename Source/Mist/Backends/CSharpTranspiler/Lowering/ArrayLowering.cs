@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -58,12 +59,12 @@ internal static class ArrayLowering
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistArray");
 
         using(writer.Block())
         {
-            writer.WriteLine("public static T[] Generate<T>(int length, global::System.Func<int, T> factory)");
+            writer.WriteLine($"public static T[] Generate<T>(int length, {TypeNames.Of("System.Func")}<int, T> factory)");
 
             using(writer.Block())
             {

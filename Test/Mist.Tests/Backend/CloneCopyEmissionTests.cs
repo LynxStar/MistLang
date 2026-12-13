@@ -28,8 +28,8 @@ public sealed class CloneCopyEmissionTests
     {
         var emitted = EmitDeclaration(Position());
 
-        Assert.Contains("public static implicit operator global::Probe.Point(global::Probe.Position value)", emitted);
-        Assert.Contains("public static explicit operator global::Probe.Position(global::Probe.Point value)", emitted);
+        Assert.Contains("public static implicit operator Probe.Point(Probe.Position value)", emitted);
+        Assert.Contains("public static explicit operator Probe.Position(Probe.Point value)", emitted);
         Assert.Contains("__Probe_Point_hidden(ref copy) = __Probe_Position_hidden(ref value);", emitted);
         Assert.Contains("__Probe_Position_X_BackingField(ref copy) = __Probe_Point_X_BackingField(ref value);", emitted);
         Assert.Contains("Name = \"<X>k__BackingField\")]", emitted);
@@ -40,7 +40,7 @@ public sealed class CloneCopyEmissionTests
     {
         var emitted = EmitDeclaration(Cash());
 
-        Assert.Contains("GetUninitializedObject(typeof(global::Probe.Cash))", emitted);
+        Assert.Contains("GetUninitializedObject(typeof(Probe.Cash))", emitted);
         Assert.Contains("__Probe_Ledger_serial(copy) = __Probe_Ledger_serial(value);", emitted);
         Assert.Contains("__Probe_Cash_currency(copy) = __Probe_Money_currency(value);", emitted);
     }
@@ -53,7 +53,7 @@ public sealed class CloneCopyEmissionTests
         Assert.Contains("__Probe_Pair_Access<int, string>.__first(ref copy) = __Probe_IntPair_first(ref value);", emitted);
         Assert.Contains("__Probe_IntPair_Second_BackingField(ref copy) = __Probe_Pair_Access<int, string>.__Second_BackingField(ref value);", emitted);
         Assert.Contains("private static class __Probe_Pair_Access<A, B>", emitted);
-        Assert.Contains("public static extern ref A __first(ref global::Probe.Pair<A, B> target);", emitted);
+        Assert.Contains("public static extern ref A __first(ref Probe.Pair<A, B> target);", emitted);
     }
 
     [Fact]
@@ -63,10 +63,10 @@ public sealed class CloneCopyEmissionTests
         var clone = emitted[..emitted.IndexOf("file static class", StringComparison.Ordinal)];
 
         Assert.Contains("__Probe_Swapped_first(ref copy) = __Probe_Swapped_2__Probe_Pair_Access<Y, X>.__first(ref value);", clone);
-        Assert.Contains("private static extern ref Y __Probe_Swapped_first(ref global::Probe.Swapped<X, Y> target);", clone);
+        Assert.Contains("private static extern ref Y __Probe_Swapped_first(ref Probe.Swapped<X, Y> target);", clone);
         Assert.DoesNotContain("static class", clone);
         Assert.Contains("file static class __Probe_Swapped_2__Probe_Pair_Access<A, B>", emitted);
-        Assert.Contains("public static extern ref A __first(ref global::Probe.Pair<A, B> target);", emitted);
+        Assert.Contains("public static extern ref A __first(ref Probe.Pair<A, B> target);", emitted);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class CloneCopyEmissionTests
         _ = PairClone("Own", rack);
         var emitted = EmitDeclaration(rack);
 
-        Assert.Contains("private static extern ref U __Probe_Rack_Own_first(ref global::Probe.Rack<U>.Own target);", emitted);
+        Assert.Contains("private static extern ref U __Probe_Rack_Own_first(ref Probe.Rack<U>.Own target);", emitted);
         Assert.Contains("__Probe_Rack_Own_0_1__Probe_Pair_Access<U, int>.__first(ref value);", emitted);
         Assert.Contains("file static class __Probe_Rack_Own_0_1__Probe_Pair_Access<A, B>", emitted);
     }
@@ -103,7 +103,7 @@ public sealed class CloneCopyEmissionTests
     {
         var emitted = EmitDeclaration(PairClone("Pair"));
 
-        Assert.Contains("private static extern ref int __Probe_Pair_first(ref global::Probe.Pair target);", emitted);
+        Assert.Contains("private static extern ref int __Probe_Pair_first(ref Probe.Pair target);", emitted);
         Assert.Contains("private static class __Probe_Pair_Access<A, B>", emitted);
     }
 

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -31,6 +32,6 @@ internal static class ExtensionCalls
             return null;
         }
 
-        return IdentifierSpelling.Global(block.NamespaceName, block.CarrierName);
+        return TypeNames.Of(block.NamespaceName, block.CarrierName);
     }
 }

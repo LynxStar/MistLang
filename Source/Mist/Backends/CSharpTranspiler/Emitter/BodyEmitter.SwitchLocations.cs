@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -44,8 +45,8 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(byRef
-            ? $"global::MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()"
-            : "throw new global::System.Runtime.CompilerServices.SwitchExpressionException()");
+            ? $"{TypeNames.Of("MistOwnership")}.NoMatchingLocation<{TypeNameEmitter.EmitInferable(selection.Type)}>()"
+            : $"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}()");
         writer.Append(new string(')', arms.Length));
     }
 }

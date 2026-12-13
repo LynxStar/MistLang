@@ -39,22 +39,22 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     }
 
     [Theory]
-    [InlineData("Factory", "where T : global::Mist.Emission.CSharp.__IConstruct_0<T, A>")]
-    [InlineData("Mixed", "where T : global::Mist.Emission.CSharp.__IConstruct_int_1<T, A>")]
-    [InlineData("Boxed", "where T : global::Mist.Emission.CSharp.__IConstruct_0<T, global::Probe.Box<A>>")]
-    [InlineData("Builder", "where T : global::Mist.Emission.CSharp.__IConstruct_0<T, A>")]
-    [InlineData("Sized", "where T : global::Mist.Emission.CSharp.__IConstruct_int<T>")]
+    [InlineData("Factory", "where T : Mist.Emission.CSharp.__IConstruct_0<T, A>")]
+    [InlineData("Mixed", "where T : Mist.Emission.CSharp.__IConstruct_int_1<T, A>")]
+    [InlineData("Boxed", "where T : Mist.Emission.CSharp.__IConstruct_0<T, Probe.Box<A>>")]
+    [InlineData("Builder", "where T : Mist.Emission.CSharp.__IConstruct_0<T, A>")]
+    [InlineData("Sized", "where T : Mist.Emission.CSharp.__IConstruct_int<T>")]
     public void AConstraintClosesTheInterfaceWithItsOwnOpenPositions(string typeName, string clause)
     {
         Assert.Contains(clause, Lines(EmitDeclaration(Declaration(typeName))));
     }
 
     [Theory]
-    [InlineData("global::Mist.Emission.CSharp.__IConstruct_0<Widget, int>")]
-    [InlineData("global::Mist.Emission.CSharp.__IConstruct_0<Widget, string>")]
-    [InlineData("global::Mist.Emission.CSharp.__IConstruct_int<Widget>")]
-    [InlineData("global::Mist.Emission.CSharp.__IConstruct_int_1<Widget, string>")]
-    [InlineData("global::Mist.Emission.CSharp.__IConstruct_0<Widget, global::Probe.Box<int>>")]
+    [InlineData("Mist.Emission.CSharp.__IConstruct_0<Widget, int>")]
+    [InlineData("Mist.Emission.CSharp.__IConstruct_0<Widget, string>")]
+    [InlineData("Mist.Emission.CSharp.__IConstruct_int<Widget>")]
+    [InlineData("Mist.Emission.CSharp.__IConstruct_int_1<Widget, string>")]
+    [InlineData("Mist.Emission.CSharp.__IConstruct_0<Widget, Probe.Box<int>>")]
     public void AClosingTypeImplementsEachInterfaceItsUsesClose_Once(string closed)
     {
         var declaration = Lines(EmitDeclaration(ClosedWidget())).Single(line => line.StartsWith("public class Widget", StringComparison.Ordinal));
@@ -66,7 +66,7 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     [InlineData("public static Widget __New(int arg0)")]
     [InlineData("public static Widget __New(string arg0)")]
     [InlineData("public static Widget __New(int arg0, string arg1)")]
-    [InlineData("public static Widget __New(global::Probe.Box<int> arg0)")]
+    [InlineData("public static Widget __New(Probe.Box<int> arg0)")]
     public void AClosingTypeDeclaresEachFactoryItsInterfacesAskFor_Once(string factory)
     {
         _ = Assert.Single(Lines(EmitDeclaration(ClosedWidget())), line => line == factory);

@@ -40,8 +40,8 @@ public sealed class ResourceTransferEmissionTests
         var scope = With(Ref(source), HandBuiltModel.Block(Run(Assign(source, Fresh(source.Type)))));
         var emitted = Emitted(HandBuiltModel.Block(Declare(source, Fresh(source.Type)), scope));
 
-        Assert.Contains("global::MistOwnership.Handed(source, ref", emitted, StringComparison.Ordinal);
-        Assert.Contains("global::MistOwnership.Taken(source =", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistOwnership.Handed(source, ref", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistOwnership.Taken(source =", emitted, StringComparison.Ordinal);
         Assert.Equal(2, emitted.Split(".Drop()", StringSplitOptions.None).Length - 1);
     }
 
@@ -57,7 +57,7 @@ public sealed class ResourceTransferEmissionTests
             {
                 if (flag)
                 {
-                    global::MistOwnership.Handed(t, ref __e1).Drop();
+                    MistOwnership.Handed(t, ref __e1).Drop();
                 }
                 Sink.Risky();
             }
@@ -94,7 +94,7 @@ public sealed class ResourceTransferEmissionTests
                 {
                     if (flag)
                     {
-                        global::MistOwnership.Handed(this.Second, ref __e1).Drop();
+                        MistOwnership.Handed(this.Second, ref __e1).Drop();
                     }
                 }
                 finally
@@ -128,7 +128,7 @@ public sealed class ResourceTransferEmissionTests
                 {
                     if (flag)
                     {
-                        global::MistOwnership.Handed(this.First, ref __e1).Drop();
+                        MistOwnership.Handed(this.First, ref __e1).Drop();
                     }
                     Sink.Risky();
                 }
@@ -184,14 +184,14 @@ public sealed class ResourceTransferEmissionTests
             Token t = new Token(1);
             {
                 var __e1 = t;
-                global::MistContext.Push<Token>(__e1);
+                MistContext.Push<Token>(__e1);
                 try
                 {
                     Sink.Risky();
                 }
                 finally
                 {
-                    global::MistContext.Pop<Token>();
+                    MistContext.Pop<Token>();
                     __e1.Drop();
                 }
             }
@@ -213,14 +213,14 @@ public sealed class ResourceTransferEmissionTests
                 if (flag)
                 {
                     {
-                        var __e2 = global::MistOwnership.Handed(t, ref __e1);
-                        global::MistContext.Push<Token>(__e2);
+                        var __e2 = MistOwnership.Handed(t, ref __e1);
+                        MistContext.Push<Token>(__e2);
                         try
                         {
                         }
                         finally
                         {
-                            global::MistContext.Pop<Token>();
+                            MistContext.Pop<Token>();
                             __e2.Drop();
                         }
                     }
@@ -252,7 +252,7 @@ public sealed class ResourceTransferEmissionTests
             var __e2 = false;
             try
             {
-                Sink.Peek(global::MistOwnership.Taken(__e1 = new Token(1), ref __e2));
+                Sink.Peek(MistOwnership.Taken(__e1 = new Token(1), ref __e2));
             }
             finally
             {
@@ -276,7 +276,7 @@ public sealed class ResourceTransferEmissionTests
             var __e2 = false;
             try
             {
-                while (Sink.Looks(global::MistOwnership.Taken(__e1 = new Token(1), ref __e2)))
+                while (Sink.Looks(MistOwnership.Taken(__e1 = new Token(1), ref __e2)))
                 {
                     if (__e2)
                     {
@@ -308,7 +308,7 @@ public sealed class ResourceTransferEmissionTests
             var __e1 = true;
             try
             {
-                global::MistOwnership.Present(b, out var __e2).Use(global::MistOwnership.HandedTo(__e2, t, ref __e1));
+                MistOwnership.Present(b, out var __e2).Use(MistOwnership.HandedTo(__e2, t, ref __e1));
             }
             finally
             {
@@ -333,7 +333,7 @@ public sealed class ResourceTransferEmissionTests
             var __e1 = true;
             try
             {
-                b?.Use(global::MistOwnership.Handed(t, ref __e1));
+                b?.Use(MistOwnership.Handed(t, ref __e1));
             }
             finally
             {
@@ -363,7 +363,7 @@ public sealed class ResourceTransferEmissionTests
             var __e1 = true;
             try
             {
-                Sink.Pair(t, global::MistOwnership.Handed(new int[] { Sink.Risky() }, ref __e1));
+                Sink.Pair(t, MistOwnership.Handed(new int[] { Sink.Risky() }, ref __e1));
             }
             finally
             {
@@ -412,7 +412,7 @@ public sealed class ResourceTransferEmissionTests
             {
                 if (flag)
                 {
-                    global::MistOwnership.Handed(l, ref __e1).Drop();
+                    MistOwnership.Handed(l, ref __e1).Drop();
                 }
                 Sink.Risky();
             }

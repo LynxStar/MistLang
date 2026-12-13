@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using Mist.Backends.Contracts;
+using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
@@ -153,16 +155,19 @@ internal sealed class CSharpEmitterV2
 
         ReportForeignConformances();
 
+        var files = new GeneratedFiles();
+        using var deferral = TypeNames.Defer();
+
         // A .g.cs file is generated code to MSBuild, compiled with nullable analysis off whatever the
         // project says, where an annotated reference is CS8669 and an unannotated one is oblivious.
         using(TypeNameEmitter.Oblivious())
         {
-            EmitConstructorConstraintInterfaces(outputDir, emittedFiles);
-            EmitStructInitMarker(outputDir, emittedFiles);
-            EmitUnionCarriers(outputDir, emittedFiles);
-            EmitDependentCarriers(outputDir, emittedFiles);
-            EmitMonomorphs(outputDir, emittedFiles, closures);
-            EmitVoidStandIn(outputDir, emittedFiles);
+            EmitConstructorConstraintInterfaces(outputDir, files);
+            EmitStructInitMarker(outputDir, files);
+            EmitUnionCarriers(outputDir, files);
+            EmitDependentCarriers(outputDir, files);
+            EmitMonomorphs(outputDir, files, closures);
+            EmitVoidStandIn(outputDir, files);
         }
 
         var usings = UsingSelection.Of(programModel);
@@ -181,19 +186,20 @@ internal sealed class CSharpEmitterV2
             var origin = FacadeTypeSelection.OriginOf(assembly);
             foreach(var unit in assembly.CompilationUnits)
             {
-                var written = emittedFiles.Count;
+                var written = files.Count;
                 EmitCompilationUnit(
-                    unit, assembly, ReferenceEquals(unit, startup.TopLevelUnit), closures, usings, outputDir, emittedFiles);
-                if(emittedFiles.Count > written)
+                    unit, assembly, ReferenceEquals(unit, startup.TopLevelUnit), closures, usings, outputDir, files);
+                if(files.Count > written)
                 {
-                    unitOrigins[emittedFiles[^1]] = origin;
+                    unitOrigins[files.Last] = origin;
                 }
             }
         }
 
-        IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, emittedFiles, diagnostics);
-        RuntimeFiles.Emit(outputDir, emittedFiles);
-        LocaleStartup.EmitFile(options, outputDir, emittedFiles);
+        IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics);
+        RuntimeFiles.Emit(outputDir, files);
+        LocaleStartup.EmitFile(options, outputDir, files);
+        files.Write(NamesInScope(), clrType, emittedFiles);
 
         var csprojContent = ProjectFileEmitter.Emit(options, carriesEntryPoint, startup.MainTypeName);
         var csprojPath = Path.Combine(outputDir, $"{options.ProjectName}.csproj");
@@ -212,7 +218,7 @@ internal sealed class CSharpEmitterV2
         ConstraintClosureMap closures,
         UsingSelection usings,
         string outputDir,
-        List<string> emittedFiles)
+        GeneratedFiles files)
     {
         var emittableTypes = WrittenDeclarations(unit);
         var emittableBlocks = unit.Extensions;
@@ -228,9 +234,12 @@ internal sealed class CSharpEmitterV2
 
         EmitUsings(unit, assembly, usings, writer);
 
+        (int, int)? statements = null;
         if(emitsStatements)
         {
+            var start = writer.Length;
             EmitTopLevelStatements(unit, usings, writer);
+            statements = (start, writer.Length);
         }
 
         if(emittableTypes.Count > 0 || emittableBlocks.Count > 0)
@@ -251,16 +260,7 @@ internal sealed class CSharpEmitterV2
         }
 
         pathSegments.Add(fileName);
-        var fullPath = Path.Combine([.. pathSegments]);
-
-        var dir = Path.GetDirectoryName(fullPath);
-        if(dir is not null)
-        {
-            _ = Directory.CreateDirectory(dir);
-        }
-
-        File.WriteAllText(fullPath, writer.ToString());
-        emittedFiles.Add(fullPath);
+        files.Add(Path.Combine([.. pathSegments]), writer.ToString(), emittableTypes, statements);
     }
 
     /// <summary>
@@ -298,7 +298,7 @@ internal sealed class CSharpEmitterV2
         }
     }
 
-    private static void EmitStructInitMarker(string outputDir, List<string> emittedFiles)
+    private static void EmitStructInitMarker(string outputDir, GeneratedFiles files)
     {
         var writer = new CSharpWriter();
         writer.WriteLine($"namespace {ConstructorConstraintInterfaces.Namespace};");
@@ -314,9 +314,7 @@ internal sealed class CSharpEmitterV2
         {
         }
 
-        var path = Path.Combine(outputDir, "__StructInit.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__StructInit.g.cs"), writer.ToString());
     }
 
     /// <summary>
@@ -326,7 +324,7 @@ internal sealed class CSharpEmitterV2
     /// through it exactly once -- locals, signatures and casts alike. Optionals never get a
     /// carrier; <see cref="TypeNameEmitter"/> lowers them to Nullable or the bare type.
     /// </summary>
-    private void EmitUnionCarriers(string outputDir, List<string> emittedFiles)
+    private void EmitUnionCarriers(string outputDir, GeneratedFiles files)
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
         var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
@@ -360,9 +358,7 @@ internal sealed class CSharpEmitterV2
             UnionCarrierEmitter.Emit(name, union, carriers, writer);
         }
 
-        var path = Path.Combine(outputDir, "__Unions.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
     }
 
     /// <summary>
@@ -370,7 +366,7 @@ internal sealed class CSharpEmitterV2
     /// is an unreferenced struct while a missing one fails the build of generated code, and the uses
     /// are split between constructed types and method call sites.
     /// </summary>
-    private void EmitDependentCarriers(string outputDir, List<string> emittedFiles)
+    private void EmitDependentCarriers(string outputDir, GeneratedFiles files)
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
         var kinds = new SortedSet<DependentKind>();
@@ -418,9 +414,7 @@ internal sealed class CSharpEmitterV2
                 + $"{{ public static {DependentCarrierNames.WitnessType(carrier.Kind)} Value => {DependentCarrierNames.Literal(carrier.Value)}; }}");
         }
 
-        var path = Path.Combine(outputDir, "__DependentValues.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__DependentValues.g.cs"), writer.ToString());
     }
 
     private IEnumerable<TypeParameter> DependentParameters()
@@ -448,7 +442,7 @@ internal sealed class CSharpEmitterV2
         }
     }
 
-    private void EmitMonomorphs(string outputDir, List<string> emittedFiles, ConstraintClosureMap closures)
+    private void EmitMonomorphs(string outputDir, GeneratedFiles files, ConstraintClosureMap closures)
     {
         var writer = new CSharpWriter();
 
@@ -457,19 +451,15 @@ internal sealed class CSharpEmitterV2
             return;
         }
 
-        var path = Path.Combine(outputDir, "__Variadics.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(), [.. monomorphs.Select(monomorph => monomorph.Definition)]);
     }
 
-    private static void EmitVoidStandIn(string outputDir, List<string> emittedFiles)
+    private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)
     {
         var writer = new CSharpWriter();
         VoidStandIn.Emit(writer);
 
-        var path = Path.Combine(outputDir, "__Void.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__Void.g.cs"), writer.ToString());
     }
 
     internal static bool IsOpen(IMistType type)
@@ -486,7 +476,7 @@ internal sealed class CSharpEmitterV2
     /// names the interface whether or not the generic is ever instantiated.
     /// </para>
     /// </summary>
-    private void EmitConstructorConstraintInterfaces(string outputDir, List<string> emittedFiles)
+    private void EmitConstructorConstraintInterfaces(string outputDir, GeneratedFiles files)
     {
         var signatures = new Dictionary<string, IReadOnlyList<IMistType>>(StringComparer.Ordinal);
 
@@ -541,9 +531,7 @@ internal sealed class CSharpEmitterV2
             }
         }
 
-        var path = Path.Combine(outputDir, "__ConstructorConstraints.g.cs");
-        File.WriteAllText(path, writer.ToString());
-        emittedFiles.Add(path);
+        files.Add(Path.Combine(outputDir, "__ConstructorConstraints.g.cs"), writer.ToString());
     }
 
     private static void Collect(TypeParameter parameter, Dictionary<string, IReadOnlyList<IMistType>> signatures)
@@ -581,18 +569,37 @@ internal sealed class CSharpEmitterV2
         }
     }
 
+    private NamespaceIndex NamesInScope()
+    {
+        var index = new NamespaceIndex();
+        foreach(var type in programModel.TypesByFQN.Values.OfType<DeclaredType>())
+        {
+            if(type is { Assembly.Kind: MistAssemblyKind.Ambient, DeclaringType: null })
+            {
+                index.DeclareType(type.NamespaceName, MistType.StripArity(type.Name));
+            }
+        }
+
+        foreach(var (namespaceName, typeName) in WellKnownTypeMap.Entries.Keys)
+        {
+            index.DeclareType(namespaceName, typeName.Split('`')[0]);
+        }
+
+        return index;
+    }
+
     /// <summary>
     /// The directives the Mist source wrote, the manifest's global usings included, because they are
     /// what an extension method or a bare ambient name in the body still binds through -- less those
-    /// <see cref="UsingSelection"/> finds C# has no namespace for. Nothing is added: every name the
-    /// emitter substitutes for a Mist type is written in full (<see cref="ClrSpelling"/>), so no
-    /// directive exists for the emitter's own sake.
+    /// <see cref="UsingSelection"/> finds C# has no namespace for. Nothing is added: a directive the
+    /// source did not write could make one of the program's own names ambiguous, so a name the emitter
+    /// supplies is shortened only as far as these directives allow (<see cref="TypeNames"/>).
     /// </summary>
     private static void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
     {
         foreach(var ns in usings.Directives(unit, assembly))
         {
-            writer.WriteLine($"using global::{IdentifierSpelling.Qualified(ns)};");
+            writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");
         }
 
         writer.WriteBlankLine();
@@ -604,7 +611,7 @@ internal sealed class CSharpEmitterV2
 
         foreach(var name in declared)
         {
-            writer.WriteLine($"using global::{IdentifierSpelling.Qualified(name)};");
+            writer.WriteLine($"using {IdentifierSpelling.Qualified(name)};");
         }
 
         if(declared.Count > 0)

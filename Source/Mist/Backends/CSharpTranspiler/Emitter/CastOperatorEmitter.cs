@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -46,7 +47,7 @@ internal static class CastOperatorEmitter
 
         if(nullableCopy)
         {
-            writer.WriteLine($"[return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"{source.Name}\")]");
+            writer.WriteLine($"[return: {TypeNames.Attribute("System.Diagnostics.CodeAnalysis.NotNullIfNotNull")}(\"{source.Name}\")]");
         }
 
         writer.WriteLine(CastLowering.ByLocation(castOperator)

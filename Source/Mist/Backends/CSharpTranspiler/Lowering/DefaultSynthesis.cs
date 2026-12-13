@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -23,7 +24,7 @@ internal static class DefaultSynthesis
     /// fields and no properties that factory's constructor takes its marker ALONE, so one marker serving
     /// both would put two identical signatures on the same type.
     /// </summary>
-    public const string MarkerType = $"global::{ConstructorConstraintInterfaces.Namespace}.__DefaultInit";
+    public static string MarkerType => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, MarkerTypeName);
 
     public const string MarkerTypeName = "__DefaultInit";
 

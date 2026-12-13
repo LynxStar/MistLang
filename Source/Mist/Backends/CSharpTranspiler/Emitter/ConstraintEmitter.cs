@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -56,7 +57,7 @@ internal static class ConstraintEmitter
                 && !parameter.IsPack
                 && DependentCarrierNames.Witness(domain) is { } witness)
             {
-                parts.Add(witness);
+                parts.Add(TypeNames.Of("", witness));
             }
 
             if(parts.Count > 0)

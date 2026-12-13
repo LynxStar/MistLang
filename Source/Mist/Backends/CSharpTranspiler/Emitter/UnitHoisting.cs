@@ -408,6 +408,12 @@ internal static partial class UnitHoisting
                 : BodyEmitter.StatementSlotBinding(expression, operand.Reading is not Reading.Value,
                     invocation.Parameters is { } parameters && index < parameters.Count && parameters[index].Modifier.Direction == ByRefDirection.In);
 
+            if(index >= 0 && kind is BodyEmitter.SlotBindingKind.Location or BodyEmitter.SlotBindingKind.ReadonlyLocation
+                && BodyEmitter.ReplaysLocalCallLocation(expression, invocation.Arguments.Skip(index + 1)))
+            {
+                return null;
+            }
+
             return kind switch
             {
                 BodyEmitter.SlotBindingKind.Location or BodyEmitter.SlotBindingKind.ReadonlyLocation => new Step(expression, StepKind.SpillLocation,

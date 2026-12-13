@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -10,6 +12,12 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool ReplaysLocalCallLocation(Expression location, IEnumerable<Expression> following)
+    {
+        return !blockingAwaits && LenderStorage.Of(location) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } }
+            && following.Any(ContainsAwait);
+    }
+
     internal static Expression? ResumableCallLocation(Expression location, IEnumerable<Expression> following)
     {
         return !blockingAwaits && ResumableLocationRoot(location) is { } root && following.Any(ContainsAwait) ? root : null;

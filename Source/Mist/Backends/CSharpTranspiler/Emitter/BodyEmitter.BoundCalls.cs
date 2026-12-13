@@ -135,8 +135,13 @@ internal static partial class BodyEmitter
 
             if(byReference && current is not LocalReferenceExpression && IsDirectLocation(current))
             {
-                var direction = parameter!.Modifier.Direction == ByRefDirection.In ? ByRefDirection.In : ByRefDirection.Ref;
-                add(current, direction, resumableLocation: ResumableCallLocation(current, arguments.Skip(i + 1)));
+                var following = arguments.Skip(i + 1);
+                if(!ReplaysLocalCallLocation(current, following))
+                {
+                    var direction = parameter!.Modifier.Direction == ByRefDirection.In ? ByRefDirection.In : ByRefDirection.Ref;
+                    add(current, direction, resumableLocation: ResumableCallLocation(current, following));
+                }
+
                 continue;
             }
 

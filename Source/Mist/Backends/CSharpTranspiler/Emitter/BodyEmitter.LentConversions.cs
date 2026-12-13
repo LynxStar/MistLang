@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -26,6 +27,15 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<InvocationExpression, List<string>>? restoredAfterStatement;
 
+    [ThreadStatic]
+    private static bool inlineStatement;
+
+    [ThreadStatic]
+    private static HashSet<string>? declaredCells;
+
+    [ThreadStatic]
+    private static Dictionary<Expression, string>? heldSelections;
+
     private static bool RestoresAfterStatement(Expression value)
     {
         return Operands.Unwrapped(value) is InvocationExpression invocation && OptionalUnion.IsVoid(invocation.Type)
@@ -40,7 +50,7 @@ internal static partial class BodyEmitter
     // A member value lent to a union or optional parameter is converted into a carrier C# cannot alias, so the carrier is
     // named and its member is stored back into the lender when the call returns (ownership-v3 Requirement 7.1). The carrier
     // is filled from the lender by the last argument passed by value, so that it sees what the arguments before it write
-    // to the lender, as a location lent by ref would.
+    // to the lender, as a location lent by ref would. A `params` slot never fills: expanded, its argument is one element.
     private static List<LentConversion> LentConversions(InvocationExpression invocation, bool statement)
     {
         var method = invocation.Method;
@@ -90,7 +100,6 @@ internal static partial class BodyEmitter
 
     private static int? FillingArgument(List<(int Parameter, int Argument)> slots, IReadOnlyList<Parameter> parameters, Method method, int lent)
     {
-        // A `params` array slot is never the filler: in expanded form its argument is one element, not the parameter's value.
         return slots.LastOrDefault(slot => slot.Argument > lent && !parameters[slot.Parameter].IsFlattened
             && ArgumentKeywords.Prefix(parameters[slot.Parameter], method).Length == 0
             && !AsyncLentLocations.TakesCell(method, parameters[slot.Parameter])) is { Argument: > 0 } filling
@@ -159,9 +168,15 @@ internal static partial class BodyEmitter
         LifetimeLowering.RequireRuntime();
         var outer = heldConversions;
         var outerFills = heldFills;
+        var outerCells = declaredCells;
+        var outerSelections = heldSelections;
+        using var selected = new UnitHoisting.Hoisting([], []);
         heldConversions = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         heldFills = new Dictionary<Expression, List<(string Held, LentConversion Conversion)>>(ReferenceEqualityComparer.Instance);
-        var restores = new List<(string Lender, string Value)>();
+        var conditional = invocation.Receiver is MemberAccessExpression { IsConditional: true };
+        declaredCells = conditional ? [] : null;
+        heldSelections = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        var restores = new List<(string Lender, string Value, string Cell)>();
         foreach(var conversion in lent)
         {
             var held = TemporaryName();
@@ -171,8 +186,20 @@ internal static partial class BodyEmitter
                 (heldFills.TryGetValue(filling, out var fills) ? fills : heldFills[filling] = []).Add((held, conversion));
             }
 
+            if(LenderStorage.Of(conversion.Lender) is { RequiresSelection: true } storage)
+            {
+                if(conditional)
+                {
+                    EmissionDiagnostics.Report(diagnostics, "conditional call lending a selected member to a union or optional parameter", invocation.Method!.Name, invocation.Node);
+                }
+
+                heldSelections[conversion.Argument] = Selection(storage, selected, diagnostics);
+            }
+
             var location = LenderLocation(conversion.Lender, diagnostics)!;
-            restores.Add((location, RestoredValue($"{held}[0]", conversion.Carrier, conversion.Lender.Type, location)!));
+            var value = RestoredValue($"{held}[0]", conversion.Carrier, conversion.Lender.Type, location)!;
+            restores.Add((location, conditional ? $"{held} is null ? {location} : {value}" : value, $"{TypeNames.Of("MistOwnership")}.Unheld(out {TypeNameEmitter.EmitInferable(conversion.Carrier)}[]? {held})"));
+            _ = declaredCells?.Add(held);
         }
 
         var returnsValue = !OptionalUnion.IsVoid(invocation.Type);
@@ -181,7 +208,12 @@ internal static partial class BodyEmitter
         {
             if(returnsValue)
             {
-                writer.Append(string.Concat(restores.Select(_ => $"{TypeNames.Of("MistOwnership")}.{restored}")));
+                writer.Append(string.Concat(Enumerable.Reverse(restores).Select(restore
+                    => $"{TypeNames.Of("MistOwnership")}.{restored}{(conditional ? $"{restore.Cell}, " : "")}")));
+            }
+            else if(conditional)
+            {
+                writer.Append(string.Concat(restores.Select(restore => $"{restore.Cell}{(inlineStatement ? ", " : "; ")}")));
             }
 
             emitCall();
@@ -190,6 +222,8 @@ internal static partial class BodyEmitter
         {
             heldConversions = outer;
             heldFills = outerFills;
+            declaredCells = outerCells;
+            heldSelections = outerSelections;
         }
 
         if(returnsValue)
@@ -201,6 +235,21 @@ internal static partial class BodyEmitter
         (restoredAfterStatement ??= new(ReferenceEqualityComparer.Instance))[invocation] = [.. restores.Select(restore => $"{restore.Lender} = {restore.Value}")];
     }
 
+    private static string Selection(LenderStorage storage, UnitHoisting.Hoisting selected, DiagnosticBag diagnostics)
+    {
+        var name = TemporaryName();
+        if(storage.Element is { } item)
+        {
+            var selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {name}";
+            selected.Bind(item, $"{name}.Item1[{name}.Item2]", isLocation: true);
+            return selection;
+        }
+
+        var receiver = $"{RenderAt(storage.Receiver!, RelationalPrecedence, diagnostics)} is var {name}";
+        selected.Bind(storage.Receiver!, name, isLocation: true);
+        return receiver;
+    }
+
     private static bool EmitHeldConversion(Expression argument, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(heldConversions is null || !heldConversions.TryGetValue(argument, out var held) || target is null)
@@ -209,15 +258,17 @@ internal static partial class BodyEmitter
         }
 
         var cell = TypeNameEmitter.EmitInferable(target);
+        var declared = declaredCells?.Contains(held) == true ? held : $"var {held}";
+        var (open, close) = heldSelections!.TryGetValue(argument, out var selection) ? ($"({selection} ? ", " : null!)") : ("", "");
         if(heldFills!.Values.Any(fills => fills.Exists(fill => ReferenceEquals(fill.Conversion.Argument, argument))))
         {
-            writer.Append($"{TypeNames.Of("MistOwnership")}.Held(new {cell}[1], out var {held})[0]");
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Held({open}new {cell}[1]{close}, out {declared})[0]");
             return true;
         }
 
-        writer.Append($"{TypeNames.Of("MistOwnership")}.Held(new {cell}[] {{ ");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.Held({open}new {cell}[] {{ ");
         EmitCoerced(argument, target, writer, diagnostics);
-        writer.Append($" }}, out var {held})[0]");
+        writer.Append($" }}{close}, out {declared})[0]");
         return true;
     }
 
@@ -230,7 +281,7 @@ internal static partial class BodyEmitter
         }
 
         var value = TypeNameEmitter.EmitInferable(target);
-        writer.Append(string.Concat(fills.Select(fill
+        writer.Append(string.Concat(Enumerable.Reverse(fills).Select(fill
             => $"{TypeNames.Of("MistOwnership")}.Filled<{value}, {TypeNameEmitter.EmitInferable(fill.Conversion.Carrier)}>(")));
         emit();
         foreach(var (held, conversion) in fills)
@@ -245,8 +296,10 @@ internal static partial class BodyEmitter
     {
         var outerCall = statementCall;
         var outerRestores = restoredAfterStatement;
+        var outerInline = inlineStatement;
         statementCall = Operands.Unwrapped(expression) as InvocationExpression;
         restoredAfterStatement = null;
+        inlineStatement = inline;
         try
         {
             emit();
@@ -266,6 +319,7 @@ internal static partial class BodyEmitter
         {
             statementCall = outerCall;
             restoredAfterStatement = outerRestores;
+            inlineStatement = outerInline;
         }
     }
 

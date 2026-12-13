@@ -355,6 +355,15 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public static bool Unheld<T>(out T[]? held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("held = null;");
+                writer.WriteLine("return true;");
+            }
+
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static TValue Filled<TValue, T>(TValue value, T filled) where TValue : allows ref struct");
             using(writer.Block())
             {
@@ -363,6 +372,14 @@ internal static class LifetimeLowering
 
             writer.WriteBlankLine();
             writer.WriteLine("public static TResult Restored<TResult, T>(TResult result, ref T lender, T value) where TResult : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TResult Restored<TResult, T>(bool unheld, TResult result, ref T lender, T value) where TResult : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("lender = value;");

@@ -35,9 +35,6 @@ public sealed class OwnedTypeJudgmentTests
     [InlineData("string")]
     [InlineData("readonly-owned-struct")]
     [InlineData("owned-struct-holding-a-copyable-struct")]
-    [InlineData("optional-owned-struct")]
-    [InlineData("union-of-owned-structs")]
-    [InlineData("tuple-of-owned-struct-and-int")]
     public void AnUnchangeableOwnedTypeIsCopyableAndNoOwnedValue(string shape)
     {
         var type = Of(shape);
@@ -141,19 +138,35 @@ public sealed class OwnedTypeJudgmentTests
 
     [Theory]
     [InlineData("optional-owned-struct")]
+    [InlineData("union-of-owned-structs")]
+    [InlineData("tuple-of-owned-struct-and-int")]
     [InlineData("union-of-owned-struct-and-counter")]
     [InlineData("tuple-of-owned-struct-and-list")]
     [InlineData("tuple-of-optional-owned-struct-and-counter")]
     [InlineData("alias-of-tuple-of-owned-struct-and-list")]
     [InlineData("newtype-of-union-of-owned-struct-and-counter")]
-    public void ALendableCompositeIsAnOwnedTypeAndNeverAnOwnedValue(string shape)
+    public void ALendableCompositeTakesATierAndIsJudgedOrdinaryEverywhereElse(string shape)
     {
         var type = Of(shape);
         var clones = new CloneDerivation(Declared());
 
-        Assert.True(OwnedTypes.IsOwnedType(type, clones));
+        Assert.True(OwnedTypes.TakesTier(type, clones));
         Assert.True(OwnedTypes.IsLendableComposite(type, clones));
+        Assert.False(OwnedTypes.IsOwnedType(type, clones));
         Assert.False(OwnedTypes.IsOwnedValue(type, clones));
+    }
+
+    [Theory]
+    [InlineData("engine", true)]
+    [InlineData("owned-struct", true)]
+    [InlineData("optional", true)]
+    [InlineData("counter", false)]
+    [InlineData("optional-int", false)]
+    [InlineData("optional-readonly-owned-struct", false)]
+    [InlineData("tuple-of-int-and-list", false)]
+    public void ATierIsTakenByAnOwnedTypeAndByNothingOrdinary(string shape, bool takes)
+    {
+        Assert.Equal(takes, OwnedTypes.TakesTier(Of(shape), new CloneDerivation(Declared())));
     }
 
     [Theory]

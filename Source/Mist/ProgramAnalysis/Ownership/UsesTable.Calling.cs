@@ -237,7 +237,7 @@ internal static partial class UsesTable
         {
             if(LendingConvention.Located(value.Type) && Levels.OfArgument(parameter.Modifier) is { } grant && OwnershipTable.Granted(grant) is not null)
             {
-                return (For(Takes.Location(stands, grant, value, view), parameter), null);
+                return (For(Takes.Location(stands.Places.IsEmpty ? LentStorage(value, view, stands) : stands, grant, value, view), parameter), null);
             }
 
             if(!parameter.Modifier.IsRef || stands.Places.IsEmpty)

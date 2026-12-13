@@ -78,7 +78,7 @@ internal static class AsyncStructReceiver
                         && (local.IsRef || (LendingConvention.Located(local.Type) && LocalTiers.Current.IsLoan(local))):
                         _ = aliases.Add(local);
                         break;
-                    case WithBlockStatement { Binding: { } binding, Value: var value } when Location(value) && LendingConvention.Located(binding.Type):
+                    case WithBlockStatement { Binding: { } binding, Value: var value } when Location(value) && LendingConvention.LocatedStruct(binding.Type):
                         _ = aliases.Add(binding);
                         break;
                     case LambdaExpression lambda when(lambda.Body ?? (object?)lambda.Result) is { } body && In(body):

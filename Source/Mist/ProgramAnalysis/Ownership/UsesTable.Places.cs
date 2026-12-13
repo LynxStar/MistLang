@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -36,12 +37,19 @@ internal static partial class UsesTable
 
     private static Stands TrackedCopy(object node, IMistType type, object root, BodyView view)
     {
-        return TracksStorage(type) ? CopyAt(node, new Place(root), view) : Stands.Copy;
+        return TracksStorage(type) || (LendingConvention.Located(type) && HoldsLease(root, view))
+            ? CopyAt(node, new Place(root), view)
+            : Stands.Copy;
     }
 
     private static bool TracksStorage(IMistType type)
     {
-        return LendingConvention.Located(type);
+        return LendingConvention.LocatedStruct(type) || (type is UnionType union && union.Constituents.Any(LendingConvention.LocatedStruct));
+    }
+
+    private static bool HoldsLease(object root, BodyView view)
+    {
+        return root is LocalVariable { IsReceiver: false, IsClauseBound: false } local && Lends(view.TierOf(local)) is not null;
     }
 
     private static Stands CopyAt(object node, Place place, BodyView view)
@@ -51,7 +59,12 @@ internal static partial class UsesTable
 
     private static Stands StoredCopy(Expression node, BodyView view, Stands fallback)
     {
-        return TracksStorage(node.Type) && LenderStorage.Of(node) is { Place: var place } ? CopyAt(node, place, view) : fallback;
+        return TracksStorage(node.Type) ? LentStorage(node, view, fallback) : fallback;
+    }
+
+    private static Stands LentStorage(Expression node, BodyView view, Stands fallback)
+    {
+        return LenderStorage.Of(node) is { Place: var place } ? CopyAt(node, place, view) : fallback;
     }
 
     private static Stands ReceiverStorage(object node, IMistType type, BodyView view)
@@ -62,7 +75,7 @@ internal static partial class UsesTable
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)
     {
-        if(isStatic || holder is null || (!view.IsOwnedValue(holder) && !LendingConvention.Located(holder)))
+        if(isStatic || holder is null || (!view.IsOwnedValue(holder) && !LendingConvention.LocatedStruct(holder)))
         {
             return StoredCopy(node, view, Stands.Copy);
         }

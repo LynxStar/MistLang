@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -151,6 +152,23 @@ public sealed class UnionMemberLeaseEmissionTests
         var emitted = EmittedIn(HandBuiltModel.Block(branch));
 
         Assert.Contains("ref Gauge e = ref MistOwnership.NarrowedPayload(in o);", emitted);
+    }
+
+    [Fact]
+    public void AnIsOverABorrowedOptionalParameterBindsTheLendersPayload()
+    {
+        var optional = new UnionType([gauge, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var parameter = new Parameter("o", optional, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        var lent = new LocalVariable("o", optional) { Parameter = parameter, Ownership = OwnershipKind.Borrowed };
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var branch = new IfStatement(Is(Ref(lent), binding, gauge), HandBuiltModel.Block(Return(Ref(binding))), null);
+        var method = f.Function("Spin", HandBuiltModel.Block(branch), parameter);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = EmittedMethod(method);
+
+        Assert.True(LendingConvention.ByLocation(parameter));
+        Assert.Contains("ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];", emitted);
     }
 
     [Fact]

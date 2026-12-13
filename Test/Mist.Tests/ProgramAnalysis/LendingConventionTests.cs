@@ -34,8 +34,11 @@ public sealed class LendingConventionTests
     [InlineData("optional owned class", "borrowed", false)]
     [InlineData("optional owned type parameter", "borrowed", false)]
     [InlineData("optional owned struct", "frozen", false)]
-    [InlineData("newtype optional owned struct", "borrowed", true)]
-    [InlineData("generic alias optional owned struct", "borrowed", true)]
+    [InlineData("newtype optional owned struct", "borrowed", false)]
+    [InlineData("newtype owned struct", "borrowed", false)]
+    [InlineData("generic alias optional owned struct", "borrowed", false)]
+    [InlineData("generic alias owned struct", "borrowed", false)]
+    [InlineData("refined optional owned struct", "borrowed", true)]
     [InlineData("tuple optional owned struct", "borrowed", true)]
     [InlineData("linear struct", "frozen", false)]
     [InlineData("linear struct", "borrowed ref", false)]
@@ -43,6 +46,24 @@ public sealed class LendingConventionTests
     public void AMutableOwnedStructBorrowUsesTheLendersLocation(string type, string tier, bool expected)
     {
         Assert.Equal(expected, LendingConvention.ByLocation(Declared(Type(type), tier)));
+    }
+
+    [Theory]
+    [InlineData("owned struct", true, true)]
+    [InlineData("owned type parameter", true, true)]
+    [InlineData("refined linear struct", true, true)]
+    [InlineData("optional owned struct", false, true)]
+    [InlineData("union owned struct", false, true)]
+    [InlineData("tuple owned struct", false, true)]
+    [InlineData("tuple optional owned struct", false, true)]
+    [InlineData("refined optional owned struct", false, true)]
+    [InlineData("optional owned type parameter", false, false)]
+    [InlineData("tuple readonly owned struct", false, false)]
+    [InlineData("newtype owned struct", false, false)]
+    public void OnlyAStructIsLocatedForANameThatWritesNoTier(string type, bool alone, bool lent)
+    {
+        Assert.Equal(alone, LendingConvention.LocatedStruct(Type(type)));
+        Assert.Equal(lent, LendingConvention.Located(Type(type)));
     }
 
     [Theory]
@@ -146,6 +167,7 @@ public sealed class LendingConventionTests
             "affine type parameter" => Constrained(scope, TypeParameterConstraintKind.Affine),
             "type parameter" => new TypeParameter("T", 0, scope, null),
             "owned type parameter" => Constrained(scope, TypeParameterConstraintKind.Owned),
+            _ when shape.StartsWith("refined ", StringComparison.Ordinal) => HandBuiltModel.Refined(Type(shape["refined ".Length..])),
             _ when shape.StartsWith("newtype ", StringComparison.Ordinal)
                 => new Newtype("Slot", "Probe", scope, null, DeclarationFragments.At<NewtypeDeclarationNode>()) { SourceType = Type(shape["newtype ".Length..]) },
             _ when shape.StartsWith("generic alias ", StringComparison.Ordinal) => GenericAlias(Type(shape["generic alias ".Length..])),

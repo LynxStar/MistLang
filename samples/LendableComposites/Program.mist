@@ -1,5 +1,5 @@
 // LendableComposites -- an optional, union or tuple of an owned struct that is not readonly: a
-// borrowed name of one changes the lender's value, and with no keyword it is an ordinary type.
+// borrowed name of one changes the lender's value, and with no keyword it is used as an ordinary type is.
 
 using Standard;
 

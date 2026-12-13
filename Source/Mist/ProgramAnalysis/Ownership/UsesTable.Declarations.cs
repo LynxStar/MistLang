@@ -149,7 +149,7 @@ internal static partial class UsesTable
             if(LendingConvention.Located(local.Type) && !value.Places.IsEmpty)
             {
                 var tier = view.HolderOf(place);
-                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && value.Places.Any(source => IsLeaseName(source, view))))
+                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && LendingConvention.LocatedStruct(local.Type) && value.Places.Any(source => IsLeaseName(source, view))))
                 {
                     return Takes.After([value], new Call { Uses = For(Takes.Location(value, LentAs(tier), from, view, local), local), Starts = [place] });
                 }

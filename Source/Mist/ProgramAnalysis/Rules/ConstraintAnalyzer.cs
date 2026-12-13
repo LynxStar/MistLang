@@ -263,7 +263,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     private static bool Owned(IMistType argument, CloneDerivation clones)
     {
-        return OwnedTypes.IsOwnedType(argument, clones) && !OwnedTypes.IsLendableComposite(argument, clones) && OwnedTypes.Holdable(argument, clones);
+        return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.Holdable(argument, clones);
     }
 
     private static bool HasConstructor(IMistType argument, IReadOnlyList<IMistType> signature, TypeInterner? interner)

@@ -75,8 +75,7 @@ member with no context clause stays transparent.
   - a class or struct declared `owned`, `linear` or `affine` (linear and affine imply owned,
     [drop-semantics](../drop-semantics/requirements.md) Requirement 1);
   - a subclass of an Owned_Type;
-  - a union or tuple with a member that is an Owned_Value type or a Mutable_Owned_Struct
-    (Requirement 4.4);
+  - a union or tuple with an Owned_Value member, and a Lendable_Composite (Requirement 4.4);
   - a newtype, alias or refinement of an Owned_Type.
 - **Ordinary_Type**: Any type that is not an Owned_Type. Interfaces and other abstract types, `Func`
   types, arrays, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
@@ -84,16 +83,22 @@ member with no context clause stays transparent.
   (`readonly owned struct`) that are also Unchangeable.
 - **Copyable_Value**: A value of an Unchangeable type that is not `linear` or `affine` and has no
   declared or synthesized `Drop()`. Any copy of it is a unique value.
-- **Owned_Value**: A value of an Owned_Type that is not a Copyable_Value. The restrictions of this spec
-  bind Owned_Values.
+- **Owned_Value**: A value of an Owned_Type that is neither a Copyable_Value nor a value of a
+  Lendable_Composite. The restrictions of this spec bind Owned_Values.
 - **Mutable_Owned_Struct**: A struct declared `owned` that is not declared `readonly`. A change can
   be made through a `borrowed` name of one. `int` and the other primitives are `readonly`, so they
   are not Mutable_Owned_Structs.
+- **Lendable_Composite**: A union or tuple that has no Owned_Value type among its members and has
+  among them a Mutable_Owned_Struct or another Lendable_Composite. `Gauge?`, `(Gauge, int)`,
+  `Gauge | Box` and `(Gauge, List<int>)` are Lendable_Composites when `Gauge` is a
+  Mutable_Owned_Struct whose fields are plain numbers and `Box` is an ordinary class. A newtype,
+  alias or refinement of one is one. It is an Owned_Type, so it can be lent, and its values are never
+  Owned_Values (Requirement 4.4).
 - **Shared_Reference**: A reference with no ownership keyword. The compiler cannot know how many
   holders it has, so it assumes the worst case.
 - **Tier**: One of `owned`, `borrowed`, `borrowed ref`, `frozen` or `readonly ref`.
 - **Lease**: A `borrowed`, `borrowed ref`, `frozen` or `readonly ref` binding or parameter. It refers
-  to an Owned_Value without owning it.
+  to an Owned_Value without owning it, or to a value Requirement 1.12 names.
 - **Storage_Location**: As [ref-parameters](../ref-parameters/requirements.md) defines it: a local, a
   parameter, a field or an array element. A property or an indexer is not a Storage_Location.
 - **Owning_Slot**: A Storage_Location that owns its contents:
@@ -176,13 +181,13 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
     - the result of an operator or of a conversion operator, which has no position for `owned`.
 
     A read from context is not covered: Requirement 20 governs it.
-12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value,
-    and SHALL NOT require a Tier on one, with one exception. A `borrowed`, `frozen` or `readonly ref`
-    name of a Mutable_Owned_Struct, or of a union or tuple that has one among its members, SHALL be a
-    Lease of its lender (Requirement 7.1) even where the value is a Copyable_Value, and every rule
-    this spec states for a Lease and for its lender SHALL apply to it as to a Lease of an
-    Owned_Value. A Tier stays optional on such a value: a local or parameter of it with no Tier
-    holds its own copy.
+12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value
+    or to a value of a Lendable_Composite, and SHALL NOT require a Tier on one, with one exception.
+    A `borrowed`, `frozen` or `readonly ref` name of a Mutable_Owned_Struct, and a `borrowed` or
+    `frozen` name of a Lendable_Composite, SHALL be a Lease of its lender (Requirement 7.1) even
+    though the value is not an Owned_Value, and every rule this spec states for a Lease and for its
+    lender SHALL apply to it as to a Lease of an Owned_Value. A Tier stays optional on such a value:
+    a local or parameter of it with no Tier holds its own copy.
 
 #### Example
 
@@ -299,16 +304,42 @@ the owner.
    - a `Task<T>`.
 
    A `Task` is held by a `relevant` type instead.
-4. A union or tuple type SHALL be owned when it has among its members an Owned_Value type or a
-   Mutable_Owned_Struct, and each of its other members SHALL satisfy criterion 1. A union or tuple
-   whose members are all Copyable_Value types SHALL itself be a Copyable_Value type. Consequences:
-   - `Node?`, which is `Node | void`, is owned when `Node` is.
-   - `Gauge?` and `(Gauge, int)` are owned when `Gauge` is a Mutable_Owned_Struct, even one whose
-     only field is an `int`. A `borrowed Gauge?` parameter is accepted and denotes the lender's
-     optional (Requirement 7.1). A Tier is allowed on such a type and not required: with no Tier
-     the local or parameter holds its own copy, as one of type `Gauge` does.
-   - `int?` and `(int, List<int>)` stay ordinary, because `int` is a `readonly` struct: nothing
-     can be changed through a name of it.
+4. A union or tuple type that has an Owned_Value type among its members SHALL be owned, and each of
+   its other members SHALL satisfy criterion 1. A union or tuple whose members are all
+   Copyable_Value types SHALL itself be a Copyable_Value type. A Lendable_Composite SHALL be an
+   Owned_Type whose values are not Owned_Values. It stands as its Mutable_Owned_Struct member
+   stands when that struct is used on its own, except where a point below says otherwise:
+   - **With no Tier,** as the type of a local, a parameter, a result, a field of an
+     Ordinary_Type, a static field, an element, or an argument for a type parameter with no
+     ownership constraint, it SHALL be judged as an Ordinary_Type is. A local or parameter of it
+     holds its own value.
+   - **With a Tier.** Each Tier SHALL be accepted on a name of it wherever that Tier is accepted on
+     a name of the struct, and none SHALL be required. A `borrowed` or `frozen` name of it is a
+     Lease of its lender (criterion 1.12 and Requirement 7.1), and owes nothing when its scope
+     ends. A value of it is lent from wherever a value of the struct is lent from, whether or not
+     the lender is written `owned`. A `borrowed ref` parameter of it takes any Storage_Location
+     that holds one, with or without a Tier.
+   - **`owned`** on a name of it changes nothing. The name holds its own value as a name with no
+     Tier does, a copy is made wherever its value is handed on, and nothing is Moved from it.
+   - **`readonly ref`** on it SHALL keep the meaning Requirement 3.2 gives it on an Ordinary_Type:
+     a readonly alias of a Storage_Location, and no Lease.
+   - **Where this spec asks whether a type satisfies criterion 1,** it SHALL do so only where
+     each of its members does, a member that is itself a Lendable_Composite being judged the
+     same way. That covers a field of an Owned_Type, another member of an owned union or tuple,
+     and a `TResult` under Requirement 5.4. `Gauge?` satisfies it. `Gauge | Box` and
+     `(Gauge | Box, int)` do not when `Box` is an ordinary changeable class.
+   - **It SHALL NOT close a type parameter constrained `owned`, `linear` or `affine`.**
+
+   Consequences:
+   - `Node?`, which is `Node | void`, is owned when `Node` is, and its values are Owned_Values.
+   - `Gauge?`, `(Gauge, int)`, `Gauge | Box` and `(Gauge, List<int>)` are Lendable_Composites when
+     `Gauge` is a Mutable_Owned_Struct whose fields are plain numbers and `Box` is an ordinary
+     class. A `borrowed Gauge?` or `borrowed Gauge | Box` parameter is accepted and denotes the
+     lender's value (Requirement 7.1). With no keyword, `List<Gauge | Box>` and a parameter, a
+     result and a field of an ordinary class of these types are accepted, and each holds its own
+     value.
+   - `int?` and `(int, List<int>)` stay ordinary and take no Tier, because `int` is a `readonly`
+     struct: nothing can be changed through a name of it.
 
    A union carries its members' disciplines as well as their ownership (Requirement 19).
 5. An array is an Ordinary_Type. So an Owned_Type cannot hold an array field, and an array cannot
@@ -425,9 +456,13 @@ the slot, so that I can tell from the signature whether I get the same object ba
    - **a union, an optional or a tuple:** it lends the lender's value, as a struct is lent. A
      `borrowed` name of one denotes the lender's union, optional or tuple, and a change made
      through the name, through a pattern variable bound from it or through one of its elements is
-     a change to the lender's value. WHEN a value of a member type is lent to a `borrowed`
-     parameter of a union or optional type, as a `Gauge` local is to a `borrowed Gauge | Meter` or
-     a `borrowed Gauge?` parameter, the name SHALL denote the lender's value all the same.
+     a change to the lender's value. A `frozen` name of one denotes the lender's value in the same
+     way, and no element, member or field of the value can be written or replaced through it. A
+     member that is an ordinary class stays a Shared_Reference inside it: the object it refers to
+     can still be changed, since no Tier of the name reaches that object. WHEN
+     a value of a member type is lent to a `borrowed` parameter of a union or optional type, as a
+     `Gauge` local is to a `borrowed Gauge | Meter` or a `borrowed Gauge?` parameter, the name
+     SHALL denote the lender's value all the same.
 2. In a member of an owned struct, `this` SHALL denote the receiver's Storage_Location. A member
    whose `this` tier is `borrowed` changes the receiver, not a copy. The receiver is lent in place
    at the member's level, as a class receiver is.

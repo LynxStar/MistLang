@@ -69,11 +69,26 @@ internal static class LendingConvention
     {
         return Requirement.Unrefined(type) switch
         {
+            UnionType union => union.Constituents.Any(LocatedMember),
+            ITupleType tuple => tuple.ElementTypes.Any(LocatedMember),
+            var plain => LocatedStruct(plain),
+        };
+    }
+
+    public static bool LocatedStruct(IMistType type)
+    {
+        return Requirement.Unrefined(type) switch
+        {
             TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter),
             StructType structure => MutableOwner(structure),
             ConstructedType { Definition: StructType structure } => MutableOwner(structure),
             _ => false,
         };
+    }
+
+    public static bool LocatedMember(IMistType member)
+    {
+        return Requirement.Unrefined(member) is not TypeParameter && Located(member);
     }
 
     private static bool MutableOwner(StructType structure)

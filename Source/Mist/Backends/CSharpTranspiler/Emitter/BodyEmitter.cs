@@ -422,19 +422,22 @@ internal static partial class BodyEmitter
                         break;
                     }
 
-                    writer.Write(StatementLead(exprStmt.Expression));
-
-                    if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
+                    EmitStatementCall(exprStmt.Expression, () =>
                     {
-                        writer.Append(blockingAwaits ? $"{direct}.GetAwaiter().GetResult()" : $"await {direct}");
-                    }
-                    else
-                    {
-                        EmitExpression(exprStmt.Expression, writer, diagnostics);
-                    }
+                        writer.Write(StatementLead(exprStmt.Expression));
 
-                    writer.Append(";");
-                    writer.AppendLine();
+                        if(DiscardedCombinator(exprStmt.Expression, diagnostics) is { } direct)
+                        {
+                            writer.Append(blockingAwaits ? $"{direct}.GetAwaiter().GetResult()" : $"await {direct}");
+                        }
+                        else
+                        {
+                            EmitExpression(exprStmt.Expression, writer, diagnostics);
+                        }
+
+                        writer.Append(";");
+                        writer.AppendLine();
+                    }, writer);
                     break;
                 }
 
@@ -853,7 +856,7 @@ internal static partial class BodyEmitter
         }
         else if(initializer is ExpressionStatement initExpr)
         {
-            EmitExpression(initExpr.Expression, writer, diagnostics);
+            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
         }
 
         writer.Append("; ");
@@ -881,8 +884,11 @@ internal static partial class BodyEmitter
 
         if(forStmt.Iterator is not null)
         {
-            writer.Append(StatementLead(forStmt.Iterator));
-            EmitExpression(forStmt.Iterator, writer, diagnostics);
+            EmitStatementCall(forStmt.Iterator, () =>
+            {
+                writer.Append(StatementLead(forStmt.Iterator));
+                EmitExpression(forStmt.Iterator, writer, diagnostics);
+            }, writer, inline: true);
         }
 
         writer.Append(")");
@@ -1120,42 +1126,7 @@ internal static partial class BodyEmitter
                 }
 
                 LifetimeLowering.Capture(invocation);
-
-                // The member access is emitted from HERE when it carries type arguments, because
-                // only the invocation knows which overload they fill -- and a dependent slot is
-                // spelled by its carrier rather than by its domain.
-                if(invocation.Receiver is MemberAccessExpression hiddenCallee
-                    && (QualifiedCall.ThroughSelectedDefault(hiddenCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing)
-                        ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
-                        ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
-                        ?? QualifiedCall.Through(QualifiedCall.Receiver(hiddenCallee), invocation.Method)) is { } baseType)
-                {
-                    EmitMemberAccess(hiddenCallee,
-                        ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
-                        writer, diagnostics, CollidingName(invocation.Method, baseType), baseType,
-                        invocation.Method?.Modifiers.IsStatic == true);
-                }
-                else if(invocation.Receiver is MemberAccessExpression qualified
-                    && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
-                {
-                    EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
-                }
-                else if(invocation.Receiver is MemberAccessExpression callee
-                    && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type) is not null))
-                {
-                    EmitMemberAccess(
-                        callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
-                        CollidingName(invocation.Method, callee.Receiver.Type));
-                }
-                else
-                {
-                    EmitSubExpression(invocation.Receiver, PostfixPrecedence, writer, diagnostics);
-                }
-
-                writer.Append("(");
-                EmitWitnesses(invocation, writer, diagnostics);
-                EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
-                writer.Append(")");
+                EmitRestoringCall(invocation, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
                 break;
 
             case MemberAccessExpression memberAccess:
@@ -1899,6 +1870,45 @@ internal static partial class BodyEmitter
 
     [ThreadStatic]
     private static int temporaries;
+
+    private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        // The member access is emitted from HERE when it carries type arguments, because
+        // only the invocation knows which overload they fill -- and a dependent slot is
+        // spelled by its carrier rather than by its domain.
+        if(invocation.Receiver is MemberAccessExpression hiddenCallee
+            && (QualifiedCall.ThroughSelectedDefault(hiddenCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing)
+                ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+                ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+                ?? QualifiedCall.Through(QualifiedCall.Receiver(hiddenCallee), invocation.Method)) is { } baseType)
+        {
+            EmitMemberAccess(hiddenCallee,
+                ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
+                writer, diagnostics, CollidingName(invocation.Method, baseType), baseType,
+                invocation.Method?.Modifiers.IsStatic == true);
+        }
+        else if(invocation.Receiver is MemberAccessExpression qualified
+            && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
+        {
+            EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
+        }
+        else if(invocation.Receiver is MemberAccessExpression callee
+            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type) is not null))
+        {
+            EmitMemberAccess(
+                callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
+                CollidingName(invocation.Method, callee.Receiver.Type));
+        }
+        else
+        {
+            EmitSubExpression(invocation.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        writer.Append("(");
+        EmitWitnesses(invocation, writer, diagnostics);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
+        writer.Append(")");
+    }
 
     /// <summary>
     /// A name for a value a pattern has to bind in order to be TESTED -- an enum variant compared in

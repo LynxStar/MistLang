@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -64,6 +65,36 @@ public sealed class LocalTiersTests
         Assert.Equal(Enum.Parse<Holder>(inferred), tiers.Of(local));
         Assert.Equal(loan, tiers.IsLoan(local));
         Assert.Equal(loan, tiers.IsView(With(Ref(local), HandBuiltModel.Block())));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, false, false, null)]
+    [InlineData(OwnershipKind.Unrestricted, false, true, "Borrowed")]
+    [InlineData(OwnershipKind.Borrowed, false, false, "Borrowed")]
+    [InlineData(OwnershipKind.Frozen, false, false, "Frozen")]
+    [InlineData(OwnershipKind.Borrowed, true, false, "BorrowedRef")]
+    [InlineData(OwnershipKind.Unrestricted, true, false, null)]
+    public void ATupleNameIsALeaseOnlyWhereItWritesALeaseTierOrIsBoundFromOne(OwnershipKind written, bool isRef, bool bound, string? tier)
+    {
+        var pair = new TupleType([HandBuiltModel.OwnedStruct("Gauge"), HandBuiltModel.Class("Box")]);
+        var local = new LocalVariable("held", pair) { Ownership = written, IsRef = isRef, IsReadonly = isRef && written == OwnershipKind.Unrestricted };
+        var tiers = new LocalTiers(_ => Holder.Borrowed, _ => null, bound: bound ? _ => true : null);
+
+        Assert.Equal(tier is null ? null : Enum.Parse<Holder>(tier), tiers.Of(local));
+        Assert.Equal(tier is not null, tiers.Located(local));
+        Assert.Equal(tier is not null, tiers.IsLoan(local));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, true, true, "ReadonlyRef")]
+    [InlineData(OwnershipKind.Unrestricted, false, false, "Borrowed")]
+    public void AStructNameIsALeaseWhateverItWrites(OwnershipKind written, bool isRef, bool isReadonly, string tier)
+    {
+        var local = new LocalVariable("held", HandBuiltModel.OwnedStruct("Gauge")) { Ownership = written, IsRef = isRef, IsReadonly = isReadonly };
+        var tiers = new LocalTiers(_ => Holder.Borrowed, _ => null);
+
+        Assert.Equal(Enum.Parse<Holder>(tier), tiers.Of(local));
+        Assert.True(tiers.Located(local));
     }
 
     [Fact]

@@ -54,9 +54,17 @@ that must have one holder and be dropped exactly once. The exemption therefore e
 affine types and any type with a declared or synthesized `Drop()`. A Copyable_Value is what remains.
 
 The exemption has one limit (Requirement 1.12). A `borrowed`, `frozen` or `readonly ref` name of a
-Mutable_Owned_Struct is a Lease of its lender even when the struct is a Copyable_Value, and so is
-such a name of a union or tuple that has one among its members (Requirement 4.4). The lender is held
-and the Lease is judged as any Lease is. With no Tier the value is still a copy.
+Mutable_Owned_Struct is a Lease of its lender even when the struct is a Copyable_Value. The lender is
+held and the Lease is judged as any Lease is. With no Tier the value is still a copy.
+
+A union or tuple with such a struct among its members is a Lendable_Composite (Requirement 4.4). It
+is given the standing the struct has on its own: an Owned_Type, so that `borrowed` and `frozen` can be
+written on it, whose values are never Owned_Values. The second half is what keeps `(Gauge, List<int>)`
+and `Gauge | Box` usable with no keyword. Neither is Unchangeable, so as plain Owned_Types they would
+be Owned_Values: every parameter of one would need a Tier and a `List` could not hold one. Where an
+Owned_Type would hold the composite, the other members are judged as well, since that owner's promise
+covers everything it holds. `readonly ref` is left as the alias it is on an Ordinary_Type, because a
+program may assign the lender while such an alias lives.
 
 The field rule (Requirement 4.1) reads each field type's settled standing: the judgment made once at
 that type's declaration, which `CloneDerivation.Unchangeable` computes, including that type's own
@@ -1216,7 +1224,9 @@ reading the rows now hold:
   value on along every path is still charged those reads. This refuses more than the text asks
   and never less;
 - **patterns.** A member read under a pattern that narrowed an owned union to a copy reads the
-  copy (19.1). A name of a Copyable_Value over an owned scrutinee is a Read and no Grant.
+  copy (19.1). A name of a Copyable_Value over an owned scrutinee is a Read and no Grant. A
+  pattern variable bound from a Lendable_Composite is neither: it denotes the member in place,
+  with or without a Tier on the scrutinee (Requirement 7.1).
   Requirement 10.4 also refuses a union member bound to one of its copyable constituents, an
   owned slice, an owned indexer result, and the element names of a named tuple pattern over
   owned elements. A name over a temporary owns it (10.2), so a later arm's test of that temporary
@@ -1352,8 +1362,9 @@ reading the rows now hold:
 - **the check's answers are held once for a compiled program**, and a reader asks them by what it
   has in hand: a member for its signature, a local for its Tier, a `CloneExpression` for whether
   it runs `Clone()`. No reader names a body;
-- **a Tier is published only for a name that holds an Owned_Value (13.3).** A local of an
-  Ordinary_Type is a Shared_Reference and has none, whatever the walk recorded for it;
+- **a Tier is published only for a name that holds an Owned_Value (13.3), or that criterion 1.12
+  makes a Lease.** A local of an Ordinary_Type is a Shared_Reference and has none, whatever the
+  walk recorded for it;
 - **a `Drop()` that writes a level below `borrowed` is checked at the level it writes.** The
   moves out of its own fields that Requirement 9.2 allows belong to a `Drop()` that may end the
   object: one with no level written, or one that writes `borrowed` or more;
@@ -1395,7 +1406,8 @@ reading the rows now hold:
 
 - **the lifetime plan and the emitter ask one type for a local's Tier**: the Tier the name
   writes, else the Tier the check inferred. It answers only for a name whose type is an
-  Owned_Value (3.2, 13.3). A `readonly ref`, `frozen` or `borrowed` written on a name of an
+  Owned_Value (3.2, 13.3) or that criterion 1.12 makes a Lease, which drops nothing at its
+  scope's exit. A `readonly ref`, `frozen` or `borrowed` written on a name of an
   Ordinary_Type gives that name no Tier, and what its scope's exit owes is what its declaration
   says: a relevant local keeps its drop (drop-semantics 4.4);
 - **a `with` scope's binding is held `borrowed` whether the scope took its value or holds a

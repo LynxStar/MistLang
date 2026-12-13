@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -12,6 +13,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
 namespace Mist.Tests.Backend;
@@ -153,6 +155,23 @@ public sealed class UnionMemberLeaseEmissionTests
     }
 
     [Fact]
+    public void AnIsOverABorrowedOptionalParameterBindsTheLendersPayload()
+    {
+        var optional = new UnionType([gauge, new StructType("Void", "Standard", new Scope(null), null, null)]);
+        var parameter = new Parameter("o", optional, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+        var lent = new LocalVariable("o", optional) { Parameter = parameter, Ownership = OwnershipKind.Borrowed };
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var branch = new IfStatement(Is(Ref(lent), binding, gauge), HandBuiltModel.Block(Return(Ref(binding))), null);
+        var method = f.Function("Spin", HandBuiltModel.Block(branch), parameter);
+        using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
+
+        var emitted = EmittedMethod(method);
+
+        Assert.True(LendingConvention.ByLocation(parameter));
+        Assert.Contains("ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];", emitted);
+    }
+
+    [Fact]
     public void AStoredMemberReadBeforeAnAwaitedArgumentKeepsItsCopy()
     {
         var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
@@ -168,11 +187,13 @@ public sealed class UnionMemberLeaseEmissionTests
         Assert.DoesNotContain("StoredGauge", emitted);
     }
 
-    [Fact]
-    public void AMutablePayloadInAnOrdinaryUnionIsStoredInEachCarrierCopy()
+    [Theory]
+    [InlineData("class")]
+    [InlineData("readonly owned struct")]
+    public void AMutablePayloadBesideAClassOrACopyableMemberIsStoredInEachCarrierCopy(string beside)
     {
         var plain = HandBuiltModel.OwnedStruct("Plain");
-        var union = new UnionType([plain, f.Int32]);
+        var union = new UnionType([plain, beside == "class" ? HandBuiltModel.Class("Box") : LendingConventionTests.Type(beside)]);
         var writer = new CSharpWriter();
 
         UnionCarrierEmitter.Emit("Either", union, new Dictionary<string, UnionType>(), writer);

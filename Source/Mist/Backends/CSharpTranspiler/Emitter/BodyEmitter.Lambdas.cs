@@ -82,7 +82,7 @@ internal static partial class BodyEmitter
 
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
-            if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
+            if(!NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);

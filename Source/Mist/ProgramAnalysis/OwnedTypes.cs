@@ -13,7 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what the type's own
 /// declaration settled -- its modifiers and base chain, a union's or tuple's member list -- so no judgment is recomputed
-/// from an owner (ownership-v3 Requirement 4.1). Copyable reads the field-aware <see cref="CloneDerivation"/>, not
+/// from an owner (ownership-v3 Requirement 4.1). It leaves out a Lendable_Composite, which only <see cref="TakesTier"/>
+/// counts: every other reader asks about a name that writes no Tier, and Requirement 4.4 judges such a name as an
+/// Ordinary_Type. Copyable reads the field-aware <see cref="CloneDerivation"/>, not
 /// <c>Origins.IsUnchangeable</c>, whose struct arm counts every value type and stays purity's, and it walks fields for
 /// drops, since a field whose type drops gives its holder a synthesized <c>Drop()</c> (drop-semantics Requirement 1).
 /// </summary>
@@ -60,6 +62,21 @@ internal static class OwnedTypes
     public static bool IsOwnedValue(IMistType type, CloneDerivation clones)
     {
         return IsOwnedType(type, clones) && !IsCopyable(type, clones);
+    }
+
+    public static bool TakesTier(IMistType type, CloneDerivation clones)
+    {
+        return IsOwnedType(type, clones) || IsLendableComposite(type, clones);
+    }
+
+    public static bool IsLendableComposite(IMistType type, CloneDerivation clones)
+    {
+        return Unwrapped(type) switch
+        {
+            UnionType union => LendingConvention.Located(union) && !union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
+            ITupleType tuple => LendingConvention.Located(tuple) && !tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
+            _ => false,
+        };
     }
 
     private static bool Restricted(IMistType type)

@@ -82,7 +82,7 @@ internal static partial class UsesTable
 
         var stands = matched.Stands;
         var uses = Moves(pattern) ? []
-            : stands.As is StandsAs.Copy or StandsAs.Places && LendingConvention.Located(name.Type)
+            : stands.As is StandsAs.Copy or StandsAs.Places && LentInPlace(name.Type, stands, view)
                 ? For(Takes.Location(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name)
             : !view.IsOwnedValue(name.Type) ? Takes.By(stands, UseAction.Read, matched.At, view)
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
@@ -94,6 +94,12 @@ internal static partial class UsesTable
             : null;
 
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff }];
+    }
+
+    private static bool LentInPlace(IMistType type, Stands stands, BodyView view)
+    {
+        return LendingConvention.LocatedStruct(type)
+            || (LendingConvention.Located(type) && stands.Places.Any(place => HoldsLease(place.Root, view)));
     }
 
     private static UseAction LentAs(Holder tier)

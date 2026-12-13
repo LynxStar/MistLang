@@ -56,7 +56,13 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee);
+            if(target is null)
+            {
+                EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee);
+                continue;
+            }
+
+            EmitFilling(argument, target, () => EmitArgument(arguments, index, parameter, target, writer, diagnostics, callee), writer, diagnostics);
         }
     }
 
@@ -74,6 +80,11 @@ internal static partial class BodyEmitter
         if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
             || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
         {
+            if(EmitHeldConversion(argument, closedTarget, writer, diagnostics))
+            {
+                return;
+            }
+
             EmitLocation(argument, PlanArgument(arguments, index, closedTarget), writer, diagnostics, readOnly: false);
             return;
         }

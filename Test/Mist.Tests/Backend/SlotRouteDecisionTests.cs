@@ -214,6 +214,37 @@ public sealed class SlotRouteDecisionTests
         Assert.Empty(Routed([(ring, [UnknownType.Instance]), (matrix, [UnknownType.Instance, slots.Literal(2)])]));
     }
 
+    [Theory]
+    [InlineData(true, "array", true)]
+    [InlineData(false, "array", true)]
+    [InlineData(true, "list", true)]
+    [InlineData(false, "tuple", true)]
+    [InlineData(true, "single", true)]
+    [InlineData(true, "array", false)]
+    public void AFieldRoutesANestedSlotForwardedFromAnUnknownReceiver(bool structure, string container, bool forwarded)
+    {
+        var item = HandBuiltSlots.Generic(structure ? HandBuiltModel.Struct("Item<>") : HandBuiltModel.Class("Item<>"), "K", slots.Int);
+        var unknown = UnknownType.Instance;
+        var receiver = HandBuiltRefinements.Local(slots.Closed(wrapper, unknown), "w");
+        var closed = wrap(slots.Closed(item, unknown));
+        var declared = wrap(slots.Closed(item, forwarded ? wrapper.TypeParametersList[0] : unknown));
+        var field = new Field("Items", declared, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = wrapper };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, closed, member: new FieldResult(field, wrapper, []));
+
+        Assert.Equal(forwarded && container != "single" ? item.TypeParametersList : [], SlotRoutes.Nested(read));
+
+        IMistType wrap(IMistType element)
+        {
+            return container switch
+            {
+                "array" => slots.Closed(slots.Array, element, new UnknownValueType(slots.Int)),
+                "list" => slots.Closed(list, element),
+                "tuple" => new TupleType([element, slots.Int]),
+                _ => element,
+            };
+        }
+    }
+
     [Fact]
     public void ARoutedParameterRoutesEveryDependentParameterOfItsDeclaration()
     {

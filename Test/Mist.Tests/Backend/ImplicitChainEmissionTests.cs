@@ -19,7 +19,7 @@ public sealed class ImplicitChainEmissionTests
     {
         var (dial, _) = Derivation(isStruct: false, "pack");
 
-        Assert.Contains("public Dial() : base(default(System.ValueTuple))", Emit(dial), StringComparison.Ordinal);
+        Assert.Contains("public Dial() : base(default(global::System.ValueTuple))", Emit(dial), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -52,7 +52,7 @@ public sealed class ImplicitChainEmissionTests
         StructInitEmitter.EmitChainCall(
             dial.ConstructorsList[0], (StructType)dial, new Dictionary<StructType, string> { [(StructType)meter] = "__Meter_ctor" }, writer, new DiagnosticBag());
 
-        Assert.Equal("__Meter_ctor(readings: new System.ValueTuple { });", writer.ToString().Trim());
+        Assert.Equal("__Meter_ctor(readings: new global::System.ValueTuple { });", writer.ToString().Trim());
     }
 
     private (ConcreteType Derived, ConcreteType Base) Derivation(bool isStruct, string shape, ConstructorChainKind chain = ConstructorChainKind.None)

@@ -73,14 +73,14 @@ internal static class ArrayLowering
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistArray");
 
         using(writer.Block())
         {
             if(used)
             {
-                writer.WriteLine("public static T[] Generate<T>(int length, System.Func<int, T> factory)");
+                writer.WriteLine("public static T[] Generate<T>(int length, global::System.Func<int, T> factory)");
 
                 using(writer.Block())
                 {
@@ -108,12 +108,12 @@ internal static class ArrayLowering
 
                 using(writer.Block())
                 {
-                    writer.WriteLine("System.Array.Fill(storage, stamp);");
+                    writer.WriteLine("global::System.Array.Fill(storage, stamp);");
                     writer.WriteLine("return storage;");
                 }
 
                 writer.WriteBlankLine();
-                writer.WriteLine("public static System.Span<T> Stamp<T>(System.Span<T> storage, T stamp)");
+                writer.WriteLine("public static global::System.Span<T> Stamp<T>(global::System.Span<T> storage, T stamp)");
 
                 using(writer.Block())
                 {

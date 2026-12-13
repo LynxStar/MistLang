@@ -88,7 +88,7 @@ internal static class ConstructorWitnesses
         var inputs = signature.Select(TypeNameEmitter.Emit).ToList();
         var types = signature.Count > DelegateCeiling.Inputs ? [$"({string.Join(", ", inputs)})", TypeNameEmitter.Emit(product)]
             : inputs.Append(TypeNameEmitter.Emit(product)).ToList();
-        return $"System.Func<{string.Join(", ", types)}>";
+        return $"global::System.Func<{string.Join(", ", types)}>";
     }
 
     public static bool UsesTuple(ConstructorFactoryWitness witness)

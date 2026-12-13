@@ -43,7 +43,7 @@ public sealed class DiscardedLambdaResultEmissionTests
         var emitted = Emit(new LambdaExpression(HandBuiltModel.Node(), [x], sum, null, false, new FunctionType([Int], Void)));
 
         Assert.Contains("F();", emitted, StringComparison.Ordinal);
-        Assert.Contains("_ = Show(Standard.Void.Instance) + 1;", emitted, StringComparison.Ordinal);
+        Assert.Contains("_ = Show(global::Standard.Void.Instance) + 1;", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -49,7 +49,7 @@ internal static class CastOperatorEmitter
 
         if(nullableCopy)
         {
-            writer.WriteLine($"[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"{source.Name}\")]");
+            writer.WriteLine($"[return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"{source.Name}\")]");
         }
 
         writer.WriteLine(CastLowering.ByLocation(castOperator)

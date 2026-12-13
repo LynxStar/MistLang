@@ -24,7 +24,7 @@ public sealed class SlotLiftErasureTests
         var mapped = Slot(functor, "Mapped<>", "TItem");
         mapped.ConstraintsList.Add(new TypeConstraint(new ConstructedType(sequence, [mapped.TypeParametersList[0]])));
 
-        Assert.Equal("Probe.ISeq<int>", TypeNameEmitter.Emit(new ConstructedType(mapped, [built.Type("Int32")])));
+        Assert.Equal("global::Probe.ISeq<int>", TypeNameEmitter.Emit(new ConstructedType(mapped, [built.Type("Int32")])));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class SlotLiftErasureTests
             new ConstructedType(pair, [swapped.TypeParametersList[1], swapped.TypeParametersList[0]])));
 
         Assert.Equal(
-            "Probe.IPair<string, int>",
+            "global::Probe.IPair<string, int>",
             TypeNameEmitter.Emit(new ConstructedType(swapped, [built.Type("Int32"), built.Type("String")])));
     }
 
@@ -108,7 +108,7 @@ public sealed class SlotLiftErasureTests
         var keyed = KeyedBag();
 
         Assert.Equal(
-            "Probe.IKeyedBag<int, Element>",
+            "global::Probe.IKeyedBag<int, Element>",
             TypeNameEmitter.Emit(SlotLift.Constraint(new ConstructedType(keyed, [built.Type("Int32")]))));
     }
 
@@ -120,7 +120,7 @@ public sealed class SlotLiftErasureTests
         strings.NestedTypes.Add(new TypeAlias("Element", "Probe", new Scope(null), strings, null!) { AliasedType = built.Type("String") });
 
         Assert.Equal(
-            "Probe.IKeyedBag<int, string>",
+            "global::Probe.IKeyedBag<int, string>",
             TypeNameEmitter.Emit(SlotLift.Base(new ConstructedType(keyed, [built.Type("Int32")]), strings)!));
     }
 

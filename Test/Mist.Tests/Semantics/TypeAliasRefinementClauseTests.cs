@@ -70,7 +70,7 @@ public sealed class TypeAliasRefinementRegistrationTests
         new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0639", finding.Number.Value);
+        Assert.Equal("MIST0642", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("N") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
         Assert.Same(first.Predicate, dependent.RefinementNode);

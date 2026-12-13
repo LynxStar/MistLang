@@ -34,6 +34,7 @@ internal sealed partial class FactFlow
             PatternSources = left.PatternSources,
             Kept = Kept(left.Kept, right.Kept),
             StableHolders = left.StableHolders.Intersect(right.StableHolders),
+            SeenClosures = left.SeenClosures.Union(right.SeenClosures),
             CompoundInputs = Agreeing(left.CompoundInputs, right.CompoundInputs),
             Results = Agreeing(left.Results, right.Results),
         };

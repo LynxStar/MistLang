@@ -53,8 +53,8 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         var items = HandBuiltRefinements.Local(slots.Closed(bag, closing), "bag");
         var call = Call(first, [closing], [items], [slots.Closed(bag, closing)], captures: [capture]);
 
-        Assert.Equal("(p.Count switch { _ => First<Probe.Ring>(bag) })", Emit(call));
-        Assert.Equal(["_ = p.Count;", "First<Probe.Ring>(bag);"], Statements(HandBuiltRefinements.Evaluate(call)));
+        Assert.Equal("(p.Count switch { _ => First<global::Probe.Ring>(bag) })", Emit(call));
+        Assert.Equal(["_ = p.Count;", "First<global::Probe.Ring>(bag);"], Statements(HandBuiltRefinements.Evaluate(call)));
     }
 
     [Fact]
@@ -71,10 +71,10 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         var items = HandBuiltRefinements.Local(slots.Closed(bag, closing), "bag");
 
         Assert.Equal(
-            "(Make() switch { var __e1 => (p.Count switch { _ => __e1.Inst<Probe.Ring>(bag) }) })",
+            "(Make() switch { var __e1 => (p.Count switch { _ => __e1.Inst<global::Probe.Ring>(bag) }) })",
             Emit(Through(Call(make, [], [], []), inst, [closing], [items], [slots.Closed(bag, closing)], captures: [capture])));
         Assert.Equal(
-            ["Inner __e1 = Make();", "_ = p.Count;", "__e1.Inst<Probe.Ring>(bag);"],
+            ["Inner __e1 = Make();", "_ = p.Count;", "__e1.Inst<global::Probe.Ring>(bag);"],
             Statements(HandBuiltRefinements.Evaluate(Through(Call(make, [], [], []), inst, [closing], [items], [slots.Closed(bag, closing)], captures: [capture]))));
     }
 
@@ -86,7 +86,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         var through = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(counter, closing));
 
-        Assert.Equal("(p.Count switch { _ => Probe.Counter<Probe.Ring>.Read() })", Emit(Through(through, read, [], [], [], captures: [capture])));
+        Assert.Equal("(p.Count switch { _ => global::Probe.Counter<global::Probe.Ring>.Read() })", Emit(Through(through, read, [], [], [], captures: [capture])));
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         var through = new TypeReferenceExpression(HandBuiltModel.Node(), closing);
 
-        Assert.Equal("Probe.Ring.Read(p.Count)", Emit(Through(through, read, [], [], [], captures: [capture])));
+        Assert.Equal("global::Probe.Ring.Read(p.Count)", Emit(Through(through, read, [], [], [], captures: [capture])));
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         var initializer = new LocalDeclarationStatement(new LocalVariable("r", closing), HandBuiltRefinements.Local(closing, "other")) { Captures = [capture] };
         var loop = new ForStatement(initializer, HandBuiltModel.Literal(slots.Refinements.Bool, false), null, HandBuiltModel.Block());
 
-        Assert.Equal(["_ = p.Count;", "for (Probe.Ring r = other; false; )", "{", "}"], Statements(loop));
+        Assert.Equal(["_ = p.Count;", "for (global::Probe.Ring r = other; false; )", "{", "}"], Statements(loop));
     }
 
     [Fact]
@@ -116,10 +116,10 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         using var kept = Kept((capture, 11, 29));
 
         Assert.Equal(
-            "(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)",
+            "(x is var __e1 && p.Count is var __e2 && __e1 is global::Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)",
             Emit(Is(slots, x, Tested(closing, "r", capture))));
         Assert.Equal(
-            "x switch { var __e1 when p.Count is var __e2 && __e1 is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }",
+            "x switch { var __e1 when p.Count is var __e2 && __e1 is global::Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }",
             Emit(Switch(slots, x, Tested(closing, "r", capture))));
     }
 
@@ -128,7 +128,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
     {
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Equal("(r is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring)", Emit(Is(slots, HandBuiltRefinements.Local(closing, "r"), Tested(closing, null, capture))));
+        Assert.Equal("(r is var __e1 && p.Count is var __e2 && __e1 is global::Probe.Ring)", Emit(Is(slots, HandBuiltRefinements.Local(closing, "r"), Tested(closing, null, capture))));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
             HandBuiltModel.Node(7), x, closing, AsConversionKind.Narrowing, null, new UnionType([closing, slots.Refinements.Built.Type("Void")]))
         { Captures = [capture] };
 
-        Assert.Equal("(x is var __e1 && p.Count is var __e2 && __e1 is Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(Probe.Ring?))", Emit(conversion));
+        Assert.Equal("(x is var __e1 && p.Count is var __e2 && __e1 is global::Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(global::Probe.Ring?))", Emit(conversion));
     }
 
     [Fact]
@@ -153,8 +153,8 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
             HandBuiltRefinements.Evaluate(Through(Closed(), Counted("Do", nothing), [], [], [], captures: [capture])),
             HandBuiltModel.Literal(slots.Refinements.Bool, false), null, HandBuiltModel.Block());
 
-        Assert.Equal(["() =>", "{", "_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "}"], Lines(Emit(lambda)));
-        Assert.Equal(["{", "_ = p.Count;", "Probe.Counter<Probe.Ring>.Do();", "while (true)"], Statements(loop).Take(4));
+        Assert.Equal(["() =>", "{", "_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "}"], Lines(Emit(lambda)));
+        Assert.Equal(["{", "_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Do();", "while (true)"], Statements(loop).Take(4));
         Assert.False(BodyEmitter.NeedsStatements(Through(Closed(), Counted("Read", slots.Int), [], [], [], captures: [capture]), discarded: false));
     }
 
@@ -163,12 +163,12 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
     {
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Equal("(p.Count switch { _ => Probe.Counter<Probe.Ring>.Prop = 3 })", Emit(HandBuiltRefinements.Assign(Prop(), HandBuiltModel.Literal(slots.Int, 3L))));
+        Assert.Equal("(p.Count switch { _ => global::Probe.Counter<global::Probe.Ring>.Prop = 3 })", Emit(HandBuiltRefinements.Assign(Prop(), HandBuiltModel.Literal(slots.Int, 3L))));
         Assert.Equal(
-            ["_ = p.Count;", "Probe.Counter<Probe.Ring>.Prop = 3;"],
+            ["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Prop = 3;"],
             Statements(HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(Prop(), HandBuiltModel.Literal(slots.Int, 3L)))));
-        Assert.Equal(["_ = p.Count;", "Probe.Counter<Probe.Ring>.Prop++;"], Statements(HandBuiltRefinements.Evaluate(Increment(Prop()))));
-        Assert.Equal(["_ = p.Count;", "Probe.Counter<Probe.Ring>.Prop += 3;"], Statements(HandBuiltRefinements.Evaluate(Add(Prop()))));
+        Assert.Equal(["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Prop++;"], Statements(HandBuiltRefinements.Evaluate(Increment(Prop()))));
+        Assert.Equal(["_ = p.Count;", "global::Probe.Counter<global::Probe.Ring>.Prop += 3;"], Statements(HandBuiltRefinements.Evaluate(Add(Prop()))));
     }
 
     [Fact]
@@ -187,13 +187,13 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         }
 
         Assert.Equal(
-            "(Idx() switch { var __e1 => (p.Count switch { _ => ts[__e1].Bump<Probe.Ring>() }) })",
+            "(Idx() switch { var __e1 => (p.Count switch { _ => ts[__e1].Bump<global::Probe.Ring>() }) })",
             Emit(Through(element(), bump, [closing], [], [], captures: [capture])));
         Assert.Equal(
-            ["int __e1 = Idx();", "_ = p.Count;", "ts[__e1].Bump<Probe.Ring>();"],
+            ["int __e1 = Idx();", "_ = p.Count;", "ts[__e1].Bump<global::Probe.Ring>();"],
             Statements(HandBuiltRefinements.Evaluate(Through(element(), bump, [closing], [], [], captures: [capture]))));
         Assert.Equal(
-            "(Make() switch { var __e1 => (p.Count switch { _ => __e1.tally.Bump<Probe.Ring>() }) })",
+            "(Make() switch { var __e1 => (p.Count switch { _ => __e1.tally.Bump<global::Probe.Ring>() }) })",
             Emit(Through(
                 new MemberAccessExpression(HandBuiltModel.Node(), Call(make, [], [], []), "tally", tally, member: new FieldResult(field, store, [])),
                 bump, [closing], [], [], captures: [capture])));
@@ -211,10 +211,10 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         var returned = Through(st, slot, [closing], [], [], captures: [capture]);
 
         Assert.Equal(
-            "(p.Count switch { _ => System.Runtime.CompilerServices.Unsafe.Add(ref st.TallySlot<Probe.Ring>(), (q.Count switch { _ => 0 })).Bump<Probe.Ring>() })",
+            "(p.Count switch { _ => System.Runtime.CompilerServices.Unsafe.Add(ref st.TallySlot<global::Probe.Ring>(), (q.Count switch { _ => 0 })).Bump<global::Probe.Ring>() })",
             Emit(Through(returned, bump, [slots.Closed(ring, second.Value)], [], [], captures: [second])));
         Assert.Equal(
-            ["System.Runtime.CompilerServices.Unsafe.Add(ref st.TallySlot<int>(), (q.Count switch { _ => 0 })).Bump<Probe.Ring>();"],
+            ["System.Runtime.CompilerServices.Unsafe.Add(ref st.TallySlot<int>(), (q.Count switch { _ => 0 })).Bump<global::Probe.Ring>();"],
             Statements(HandBuiltRefinements.Evaluate(Through(Through(st, slot, [slots.Int], [], []), bump, [slots.Closed(ring, second.Value)], [], [], captures: [second]))));
     }
 
@@ -233,10 +233,10 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
             return Through(st, slot, [closing], [], [], captures: [capture]);
         }
 
-        Assert.Equal(["_ = p.Count;", "st.Slot<Probe.Ring>() = 3;"], Statements(HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(returned(), HandBuiltModel.Literal(slots.Int, 3L)))));
-        Assert.Equal(["_ = p.Count;", "st.Slot<Probe.Ring>()++;"], Statements(HandBuiltRefinements.Evaluate(Increment(returned()))));
+        Assert.Equal(["_ = p.Count;", "st.Slot<global::Probe.Ring>() = 3;"], Statements(HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(returned(), HandBuiltModel.Literal(slots.Int, 3L)))));
+        Assert.Equal(["_ = p.Count;", "st.Slot<global::Probe.Ring>()++;"], Statements(HandBuiltRefinements.Evaluate(Increment(returned()))));
         Assert.Equal(
-            ["int __e1 = Arg();", "_ = p.Count;", "Add(__e1, ref st.Slot<Probe.Ring>());"],
+            ["int __e1 = Arg();", "_ = p.Count;", "Add(__e1, ref st.Slot<global::Probe.Ring>());"],
             Statements(HandBuiltRefinements.Evaluate(Call(add, [], [Call(arg, [], [], []), returned()], [slots.Int, slots.Int]))));
     }
 
@@ -252,7 +252,7 @@ public sealed class ValueRouteCaptureOwnerEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         var items = HandBuiltRefinements.Local(slots.Closed(bag, closed), "bag");
 
-        Assert.Equal("First<Probe.Ring>(bag)", Emit(Call(first, [closed], [items], [slots.Closed(bag, closed)], captures: [plain])));
+        Assert.Equal("First<global::Probe.Ring>(bag)", Emit(Call(first, [closed], [items], [slots.Closed(bag, closed)], captures: [plain])));
     }
 
     private TypeReferenceExpression Closed()

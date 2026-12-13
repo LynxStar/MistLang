@@ -33,7 +33,7 @@ public sealed class SharedUnionEntryDecisionTests
 
         UnionDropEmitter.Emit(union, writer);
 
-        Assert.Equal(["if (_tag == 1)", "((Probe.Ring)_value).Drop();"],
+        Assert.Equal(["if (_tag == 1)", "((global::Probe.Ring)_value).Drop();"],
             writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("if", StringComparison.Ordinal)
                 || line.EndsWith(".Drop();", StringComparison.Ordinal)));
     }

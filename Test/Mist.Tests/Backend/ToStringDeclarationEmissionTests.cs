@@ -97,7 +97,7 @@ public sealed class ToStringDeclarationEmissionTests
         var emitted = false;
         ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
 
-        Assert.Contains("public static string ToString(this Probe.Value self)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("public static string ToString(this global::Probe.Value self)", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("new string ToString", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }

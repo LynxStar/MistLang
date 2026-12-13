@@ -21,15 +21,14 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
-        public void Judge(FlowGraph graph, FactState entry, IReadOnlyList<Parameter>? parameters = null)
+        public void Judge(FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites, IReadOnlyList<Parameter>? parameters = null)
         {
-            var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph);
+            var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
             NestedEntries? nestedEntries = null;
             if(needsReplay)
             {
-                entry = Prepare(entry with { Unseen = holders.Unseen }, graph, parameters ?? []);
                 var flow = new FactFlow(holders, lifted, effects, graph, alternativeCap);
-                var solution = FlowSolution<FactState>.Solve(graph, flow, entry);
+                var solution = flow.Solve(graph, entry, parameters ?? []);
 
                 // A hoisted call can need the verdict of a signature written later in this graph.
                 written?.JudgeIn(graph, solution);
@@ -39,7 +38,7 @@ internal sealed partial class RefinementAnalyzer
                 {
                     nestedEntries?.Record(state, step);
                     Replayed(graph, flow, state, step, replacements);
-                });
+                }, (state, step) => JudgeTupleElement(state, step, tupleSites));
                 nestedEntries?.RecordUncalled(solution);
             }
 
@@ -48,16 +47,16 @@ internal sealed partial class RefinementAnalyzer
                 var entryFacts = nestedEntries?.At(node);
                 if(!needsReplay || node is LocalFunctionStatement || entryFacts is not null)
                 {
-                    JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing);
+                    JudgeNested(node, nested, entryFacts ?? FactFlow.Nothing, tupleSites);
                 }
             }
         }
 
-        private void JudgeNested(object node, FlowGraph graph, FactState entry)
+        private void JudgeNested(object node, FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites)
         {
             var function = (node as LocalFunctionStatement)?.Function;
             new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
-                .Judge(graph, entry, function?.ParametersList);
+                .Judge(graph, entry, tupleSites, function?.ParametersList);
         }
 
         private void Replayed(FlowGraph graph, FactFlow flow, FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)

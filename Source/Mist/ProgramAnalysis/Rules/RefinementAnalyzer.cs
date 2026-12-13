@@ -30,6 +30,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         var lifted = new LiftedReturns(context.GraphOf);
         var effects = new FieldEffects();
+        var tupleSites = TupleRefinementSites.Of(context);
         var sites = ClosingSites.Of(context);
         var registry = context.Model.ConstructorConstraintClosures;
         var closings = registry.Closings.Concat(registry.OpenClosings)
@@ -45,7 +46,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         foreach(var (root, graph) in bodies)
         {
             new Proving(context, lifted, effects, BodyHolders.Of(root.Root), matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(root.Member)).Judge(
-                graph, FactFlow.Nothing, root.Member switch
+                graph, FactFlow.Nothing, tupleSites, root.Member switch
                 {
                     Method method => method.ParametersList,
                     Indexer indexer => indexer.ParametersList,
@@ -93,6 +94,18 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         ClosingSites? sites = null, WrittenClosings? written = null, SyntaxNode? returnSite = null)
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
+
+        private void JudgeTupleElement(FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        {
+            // The element's result is available before subsequent elements can change its facts.
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression tupleElement })
+            {
+                foreach(var slot in tupleSites[tupleElement])
+                {
+                    Need(state, tupleElement, slot, tupleElement);
+                }
+            }
+        }
 
         private void Judge(FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {

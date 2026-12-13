@@ -31,8 +31,8 @@ public sealed class ExtensionMethodGroupTests
 
         Assert.True(RespelledGroups.Applies(reference));
         Assert.Equal(hasArgument
-            ? "((System.Func<string, System.Func<string, int>>)(__receiver => (__arg0) => Probe.StringExtensions.Tally(__receiver, __arg0)))(text)"
-            : "((System.Func<string, System.Func<string>>)(__receiver => () => Probe.StringExtensions.Trim(__receiver)))(text)", Emit(reference));
+            ? "((global::System.Func<string, global::System.Func<string, int>>)(__receiver => (__arg0) => global::Probe.StringExtensions.Tally(__receiver, __arg0)))(text)"
+            : "((global::System.Func<string, global::System.Func<string>>)(__receiver => () => global::Probe.StringExtensions.Trim(__receiver)))(text)", Emit(reference));
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed class ExtensionMethodGroupTests
             new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), owner), "Next", text),
             [], text, next, null);
 
-        Assert.Equal("((System.Func<string, System.Func<string>>)(__receiver => () => Probe.StringExtensions.Trim(__receiver)))(Factory.Next())",
+        Assert.Equal("((global::System.Func<string, global::System.Func<string>>)(__receiver => () => global::Probe.StringExtensions.Trim(__receiver)))(Factory.Next())",
             Emit(Reference(method, receiver)));
     }
 
@@ -75,8 +75,8 @@ public sealed class ExtensionMethodGroupTests
         reference = new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, reference.Type) { TypeArguments = [integer] };
 
         Assert.Equal(isStatic
-            ? "((System.Func<int>)(() => Probe.StringExtensions.Read<string, int>()))"
-            : "((System.Func<string, System.Func<int>>)(__receiver => () => Probe.StringExtensions.Read<string, int>(__receiver)))(text)", Emit(reference));
+            ? "((global::System.Func<int>)(() => global::Probe.StringExtensions.Read<string, int>()))"
+            : "((global::System.Func<string, global::System.Func<int>>)(__receiver => () => global::Probe.StringExtensions.Read<string, int>(__receiver)))(text)", Emit(reference));
     }
 
     [Theory]

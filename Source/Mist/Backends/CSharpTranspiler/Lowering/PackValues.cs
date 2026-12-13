@@ -10,6 +10,6 @@ internal static class PackValues
         var elements = MonomorphReference.Elements(TypeNameEmitter.Closed(type));
         return elements is null
             ? null
-            : $"new System.Type[] {{ {string.Join(", ", elements.Select(element => $"typeof({TypeNameEmitter.Emit(element)})"))} }}";
+            : $"new global::System.Type[] {{ {string.Join(", ", elements.Select(element => $"typeof({TypeNameEmitter.Emit(element)})"))} }}";
     }
 }

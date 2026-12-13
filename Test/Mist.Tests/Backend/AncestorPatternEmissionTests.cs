@@ -130,9 +130,9 @@ public sealed class AncestorPatternEmissionTests
         using var bases = SlotBases.Enter([tag, sub], []);
         var four = slots.Closed(tag, slots.Literal(4));
 
-        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is Probe.Tag<Const_4> b))",
+        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is global::Probe.Tag<Const_4> b))",
             PropertyPatternEmissionTests.Emit(Is(slots.Closed(sub, UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), four, new LocalVariable("b", four)))));
-        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is Probe.Tag<Const_4>))",
+        Assert.Equal("(k.ǀCopy is { } __e1 && (((Probe.Tagǀ1ǀAny)((Probe.Subǀ1ǀAny)(object)__e1).ǀTo_ProbeǀTagǀ1) is global::Probe.Tag<Const_4>))",
             PropertyPatternEmissionTests.Emit(Is(slots.Closed(sub, UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), four, null))));
     }
 }

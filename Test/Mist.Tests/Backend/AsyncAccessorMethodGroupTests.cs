@@ -45,8 +45,8 @@ public sealed class AsyncAccessorMethodGroupTests
 
         Assert.NotNull(actual);
         Assert.Equal(promoted, actual.Contains(".GetAwaiter().GetResult()", StringComparison.Ordinal));
-        Assert.Contains("System.Func<int>", actual, StringComparison.Ordinal);
-        Assert.Contains(promoted ? "System.Threading.Tasks.Task<int>" : "extern int", string.Join("\n", reach.Declarations.SelectMany(lines => lines)), StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<int>", actual, StringComparison.Ordinal);
+        Assert.Contains(promoted ? "global::System.Threading.Tasks.Task<int>" : "extern int", string.Join("\n", reach.Declarations.SelectMany(lines => lines)), StringComparison.Ordinal);
         if(instance)
         {
             Assert.StartsWith("____Out_Bound(Next(), __t =>", actual, StringComparison.Ordinal);
@@ -77,7 +77,7 @@ public sealed class AsyncAccessorMethodGroupTests
         using var reach = UnsafeReach.Enter(clone, conversion, "__Out", diagnostics);
         var actual = UnsafeReach.Function(reference, _ => throw new InvalidOperationException())!;
 
-        Assert.Contains("System.Func<System.Threading.Tasks.Task<int>>", actual, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<global::System.Threading.Tasks.Task<int>>", actual, StringComparison.Ordinal);
         Assert.DoesNotContain("GetAwaiter", actual, StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }

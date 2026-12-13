@@ -22,8 +22,8 @@ public sealed class PackTuplePatternEmissionTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(2, "args is (int a, int b)")]
-    [InlineData(1, "args is (object and System.ValueTuple<T1, object>(int a, int b))")]
-    [InlineData(3, "args is (object and System.ValueTuple<T1, T2>(int a, int b))")]
+    [InlineData(1, "args is (object and global::System.ValueTuple<T1, object>(int a, int b))")]
+    [InlineData(3, "args is (object and global::System.ValueTuple<T1, T2>(int a, int b))")]
     [InlineData(0, "args is (object and (int a, int b))")]
     public void ATestAtAnotherWidth_StillDeclaresItsBindings(int width, string expected)
     {
@@ -36,7 +36,7 @@ public sealed class PackTuplePatternEmissionTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(3, "args is (var a, var b, var c)")]
-    [InlineData(2, "args is (object and System.ValueTuple<T1, T2, object>(var a, var b, var c))")]
+    [InlineData(2, "args is (object and global::System.ValueTuple<T1, T2, object>(var a, var b, var c))")]
     [InlineData(0, "args is (object and (object a, object b, object c))")]
     public void AVarAtAnotherWidth_TakesTheTypeItsElementSpellsThere(int width, string expected)
     {
@@ -48,7 +48,7 @@ public sealed class PackTuplePatternEmissionTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(2, "args switch { (var _, var _) => 2 }")]
-    [InlineData(1, "args switch { (object and System.ValueTuple<T1, object>(var _, var _)) => 2, var _ => 0 }")]
+    [InlineData(1, "args switch { (object and global::System.ValueTuple<T1, object>(var _, var _)) => 2, var _ => 0 }")]
     public void ArmsAfterAnArmEveryValueMatches_AreLeftOutAtThatWidthOnly(int width, string expected)
     {
         var integer = built.Type("Int32");

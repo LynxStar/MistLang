@@ -248,7 +248,7 @@ public sealed class OptionalLambdaInferenceTests
             throw new NotSupportedException();
         }
 
-        public IMistType ComparedType(UnboundLambdaExpression lambda, IMistType left, IMistType right)
+        public int Compare(UnboundLambdaExpression lambda, IMistType left, IMistType right)
         {
             throw new NotSupportedException();
         }

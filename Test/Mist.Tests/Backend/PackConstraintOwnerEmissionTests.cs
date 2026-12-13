@@ -47,10 +47,10 @@ public sealed class PackConstraintOwnerEmissionTests : ProgramModelProbe
         """;
 
     [Theory]
-    [InlineData("Row", 2, "public class Row_2<T1, T2>", "where T1 : Probe.IRank<T1>", "where T2 : Probe.IRank<T2>")]
-    [InlineData("Row", 1, "public class Row_1<T1>", "where T1 : Probe.IRank<T1>", null)]
-    [InlineData("Keys", 1, "public class Keys_1<K, T1>", "where T1 : Probe.IKeyed<K>", null)]
-    [InlineData("Util", null, "public static int Count_2<T1, T2>((T1, T2) args)", "where T1 : Probe.IRank<T1>", "where T2 : Probe.IRank<T2>")]
+    [InlineData("Row", 2, "public class Row_2<T1, T2>", "where T1 : global::Probe.IRank<T1>", "where T2 : global::Probe.IRank<T2>")]
+    [InlineData("Row", 1, "public class Row_1<T1>", "where T1 : global::Probe.IRank<T1>", null)]
+    [InlineData("Keys", 1, "public class Keys_1<K, T1>", "where T1 : global::Probe.IKeyed<K>", null)]
+    [InlineData("Util", null, "public static int Count_2<T1, T2>((T1, T2) args)", "where T1 : global::Probe.IRank<T1>", "where T2 : global::Probe.IRank<T2>")]
     public void EachElementOfAnOwnersPack_IsConstrainedOverItself(
         string owner, int? width, string declaration, string first, string? second)
     {

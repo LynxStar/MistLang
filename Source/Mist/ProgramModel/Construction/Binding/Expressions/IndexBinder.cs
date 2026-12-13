@@ -20,7 +20,7 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        var index = ExpressionBinder.BindExpression(node.Index, ctx, context);
+        var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
 
         if(PriorFailure.Of(receiver) || PriorFailure.Of(index))
         {
@@ -36,7 +36,7 @@ internal static class IndexBinder
 
         var indexers = Indexability.Indexers(receiver.Type, includeProjectedRange: isRange);
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
-        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, paths);
+        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
 
@@ -121,7 +121,7 @@ internal static class IndexBinder
 
         if(takesPosition && parameterTypes is [var position])
         {
-            if(Indexability.Count(receiver.Type) is { Property: var count } found)
+            if(Indexability.Count(receiver.Type, ctx.Scope) is { Property: var count } found)
             {
                 Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
                 fromEnd = new CountedIndexer(selected, position, count);
@@ -145,8 +145,12 @@ internal static class IndexBinder
             }
         }
 
-        return new IndexExpression(
-            node, receiver, ImplicitConversions.AtParameters([index], method: null, parameterTypes, interner, (ctx.Scope, context))[0], type)
+        var settled = index is TupleLiteralExpression
+            ? ArgumentBinder.Settle([index], selected.ParametersList, choice.Substitution, ctx, context)[0]
+            : index;
+        var converted = ImplicitConversions.At(settled, parameterTypes.FirstOrDefault(), interner, (ctx.Scope, context));
+
+        return new IndexExpression(node, receiver, converted, type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
             ReceiverPath = paths?.GetValueOrDefault(selected) ?? [],

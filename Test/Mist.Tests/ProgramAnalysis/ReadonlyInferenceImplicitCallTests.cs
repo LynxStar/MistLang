@@ -13,8 +13,7 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// What <see cref="ReadonlyInference"/> infers for an unmarked member from members it runs without naming them.
-/// Formatting a value runs the value's <c>IFormattable.ToString</c>. Matching a list pattern runs the subject's
-/// <c>Count</c> getter, its indexer's getter and, for a slice element, its range indexer's getter.
+/// Formatting and matching patterns run the callbacks selected for each operation.
 /// Readonly-contexts Requirement 10.8 judges each of these by its status. Purity Requirement 9.1 says that code
 /// the program cannot see keeps no promise, so a formatter the model does not answer counts as a write. The
 /// inference is asked without a purity oracle, as the emitter asks it.
@@ -46,11 +45,12 @@ public sealed class ReadonlyInferenceImplicitCallTests
     public void FormattingAFormattableValueWhoseToStringTheModelDoesNotAnswerIsAWrite(bool answersReadonlyToString, bool expected)
     {
         var opaque = HandBuiltModel.Class("Opaque");
-        opaque.BaseAbstractTypes.Add(new AbstractType("IFormattable", "System", new Scope(null), null, null));
+        var (contract, slot) = FormattingFragments.Formattable(text);
+        opaque.BaseAbstractTypes.Add(contract);
 
         if(answersReadonlyToString)
         {
-            opaque.MethodsList.Add(new Method("ToString", text, [new Parameter("format", text), new Parameter("provider", text)], new MemberModifiers { IsReadonly = true })
+            opaque.MethodsList.Add(new Method("ToString", text, slot.ParametersList, slot.Modifiers with { IsReadonly = true })
             {
                 Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, "opaque"), text)),
                 DeclaringType = opaque,
@@ -60,6 +60,46 @@ public sealed class ReadonlyInferenceImplicitCallTests
         var shown = new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(Handed("value", opaque))], text);
 
         Assert.Equal(expected, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(shown, text))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FormattingAClassFollowsItsObjectSlotFill(bool writes)
+    {
+        var slots = new NativeSlotFragments();
+        var native = new ClassType("Object", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        native.MethodsList.Add(new Method("ToString", text, [], DeclarationFragments.Public)
+        {
+            DeclaringType = native,
+            SlotKind = NativeSlotKind.Defaulted,
+            IsNativeNewSlot = true,
+        });
+        var formatted = slots.Source("Formatted", native);
+        formatted.MethodsList.Add(new Method("ToString", text, [], DeclarationFragments.Public)
+        {
+            DeclaringType = formatted,
+            DeclarationNode = HandBuiltModel.Node(),
+            Body = Returning(writes, HandBuiltModel.Literal(text, "formatted")),
+        });
+        var shown = new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(Handed("value", formatted))], text);
+
+        Assert.Equal(!writes, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(shown, text))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APropertyGetterOnlyAffectsInferenceWhenItsValueIsUsed(bool binds)
+    {
+        var node = HandBuiltModel.Node();
+        var property = new Property("P", integer, default) { Getter = new PropertyAccessor { Body = Returning(writes: true) } };
+        var inner = new CatchAllPattern(node, integer, binds ? new LocalVariable("item", integer) : null);
+        var entry = new PropertySubpattern(node, property.Name, inner, integer, new PropertyResult(property, integer, []));
+        var pattern = new PropertyPattern(node, probe, [entry]);
+        var matched = new IsPatternExpression(node, Handed("s", probe), pattern, boolean);
+
+        Assert.Equal(!binds, new ReadonlyInference().IsReadonly(Member(new ReturnStatement(matched, boolean))));
     }
 
     [Theory]
@@ -108,14 +148,15 @@ public sealed class ReadonlyInferenceImplicitCallTests
         return new Method("Look", integer, [], default) { Body = HandBuiltModel.Block(statement), DeclaringType = probe };
     }
 
-    private Block Returning(bool writes)
+    private Block Returning(bool writes, Expression? value = null)
     {
         var one = HandBuiltModel.Literal(integer, 1L);
+        value ??= one;
         return writes
             ? HandBuiltModel.Block(
                 new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), total), one, integer)),
-                new ReturnStatement(one, integer))
-            : HandBuiltModel.Block(new ReturnStatement(one, integer));
+                new ReturnStatement(value, value.Type))
+            : HandBuiltModel.Block(new ReturnStatement(value, value.Type));
     }
 
     private static LocalReferenceExpression Handed(string name, IMistType type)

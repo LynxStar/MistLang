@@ -27,7 +27,7 @@ public sealed class ContextKeyWitnessTests
         var method = Generic("Get", text, parameter, new ConstructedType(HandBuiltModel.Class("Holder<>"), [parameter]));
 
         Assert.Equal([1, 2], ContextKeyWitnesses.Ordinals(method));
-        Assert.Equal(["System.Type __context_1", "System.Type __context_2"], ContextKeyWitnesses.Parameters(method));
+        Assert.Equal(["global::System.Type __context_1", "global::System.Type __context_2"], ContextKeyWitnesses.Parameters(method));
         Assert.Equal(["__context_1", "__context_2"], ContextKeyWitnesses.Names(method));
         Assert.Equal([parameter], ContextKeyWitnesses.Keys(Generic("Read", parameter)));
     }
@@ -52,7 +52,7 @@ public sealed class ContextKeyWitnessTests
         var method = Generic("Get", parameter);
         var holder = new ConstructedType(HandBuiltModel.Class("Holder<>"), [parameter]);
 
-        Assert.Equal("typeof(MistContext.Optional<string>)", ContextKeyWitnesses.Spell(optional));
+        Assert.Equal("typeof(global::MistContext.Optional<string>)", ContextKeyWitnesses.Spell(optional));
         Assert.Equal("typeof(T)", ContextKeyWitnesses.Spell(parameter));
         Assert.Null(ContextKeyWitnesses.Held(parameter));
 
@@ -60,9 +60,9 @@ public sealed class ContextKeyWitnessTests
         {
             Assert.Equal("__context_0", ContextKeyWitnesses.Held(parameter));
             Assert.Equal("__context_0", ContextKeyWitnesses.Spell(parameter));
-            Assert.Equal("typeof(Probe.Holder<T>)", ContextKeyWitnesses.Spell(holder));
+            Assert.Equal("typeof(global::Probe.Holder<T>)", ContextKeyWitnesses.Spell(holder));
             Assert.Equal(["__context_0"], ContextKeyWitnesses.Arguments(method, [parameter]));
-            Assert.Equal(["typeof(MistContext.Optional<string>)"], ContextKeyWitnesses.Arguments(method, [optional]));
+            Assert.Equal(["typeof(global::MistContext.Optional<string>)"], ContextKeyWitnesses.Arguments(method, [optional]));
             Assert.Equal(["typeof(T)"], ContextKeyWitnesses.Erased(method));
         }
 

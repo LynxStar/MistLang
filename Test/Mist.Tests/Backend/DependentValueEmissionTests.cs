@@ -220,9 +220,9 @@ public sealed class DependentValueEmissionTests
 
         Assert.Contains($"struct {name}<TN> : {name}ǀ", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("where TN : IConstIntegral", writer.ToString(), StringComparison.Ordinal);
-        Assert.Equal($"Probe.{name}<Const_5>", TypeNameEmitter.Emit(five));
-        Assert.Equal($"Probe.{name}<Const_7>", TypeNameEmitter.Emit(seven));
-        Assert.Equal($"Probe.{name}<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(five));
+        Assert.Equal($"global::Probe.{name}<Const_5>", TypeNameEmitter.Emit(five));
+        Assert.Equal($"global::Probe.{name}<Const_7>", TypeNameEmitter.Emit(seven));
+        Assert.Equal($"global::Probe.{name}<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(five));
         Assert.Equal(TypeNameEmitter.EmitErased(five), TypeNameEmitter.EmitErased(seven));
         _ = Assert.Single(UnionStorage.Members(new UnionType([five, seven])));
     }

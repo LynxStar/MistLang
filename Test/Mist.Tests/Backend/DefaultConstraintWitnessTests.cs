@@ -29,7 +29,7 @@ public sealed class DefaultConstraintWitnessTests
         _ = Parameter(owner, "Ignored");
         _ = Parameter(owner, "B", defaultConstrained: true);
 
-        Assert.Equal(["System.Func<A> __default_A", "System.Func<B> __default_B"],
+        Assert.Equal(["global::System.Func<A> __default_A", "global::System.Func<B> __default_B"],
             DefaultConstraintWitness.Parameters(owner.TypeParametersList));
     }
 
@@ -51,7 +51,7 @@ public sealed class DefaultConstraintWitnessTests
     {
         var method = GenericMethod("Tag", [new Parameter("label", new HandBuiltModel().Type("String"))]);
 
-        Assert.Equal("T Tag<T>(System.Func<T> __default_T, string label)", MethodEmitter.EmitSignature(method, new DiagnosticBag()));
+        Assert.Equal("T Tag<T>(global::System.Func<T> __default_T, string label)", MethodEmitter.EmitSignature(method, new DiagnosticBag()));
     }
 
     [Fact]
@@ -110,9 +110,9 @@ public sealed class DefaultConstraintWitnessTests
 
         var emitted = EmitType(box);
 
-        Assert.Contains("System.Func<T> __default_T;", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<T> __default_T;", emitted, StringComparison.Ordinal);
         Assert.Contains("this.__default_T = __default_T;", emitted, StringComparison.Ordinal);
-        Assert.Contains("public Box(System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Box(global::System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
         Assert.Contains("return __default_T();", emitted, StringComparison.Ordinal);
     }
 
@@ -126,7 +126,7 @@ public sealed class DefaultConstraintWitnessTests
     {
         var argument = Argument(kind);
 
-        Assert.Equal($"new Probe.Box<{TypeNameEmitter.Emit(argument)}>({factory})", Emit(New(Construct(ConstrainedBox(), argument))));
+        Assert.Equal($"new global::Probe.Box<{TypeNameEmitter.Emit(argument)}>({factory})", Emit(New(Construct(ConstrainedBox(), argument))));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class DefaultConstraintWitnessTests
 
         var emitted = EmitConstructor(constructor, box);
 
-        Assert.Contains("public Box(System.Func<T> __default_T, params int[] values)", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Box(global::System.Func<T> __default_T, params int[] values)", emitted, StringComparison.Ordinal);
         Assert.Contains("this.__default_T = __default_T;", emitted, StringComparison.Ordinal);
     }
 
@@ -154,7 +154,7 @@ public sealed class DefaultConstraintWitnessTests
         var box = ConstrainedBox();
         var constructor = Constructor(box, shapes.Integer);
 
-        Assert.Equal("new Probe.Box<Widget>(() => Widget.__CreateDefault(), 9)",
+        Assert.Equal("new global::Probe.Box<Widget>(() => Widget.__CreateDefault(), 9)",
             Emit(New(Construct(box, Argument("class")), constructor, HandBuiltModel.Literal(shapes.Integer, 9L))));
     }
 
@@ -216,11 +216,11 @@ public sealed class DefaultConstraintWitnessTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, 0, "default(System.ValueTuple)")]
-    [InlineData(false, 1, "System.ValueTuple.Create(1)")]
+    [InlineData(false, 0, "default(global::System.ValueTuple)")]
+    [InlineData(false, 1, "global::System.ValueTuple.Create(1)")]
     [InlineData(false, 2, "(1, 2)")]
-    [InlineData(true, 0, "default(System.ValueTuple)")]
-    [InlineData(true, 1, "System.ValueTuple.Create(1)")]
+    [InlineData(true, 0, "default(global::System.ValueTuple)")]
+    [InlineData(true, 1, "global::System.ValueTuple.Create(1)")]
     [InlineData(true, 2, "(1, 2)")]
     public void ConstructorChain_PacksFlatArgumentsAfterTheDefaultWitness(bool toBase, int width, string packed)
     {
@@ -258,7 +258,7 @@ public sealed class DefaultConstraintWitnessTests
         var constructor = Constructor(box, new TupleType([]));
         constructor.ParametersList[0].IsFlattened = true;
 
-        Assert.Equal("new Probe.Box<int>(() => default(int), default(System.ValueTuple))",
+        Assert.Equal("new global::Probe.Box<int>(() => default(int), default(global::System.ValueTuple))",
             Emit(New(Construct(box, shapes.Integer), constructor)));
     }
 
@@ -268,7 +268,7 @@ public sealed class DefaultConstraintWitnessTests
     {
         var method = GenericMethod("Create", [new Parameter("args", new TupleType([])) { IsFlattened = true }]);
 
-        Assert.Equal("Create<int>(() => default(int), default(System.ValueTuple))", Emit(Call(method, shapes.Integer)));
+        Assert.Equal("Create<int>(() => default(int), default(global::System.ValueTuple))", Emit(Call(method, shapes.Integer)));
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed class DefaultConstraintWitnessTests
 
         var emitted = EmitType(nested);
 
-        Assert.Contains("public Nested(System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Nested(global::System.Func<T> __default_T)", emitted, StringComparison.Ordinal);
         Assert.Contains("this.__default_T = __default_T;", emitted, StringComparison.Ordinal);
         Assert.Contains("return __default_T();", emitted, StringComparison.Ordinal);
     }
@@ -298,8 +298,8 @@ public sealed class DefaultConstraintWitnessTests
             new TypeReferenceExpression(HandBuiltModel.Node(), closed), "Get", Argument("class"));
         var call = new InvocationExpression(HandBuiltModel.Node(), reference, [], Argument("class"), method, []);
 
-        Assert.Contains("public static T Get(System.Func<T> __default_T)", EmitType(box), StringComparison.Ordinal);
-        Assert.Equal("Probe.Box<Widget>.Get(() => Widget.__CreateDefault())", Emit(call));
+        Assert.Contains("public static T Get(global::System.Func<T> __default_T)", EmitType(box), StringComparison.Ordinal);
+        Assert.Equal("global::Probe.Box<Widget>.Get(() => Widget.__CreateDefault())", Emit(call));
     }
 
     [Fact]

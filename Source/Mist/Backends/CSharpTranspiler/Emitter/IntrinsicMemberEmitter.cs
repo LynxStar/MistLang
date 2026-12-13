@@ -40,7 +40,7 @@ internal static class IntrinsicMemberEmitter
 
     public static void Emit(IReadOnlyList<ConcreteType> types, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistIntrinsics");
 
         using(writer.Block())

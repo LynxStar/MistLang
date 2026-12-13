@@ -54,7 +54,7 @@ internal static class FieldEmitter
                 && !TypeNameEmitter.IsValueKind(type)
                 && Defaultability.IsUndecided(TypeNameEmitter.Closed(type)))
             {
-                writer.WriteLine("[System.Diagnostics.CodeAnalysis.AllowNull]");
+                writer.WriteLine("[global::System.Diagnostics.CodeAnalysis.AllowNull]");
             }
 
             var stamp = !deferInitializer && modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;

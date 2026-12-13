@@ -1,6 +1,8 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -64,6 +66,32 @@ public sealed class CountedPositionBindingTests
         Assert.Collection(error.Children, receiver => Assert.Same(call, receiver),
             position => Assert.Equal("last", Assert.IsType<LocalReferenceExpression>(position).Local.Name));
         Assert.Same(call, Assert.Single(error.FallbackInputs));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFromEndIndexRecordsTheCountGetterAccessibleThroughItsReceiverType(bool derivedReceiver)
+    {
+        var f = new BindingFragments();
+        var shelf = Shelf(f, f.Built.Type("Int32"));
+        var owner = HandBuiltModel.Class("DerivedShelf", shelf);
+        var length = new Property("Length", f.Built.Type("Int32"), DeclarationFragments.Public with { Accessibility = Accessibility.Protected })
+        {
+            DeclaringType = shelf,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        shelf.PropertiesList.Add(length);
+        var receiver = f.Local("shelf", derivedReceiver ? owner : shelf);
+        _ = f.Local("last", f.Built.Type("Index"));
+        var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>();
+        node.Index = BindingFragments.Expression(BindingFragments.Identifier("last"));
+        var binding = new BindingContext(new BodyScope(new TypeScope(f.Scope, owner)), null);
+
+        var bound = Assert.IsType<IndexExpression>(IndexBinder.Bind(node, receiver, binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(derivedReceiver ? length : shelf.PropertiesList[0], bound.FromEnd?.Count);
     }
 
     [Theory]

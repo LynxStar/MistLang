@@ -186,8 +186,8 @@ internal static partial class BodyEmitter
         {
             var type = TypeNameEmitter.Emit(binding.ContextType);
             var peek = ContextKeyWitnesses.Held(binding.ContextType) is { } held
-                ? $"MistContext.Peek({held})"
-                : $"MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
+                ? $"global::MistContext.Peek({held})"
+                : $"global::MistContext.Peek<{TypeNameEmitter.EmitContextKey(binding.ContextType)}>()";
 
             writer.WriteLine($"var {IdentifierSpelling.Of(binding.Identifier)} = ({type}){peek};");
         }
@@ -731,21 +731,9 @@ internal static partial class BodyEmitter
         }
 
         if(parameter is not null
-            && OverloadPinning.CastFor(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
+            && OverloadPinning.CastForArgument(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
         {
-            writer.Append($"(({pinned})");
-            if(argument is LambdaExpression)
-            {
-                writer.Append("(");
-            }
-
-            EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-            if(argument is LambdaExpression)
-            {
-                writer.Append(")");
-            }
-
-            writer.Append(")");
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, pinned, writer, diagnostics);
             return;
         }
 
@@ -815,7 +803,7 @@ internal static partial class BodyEmitter
         var owning = binding is not null && plan.Covers(binding) ? binding : null;
         var flag = owning is null ? null : LifetimeLowering.Flag(owning, owned: true, writer);
         using var scopedFlag = LifetimeLowering.EnterScope(withBlock, writer);
-        writer.WriteLine(keyed is null ? $"MistContext.Push<{type}>({bound});" : $"MistContext.Push({type}, {bound});");
+        writer.WriteLine(keyed is null ? $"global::MistContext.Push<{type}>({bound});" : $"global::MistContext.Push({type}, {bound});");
         writer.WriteLine("try");
 
         using(writer.Block())
@@ -827,7 +815,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            writer.WriteLine(keyed is null ? $"MistContext.Pop<{type}>();" : $"MistContext.Pop({type});");
+            writer.WriteLine(keyed is null ? $"global::MistContext.Pop<{type}>();" : $"global::MistContext.Pop({type});");
 
             if(plan.ReleaseAt(withBlock) is var (held, release))
             {
@@ -1038,7 +1026,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.Captured(expression) is { } receiver)
         {
-            writer.Append("MistOwnership.Present(");
+            writer.Append("global::MistOwnership.Present(");
             EmitExpression(expression, writer, diagnostics);
             writer.Append($", out var {receiver})");
             return;
@@ -1046,7 +1034,7 @@ internal static partial class BodyEmitter
 
         if(LifetimeLowering.LentAt(expression) is var (temp, flag))
         {
-            writer.Append($"MistOwnership.Taken({temp} = ");
+            writer.Append($"global::MistOwnership.Taken({temp} = ");
             EmitMarked(expression, writer, diagnostics);
             writer.Append($", ref {flag})");
             return;
@@ -1158,8 +1146,8 @@ internal static partial class BodyEmitter
             case AsyncExpression lift:
                 var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
                 writer.Append(needsAwait
-                    ? "System.Threading.Tasks.Task.Run(async () => "
-                    : "System.Threading.Tasks.Task.Run(() => ");
+                    ? "global::System.Threading.Tasks.Task.Run(async () => "
+                    : "global::System.Threading.Tasks.Task.Run(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1186,8 +1174,8 @@ internal static partial class BodyEmitter
             // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
                 writer.Append(asyncBlock.IsValueTask
-                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(System.Threading.Tasks.Task.Run(() =>"
-                    : "System.Threading.Tasks.Task.Run(() =>");
+                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(global::System.Threading.Tasks.Task.Run(() =>"
+                    : "global::System.Threading.Tasks.Task.Run(() =>");
                 writer.AppendLine();
 
                 using(writer.Block())
@@ -1290,7 +1278,8 @@ internal static partial class BodyEmitter
             // METHOD case relies on. That is not available here: `get_IsEmpty` is a name the user
             // never wrote, so C#'s own extension lookup has nothing to find.
             case ExtensionPropertyAccessExpression extensionProperty:
-                writer.Append($"{extensionProperty.CarrierName}.get_{extensionProperty.Property.Name}(");
+                var propertyCarrier = IdentifierSpelling.Global(extensionProperty.Block?.NamespaceName ?? "", extensionProperty.CarrierName);
+                writer.Append($"{propertyCarrier}.get_{extensionProperty.Property.Name}(");
                 if(!extensionProperty.Property.Modifiers.IsStatic)
                 {
                     _ = EmitReceiverEntering(extensionProperty.Receiver, extensionProperty.Block?.ResolvedReceiverType, writer, diagnostics);
@@ -1397,12 +1386,14 @@ internal static partial class BodyEmitter
 
                 break;
 
-            case CastExpression { ParameterType: null } cast when HasErasedUnionEntry(cast.Operand, cast.Type):
+            case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
+                when HasErasedUnionEntry(cast.Operand, cast.Type):
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
-            case CastExpression { ParameterType: null } cast when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
+            case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
+                when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
                 break;
 
@@ -1518,15 +1509,14 @@ internal static partial class BodyEmitter
                 }
 
                 if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastFor(elementAccess.Index, slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                    && OverloadPinning.CastForArgument(elementAccess.Index, slot.Type,
+                        elementAccess.ParameterType ?? slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
                 {
-                    writer.Append($"(({pinnedIndex})");
-                    EmitSubExpression(elementAccess.Index, PrefixPrecedence, writer, diagnostics);
-                    writer.Append(")");
+                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? slot.Type, pinnedIndex, writer, diagnostics);
                 }
                 else
                 {
-                    EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
+                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }
 
                 writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");
@@ -1575,7 +1565,9 @@ internal static partial class BodyEmitter
 
             case TupleLiteralExpression tupleLiteral:
                 EmitTupleLiteral(tupleLiteral, writer, diagnostics,
-                    enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral) ? entering.Slots : null);
+                    tupleLiteral.ContextualSlots ?? (enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral)
+                        ? entering.Slots
+                        : null));
                 break;
 
             case AnonymousObjectExpression anonymous:
@@ -1768,7 +1760,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
                         ? "null"
-                        : "Standard.Void.Instance");
+                        : "global::Standard.Void.Instance");
                 break;
 
             case RegexLiteralExpression regexLiteral:
@@ -1925,32 +1917,6 @@ internal static partial class BodyEmitter
         writer.Append(" }");
     }
 
-    private static void EmitTupleLiteral(
-        TupleLiteralExpression tupleLiteral,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        IReadOnlyList<IMistType>? slots = null)
-    {
-        writer.Append("(");
-
-        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
-        {
-            if(i > 0)
-            {
-                writer.Append(", ");
-            }
-
-            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
-            {
-                writer.Append($"{IdentifierSpelling.Of(name)}: ");
-            }
-
-            EmitEntering(tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i), writer, diagnostics);
-        }
-
-        writer.Append(")");
-    }
-
     // An element typed by the tuple it initializes (TupleLiteralSlots) enters that element type, as its own initializer would.
     private static IMistType? Retyped(TupleLiteralExpression tupleLiteral, int i)
     {
@@ -2102,7 +2068,7 @@ internal static partial class BodyEmitter
 
         if(live)
         {
-            writer.Append(", _ => throw new System.Runtime.CompilerServices.SwitchExpressionException()");
+            writer.Append(", _ => throw new global::System.Runtime.CompilerServices.SwitchExpressionException()");
         }
 
         writer.Append(" }");
@@ -2456,7 +2422,7 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append("(null or Standard.Void)");
+            writer.Append("(null or global::Standard.Void)");
             return;
         }
 
@@ -2830,7 +2796,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.StaticOwner(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2839,7 +2805,7 @@ internal static partial class BodyEmitter
         if(ArrayLowering.Generated(newExpression.Type, newExpression.Arguments.Count, length => SlotValue(length, diagnostics)) is { } generated)
         {
             writer.Append(
-                $"MistArray.Generate<{generated.Element}>({generated.Length}, "
+                $"global::MistArray.Generate<{generated.Element}>({generated.Length}, "
                 + $"{Render(newExpression.Arguments[0], diagnostics)})");
             return;
         }
@@ -3257,7 +3223,7 @@ internal static partial class BodyEmitter
     {
         if(count <= 0)
         {
-            writer.Append("default(System.ValueTuple)");
+            writer.Append("default(global::System.ValueTuple)");
             return;
         }
 
@@ -3267,7 +3233,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append(count == 1 ? "System.ValueTuple.Create(" : "(");
+        writer.Append(count == 1 ? "global::System.ValueTuple.Create(" : "(");
 
         var elements = tupleType switch
         {

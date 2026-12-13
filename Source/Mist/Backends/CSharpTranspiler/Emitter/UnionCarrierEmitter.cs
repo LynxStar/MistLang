@@ -13,7 +13,7 @@ internal static class UnionCarrierEmitter
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
     {
         var entries = UnionStorage.Members(union);
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} readonly struct {name}");
 
         using(writer.Block())
@@ -113,7 +113,7 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"case {source.Tag}: return {entry};");
             }
 
-            writer.WriteLine("default: throw new System.InvalidOperationException(\"Union holds no present value\");");
+            writer.WriteLine("default: throw new global::System.InvalidOperationException(\"Union holds no present value\");");
         }
     }
 
@@ -128,7 +128,7 @@ internal static class UnionCarrierEmitter
         writer.WriteLine($"public {typeName} As{constituentName} => _tag == {tag}");
         writer.WriteLine($"    ? ({typeName})_value");
         writer.WriteLine(
-            $"    : throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+            $"    : throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
         writer.WriteBlankLine();
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
@@ -162,10 +162,10 @@ internal static class UnionCarrierEmitter
                     writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
                     {
-                        writer.WriteLine($"throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+                        writer.WriteLine($"throw new global::System.InvalidOperationException(\"Union does not hold {constituentName}\");");
                     }
 
-                    writer.WriteLine($"return ref System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
+                    writer.WriteLine($"return ref global::System.Runtime.CompilerServices.Unsafe.Unbox<{typeName}>(_value);");
                 }
             }
         }

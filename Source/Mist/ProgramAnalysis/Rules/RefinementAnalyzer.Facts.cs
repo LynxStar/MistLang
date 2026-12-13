@@ -1,15 +1,12 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -68,42 +65,6 @@ internal sealed partial class RefinementAnalyzer
             var term = FactReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
             state = state with { Results = state.Results.SetItem(result, term).SetItem(compound.Target, old) };
             return result;
-        }
-
-        private FactState Prepare(FactState state, FlowGraph graph, IReadOnlyList<Parameter> parameters)
-        {
-            var steps = graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End)).ToList();
-            var declared = steps.Select(step => step.Node is LocalDeclarationStatement declaration ? declaration.Local : step.Variable).OfType<LocalVariable>().ToHashSet();
-            var reads = steps.Select(step => step.Node).OfType<LocalReferenceExpression>().Where(read => !declared.Contains(read.Local));
-            foreach(var read in reads)
-            {
-                _ = factReading.Read(ref state, read);
-            }
-
-            foreach(var parameter in parameters.Where(HasRelationalContract))
-            {
-                _ = factReading.Symbol(ref state, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
-            }
-
-            foreach(var test in graph.Blocks.SelectMany(block => block.Steps).Select(step => step.Node).OfType<IsPatternExpression>())
-            {
-                bind(test.Pattern, test.Scrutinee);
-            }
-
-            return state;
-
-            void bind(Pattern pattern, Expression scrutinee)
-            {
-                if(pattern.Binding is { } binding)
-                {
-                    state = state with { PatternSources = state.PatternSources.SetItem(binding, scrutinee) };
-                }
-
-                if(pattern is TypeTestPattern { Refinement: { } refinement })
-                {
-                    bind(refinement, scrutinee);
-                }
-            }
         }
 
         private Proof? Proves(FactState state, Expression expression, Requirement required, Reading reading, Expression? measured, IMistType? target = null)

@@ -10,9 +10,8 @@ namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// Branches expose bindings only on matching paths; literal conditions have only their reachable exit,
-/// so breaks from an unconditional loop count. Conditional access stays one expression because it
-/// binds nothing. A struct-field target writes storage without reading its local receiver; a class-field
-/// target dereferences and reads its receiver.
+/// so breaks from an unconditional loop count. A struct-field target writes storage without reading
+/// its local receiver; a class-field target dereferences and reads its receiver.
 /// </summary>
 internal sealed partial class FlowGraphBuilder
 {
@@ -320,13 +319,6 @@ internal sealed partial class FlowGraphBuilder
         }
     }
 
-    private static (FlowBlock, FlowBlock) Assumed(Expression condition, (FlowBlock WhenTrue, FlowBlock WhenFalse) exits)
-    {
-        exits.WhenTrue.Steps.Add(new FlowStep(FlowStepKind.Assume, condition));
-        exits.WhenFalse.Steps.Add(new FlowStep(FlowStepKind.Assume, condition, Holds: false));
-        return exits;
-    }
-
     private static (FlowBlock, FlowBlock) Evaluated(Expression node, FlowBlock whenTrue, FlowBlock whenFalse)
     {
         whenTrue.Steps.Add(Evaluate(node));
@@ -455,6 +447,12 @@ internal sealed partial class FlowGraphBuilder
         RecordSite(expression.Node, current);
         switch(expression)
         {
+            case MemberAccessExpression or IndexExpression or InvocationExpression when HasConditionalReceiver(expression):
+                var skipped = new List<FlowBlock>();
+                var continued = Postfix(expression, current, skipped, isStorageReceiver);
+                skipped.Add(continued);
+                return Join(skipped);
+
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
                 current = Expression(access.Receiver, Captured(access, current), isStorageReceiver: true);
                 break;
@@ -477,11 +475,7 @@ internal sealed partial class FlowGraphBuilder
                 return Replace(replace, current);
 
             case CompoundAssignmentExpression compound:
-                current = TargetParts(compound.Target, current);
-                current.Steps.Add(Run(compound));
-                current = Expression(compound.Value, current);
-                current.Steps.Add(Evaluate(compound));
-                return current;
+                return WithTarget(compound.Target, current, block => CompoundAssignment(compound, block));
 
             case CoalesceExpression coalesce:
                 {
@@ -562,31 +556,18 @@ internal sealed partial class FlowGraphBuilder
                 nested[asyncBlock] = nestedBuilder(asyncBlock.Body, asyncBlock, []);
                 break;
 
+            case InvocationExpression call:
+                current = CallArguments(call, Expression(call.Receiver, current));
+                break;
+
             default:
                 var captures = SlotCapture.Of(expression);
-                var operands = expression is InvocationExpression call ? call.Arguments : [];
-
-                // The receiver runs before the call's own captures, as the emitted call evaluates it, so a slot of the method that names the receiver's reads it.
-                var receiver = (expression as InvocationExpression)?.Receiver;
-                if(receiver is not null)
-                {
-                    current = Child(receiver, current);
-                }
-
-                current = Captured(expression, current, operands);
-
+                current = Captured(expression, current);
                 foreach(var child in BodyWalker.ChildrenOf(expression))
                 {
-                    var operand = operands.Any(argument => ReferenceEquals(argument, child));
-
-                    if(!ReferenceEquals(child, receiver) && (operand || !captures.Any(capture => ReferenceEquals(capture.Initializer, child))))
+                    if(!captures.Any(capture => ReferenceEquals(capture.Initializer, child)))
                     {
                         current = Child(child, current);
-                    }
-
-                    foreach(var capture in captures.Where(capture => operand && ReferenceEquals(capture.Initializer, child)))
-                    {
-                        current.Steps.Add(new FlowStep(FlowStepKind.Declare, capture.Declaration, capture));
                     }
                 }
 
@@ -628,37 +609,29 @@ internal sealed partial class FlowGraphBuilder
         return current;
     }
 
-    private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
-    {
-        current = TargetParts(assignment.Target, current);
-
-        if(!assignment.IsCoalescing)
-        {
-            current = Expression(assignment.Value, current);
-            current.Steps.Add(Evaluate(assignment));
-            return current;
-        }
-
-        current.Steps.Add(Evaluate(assignment.Target));
-        current.Steps.Add(Run(assignment));
-        var (present, absent) = Split(current);
-        absent = Expression(assignment.Value, absent);
-        absent.Steps.Add(Evaluate(assignment));
-        return Join(present, absent);
-    }
-
     private FlowBlock TargetParts(Expression target, FlowBlock current)
     {
         RecordSite(target.Node, current);
         return target switch
         {
-            MemberAccessExpression member when LocalStoragePath.Of(member) is not null || member.Type is ErrorType => Captured(member, current),
-            MemberAccessExpression member => Expression(member.Receiver, Captured(member, current)),
+            MemberAccessExpression member when member.Type is ErrorType => Captured(member, current),
+            MemberAccessExpression member when LocalStoragePath.Of(member) is not null && !NarrowedReceiver(member) => Captured(member, current),
+            MemberAccessExpression member => Expression(member.Receiver, Captured(member, current), isStorageReceiver: LocalStoragePath.Of(member) is not null),
             IndexExpression index => Expression(index.Index, Expression(index.Receiver, Captured(index, current))),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
             TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),
             _ => current,
+        };
+    }
+
+    private static bool NarrowedReceiver(Expression expression)
+    {
+        return expression switch
+        {
+            LocalReferenceExpression local => local.IsNarrowed,
+            MemberAccessExpression member => NarrowedReceiver(member.Receiver),
+            _ => false,
         };
     }
 

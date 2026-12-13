@@ -276,12 +276,10 @@ public sealed class SlotBaseDecisionTests
 
         using(SlotBases.Enter([tag, sub], []))
         {
-            var derived = Tuple(HandBuiltRefinements.Local(unknownSub, "s"), new TupleType([unknownSub, slots.Int]));
-            Assert.Equal([unknownTag, slots.Int], UnionEntry.Elements(entered, derived));
+            _ = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, TypeNameEmitter.TupleSlots(entered)![0]));
             Assert.NotNull(UnionEntry.Decomposed(new TupleType([unknownSub, slots.Int]), entered, "p"));
 
-            var same = Tuple(HandBuiltRefinements.Local(unknownTag, "t"), entered);
-            Assert.Null(UnionEntry.Elements(entered, same));
+            Assert.Null(BodyEmitter.EnteringBase(unknownTag, TypeNameEmitter.TupleSlots(entered)![0]));
             Assert.Null(UnionEntry.Decomposed(entered, entered, "p"));
         }
     }
@@ -305,7 +303,7 @@ public sealed class SlotBaseDecisionTests
                 Assert.Equal(SlotBases.Entering(SlotBases.Converting(unknownSub, unknownTag)!), direct);
 
                 var present = BodyEmitter.EnteringBase(unknownSub, optional);
-                Assert.Equal(("((Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
+                Assert.Equal(("((global::Probe.Tag<Anchor_Integral_Min_Max>?)(" + direct!.Value.Opening, direct.Value.Closing + "))"), present);
 
                 var arm = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, union));
                 Assert.EndsWith("(" + direct.Value.Opening, arm.Opening);
@@ -412,11 +410,6 @@ public sealed class SlotBaseDecisionTests
         Assert.Equal((1, unknownTag), BodyEmitter.Collected([one, derived], [first, collecting], null));
         Assert.Null(BodyEmitter.Collected([one, HandBuiltRefinements.Local(collection, "all")], [first, collecting], [slots.Int, collection]));
         Assert.Null(BodyEmitter.Collected([one, derived], [first, new Parameter("x", unknownTag)], [slots.Int, unknownTag]));
-    }
-
-    private TupleLiteralExpression Tuple(Expression first, TupleType type)
-    {
-        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(slots.Int, 1)], [null, null], type);
     }
 
     [Fact]

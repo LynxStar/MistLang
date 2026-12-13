@@ -1,7 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -18,7 +19,9 @@ internal static partial class BodyEmitter
         EvaluateAhead(deconstruction.Captures, writer, diagnostics);
         using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
 
-        var elements = TypeNameEmitter.Closed(deconstruction.Initializer.Type) is ITupleType initialized ? TypeNameEmitter.Expand(initialized.ElementTypes) : null;
+        var contextualSlots = (deconstruction.Initializer as TupleLiteralExpression)?.ContextualSlots;
+        var tupleType = contextualSlots is null ? deconstruction.Initializer.Type : new TupleType(contextualSlots);
+        var elements = TypeNameEmitter.TupleSlots(tupleType);
         var based = deconstruction.Targets
             .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? EnteringBase(elements[i], target.Type) : null)
             .ToList();
@@ -38,7 +41,7 @@ internal static partial class BodyEmitter
 
         var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
 
-        writer.Write($"{TypeNameEmitter.EmitInferable(deconstruction.Initializer.Type)} {tuple} = ");
+        writer.Write($"{TypeNameEmitter.EmitInferable(tupleType)} {tuple} = ");
         EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
         writer.Append(";");
         writer.AppendLine();

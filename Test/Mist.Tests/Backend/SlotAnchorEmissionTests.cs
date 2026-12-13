@@ -58,13 +58,13 @@ public sealed class SlotAnchorEmissionTests
         try
         {
             Assert.Equal(carrier, SlotAnchors.Carrier(n, argument));
-            Assert.Equal($"Probe.Cell<{carrier}>", TypeNameEmitter.Emit(slots.Closed(cell, argument)));
+            Assert.Equal($"global::Probe.Cell<{carrier}>", TypeNameEmitter.Emit(slots.Closed(cell, argument)));
 
             var files = new List<string>();
             SlotAnchors.Emit(directory.FullName, files);
 
             Assert.Equal(
-                $"public readonly struct {carrier} : IConstIntegral {{ public static System.Int128 Value => {anchor}; }}",
+                $"public readonly struct {carrier} : IConstIntegral {{ public static global::System.Int128 Value => {anchor}; }}",
                 File.ReadAllText(Assert.Single(files)).Trim());
         }
         finally
@@ -131,10 +131,10 @@ public sealed class SlotAnchorEmissionTests
         using var store = SlotPredicates.Enter(refinements);
 
         Assert.Equal(
-            ["Probe.Cell<Anchor_Integral_11_29> r = c.ǀAs<Anchor_Integral_11_29>();"],
+            ["global::Probe.Cell<Anchor_Integral_11_29> r = c.ǀAs<Anchor_Integral_11_29>();"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("r", range), HandBuiltRefinements.Local(fifteen, "c"))));
         Assert.Equal(
-            ["Probe.Cell<Const_15> d = c;"],
+            ["global::Probe.Cell<Const_15> d = c;"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("d", fifteen), HandBuiltRefinements.Local(fifteen, "c"))));
     }
 
@@ -156,10 +156,10 @@ public sealed class SlotAnchorEmissionTests
         }
 
         Assert.Equal(
-            ["(Probe.Cell<Anchor_Integral_11_29>, int) t = (c.ǀAs<Anchor_Integral_11_29>(), 1);"],
+            ["(global::Probe.Cell<Anchor_Integral_11_29>, int) t = (c.ǀAs<Anchor_Integral_11_29>(), 1);"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("t", retyped), literal(retyped))));
         Assert.Equal(
-            ["(Probe.Cell<Const_15>, int) u = (c, 1);"],
+            ["(global::Probe.Cell<Const_15>, int) u = (c, 1);"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("u", own), literal(own))));
     }
 
@@ -183,7 +183,7 @@ public sealed class SlotAnchorEmissionTests
 
         Assert.Contains("public static Counter<Anchor_Integral_Min_Max>.__Statics __StaticsOf(int __N)", lines);
         Assert.Contains("return Counter<Anchor_Integral_Min_Max>.__statics.Of(__N);", lines);
-        Assert.Equal("Probe.Counter<Const_4>.__StaticsOf(4).hits", Emit(through));
+        Assert.Equal("global::Probe.Counter<Const_4>.__StaticsOf(4).hits", Emit(through));
     }
 
     [Fact]
@@ -197,10 +197,10 @@ public sealed class SlotAnchorEmissionTests
         using var kept = Kept((capture, 1, 9));
 
         Assert.Equal(
-            "(got is Probe.Ring r && r.__Capacity >= 1 && r.__Capacity <= 9)",
+            "(got is global::Probe.Ring r && r.__Capacity >= 1 && r.__Capacity <= 9)",
             Emit(Is(slots, HandBuiltRefinements.Local(crossed, "got"), Tested(closing, "r", capture))));
         Assert.Equal(
-            "got is Probe.Ring r",
+            "got is global::Probe.Ring r",
             Emit(Is(slots, HandBuiltRefinements.Local(closing, "got"), Tested(closing, "r", capture))));
     }
 
@@ -289,10 +289,10 @@ public sealed class SlotAnchorEmissionTests
         var declared = TypeBody(getting);
         var lines = TypeBody(holder);
 
-        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Get(int __N);", declared);
-        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Probe.IGet.Get(int __N)", lines);
-        Assert.Contains("Probe.Cell<Anchor_Integral_Min_Max> Probe.IGet.C { get => this.C; }", lines);
-        Assert.DoesNotContain(lines, line => line.StartsWith("Probe.Cell<TM> Probe.IGet.", StringComparison.Ordinal));
+        Assert.Contains("global::Probe.Cell<Anchor_Integral_Min_Max> Get(int __N);", declared);
+        Assert.Contains("global::Probe.Cell<Anchor_Integral_Min_Max> global::Probe.IGet.Get(int __N)", lines);
+        Assert.Contains("global::Probe.Cell<Anchor_Integral_Min_Max> global::Probe.IGet.C { get => this.C; }", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("global::Probe.Cell<TM> global::Probe.IGet.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -321,11 +321,11 @@ public sealed class SlotAnchorEmissionTests
             "(a is { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b))",
             Emit(Is(slots, HandBuiltRefinements.Local(range, "a"), Tested(fifteen, "b"))));
         Assert.Equal(
-            "(o is Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b))",
+            "(o is global::Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b))",
             Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), Tested(fifteen, "b"))));
         Assert.Equal("a is { __N: 15 }", Emit(Is(slots, HandBuiltRefinements.Local(range, "a"), Tested(fifteen, null))));
         Assert.Equal(
-            "c is Probe.Cell<Const_15> { __N: 15 } b",
+            "c is global::Probe.Cell<Const_15> { __N: 15 } b",
             Emit(Is(slots, HandBuiltRefinements.Local(fifteen, "c"), Tested(fifteen, "b"))));
     }
 
@@ -337,7 +337,7 @@ public sealed class SlotAnchorEmissionTests
         using var routes = SlotRoutes.Enter([n]);
 
         Assert.Equal(
-            "(o is Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b) && (b is { }))",
+            "(o is global::Probe.Cellǀ { __N: 15 } __e1 && (__e1.ǀAs<Const_15>() is var b) && (b is { }))",
             Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), tested)));
     }
 
@@ -352,7 +352,7 @@ public sealed class SlotAnchorEmissionTests
         using var store = SlotPredicates.Enter(refinements);
 
         Assert.Equal(
-            ["Probe.Cell<Anchor_Integral_11_29>? r = c.ǀAs<Anchor_Integral_11_29>();"],
+            ["global::Probe.Cell<Anchor_Integral_11_29>? r = c.ǀAs<Anchor_Integral_11_29>();"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("r", optional), HandBuiltRefinements.Local(fifteen, "c"))));
         Assert.Equal(
             "a ?? c.ǀAs<Anchor_Integral_11_29>()",
@@ -370,8 +370,8 @@ public sealed class SlotAnchorEmissionTests
         using var routes = SlotRoutes.Enter([a, b, m]);
         using var anchors = SlotAnchors.Enter([]);
 
-        Assert.Equal("Probe.Pair<Anchor_Integral_Min_Max, Anchor_Integral_Min_Max>", TypeNameEmitter.Emit(slots.Closed(pair, m, slots.Literal(3))));
-        Assert.Equal("Probe.Pair<Const_4, Const_3>", TypeNameEmitter.Emit(slots.Closed(pair, slots.Literal(4), slots.Literal(3))));
+        Assert.Equal("global::Probe.Pair<Anchor_Integral_Min_Max, Anchor_Integral_Min_Max>", TypeNameEmitter.Emit(slots.Closed(pair, m, slots.Literal(3))));
+        Assert.Equal("global::Probe.Pair<Const_4, Const_3>", TypeNameEmitter.Emit(slots.Closed(pair, slots.Literal(4), slots.Literal(3))));
     }
 
     [Theory]
@@ -416,8 +416,8 @@ public sealed class SlotAnchorEmissionTests
         using var store = SlotPredicates.Enter(refinements);
         using var anchors = SlotAnchors.Enter([]);
 
-        Assert.Equal("Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(range));
-        Assert.Equal("Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(fifteen));
+        Assert.Equal("global::Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(range));
+        Assert.Equal("global::Probe.Cell<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(fifteen));
         Assert.Equal(
             ["Union_Cell_1_Int32_String r = (c).ǀAs<Anchor_Integral_Min_Max>();"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("r", union), HandBuiltRefinements.Local(fifteen, "c"))));
@@ -433,14 +433,14 @@ public sealed class SlotAnchorEmissionTests
         using var routes = SlotRoutes.Enter([n]);
         using var anchors = SlotAnchors.Enter([]);
 
-        Assert.Equal("(Probe.Cell<Const_15>, int)", TypeNameEmitter.Emit(tuple));
-        Assert.Equal("(Probe.Cell<Anchor_Integral_Min_Max>, int)", TypeNameEmitter.EmitErased(tuple));
-        Assert.Equal("System.Func<Probe.Cell<Anchor_Integral_Min_Max>, Probe.Cell<Anchor_Integral_Min_Max>>", TypeNameEmitter.EmitErased(function));
+        Assert.Equal("(global::Probe.Cell<Const_15>, int)", TypeNameEmitter.Emit(tuple));
+        Assert.Equal("(global::Probe.Cell<Anchor_Integral_Min_Max>, int)", TypeNameEmitter.EmitErased(tuple));
+        Assert.Equal("global::System.Func<global::Probe.Cell<Anchor_Integral_Min_Max>, global::Probe.Cell<Anchor_Integral_Min_Max>>", TypeNameEmitter.EmitErased(function));
         Assert.Equal(
             ["object o = ((t) is var __e1 ? (__e1.Item1.ǀAs<Anchor_Integral_Min_Max>(), __e1.Item2) : default);"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("o", UnknownType.Instance), HandBuiltRefinements.Local(tuple, "t"))));
         Assert.Equal(
-            ["object o = ((f) is var __e1 ? (System.Func<Probe.Cell<Anchor_Integral_Min_Max>, Probe.Cell<Anchor_Integral_Min_Max>>)((__e2) => __e1(__e2.ǀAs<Const_15>()).ǀAs<Anchor_Integral_Min_Max>()) : default);"],
+            ["object o = ((f) is var __e1 ? (global::System.Func<global::Probe.Cell<Anchor_Integral_Min_Max>, global::Probe.Cell<Anchor_Integral_Min_Max>>)((__e2) => __e1(__e2.ǀAs<Const_15>()).ǀAs<Anchor_Integral_Min_Max>()) : default);"],
             Statements(HandBuiltSlots.Declare(new LocalVariable("o", UnknownType.Instance), HandBuiltRefinements.Local(function, "f"))));
     }
 
@@ -452,10 +452,10 @@ public sealed class SlotAnchorEmissionTests
         using var anchors = SlotAnchors.Enter([]);
 
         Assert.Equal(
-            "(o is System.ValueTuple<Probe.Cell<Anchor_Integral_Min_Max>, int> { Item1: { __N: 15 } } __e1 && ((__e1 is var __e2 ? (__e2.Item1.ǀAs<Const_15>(), __e2.Item2) : default) is var p))",
+            "(o is global::System.ValueTuple<global::Probe.Cell<Anchor_Integral_Min_Max>, int> { Item1: { __N: 15 } } __e1 && ((__e1 is var __e2 ? (__e2.Item1.ǀAs<Const_15>(), __e2.Item2) : default) is var p))",
             Emit(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "o"), Tested(tuple, "p"))));
         Assert.Equal(
-            "t is System.ValueTuple<Probe.Cell<Const_15>, int> { Item1: { __N: 15 } } p",
+            "t is global::System.ValueTuple<global::Probe.Cell<Const_15>, int> { Item1: { __N: 15 } } p",
             Emit(Is(slots, HandBuiltRefinements.Local(tuple, "t"), Tested(tuple, "p"))));
     }
 

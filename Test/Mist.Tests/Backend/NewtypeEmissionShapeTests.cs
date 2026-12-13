@@ -14,7 +14,7 @@ namespace Mist.Tests.Backend;
 public sealed class NewtypeEmissionShapeTests
 {
     private const string SequentialLayout =
-        "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]";
+        "[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]";
 
     private readonly GenericDefaultShapes shapes = new();
 

@@ -3015,8 +3015,8 @@ class ancestor for initializer: 15, 15
 class ancestor coalesce fallback: 15, 15
 class ancestor coalesce assignment: 15, 15
 ancestor names across namespaces and arities: 15, 18, 25
-foreach boxed tuple copy: 9, 1
-foreach source value: 15
+foreach boxed tuple copy: 15, 1
+foreach source value: 9
 foreach unfilled tuple slot: 0, 0
 copy from narrowed optional: 21, 15
 copy from a tuple with a boxed closing: 17, 15, 4

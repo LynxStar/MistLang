@@ -35,8 +35,8 @@ public sealed class SizedSequencePatternEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "System.Span<int>")]
-    [InlineData(false, "System.ReadOnlySpan<int>")]
+    [InlineData(true, "global::System.Span<int>")]
+    [InlineData(false, "global::System.ReadOnlySpan<int>")]
     public void ASpanTest_CarriesTheLengthOverAnUnknownLengthSpan(bool mutable, string spelled)
     {
         var scrutinee = mutable ? SpanOf(IntegerType, null) : ReadOnlySpanOf(IntegerType, null);
@@ -72,15 +72,15 @@ public sealed class SizedSequencePatternEmissionTests
             Arm(new CatchAllPattern(null!, SpanOf(IntegerType, null), null), 0),
         ], IntegerType);
 
-        Assert.Equal("five switch { System.Span<int> { Length: 3 } a => 3, System.Span<int> { Length: 5 } b => 5, var _ => 0 }", Emit(switched));
+        Assert.Equal("five switch { global::System.Span<int> { Length: 3 } a => 3, global::System.Span<int> { Length: 5 } b => 5, var _ => 0 }", Emit(switched));
     }
 
     [Fact]
     public void ATupleTypeTest_ChecksEachSizedElementAndKeepsTheWholeBinding()
     {
-        Assert.Equal("pair is System.ValueTuple<int[], string> { Item1: { Length: 3 } } whole",
+        Assert.Equal("pair is global::System.ValueTuple<int[], string> { Item1: { Length: 3 } } whole",
             Emit(Is(Reference("pair", UnknownType.Instance), TypeTest(TupleOf(Three, StringType), "whole"))));
-        Assert.Equal("nested is System.ValueTuple<(int[], string), int> { Item1: { Item1: { Length: 3 } } } whole",
+        Assert.Equal("nested is global::System.ValueTuple<(int[], string), int> { Item1: { Item1: { Length: 3 } } } whole",
             Emit(Is(Reference("nested", UnknownType.Instance), TypeTest(TupleOf(TupleOf(Three, StringType), IntegerType), "whole"))));
     }
 
@@ -90,7 +90,7 @@ public sealed class SizedSequencePatternEmissionTests
         var nine = TupleOf([.. Enumerable.Repeat<IMistType>(IntegerType, 7), Three, StringType]);
 
         Assert.Equal(
-            "box is System.ValueTuple<int, int, int, int, int, int, int, System.ValueTuple<int[], string>> { Rest.Item1: { Length: 3 } } whole",
+            "box is global::System.ValueTuple<int, int, int, int, int, int, int, global::System.ValueTuple<int[], string>> { Rest.Item1: { Length: 3 } } whole",
             Emit(Is(Reference("box", UnknownType.Instance), TypeTest(nine, "whole"))));
     }
 
@@ -102,7 +102,7 @@ public sealed class SizedSequencePatternEmissionTests
         var positional = new TuplePattern(null!, [.. types.Select((type, i) => TypeTest(type, $"e{i + 1}"))], nine, nine, null);
 
         Assert.Equal(
-            "box is System.ValueTuple<int, int, int, int, int, int, int, System.ValueTuple<int, string>>"
+            "box is global::System.ValueTuple<int, int, int, int, int, int, int, global::System.ValueTuple<int, string>>"
             + "(int e1, int e2, int e3, int e4, int e5, int e6, int e7, int e8, string e9)",
             Emit(Is(Reference("box", UnknownType.Instance), positional)));
     }
@@ -120,8 +120,8 @@ public sealed class SizedSequencePatternEmissionTests
         ], IntegerType);
 
         Assert.Equal(
-            "box switch { System.ValueTuple<int, int, int, int, int, int, int, System.ValueTuple<int, int>> a => 1, "
-            + "System.ValueTuple<int, int, int, int, int, int, int, System.ValueTuple<int, string>> b => 2, var _ => 0 }",
+            "box switch { global::System.ValueTuple<int, int, int, int, int, int, int, global::System.ValueTuple<int, int>> a => 1, "
+            + "global::System.ValueTuple<int, int, int, int, int, int, int, global::System.ValueTuple<int, string>> b => 2, var _ => 0 }",
             Emit(switched));
     }
 
@@ -134,10 +134,10 @@ public sealed class SizedSequencePatternEmissionTests
             TupleOf(TupleOf(Three, StringType), IntegerType), TupleOf(TupleOf(Three, StringType), IntegerType), null);
         var statically = new TuplePattern(null!, [TypeTest(Three, "three"), TypeTest(StringType, "s")], TupleOf(Three, StringType), null, null);
 
-        Assert.Equal("pair is System.ValueTuple<int[], string>(int[] { Length: 3 } three, string s)",
+        Assert.Equal("pair is global::System.ValueTuple<int[], string>(int[] { Length: 3 } three, string s)",
             Emit(Is(Reference("pair", UnknownType.Instance), positional)));
         Assert.Equal(
-            "pair is System.ValueTuple<(int[], string), int>(System.ValueTuple<int[], string>(int[] { Length: 3 } three, string s), int c)",
+            "pair is global::System.ValueTuple<(int[], string), int>(global::System.ValueTuple<int[], string>(int[] { Length: 3 } three, string s), int c)",
             Emit(Is(Reference("pair", UnknownType.Instance), nested)));
         Assert.Equal("pair is (int[] { Length: 3 } three, string s)",
             Emit(Is(Reference("pair", TupleOf(ArrayOf(IntegerType, null), StringType)), statically)));
@@ -149,16 +149,16 @@ public sealed class SizedSequencePatternEmissionTests
         Assert.Equal("(five is int[] { Length: 3 } __as7 ? __as7 : default(int[]?))",
             Emit(As(Reference("five", UnknownType.Instance), Three)));
         Assert.Equal(
-            "(pair is System.ValueTuple<int[], string> { Item1: { Length: 3 } } __as7 ? __as7 : default((int[], string)?))",
+            "(pair is global::System.ValueTuple<int[], string> { Item1: { Length: 3 } } __as7 ? __as7 : default((int[], string)?))",
             Emit(As(Reference("pair", UnknownType.Instance), TupleOf(Three, StringType))));
     }
 
     [Fact]
     public void ACheckedTupleAs_NamesTheValueTupleRatherThanDeconstructingAnObject()
     {
-        Assert.Equal("(pair is System.ValueTuple<int, string> __as7 ? __as7 : default((int, string)?))",
+        Assert.Equal("(pair is global::System.ValueTuple<int, string> __as7 ? __as7 : default((int, string)?))",
             Emit(As(Reference("pair", UnknownType.Instance), TupleOf(IntegerType, StringType))));
-        Assert.Equal("(pair is System.ValueTuple<int, string> __as7 ? __as7 : default((int, string)?))",
+        Assert.Equal("(pair is global::System.ValueTuple<int, string> __as7 ? __as7 : default((int, string)?))",
             Emit(As(Reference("pair", UnknownType.Instance), AliasOf("Pair", TupleOf(IntegerType, StringType)))));
     }
 
@@ -189,7 +189,7 @@ public sealed class SizedSequencePatternEmissionTests
         var negated = new NegatedPattern(null!, UnknownType.Instance,
             new TypeTestPattern(HandBuiltModel.Node(), refined, null, refinement: predicate));
 
-        Assert.Contains("__e1 is System.ValueTuple<int[], string> { Item1: { Length: 3 } } __e2 && ",
+        Assert.Contains("__e1 is global::System.ValueTuple<int[], string> { Item1: { Length: 3 } } __e2 && ",
             Emit(Is(Reference("value", UnknownType.Instance), negated)));
     }
 

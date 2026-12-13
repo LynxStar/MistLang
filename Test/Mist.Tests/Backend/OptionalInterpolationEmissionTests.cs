@@ -18,7 +18,7 @@ public sealed class OptionalInterpolationEmissionTests
     {
         var number = new StructType("Decimal", "Standard", scope, null, null);
 
-        Assert.Equal("System.FormattableString.Invariant($\"{(object?)value ?? \"Void\"}\")", EmitOptional(number));
+        Assert.Equal("global::System.FormattableString.Invariant($\"{(object?)value ?? \"Void\"}\")", EmitOptional(number));
     }
 
     [Fact]

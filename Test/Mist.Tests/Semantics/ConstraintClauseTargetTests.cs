@@ -116,7 +116,7 @@ public sealed class ConstraintClauseTargetTests
         resolver.Resolve([first, second], [], [value], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0639", finding.Number.Value);
+        Assert.Equal("MIST0642", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("x") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
         var refined = Assert.IsType<RefinedType>(value.Type);
@@ -145,7 +145,7 @@ public sealed class ConstraintClauseTargetTests
         }
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0639", finding.Number.Value);
+        Assert.Equal("MIST0642", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("N") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
         Assert.Same(first.Predicate, dependent.RefinementNode);
@@ -166,7 +166,7 @@ public sealed class ConstraintClauseTargetTests
             new[] { 48, 66 },
             f.Diagnostics.Admitted.Select(finding =>
             {
-                Assert.Equal("MIST0639", finding.Number.Value);
+                Assert.Equal("MIST0642", finding.Number.Value);
                 return Assert.IsType<SourceRange>(finding.Location).Offset;
             }));
         Assert.Same(first.Predicate, Assert.IsType<RefinedType>(value.Type).PredicateNode);

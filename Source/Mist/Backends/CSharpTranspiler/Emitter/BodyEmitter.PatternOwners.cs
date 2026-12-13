@@ -307,7 +307,7 @@ internal static partial class BodyEmitter
             EmitIsPattern(test, head, writer, diagnostics);
         }
 
-        writer.Append($" && MistOwnership.Bound({captured}, out {name})");
+        writer.Append($" && global::MistOwnership.Bound({captured}, out {name})");
         if(source is not null)
         {
             writer.Append($" && !({source} = false)");
@@ -392,7 +392,7 @@ internal static partial class BodyEmitter
                 EmitOwningArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
             }
 
-            writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
+            writer.WriteLine("throw new global::System.Runtime.CompilerServices.SwitchExpressionException();");
         }, writer);
         writer.WriteLine($"{done}:;");
     }

@@ -60,7 +60,7 @@ internal sealed partial class FactFlow
             var next = joined.Intervals(value);
             if(!old.IsEmpty && !next.IsEmpty)
             {
-                var type = IntegralTypes.Range(value.Type) ?? (value.Type.FullyQualifiedName == "Standard.Boolean"
+                var type = IntegralTypes.Range(value.Type) ?? (holder is Presence || value.Type.FullyQualifiedName == "Standard.Boolean"
                     ? new IntegralInterval(0, 1) : new IntegralInterval(null, null));
                 var low = old.Intervals[0].Low == next.Intervals[0].Low ? next.Intervals[0].Low : type.Low;
                 var high = old.Intervals[^1].High == next.Intervals[^1].High ? next.Intervals[^1].High : type.High;

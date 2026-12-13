@@ -79,7 +79,7 @@ internal static partial class BodyEmitter
             _ => [],
         };
         var name = QualifiedCall.Name(type, method) ?? CollidingName(method, type, receiver) ?? method.Name;
-        writer.Append($"{TypeNameEmitter.StaticOwner(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
+        writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         receiver ??= new ThisExpression(call.Node, type);
         if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
         {

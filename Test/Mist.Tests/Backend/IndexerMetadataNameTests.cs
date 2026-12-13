@@ -74,7 +74,7 @@ public sealed class IndexerMetadataNameTests
             _ = accessors.Indexer(indexer, type, isSetter: true);
         }
 
-        Assert.Equal(2, writer.ToString().Split("[System.Runtime.CompilerServices.IndexerName(\"Indexer3\")]").Length - 1);
+        Assert.Equal(2, writer.ToString().Split("[global::System.Runtime.CompilerServices.IndexerName(\"Indexer3\")]").Length - 1);
         var declarations = string.Join("\n", accessors.Declarations.SelectMany(lines => lines));
         Assert.Equal(2, declarations.Split("Name = \"get_Indexer3\"").Length - 1);
         Assert.Equal(2, declarations.Split("Name = \"set_Indexer3\"").Length - 1);
@@ -230,7 +230,7 @@ public sealed class IndexerMetadataNameTests
         _ = accessors.Indexer(second, type, isSetter: false);
 
         var text = writer.ToString();
-        Assert.Equal(2, text.Split("[System.Runtime.CompilerServices.IndexerName(\"Indexer1\")]").Length - 1);
+        Assert.Equal(2, text.Split("[global::System.Runtime.CompilerServices.IndexerName(\"Indexer1\")]").Length - 1);
         Assert.Contains("this[int index]", text, StringComparison.Ordinal);
         Assert.Contains("this[string index]", text, StringComparison.Ordinal);
         var declarations = string.Join("\n", accessors.Declarations.SelectMany(lines => lines));
@@ -273,7 +273,7 @@ public sealed class IndexerMetadataNameTests
 
         IndexerEmitter.Emit(indexer, false, false, writer, diagnostics);
 
-        Assert.StartsWith("[System.Runtime.CompilerServices.IndexerName(\"Indexer\")]", writer.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("[global::System.Runtime.CompilerServices.IndexerName(\"Indexer\")]", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("Value[index]", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
     }

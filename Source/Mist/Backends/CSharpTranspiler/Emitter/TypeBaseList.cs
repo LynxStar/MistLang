@@ -24,7 +24,7 @@ internal static class TypeBaseList
             {
                 if(DerivedCloneEmitter.IsEmitted(concrete))
                 {
-                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
+                    bases.Add($"global::Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
                 }
 
                 continue;

@@ -12,7 +12,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "3")]
 public sealed class PackElementDefaultEmissionTests
 {
-    private const string Marker = "Mist.Emission.CSharp.__DefaultInit";
+    private const string Marker = "global::Mist.Emission.CSharp.__DefaultInit";
 
     private const string Types = """
         public abstract INamed { string Name(); }
@@ -87,17 +87,17 @@ public sealed class PackElementDefaultEmissionTests
     });
 
     [Theory]
-    [InlineData("Pair", $"public Pair_2(System.Func<T1> __default_T1, System.Func<T2> __default_T2) : this(default({Marker}), __default_T1, __default_T2)")]
-    [InlineData("Pair", $"private Pair_2({Marker} marker, System.Func<T1> __default_T1, System.Func<T2> __default_T2)")]
+    [InlineData("Pair", $"public Pair_2(global::System.Func<T1> __default_T1, global::System.Func<T2> __default_T2) : this(default({Marker}), __default_T1, __default_T2)")]
+    [InlineData("Pair", $"private Pair_2({Marker} marker, global::System.Func<T1> __default_T1, global::System.Func<T2> __default_T2)")]
     [InlineData("Pair", "this.First = __default_T1();")]
     [InlineData("Pair", "this.Second = __default_T2();")]
-    [InlineData("Pair", "public static Pair_2<T1, T2> __CreateDefault(System.Func<T1> __default_T1, System.Func<T2> __default_T2)")]
+    [InlineData("Pair", "public static Pair_2<T1, T2> __CreateDefault(global::System.Func<T1> __default_T1, global::System.Func<T2> __default_T2)")]
     [InlineData("Crate", "this.Kept = __default_T2();")]
-    [InlineData("Blocked", $"protected Blocked_2({Marker} marker, System.Func<T1> __default_T1)")]
-    [InlineData("Blocked", "public static Blocked_2<T1, T2> __CreateDefault(System.Func<T1> __default_T1)")]
-    [InlineData("Holder", "this.Inner = Probe.Pair_2<T1, T2>.__CreateDefault(__default_T1, __default_T2);")]
+    [InlineData("Blocked", $"protected Blocked_2({Marker} marker, global::System.Func<T1> __default_T1)")]
+    [InlineData("Blocked", "public static Blocked_2<T1, T2> __CreateDefault(global::System.Func<T1> __default_T1)")]
+    [InlineData("Holder", "this.Inner = global::Probe.Pair_2<T1, T2>.__CreateDefault(__default_T1, __default_T2);")]
     [InlineData("Holder", "this.Own = __default_T2();")]
-    [InlineData("Values", $"protected Values_2({Marker} marker, System.Func<T1> __default_T1)")]
+    [InlineData("Values", $"protected Values_2({Marker} marker, global::System.Func<T1> __default_T1)")]
     [InlineData("Values", "this.Maybe = null;")]
     public void StorageTypedByAPackElement_IsZeroedThroughAWitnessOfThatElement(string typeName, string line)
     {
@@ -107,28 +107,28 @@ public sealed class PackElementDefaultEmissionTests
     [Theory]
     [InlineData("Flat", "this.First = default(int);")]
     [InlineData("Flat", "this.Second = \"\";")]
-    [InlineData("Derived", "public Derived() : base(default(Mist.Emission.CSharp.__DefaultInit), () => default(bool), () => \"\")")]
+    [InlineData("Derived", "public Derived() : base(default(global::Mist.Emission.CSharp.__DefaultInit), () => default(bool), () => \"\")")]
     public void ATypeOverAClosedVariadicBase_FillsEachElementsZeroFromItsBaseList(string typeName, string line)
     {
         Assert.Contains(line, Lines(Emit(typeName, widths: null)));
     }
 
     [Theory]
-    [InlineData("Probe.Pair_2<int, string> pair = Probe.Pair_2<int, string>.__CreateDefault(() => default(int), () => \"\");")]
-    [InlineData("Probe.Holder_2<Probe.Widget, string> keeper = Probe.Holder_2<Probe.Widget, string>.__CreateDefault(() => Probe.Widget.__CreateDefault(), () => \"\");")]
-    [InlineData("Probe.Blocked_2<string, int> blocked = Probe.Blocked_2<string, int>.__CreateDefault(() => \"\");")]
-    [InlineData("Probe.Values_2<int, bool> values = Probe.Values_2<int, bool>.__CreateDefault(() => default(int));")]
-    [InlineData("string zero = Probe.Calls.Zero_2<int, string>(() => default(int), () => \"\");")]
-    [InlineData("int defaulted = Probe.Calls.Defaulted_2<int, string>(() => default(int), () => \"\", (1, \"x\"));")]
+    [InlineData("global::Probe.Pair_2<int, string> pair = global::Probe.Pair_2<int, string>.__CreateDefault(() => default(int), () => \"\");")]
+    [InlineData("global::Probe.Holder_2<global::Probe.Widget, string> keeper = global::Probe.Holder_2<global::Probe.Widget, string>.__CreateDefault(() => global::Probe.Widget.__CreateDefault(), () => \"\");")]
+    [InlineData("global::Probe.Blocked_2<string, int> blocked = global::Probe.Blocked_2<string, int>.__CreateDefault(() => \"\");")]
+    [InlineData("global::Probe.Values_2<int, bool> values = global::Probe.Values_2<int, bool>.__CreateDefault(() => default(int));")]
+    [InlineData("string zero = global::Probe.Calls.Zero_2<int, string>(() => default(int), () => \"\");")]
+    [InlineData("int defaulted = global::Probe.Calls.Defaulted_2<int, string>(() => default(int), () => \"\", (1, \"x\"));")]
     public void AUse_PassesTheDefaultOfTheTypeItsClosingPutAtEachElement(string line)
     {
         Assert.Contains(line, Lines(Emit("Probe", widths: null)));
     }
 
     [Theory]
-    [InlineData("public static T2 Zero_2<T1, T2>(System.Func<T1> __default_T1, System.Func<T2> __default_T2)", "return __default_T2();")]
+    [InlineData("public static T2 Zero_2<T1, T2>(global::System.Func<T1> __default_T1, global::System.Func<T2> __default_T2)", "return __default_T2();")]
     [InlineData(
-        "public static int Defaulted_2<T1, T2>(System.Func<T1> __default_T1, System.Func<T2> __default_T2, (T1, T2) args)",
+        "public static int Defaulted_2<T1, T2>(global::System.Func<T1> __default_T1, global::System.Func<T2> __default_T2, (T1, T2) args)",
         "return Zeroed_2<T1, T2>(() => __default_T1(), () => __default_T2(), args);")]
     public void ADefaultConstraintOnAPack_IsWitnessedPerElement(string declaration, string body)
     {
@@ -146,7 +146,7 @@ public sealed class PackElementDefaultEmissionTests
         var declared = lines.IndexOf("public static string Both_2<T1, T2>(T1 a, T2 b)");
 
         Assert.True(declared >= 0);
-        Assert.Equal(["where T1 : Probe.INamed", "where T2 : Probe.INamed"], lines.Skip(declared + 1).Take(2));
+        Assert.Equal(["where T1 : global::Probe.INamed", "where T2 : global::Probe.INamed"], lines.Skip(declared + 1).Take(2));
     }
 
     private static string Emit(string typeName, IReadOnlyList<int>? widths)

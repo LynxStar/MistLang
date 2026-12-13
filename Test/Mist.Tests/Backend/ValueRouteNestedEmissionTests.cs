@@ -57,7 +57,7 @@ public sealed class ValueRouteNestedEmissionTests
         Assert.Contains("public Node(int __Capacity)", lines);
         Assert.Contains("this.__Capacity = __Capacity;", lines);
         Assert.Contains("return __Capacity;", lines);
-        Assert.Equal("Probe.Ring.Node", TypeNameEmitter.Emit(Named()));
+        Assert.Equal("global::Probe.Ring.Node", TypeNameEmitter.Emit(Named()));
         Assert.Equal(["__Capacity"], BodyEmitter.SlotValues(node, diagnostics: null));
     }
 
@@ -70,9 +70,9 @@ public sealed class ValueRouteNestedEmissionTests
 
         var lines = TypeBody(ring);
 
-        Assert.Contains("public Probe.Ring.Node Make()", lines);
-        Assert.Contains("public static Probe.Ring.Node MakeStatic(int __Capacity)", lines);
-        Assert.Equal(2, lines.Count(line => line == "return new Probe.Ring.Node(__Capacity);"));
+        Assert.Contains("public global::Probe.Ring.Node Make()", lines);
+        Assert.Contains("public static global::Probe.Ring.Node MakeStatic(int __Capacity)", lines);
+        Assert.Equal(2, lines.Count(line => line == "return new global::Probe.Ring.Node(__Capacity);"));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class ValueRouteNestedEmissionTests
         var lines = TypeBody(ring);
 
         Assert.Null(DefaultWitnesses.ConstructionArguments(node, Named()));
-        Assert.Contains("return new Probe.Ring<T>.Node(__Capacity);", lines);
+        Assert.Contains("return new global::Probe.Ring<T>.Node(__Capacity);", lines);
         Assert.Contains(TypeBody(node), line => line.StartsWith("public Node(int __Capacity) : this(__Capacity, ", StringComparison.Ordinal));
     }
 
@@ -99,10 +99,10 @@ public sealed class ValueRouteNestedEmissionTests
         var n = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([capacity, k]);
 
-        Assert.Equal("new Probe.Ring.Node(5)", Emit(Create(Through(slots.Literal(5)))));
-        Assert.Equal("new Probe.Ring.Node(n)", Emit(Create(Through(n.Value), n)));
-        Assert.Equal("new Probe.Ring.Node(__K)", Emit(Create(Through(k))));
-        Assert.Equal("new Probe.Ring.Node.Leaf(n)", Emit(Create(new ConstructedType(leaf, [], Through(n.Value)), n)));
+        Assert.Equal("new global::Probe.Ring.Node(5)", Emit(Create(Through(slots.Literal(5)))));
+        Assert.Equal("new global::Probe.Ring.Node(n)", Emit(Create(Through(n.Value), n)));
+        Assert.Equal("new global::Probe.Ring.Node(__K)", Emit(Create(Through(k))));
+        Assert.Equal("new global::Probe.Ring.Node.Leaf(n)", Emit(Create(new ConstructedType(leaf, [], Through(n.Value)), n)));
         Assert.Equal([capacity], SlotRoutes.ValueRouted(leaf));
     }
 
@@ -114,9 +114,9 @@ public sealed class ValueRouteNestedEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         using var kept = Kept((n, 15, 15));
 
-        Assert.Equal("(x is Probe.Ring.Node t && t.__Capacity == 15)", Emit(Is(slots, value, Tested(Through(n.Value), "t"))));
+        Assert.Equal("(x is global::Probe.Ring.Node t && t.__Capacity == 15)", Emit(Is(slots, value, Tested(Through(n.Value), "t"))));
         Assert.Equal(
-            "(x is var __e1 && !((__e1 is Probe.Ring.Node __e2 && __e2.__Capacity == 15)))",
+            "(x is var __e1 && !((__e1 is global::Probe.Ring.Node __e2 && __e2.__Capacity == 15)))",
             EmitFresh(Is(slots, value, new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Tested(Through(n.Value), null)))));
     }
 
@@ -133,7 +133,7 @@ public sealed class ValueRouteNestedEmissionTests
         });
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Contains("return Probe.Ring.__StaticsOf(__Capacity).hits;", TypeBody(node));
+        Assert.Contains("return global::Probe.Ring.__StaticsOf(__Capacity).hits;", TypeBody(node));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class ValueRouteNestedEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
 
         Assert.Contains("int __Capacity { get; }", TypeBody(sized));
-        Assert.Contains("int Probe.Ring.ISized.__Capacity => __Capacity;", TypeBody(node));
+        Assert.Contains("int global::Probe.Ring.ISized.__Capacity => __Capacity;", TypeBody(node));
     }
 
     [Fact]
@@ -158,8 +158,8 @@ public sealed class ValueRouteNestedEmissionTests
 
         var lines = TypeBody(ring);
 
-        Assert.Contains("public Probe.Ring<TCapacity>.Node Make()", lines);
-        Assert.Contains("return new Probe.Ring<TCapacity>.Node();", lines);
+        Assert.Contains("public global::Probe.Ring<TCapacity>.Node Make()", lines);
+        Assert.Contains("return new global::Probe.Ring<TCapacity>.Node();", lines);
         Assert.Contains("return ((int)TCapacity.Value);", lines);
         Assert.DoesNotContain(lines, line => line.Contains("__Capacity", StringComparison.Ordinal));
         Assert.Empty(SlotRoutes.ValueRouted(node));

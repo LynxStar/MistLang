@@ -76,7 +76,7 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("where TLength : IConstIntegral", lines);
         Assert.Contains("public readonly int __Length\u01C0;", lines);
         Assert.Contains("public readonly int __Length => unchecked((int)(__Length\u01C0 + (int)TLength.Value));", lines);
-        Assert.Contains("private FixedSpan(int __Length, Mist.Emission.CSharp.__StructInit marker)", lines);
+        Assert.Contains("private FixedSpan(int __Length, global::Mist.Emission.CSharp.__StructInit marker)", lines);
         Assert.Contains("public FixedSpan(int __Length)", lines);
         Assert.Equal(2, lines.Count(line => line == "this.__Length\u01C0 = unchecked((int)(__Length - (int)TLength.Value));"));
     }
@@ -96,7 +96,7 @@ public sealed class ValueRouteEmissionTests
         var make = new Method("Make", slots.Closed(ring, capacity), [], new MemberModifiers { IsStatic = true }) { DeclaringType = ring, Scope = ring.Scope };
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Equal("Probe.Ring Make(int __Capacity)", MethodEmitter.EmitSignature(make, new DiagnosticBag()));
+        Assert.Equal("global::Probe.Ring Make(int __Capacity)", MethodEmitter.EmitSignature(make, new DiagnosticBag()));
     }
 
     [Fact]
@@ -114,10 +114,10 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("int __Fits(System.Func<int, bool> __admits);", TypeBody(sized));
         Assert.Contains("int __N(System.Func<int, bool> __admits);", TypeBody(sized));
         Assert.DoesNotContain("int __N { get; }", TypeBody(sized));
-        Assert.Contains("int Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(8) ? 1 : 0);", TypeBody(tiny));
-        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => 8;", TypeBody(tiny));
-        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => __M;", TypeBody(flex));
-        Assert.Contains("public class Flex : Probe.ISized", TypeBody(flex));
+        Assert.Contains("int global::Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(8) ? 1 : 0);", TypeBody(tiny));
+        Assert.Contains("int global::Probe.ISized.__N(System.Func<int, bool> __admits) => 8;", TypeBody(tiny));
+        Assert.Contains("int global::Probe.ISized.__N(System.Func<int, bool> __admits) => __M;", TypeBody(flex));
+        Assert.Contains("public class Flex : global::Probe.ISized", TypeBody(flex));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class ValueRouteEmissionTests
         Assert.Equal("s.__N(__vN => __vN >= 2 && __vN <= 9)", Emit(new MemberAccessExpression(HandBuiltModel.Node(), held, "N", slots.Int, member: new TypeResult(n))));
         Assert.Equal("3", Emit(new MemberAccessExpression(HandBuiltModel.Node(), three, "N", slots.Int, member: new TypeResult(n))));
         Assert.Equal(
-            "(x is Probe.ISized s && s.__Fits(__vN => __vN >= 2 && __vN <= 9) == 1)",
+            "(x is global::Probe.ISized s && s.__Fits(__vN => __vN >= 2 && __vN <= 9) == 1)",
             Emit(Is(HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(above, "s"))));
     }
 
@@ -166,13 +166,13 @@ public sealed class ValueRouteEmissionTests
             HandBuiltRefinements.Local(slots.Closed(sized, new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 2L, 9L, "Above1"), null)), "t"),
             take, [], [HandBuiltRefinements.Local(slots.Closed(ring, slots.Literal(2)), "r")], [slots.Closed(ring, n)]);
 
-        Assert.Contains("int Take(int __N, Probe.Ring ring);", TypeBody(sized));
-        Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("int Take(int __N, global::Probe.Ring ring);", TypeBody(sized));
+        Assert.Contains("int global::Probe.ISized.Take(int __N, global::Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains($"return this.Take{Mark}Ring_l1_g(ring);", lines);
         Assert.Contains($"return this.Take{Mark}Ring_l2_g(ring);", lines);
-        Assert.Contains($"public int Take{Mark}Ring_l1_g(Probe.Ring ring)", lines);
-        Assert.Contains($"public int Take{Mark}Ring_l2_g(Probe.Ring ring)", lines);
+        Assert.Contains($"public int Take{Mark}Ring_l1_g(global::Probe.Ring ring)", lines);
+        Assert.Contains($"public int Take{Mark}Ring_l2_g(global::Probe.Ring ring)", lines);
         Assert.Equal("t.Take(t.__N(__vN => __vN >= 2 && __vN <= 9), r)", Emit(call));
     }
 
@@ -203,14 +203,14 @@ public sealed class ValueRouteEmissionTests
         var abstraction = TypeBody(sized);
         var lines = TypeBody(taker);
 
-        Assert.Contains("int Take(int __N, Probe.Ring ring)", abstraction);
+        Assert.Contains("int Take(int __N, global::Probe.Ring ring)", abstraction);
         Assert.Contains($"return Take{Mark}Default(__N, ring);", abstraction);
-        Assert.Contains($"sealed int Take{Mark}Default(int __N, Probe.Ring ring)", abstraction);
+        Assert.Contains($"sealed int Take{Mark}Default(int __N, global::Probe.Ring ring)", abstraction);
         Assert.Contains("return 0;", abstraction);
-        Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("int global::Probe.ISized.Take(int __N, global::Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains("return this.Take(ring);", lines);
-        Assert.Contains($"return ((Probe.ISized)this).Take{Mark}Default(__N, ring);", lines);
+        Assert.Contains($"return ((global::Probe.ISized)this).Take{Mark}Default(__N, ring);", lines);
         Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
     }
 
@@ -240,15 +240,15 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
         var lines = TypeBody(taker);
 
-        Assert.Contains("int Probe.ISized.Take(int __N, Probe.Ring ring)", lines);
-        Assert.Contains($"return this.Take{Mark}Dispatch{Mark}Probe_ISized(__N, ring);", lines);
-        Assert.Contains($"private int Take{Mark}Dispatch{Mark}Probe_ISized(int __N, Probe.Ring ring)", lines);
+        Assert.Contains("int global::Probe.ISized.Take(int __N, global::Probe.Ring ring)", lines);
+        Assert.Contains($"return this.Take{Mark}Dispatch{Mark}global_Probe_ISized(__N, ring);", lines);
+        Assert.Contains($"private int Take{Mark}Dispatch{Mark}global_Probe_ISized(int __N, global::Probe.Ring ring)", lines);
         Assert.Contains("if(__N == 1)", lines);
         Assert.Contains("return this.Take(ring);", lines);
-        Assert.Contains($"return this.Take{Mark}Default{Mark}Probe_ISized(__N, ring);", lines);
-        Assert.Contains($"private int Take{Mark}Default{Mark}Probe_ISized(int __N, Probe.Ring ring)", lines);
+        Assert.Contains($"return this.Take{Mark}Default{Mark}global_Probe_ISized(__N, ring);", lines);
+        Assert.Contains($"private int Take{Mark}Default{Mark}global_Probe_ISized(int __N, global::Probe.Ring ring)", lines);
         Assert.Contains("return 0;", lines);
-        Assert.DoesNotContain(lines, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("(global::Probe.ISized)this", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("default!", StringComparison.Ordinal));
     }
 
@@ -312,13 +312,13 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
         var lines = TypeBody(holder);
 
-        Assert.Contains("public readonly int Take(int k, Probe.Ring ring)", lines);
+        Assert.Contains("public readonly int Take(int k, global::Probe.Ring ring)", lines);
 
-        foreach(var spelled in new[] { "Probe_IHold_Left", "Probe_IHold_Right" })
+        foreach(var spelled in new[] { "global_Probe_IHold_Left", "global_Probe_IHold_Right" })
         {
-            Assert.Single(lines, $"private int Take{Mark}Dispatch{Mark}{spelled}(int __N, Probe.Ring ring)");
-            Assert.Single(lines, $"private int Peek{Mark}Dispatch{Mark}{spelled}(int __N, Probe.Ring ring)");
-            Assert.Single(lines, $"private int Take{Mark}Default{Mark}{spelled}(int __N, Probe.Ring ring)");
+            Assert.Single(lines, $"private int Take{Mark}Dispatch{Mark}{spelled}(int __N, global::Probe.Ring ring)");
+            Assert.Single(lines, $"private int Peek{Mark}Dispatch{Mark}{spelled}(int __N, global::Probe.Ring ring)");
+            Assert.Single(lines, $"private int Take{Mark}Default{Mark}{spelled}(int __N, global::Probe.Ring ring)");
             Assert.Single(lines, $"return this.Take{Mark}Default{Mark}{spelled}(__N, ring);");
             Assert.Single(lines, $"return Peek{Mark}Dispatch{Mark}{spelled}(__N, ring);");
         }
@@ -358,13 +358,13 @@ public sealed class ValueRouteEmissionTests
         var byClass = TypeBody(sizer);
         var byStruct = TypeBody(held);
 
-        Assert.Contains("int Probe.ISized.Size(int __N)", byClass);
-        Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", byClass);
-        Assert.Contains("int Probe.ISized.Size(int __N)", byStruct);
-        Assert.Contains($"return this.Size{Mark}Dispatch{Mark}Probe_ISized(__N);", byStruct);
-        Assert.Contains($"return this.Size{Mark}Default{Mark}Probe_ISized(__N);", byStruct);
-        Assert.Contains($"private int Size{Mark}Default{Mark}Probe_ISized(int __N)", byStruct);
-        Assert.DoesNotContain(byStruct, line => line.Contains("(Probe.ISized)this", StringComparison.Ordinal));
+        Assert.Contains("int global::Probe.ISized.Size(int __N)", byClass);
+        Assert.Contains($"return ((global::Probe.ISized)this).Size{Mark}Default(__N);", byClass);
+        Assert.Contains("int global::Probe.ISized.Size(int __N)", byStruct);
+        Assert.Contains($"return this.Size{Mark}Dispatch{Mark}global_Probe_ISized(__N);", byStruct);
+        Assert.Contains($"return this.Size{Mark}Default{Mark}global_Probe_ISized(__N);", byStruct);
+        Assert.Contains($"private int Size{Mark}Default{Mark}global_Probe_ISized(int __N)", byStruct);
+        Assert.DoesNotContain(byStruct, line => line.Contains("(global::Probe.ISized)this", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -410,8 +410,8 @@ public sealed class ValueRouteEmissionTests
         foreach(var type in new ConcreteType[] { atInt, throughMid, atString })
         {
             var lines = TypeBody(type);
-            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
-            Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", lines);
+            Assert.Contains("int global::Probe.ISized.Size(int __N)", lines);
+            Assert.Contains($"return ((global::Probe.ISized)this).Size{Mark}Default(__N);", lines);
             Assert.DoesNotContain(lines, line => line.Contains("this.Size(", StringComparison.Ordinal));
         }
     }
@@ -438,7 +438,7 @@ public sealed class ValueRouteEmissionTests
         {
             var lines = TypeBody(type);
             Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
-            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.Contains("int global::Probe.ISized.Size(int __N)", lines);
             Assert.Contains($"return this.Size{Mark}Restated{Mark}Probe_ISized(__N);", lines);
             Assert.DoesNotContain("public int Size(int __N)", lines);
         }
@@ -503,10 +503,10 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
 
         Assert.Equal(
-            $"((System.Func<Plain, System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
+            $"((global::System.Func<Plain, global::System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
             Emit(Bound(HandBuiltRefinements.Local(plain, "s"), size)));
         Assert.Equal(
-            $"((System.Func<Inheriting, System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
+            $"((global::System.Func<Inheriting, global::System.Func<int>>)(__receiver => () => __receiver.Size{Mark}Restated{Mark}Probe_ISized(2)))(s)",
             Emit(Bound(HandBuiltRefinements.Local(inheriting, "s"), size)));
     }
 
@@ -553,7 +553,7 @@ public sealed class ValueRouteEmissionTests
 
         var lines = TypeBody(filled);
         Assert.DoesNotContain(lines, line => line.Contains("public int Size", StringComparison.Ordinal));
-        Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+        Assert.Contains("int global::Probe.ISized.Size(int __N)", lines);
         Assert.Contains("return this.Size();", lines);
         Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", TypeBody(plain));
     }
@@ -600,7 +600,7 @@ public sealed class ValueRouteEmissionTests
         {
             lines = TypeBody(type);
             Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
-            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
+            Assert.Contains("int global::Probe.ISized.Size(int __N)", lines);
             Assert.DoesNotContain("public int Size(int __N)", lines);
         }
 
@@ -611,8 +611,8 @@ public sealed class ValueRouteEmissionTests
             lines = TypeBody(type);
             Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized(int __N)", lines);
             Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ICounted(int __M)", lines);
-            Assert.Contains("int Probe.ISized.Size(int __N)", lines);
-            Assert.Contains("int Probe.ICounted.Size(int __M)", lines);
+            Assert.Contains("int global::Probe.ISized.Size(int __N)", lines);
+            Assert.Contains("int global::Probe.ICounted.Size(int __M)", lines);
         }
     }
 
@@ -637,7 +637,7 @@ public sealed class ValueRouteEmissionTests
         var lines = TypeBody(both);
 
         Assert.Contains("int Describe(int __N);", TypeBody(sized));
-        Assert.Contains("int Probe.ISized.Describe(int __N)", lines);
+        Assert.Contains("int global::Probe.ISized.Describe(int __N)", lines);
         Assert.Contains("return this.Describe();", lines);
         Assert.Contains("public int Describe()", lines);
         Assert.DoesNotContain(lines, line => line.StartsWith("if(", StringComparison.Ordinal));
@@ -703,13 +703,13 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
         var lines = TypeBody(measured);
 
-        Assert.Single(lines, "int Probe.ISized.Size(int __N)");
-        Assert.Single(lines, "int Probe.ISized.Twice(int __N)");
+        Assert.Single(lines, "int global::Probe.ISized.Size(int __N)");
+        Assert.Single(lines, "int global::Probe.ISized.Twice(int __N)");
         Assert.Equal(2, lines.Count(line => line == "if(__N == 1)"));
         Assert.Equal(2, lines.Count(line => line == "return this.Measure();"));
-        Assert.Contains($"return ((Probe.ISized)this).Size{Mark}Default(__N);", lines);
-        Assert.Contains($"return ((Probe.ISized)this).Twice{Mark}Default(__N);", lines);
-        Assert.DoesNotContain(lines, line => line.StartsWith("int Probe.ISized.", StringComparison.Ordinal)
+        Assert.Contains($"return ((global::Probe.ISized)this).Size{Mark}Default(__N);", lines);
+        Assert.Contains($"return ((global::Probe.ISized)this).Twice{Mark}Default(__N);", lines);
+        Assert.DoesNotContain(lines, line => line.StartsWith("int global::Probe.ISized.", StringComparison.Ordinal)
             && line.Contains("=> this.Measure()", StringComparison.Ordinal));
     }
 
@@ -738,8 +738,8 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains($"return Pick{Mark}Default<T>(__N);", abstractLines);
         Assert.Contains($"sealed int Pick{Mark}Default<T>(int __N)", abstractLines);
         Assert.Contains("return __N;", abstractLines);
-        Assert.Contains("int Probe.ISized.Pick<T>(int __N)", TypeBody(both));
-        Assert.Contains($"return ((Probe.ISized)this).Pick{Mark}Default<T>(__N);", TypeBody(both));
+        Assert.Contains("int global::Probe.ISized.Pick<T>(int __N)", TypeBody(both));
+        Assert.Contains($"return ((global::Probe.ISized)this).Pick{Mark}Default<T>(__N);", TypeBody(both));
         Assert.Equal("one.Pick<int>(1)", Emit(Through(HandBuiltRefinements.Local(slots.Closed(sized, slots.Literal(1)), "one"), pick, [slots.Int], [], [])));
     }
 
@@ -771,13 +771,13 @@ public sealed class ValueRouteEmissionTests
         using var store = SlotPredicates.Enter(new SlotRefinements());
         var lines = TypeBody(held);
 
-        Assert.Contains($"return this.G{Mark}Dispatch{Mark}Probe_IB_Cell<Cell, T>(default(Cell)!, __N, x);", lines);
-        Assert.Contains($"private int G{Mark}Dispatch{Mark}Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
-        Assert.Contains($"return this.G{Mark}Default{Mark}Probe_IB_Cell<A, T>(A{Mark}Kept, __N, x);", lines);
-        Assert.Contains($"private int H{Mark}Default{Mark}Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
-        Assert.Contains($"return G{Mark}Dispatch{Mark}Probe_IB_Cell(default(A)!, __N, x);", lines);
-        Assert.Contains($"private int G{Mark}Dispatch{Mark}Probe_IB_Base<T>(int __N, T x)", lines);
-        Assert.Contains($"return G{Mark}Dispatch{Mark}Probe_IB_Base(__N, x);", lines);
+        Assert.Contains($"return this.G{Mark}Dispatch{Mark}global_Probe_IB_Cell<Cell, T>(default(Cell)!, __N, x);", lines);
+        Assert.Contains($"private int G{Mark}Dispatch{Mark}global_Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
+        Assert.Contains($"return this.G{Mark}Default{Mark}global_Probe_IB_Cell<A, T>(A{Mark}Kept, __N, x);", lines);
+        Assert.Contains($"private int H{Mark}Default{Mark}global_Probe_IB_Cell<A, T>(A A{Mark}Kept, int __N, T x)", lines);
+        Assert.Contains($"return G{Mark}Dispatch{Mark}global_Probe_IB_Cell(default(A)!, __N, x);", lines);
+        Assert.Contains($"private int G{Mark}Dispatch{Mark}global_Probe_IB_Base<T>(int __N, T x)", lines);
+        Assert.Contains($"return G{Mark}Dispatch{Mark}global_Probe_IB_Base(__N, x);", lines);
         Assert.Contains("where T : A", lines);
         Assert.Contains("where T : Base", lines);
         Assert.DoesNotContain("where T : Cell", lines);
@@ -817,10 +817,10 @@ public sealed class ValueRouteEmissionTests
 
         foreach(var lines in new[] { TypeBody(teller), TypeBody(held) })
         {
-            Assert.Single(lines, "int Probe.ITold<Const_4>.Tell(Probe.Ring ring)");
-            Assert.Contains($"return this.Tell{Mark}Dispatch{Mark}Probe_ITold_Const_4(ring);", lines);
-            Assert.Contains($"return this.Tell{Mark}Default{Mark}Probe_ITold_Const_4(ring);", lines);
-            Assert.Contains($"private int Tell{Mark}Default{Mark}Probe_ITold_Const_4(Probe.Ring ring)", lines);
+            Assert.Single(lines, "int global::Probe.ITold<Const_4>.Tell(global::Probe.Ring ring)");
+            Assert.Contains($"return this.Tell{Mark}Dispatch{Mark}global_Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains($"return this.Tell{Mark}Default{Mark}global_Probe_ITold_Const_4(ring);", lines);
+            Assert.Contains($"private int Tell{Mark}Default{Mark}global_Probe_ITold_Const_4(global::Probe.Ring ring)", lines);
             Assert.Contains("return 4;", lines);
             Assert.DoesNotContain(lines, line => line.Contains("ITold<Const_3>.Tell", StringComparison.Ordinal) || line.Contains("TM", StringComparison.Ordinal));
         }
@@ -858,9 +858,9 @@ public sealed class ValueRouteEmissionTests
         using var kept = ValueRouteProbes.Kept((capture, 11, 29));
         var value = HandBuiltRefinements.Local(UnknownType.Instance, "x");
 
-        Assert.Equal("(x is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, capture.Value), "r"))));
-        Assert.Equal("(x is Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", Emit(Is(value, new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), null))));
-        Assert.Equal("x is Probe.Ring { __Capacity: 4 } r", Emit(Is(value, Tested(slots.Closed(ring, slots.Literal(4)), "r"))));
+        Assert.Equal("(x is global::Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, capture.Value), "r"))));
+        Assert.Equal("(x is global::Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", Emit(Is(value, new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), null))));
+        Assert.Equal("x is global::Probe.Ring { __Capacity: 4 } r", Emit(Is(value, Tested(slots.Closed(ring, slots.Literal(4)), "r"))));
     }
 
     [Fact]
@@ -874,12 +874,12 @@ public sealed class ValueRouteEmissionTests
 
         using(ValueRouteProbes.Kept((one, 15, 15)))
         {
-            Assert.Equal("(x is Probe.Ring r && r.__Capacity == 15)", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Ring r && r.__Capacity == 15)", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
         }
 
         using(SlotPredicates.Enter(several))
         {
-            Assert.Equal("(x is Probe.Ring r && ((r.__Capacity >= 1 && r.__Capacity <= 3) || (r.__Capacity >= 7)))", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Ring r && ((r.__Capacity >= 1 && r.__Capacity <= 3) || (r.__Capacity >= 7)))", Emit(Is(value, Tested(slots.Closed(ring, one.Value), "r"))));
         }
     }
 
@@ -895,19 +895,19 @@ public sealed class ValueRouteEmissionTests
 
         using(ValueRouteProbes.Kept((b, 1, 1), (c, 0, 0)))
         {
-            Assert.Equal("(x is Probe.Flag r && r.__V == true)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
-            Assert.Equal("(x is Probe.Letter r && r.__V == '\\u0000')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Flag r && r.__V == true)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Letter r && r.__V == '\\u0000')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
         }
 
         using(ValueRouteProbes.Kept((b, 0, 0), (c, 'a', char.MaxValue)))
         {
-            Assert.Equal("(x is Probe.Flag r && r.__V == false)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
-            Assert.Equal("(x is Probe.Letter r && r.__V >= '\\u0061')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Flag r && r.__V == false)", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+            Assert.Equal("(x is global::Probe.Letter r && r.__V >= '\\u0061')", Emit(Is(value, Tested(slots.Closed(letter, c.Value), "r"))));
         }
 
         using(ValueRouteProbes.Kept((b, 0, 1)))
         {
-            Assert.Equal("x is Probe.Flag r", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
+            Assert.Equal("x is global::Probe.Flag r", Emit(Is(value, Tested(slots.Closed(flag, b.Value), "r"))));
         }
     }
 
@@ -920,8 +920,8 @@ public sealed class ValueRouteEmissionTests
         var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
         var whole = new RefinementArgument(slots.Int, slots.Int, null);
 
-        Assert.Equal("(x is Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, range), "r"))));
-        Assert.Equal("x is Probe.Ring r", Emit(Is(value, Tested(slots.Closed(ring, whole), "r"))));
+        Assert.Equal("(x is global::Probe.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29)", Emit(Is(value, Tested(slots.Closed(ring, range), "r"))));
+        Assert.Equal("x is global::Probe.Ring r", Emit(Is(value, Tested(slots.Closed(ring, whole), "r"))));
     }
 
     [Fact]
@@ -937,7 +937,7 @@ public sealed class ValueRouteEmissionTests
         var emitted = Emit(Is(HandBuiltRefinements.Local(union, "u"), entry));
 
         Assert.StartsWith("(u.As", emitted, StringComparison.Ordinal);
-        Assert.EndsWith("OrNull is Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", emitted, StringComparison.Ordinal);
+        Assert.EndsWith("OrNull is global::Probe.Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29)", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -963,7 +963,7 @@ public sealed class ValueRouteEmissionTests
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), UnknownType.Instance, null), null, HandBuiltModel.Literal(slots.Int, 0L)),
         ], slots.Int);
 
-        Assert.Equal("x switch { Probe.Ring r when r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }", Emit(switched));
+        Assert.Equal("x switch { global::Probe.Ring r when r.__Capacity >= 11 && r.__Capacity <= 29 => 1, var _ => 0 }", Emit(switched));
     }
 
     [Fact]
@@ -976,7 +976,7 @@ public sealed class ValueRouteEmissionTests
         var conversion = new AsExpression(
             HandBuiltModel.Node(7), HandBuiltRefinements.Local(UnknownType.Instance, "x"), target, AsConversionKind.Narrowing, null, new UnionType([target, slots.Refinements.Built.Type("Void")]));
 
-        Assert.Equal("(x is Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(Probe.Ring?))", Emit(conversion));
+        Assert.Equal("(x is global::Probe.Ring __as7 && __as7.__Capacity >= 11 && __as7.__Capacity <= 29 ? __as7 : default(global::Probe.Ring?))", Emit(conversion));
     }
 
     [Fact]
@@ -984,7 +984,7 @@ public sealed class ValueRouteEmissionTests
     {
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Equal("Probe.Ring", TypeNameEmitter.Emit(slots.Closed(ring, UnknownType.Instance)));
+        Assert.Equal("global::Probe.Ring", TypeNameEmitter.Emit(slots.Closed(ring, UnknownType.Instance)));
         Assert.Equal("dynamic", TypeNameEmitter.Emit(slots.Closed(box, UnknownType.Instance)));
     }
 
@@ -996,10 +996,10 @@ public sealed class ValueRouteEmissionTests
         var routed = new TypeParameter("M", 0, new Scope(null), null) { IsDependent = true, Domain = (MistType)slots.Int };
         using var routes = SlotRoutes.Enter([routed]);
 
-        Assert.Equal("MistArray.Generate<int>(3, fill)", Emit(Generate(slots.Literal(3))));
-        Assert.Equal("MistArray.Generate<int>(n, fill)", Emit(Generate(capture.Value)));
-        Assert.Equal("MistArray.Generate<int>(((int)TN.Value), fill)", Emit(Generate(carried)));
-        Assert.Equal("MistArray.Generate<int>(__M, fill)", Emit(Generate(routed)));
+        Assert.Equal("global::MistArray.Generate<int>(3, fill)", Emit(Generate(slots.Literal(3))));
+        Assert.Equal("global::MistArray.Generate<int>(n, fill)", Emit(Generate(capture.Value)));
+        Assert.Equal("global::MistArray.Generate<int>(((int)TN.Value), fill)", Emit(Generate(carried)));
+        Assert.Equal("global::MistArray.Generate<int>(__M, fill)", Emit(Generate(routed)));
     }
 
     [Fact]
@@ -1009,7 +1009,7 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([capacity]);
         var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(ring, capture.Value), [], null, [], null) { Captures = [capture] };
 
-        Assert.Equal("new Probe.Ring(n)", Emit(creation));
+        Assert.Equal("new global::Probe.Ring(n)", Emit(creation));
     }
 
     [Fact]
@@ -1045,7 +1045,7 @@ public sealed class ValueRouteEmissionTests
 
         var call = Call(cap, [inferred.Value], [argument], [slots.Closed(box, inferred.Value)], captures: [inferred]);
 
-        Assert.Equal("(((Probe.Box)(Make())) switch { var __e1 => Cap(__e1.__N, __e1) })", Emit(call));
+        Assert.Equal("(((global::Probe.Box)(Make())) switch { var __e1 => Cap(__e1.__N, __e1) })", Emit(call));
     }
 
     [Fact]
@@ -1088,8 +1088,8 @@ public sealed class ValueRouteEmissionTests
         var defaulted = HandBuiltSlots.Declare(new LocalVariable("r", closing), new DefaultExpression(HandBuiltModel.Node(), closing), capture);
         var copied = HandBuiltSlots.Declare(new LocalVariable("r", closing), HandBuiltRefinements.Local(closing, "other"), capture);
 
-        Assert.Equal(["int __c1;", "__c1 = p.Count;", "Probe.Ring r = Probe.Ring.__CreateDefault(__c1);"], Body(defaulted));
-        Assert.Equal(["_ = p.Count;", "Probe.Ring r = other;"], Statements(copied));
+        Assert.Equal(["int __c1;", "__c1 = p.Count;", "global::Probe.Ring r = global::Probe.Ring.__CreateDefault(__c1);"], Body(defaulted));
+        Assert.Equal(["_ = p.Count;", "global::Probe.Ring r = other;"], Statements(copied));
     }
 
     [Fact]
@@ -1108,7 +1108,7 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("public readonly int __M => unchecked((int)(__M\u01C0 + (int)TM.Value));", lines);
         Assert.Contains("public int __N => __M;", lines);
         Assert.Contains("public Wide(int __M)", lines);
-        Assert.Contains("return Probe.Cell<TM>.__FromParts(value.__M, default);", lines);
+        Assert.Contains("return global::Probe.Cell<TM>.__FromParts(value.__M, default);", lines);
         Assert.DoesNotContain(lines, line => line.Contains(": base(", StringComparison.Ordinal));
     }
 
@@ -1155,10 +1155,10 @@ public sealed class ValueRouteEmissionTests
         var length = ((ConstructedType)plain.Type).TypeArguments[1];
 
         Assert.Equal(
-            "(Pick() switch { var __e1 => (((int[])(new int[n])) switch { var __e2 => Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) }) })",
+            "(Pick() switch { var __e1 => (((int[])(new int[n])) switch { var __e2 => global::Probe.MeterExtensions.Len(__e1, __e2.Length, __e2) }) })",
             Emit(Through(Call(pick, [], [], []), len, [length], [plain], [plain.Type])));
         Assert.Equal(
-            "Probe.MeterExtensions.Len(m, a.Length, a)",
+            "global::Probe.MeterExtensions.Len(m, a.Length, a)",
             Emit(Through(HandBuiltRefinements.Local(meter, "m"), len, [length], [HandBuiltRefinements.Local(plain.Type, "a")], [plain.Type])));
     }
 
@@ -1184,8 +1184,8 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n]);
 
         Assert.Equal(
-            ["Mark();", "if (Pick(Standard.Void.Instance) is { } __e1)", "{",
-                "var __e2 = __e1;", "int[] __e3 = (new int[m]);", "Probe.MeterExtensions.Fill(__e2, __e3.Length, __e3);", "}"],
+            ["Mark();", "if (Pick(global::Standard.Void.Instance) is { } __e1)", "{",
+                "var __e2 = __e1;", "int[] __e3 = (new int[m]);", "global::Probe.MeterExtensions.Fill(__e2, __e3.Length, __e3);", "}"],
             Statements(new ExpressionStatement(call)));
     }
 
@@ -1203,7 +1203,7 @@ public sealed class ValueRouteEmissionTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(meter, "m"), "Scaled", slots.Int, [stated.Value]);
         var call = new InvocationExpression(HandBuiltModel.Node(), access, [], slots.Int, scaled, []) { Captures = [stated] };
 
-        Assert.Equal("Probe.MeterExtensions.Scaled(m, n)", Emit(call));
+        Assert.Equal("global::Probe.MeterExtensions.Scaled(m, n)", Emit(call));
     }
 
     [Fact]
@@ -1240,13 +1240,13 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n]);
 
         Assert.Equal(
-            "(Pick() switch { var __e1 => Probe.ArrayExtensions.Count(__e1, __e1.Length) })",
+            "(Pick() switch { var __e1 => global::Probe.ArrayExtensions.Count(__e1, __e1.Length) })",
             Emit(Through(Call(pick, [], [], []), Closed(count, block, UnknownType.Instance), [], [], [])));
         Assert.Equal(
-            ["var __e1 = Pick();", "Probe.ArrayExtensions.Count(__e1, __e1.Length);"],
+            ["var __e1 = Pick();", "global::Probe.ArrayExtensions.Count(__e1, __e1.Length);"],
             Statements(new ExpressionStatement(Through(Call(pick, [], [], []), Closed(count, block, UnknownType.Instance), [], [], []))));
         Assert.Equal(
-            "Probe.ArrayExtensions.Count(a, a.Length)",
+            "global::Probe.ArrayExtensions.Count(a, a.Length)",
             Emit(Through(HandBuiltRefinements.Local(slots.ArrayOf(capture.Value), "a"), Closed(count, block, capture.Value), [], [], [])));
     }
 
@@ -1260,13 +1260,13 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n, box.TypeParametersList[0]]);
 
         Assert.Equal(
-            "Probe.BoxExtensions.Size(b, b.__N)",
+            "global::Probe.BoxExtensions.Size(b, b.__N)",
             Emit(Through(HandBuiltRefinements.Local(slots.Closed(box, capture.Value), "b"), Closed(size, block, capture.Value), [], [], [])));
         Assert.Equal(
-            "Probe.BoxExtensions.Size(u, u.__N)",
+            "global::Probe.BoxExtensions.Size(u, u.__N)",
             Emit(Through(HandBuiltRefinements.Local(slots.Closed(box, UnknownType.Instance), "u"), Closed(size, block, UnknownType.Instance), [], [], [])));
         Assert.Equal(
-            "Probe.BoxExtensions.Size(c, 5)",
+            "global::Probe.BoxExtensions.Size(c, 5)",
             Emit(Through(HandBuiltRefinements.Local(slots.Closed(box, slots.Literal(5)), "c"), Closed(size, block, slots.Literal(5)), [], [], [])));
     }
 
@@ -1281,9 +1281,9 @@ public sealed class ValueRouteEmissionTests
         var capture = slots.Capture(new LocalVariable("n", slots.Int));
         using var routes = SlotRoutes.Enter([n, m, box.TypeParametersList[0]]);
 
-        Assert.Equal("((System.Func<int[], int>)((__arg0) => Len(__arg0.Length, __arg0)))", Emit(Group(len, UnknownType.Instance, slots.ArrayOf(UnknownType.Instance))));
-        Assert.Equal("((System.Func<int[], int>)((__arg0) => Len(__arg0.Length, __arg0)))", Emit(Group(len, capture.Value, slots.ArrayOf(capture.Value))));
-        Assert.Equal("((System.Func<Probe.Box, int>)((__arg0) => Cap(__arg0.__N, __arg0)))", Emit(Group(cap, UnknownType.Instance, slots.Closed(box, UnknownType.Instance))));
+        Assert.Equal("((global::System.Func<int[], int>)((__arg0) => Len(__arg0.Length, __arg0)))", Emit(Group(len, UnknownType.Instance, slots.ArrayOf(UnknownType.Instance))));
+        Assert.Equal("((global::System.Func<int[], int>)((__arg0) => Len(__arg0.Length, __arg0)))", Emit(Group(len, capture.Value, slots.ArrayOf(capture.Value))));
+        Assert.Equal("((global::System.Func<global::Probe.Box, int>)((__arg0) => Cap(__arg0.__N, __arg0)))", Emit(Group(cap, UnknownType.Instance, slots.Closed(box, UnknownType.Instance))));
     }
 
     [Fact]
@@ -1294,7 +1294,7 @@ public sealed class ValueRouteEmissionTests
         var reference = new FunctionReferenceExpression(
             HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(ring, slots.Literal(3))), twice, new FunctionType([], slots.Int));
 
-        Assert.Equal("((System.Func<int>)(() => Probe.Ring.Twice(3)))", Emit(reference));
+        Assert.Equal("((global::System.Func<int>)(() => global::Probe.Ring.Twice(3)))", Emit(reference));
     }
 
     [Fact]
@@ -1310,16 +1310,16 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n, k, box.TypeParametersList[0]]);
 
         Assert.Equal(
-            "((System.Func<Probe.Box, System.Func<int>>)(__receiver => () => Probe.BoxExtensions.Size(__receiver, __receiver.__N)))(b)",
+            "((global::System.Func<global::Probe.Box, global::System.Func<int>>)(__receiver => () => global::Probe.BoxExtensions.Size(__receiver, __receiver.__N)))(b)",
             Emit(Bound(HandBuiltRefinements.Local(slots.Closed(box, capture.Value), "b"), Closed(size, block, capture.Value))));
         Assert.Equal(
-            "((System.Func<Probe.Box, System.Func<int>>)(__receiver => () => Probe.BoxExtensions.Size(__receiver, __receiver.__N)))(u)",
+            "((global::System.Func<global::Probe.Box, global::System.Func<int>>)(__receiver => () => global::Probe.BoxExtensions.Size(__receiver, __receiver.__N)))(u)",
             Emit(Bound(HandBuiltRefinements.Local(slots.Closed(box, UnknownType.Instance), "u"), Closed(size, block, UnknownType.Instance))));
         Assert.Equal(
-            "((System.Func<Probe.Box, System.Func<int>>)(__receiver => () => Probe.BoxExtensions.Size(__receiver, 5)))(c)",
+            "((global::System.Func<global::Probe.Box, global::System.Func<int>>)(__receiver => () => global::Probe.BoxExtensions.Size(__receiver, 5)))(c)",
             Emit(Bound(HandBuiltRefinements.Local(slots.Closed(box, slots.Literal(5)), "c"), Closed(size, block, slots.Literal(5)))));
         Assert.Equal(
-            "((System.Func<int[], System.Func<int>>)(__receiver => () => Probe.ArrayExtensions.Count(__receiver, __receiver.Length)))(a)",
+            "((global::System.Func<int[], global::System.Func<int>>)(__receiver => () => global::Probe.ArrayExtensions.Count(__receiver, __receiver.Length)))(a)",
             Emit(Bound(HandBuiltRefinements.Local(slots.ArrayOf(capture.Value), "a"), Closed(count, arrayBlock, capture.Value))));
     }
 
@@ -1403,9 +1403,9 @@ public sealed class ValueRouteEmissionTests
         using var routes = SlotRoutes.Enter([n]);
         var lines = TypeBody(both);
 
-        Assert.Contains("int Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(1) ? 1 : 0) + (__admits(2) ? 1 : 0);", lines);
-        Assert.Contains("int Probe.ISized.__N(System.Func<int, bool> __admits) => __admits(1) ? 1 : 2;", lines);
-        _ = Assert.Single(lines, line => line.Contains(": Probe.ISized", StringComparison.Ordinal) && !line.Contains("Probe.ISized, Probe.ISized", StringComparison.Ordinal));
+        Assert.Contains("int global::Probe.ISized.__Fits(System.Func<int, bool> __admits) => (__admits(1) ? 1 : 0) + (__admits(2) ? 1 : 0);", lines);
+        Assert.Contains("int global::Probe.ISized.__N(System.Func<int, bool> __admits) => __admits(1) ? 1 : 2;", lines);
+        _ = Assert.Single(lines, line => line.Contains(": global::Probe.ISized", StringComparison.Ordinal) && !line.Contains("global::Probe.ISized, global::Probe.ISized", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1438,7 +1438,7 @@ public sealed class ValueRouteEmissionTests
 
         Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
         var lines = Lines(writer);
-        Assert.Contains("public static int operator +(Probe.Ring a, Probe.Ring b)", lines);
+        Assert.Contains("public static int operator +(global::Probe.Ring a, global::Probe.Ring b)", lines);
         Assert.Contains("return a.__Capacity;", lines);
     }
 
@@ -1465,9 +1465,9 @@ public sealed class ValueRouteEmissionTests
         CastOperatorEmitter.Emit(into, method, diagnostics);
 
         Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
-        Assert.Contains("public static explicit operator int(Probe.Ring m)", Lines(writer));
+        Assert.Contains("public static explicit operator int(global::Probe.Ring m)", Lines(writer));
         Assert.Contains("return m.__Capacity;", Lines(writer));
-        Assert.Contains("public static Probe.Ring __Implicit(int __Capacity, int v)", Lines(method));
+        Assert.Contains("public static global::Probe.Ring __Implicit(int __Capacity, int v)", Lines(method));
         Assert.Contains("return __Capacity;", Lines(method));
 
         ReturnStatement read()
@@ -1498,7 +1498,7 @@ public sealed class ValueRouteEmissionTests
         Assert.Contains("public readonly int __Capacity;", Lines(writer));
         Assert.Contains("return __Capacity;", Lines(writer));
         var pair = (ClassType)HandBuiltSlots.Generic(new ClassType("Pair<>", "Probe", new Scope(ring.Scope), ring, new BodyTypeTypeDeclarationNode()), "M", slots.Int);
-        Assert.StartsWith("Probe.Ring.Pair<", TypeNameEmitter.Emit(slots.Closed(pair, slots.Literal(2))), StringComparison.Ordinal);
+        Assert.StartsWith("global::Probe.Ring.Pair<", TypeNameEmitter.Emit(slots.Closed(pair, slots.Literal(2))), StringComparison.Ordinal);
     }
 
     [Fact]

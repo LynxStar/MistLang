@@ -17,8 +17,8 @@ public sealed class NegatedListPredicateEmissionTests
             new NegatedPattern(null!, array, list), SizedSequenceTypes.BooleanType);
 
         const string expected = "(values is var __e1 && !((__e1 is [var __e2] && "
-            + """System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "cat|dog" + "(?#\n(?#))\\z", """
-            + "System.Text.RegularExpressions.RegexOptions.CultureInvariant))))";
+            + """global::System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "cat|dog" + "(?#\n(?#))\\z", """
+            + "global::System.Text.RegularExpressions.RegexOptions.CultureInvariant))))";
 
         Assert.Equal(expected, PropertyPatternEmissionTests.Emit(tested));
     }

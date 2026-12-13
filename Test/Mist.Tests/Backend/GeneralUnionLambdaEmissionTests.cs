@@ -30,7 +30,7 @@ public sealed class GeneralUnionLambdaEmissionTests
 
         var emitted = BodyEmitter.Render(lambda, new DiagnosticBag());
 
-        Assert.StartsWith("(System.Func<string, string>)((string text) => ", emitted);
+        Assert.StartsWith("(global::System.Func<string, string>)((string text) => ", emitted);
         Assert.EndsWith(")", emitted);
     }
 

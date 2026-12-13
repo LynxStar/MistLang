@@ -9,7 +9,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// Declare carries a LocalDeclarationStatement and assigns <see cref="Variable"/> only with an initializer;
 /// Introduce carries a construct that supplies its variable's value; Bind carries a pattern on its matched path.
 /// Leave carries the ending block or for-initializer scope on every exit path, so leases and drop obligations
-/// can end there. Assume carries a condition at each outgoing path's head; <see cref="Holds"/> gives its truth.
+/// can end there. Assume carries a condition and AssumePresence carries an optional operand at each outgoing
+/// path's head; <see cref="Holds"/> gives the condition's truth or the operand's presence.
 /// Run carries a node whose operation runs before steps that follow it: a construction between its arguments and
 /// its initializer entries, a pattern test or a switch arm after the scrutinee and before the pattern's steps, a list
 /// pattern before its elements, a property subpattern, a tuple element (as its <see cref="TupleElement"/>) or a list
@@ -33,6 +34,7 @@ internal enum FlowStepKind
     Bind,
     Leave,
     Assume,
+    AssumePresence,
     Run,
     End,
 }

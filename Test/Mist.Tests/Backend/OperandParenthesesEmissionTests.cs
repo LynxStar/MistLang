@@ -39,7 +39,7 @@ public sealed class OperandParenthesesEmissionTests
     {
         { "int subtracted = a - (b - c);", "int subtracted = a - (b - c);" },
         { "int divided = a / (b / c);", "int divided = a / (b / c);" },
-        { "string joined = \"n=\" + (b + c);", "string joined = \"n=\" + (b + c).ToString(System.Globalization.CultureInfo.InvariantCulture);" },
+        { "string joined = \"n=\" + (b + c);", "string joined = \"n=\" + (b + c).ToString(global::System.Globalization.CultureInfo.InvariantCulture);" },
     };
 
     [Theory]

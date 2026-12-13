@@ -23,7 +23,7 @@ internal static class SlotBridgeBody
         var cell = AvailableName("__slotCell", occupied);
         var result = AvailableName("__slotResult", occupied);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
-        var call = $"{TypeNameEmitter.StaticOwner(receiver)}.{member}({cell}{tail}){completion}";
+        var call = $"{TypeNameEmitter.Emit(receiver)}.{member}({cell}{tail}){completion}";
         var returnsValue = !OptionalUnion.IsVoid(source.ReturnType);
 
         writer.WriteLine(signature);

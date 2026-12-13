@@ -25,9 +25,9 @@ public sealed class VoidGroupAtGenericResultEmissionTests
     {
         var emitted = Emit(Call(Generic([]), Group([]), new FunctionType([], Void)));
 
-        Assert.Contains("System.Func<Void>", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<Void>", emitted, StringComparison.Ordinal);
         Assert.Contains("Hello();", emitted, StringComparison.Ordinal);
-        Assert.Contains("return Standard.Void.Instance;", emitted, StringComparison.Ordinal);
+        Assert.Contains("return global::Standard.Void.Instance;", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -35,9 +35,9 @@ public sealed class VoidGroupAtGenericResultEmissionTests
     {
         var emitted = Emit(Call(Generic([Int]), Group([Int]), new FunctionType([Int], Void)));
 
-        Assert.Contains("System.Func<int, Void>", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::System.Func<int, Void>", emitted, StringComparison.Ordinal);
         Assert.Contains("Hello(__arg0);", emitted, StringComparison.Ordinal);
-        Assert.Contains("return Standard.Void.Instance;", emitted, StringComparison.Ordinal);
+        Assert.Contains("return global::Standard.Void.Instance;", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

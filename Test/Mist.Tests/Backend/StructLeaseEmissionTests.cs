@@ -46,7 +46,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.True(CloneDemand.Constructs(structure));
-        Assert.Contains("Probe.Mixed lease = lender.__CopyOwned();\nlender.N = 2;\nreturn lease.N;", code, StringComparison.Ordinal);
+        Assert.Contains("global::Probe.Mixed lease = lender.__CopyOwned();\nlender.N = 2;\nreturn lease.N;", code, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed partial class StructLeaseEmissionTests
 
     [Theory]
     [InlineData(true, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref lender);\nlease.N = 2;\n")]
-    [InlineData(false, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n")]
+    [InlineData(false, false, "ref Chit lease = ref (box is { } __e1 ? ref __e1.Field : ref global::MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n")]
     [InlineData(true, true, "Bump(ref (box is { } __e1 ? ref __e1.Field : ref lender));\n")]
     public void AConditionalFieldAccessOfAClassLendsTheFieldItReaches(bool hasLender, bool argument, string expected)
     {
@@ -264,7 +264,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, Tiers(lease, Holder.ReadonlyRef));
 
         Assert.Empty(diagnostics);
-        Assert.Equal("ref readonly Chit lease = ref (Select() is var __e1 && __e1 is true ? ref this.Field : ref (__e1 is var _ ? ref this.Other : ref MistOwnership.NoMatchingLocation<Chit>()));\n"
+        Assert.Equal("ref readonly Chit lease = ref (Select() is var __e1 && __e1 is true ? ref this.Field : ref (__e1 is var _ ? ref this.Other : ref global::MistOwnership.NoMatchingLocation<Chit>()));\n"
             + "this.Field.N = 2;\nreturn lease.N;\n", code);
     }
 
@@ -283,7 +283,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("{\n    ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()));\n"
+        Assert.Equal("{\n    ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref global::MistOwnership.NoMatchingLocation<Chit>()));\n"
             + "    lease.N = 2;\n}\nreturn lender.N;\n", code);
     }
 
@@ -301,7 +301,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Equal("ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ "
-            + "? ref MistOwnership.Lent(ref (new Chit[1])[0], Make()) : ref MistOwnership.NoMatchingLocation<Chit>()));\nlease.N = 2;\n", code);
+            + "? ref global::MistOwnership.Lent(ref (new Chit[1])[0], Make()) : ref global::MistOwnership.NoMatchingLocation<Chit>()));\nlease.N = 2;\n", code);
     }
 
     [Fact]
@@ -315,8 +315,8 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Equal("ref Chit lease = ref (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 "
-            + "? ref __e1[0] : ref MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n", code);
+        Assert.Equal("ref Chit lease = ref (global::MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 "
+            + "? ref __e1[0] : ref global::MistOwnership.Lent(ref (new Chit[1])[0], Make()));\nlease.N = 2;\n", code);
     }
 
     [Fact]
@@ -331,8 +331,8 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(inner), Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Equal("{\n    ref Chit lease = ref (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 "
-            + "? ref __e1[0] : ref MistOwnership.Lent(ref other, Make()));\n    lease.N = 2;\n}\n", code);
+        Assert.Equal("{\n    ref Chit lease = ref (global::MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 "
+            + "? ref __e1[0] : ref global::MistOwnership.Lent(ref other, Make()));\n    lease.N = 2;\n}\n", code);
     }
 
     [Fact]
@@ -348,7 +348,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("ref Chit lease = ref MistOwnership.Lent(ref GetBox().Field, Make());\nlease.N = 2;\n", code);
+        Assert.Equal("ref Chit lease = ref global::MistOwnership.Lent(ref GetBox().Field, Make());\nlease.N = 2;\n", code);
     }
 
     [Fact]
@@ -371,7 +371,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Equal("ref Chit lease = ref ((lender = Chit.op_Addition(ref lender, 1)) is var _ ? ref lender "
-            + ": ref MistOwnership.NoMatchingLocation<Chit>());\nlease.N = 2;\n", code);
+            + ": ref global::MistOwnership.NoMatchingLocation<Chit>());\nlease.N = 2;\n", code);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new LocalDeclarationStatement(lease, source)), Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Equal("ref Chit lease = ref (MistOwnership.PresentPayload(ref (MistOwnership.PresentLocation(ref first) "
+        Assert.Equal("ref Chit lease = ref (global::MistOwnership.PresentPayload(ref (global::MistOwnership.PresentLocation(ref first) "
             + "is { IsEmpty: false } __e2 ? ref __e2[0] : ref second)) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback);\n", code);
     }
 
@@ -420,14 +420,14 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Empty(diagnostics);
         if(sequenced)
         {
-            Assert.Contains("scoped ref readonly Chit __e1 = ref System.Runtime.CompilerServices.Unsafe.NullRef<Chit>();", code, StringComparison.Ordinal);
-            Assert.Contains("if (MistOwnership.PresentReadonlyPayload(in maybe) is { IsEmpty: false } __e2)", code, StringComparison.Ordinal);
-            Assert.Contains("RunEffect();\n    __e1 = ref Get(Standard.Void.Instance);", code, StringComparison.Ordinal);
+            Assert.Contains("scoped ref readonly Chit __e1 = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<Chit>();", code, StringComparison.Ordinal);
+            Assert.Contains("if (global::MistOwnership.PresentReadonlyPayload(in maybe) is { IsEmpty: false } __e2)", code, StringComparison.Ordinal);
+            Assert.Contains("RunEffect();\n    __e1 = ref Get(global::Standard.Void.Instance);", code, StringComparison.Ordinal);
             Assert.Contains("ref readonly Chit lease = ref __e1;", code, StringComparison.Ordinal);
         }
         else
         {
-            Assert.Contains("ref readonly Chit lease = ref (MistOwnership.PresentReadonlyPayload(in maybe) "
+            Assert.Contains("ref readonly Chit lease = ref (global::MistOwnership.PresentReadonlyPayload(in maybe) "
                 + "is { IsEmpty: false } __e1 ? ref __e1[0] : ref other);", code, StringComparison.Ordinal);
         }
     }
@@ -488,7 +488,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Contains("MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
+        Assert.Contains("global::MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
         Assert.DoesNotContain("new Ticket[1]", code, StringComparison.Ordinal);
         Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
         Assert.Equal(2, code.Split(".Drop()").Length);
@@ -511,9 +511,9 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Contains(selected
-            ? "ref Ticket lease = ref (first is var __e5 && __e5 is true ? ref MistOwnership.Lent(ref __e1, Make(), ref __e2) "
-                + ": ref (__e5 is var _ ? ref MistOwnership.Lent(ref __e3, Make(), ref __e4) : ref MistOwnership.NoMatchingLocation<Ticket>()));"
-            : "ref Ticket lease = ref MistOwnership.Lent(ref __e1, Make(), ref __e2);", code, StringComparison.Ordinal);
+            ? "ref Ticket lease = ref (first is var __e5 && __e5 is true ? ref global::MistOwnership.Lent(ref __e1, Make(), ref __e2) "
+                + ": ref (__e5 is var _ ? ref global::MistOwnership.Lent(ref __e3, Make(), ref __e4) : ref global::MistOwnership.NoMatchingLocation<Ticket>()));"
+            : "ref Ticket lease = ref global::MistOwnership.Lent(ref __e1, Make(), ref __e2);", code, StringComparison.Ordinal);
         Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
     }
 
@@ -541,7 +541,7 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Empty(diagnostics);
         Assert.Contains(source is SwitchExpression ? "Ticket lease = first switch" : "Ticket lease = ", code, StringComparison.Ordinal);
         Assert.DoesNotContain("ref Ticket lease", code, StringComparison.Ordinal);
-        Assert.DoesNotContain("MistOwnership.Taken", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("global::MistOwnership.Taken", code, StringComparison.Ordinal);
         Assert.Contains("lease.Drop()", code, StringComparison.Ordinal);
         Assert.Equal(2, code.Split(".Drop()").Length);
     }
@@ -575,16 +575,16 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(body), Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Contains("MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
+        Assert.Contains("global::MistOwnership.Lent(ref __e", code, StringComparison.Ordinal);
         Assert.DoesNotContain("new Ticket[1]", code, StringComparison.Ordinal);
         Assert.DoesNotContain("lease.Drop()", code, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(false, "switch", "ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()));\n")]
-    [InlineData(true, "switch", "Bump(ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref MistOwnership.NoMatchingLocation<Chit>())));\n")]
-    [InlineData(false, "assignment", "ref Chit lease = ref MistOwnership.Lent(ref lender, Make());\n")]
-    [InlineData(true, "assignment", "Bump(ref MistOwnership.Lent(ref lender, Make()));\n")]
+    [InlineData(false, "switch", "ref Chit lease = ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref global::MistOwnership.NoMatchingLocation<Chit>()));\n")]
+    [InlineData(true, "switch", "Bump(ref (first is var __e1 && __e1 is true ? ref lender : ref (__e1 is var _ ? ref other : ref global::MistOwnership.NoMatchingLocation<Chit>())));\n")]
+    [InlineData(false, "assignment", "ref Chit lease = ref global::MistOwnership.Lent(ref lender, Make());\n")]
+    [InlineData(true, "assignment", "Bump(ref global::MistOwnership.Lent(ref lender, Make()));\n")]
     public void AnIdentityCastLendsTheLocationItsOperandSelects(bool argument, string operand, string expected)
     {
         var structure = Affine();
@@ -639,8 +639,8 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "ref Chit lease = ref (MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback);\n")]
-    [InlineData(true, "Bump(ref (MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback));\n")]
+    [InlineData(false, "ref Chit lease = ref (global::MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback);\n")]
+    [InlineData(true, "Bump(ref (global::MistOwnership.PresentPayload(ref box) is { IsEmpty: false } __e1 ? ref __e1[0].Inner : ref fallback));\n")]
     public void AConditionalFieldAccessOfAnOptionalStructLendsTheFieldInPlace(bool argument, string expected)
     {
         var structure = Affine();

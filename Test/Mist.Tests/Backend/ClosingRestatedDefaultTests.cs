@@ -131,11 +131,11 @@ public sealed class ClosingRestatedDefaultTests
         var lines = TypeBody(type);
 
         Assert.Contains($"int ITold.Size() => this.Size{Mark}Restated{Mark}Probe_ITold();", lines);
-        Assert.Contains($"int Probe.ISized<Const_2>.Size() => this.Size{Mark}Restated{Mark}Probe_ISized_Const_2();", lines);
+        Assert.Contains($"int global::Probe.ISized<Const_2>.Size() => this.Size{Mark}Restated{Mark}Probe_ISized_Const_2();", lines);
         Assert.Contains($"public int Size{Mark}Restated{Mark}Probe_ISized_Const_2()", lines);
         Assert.Contains("public int Twice()", lines);
         var call = structure ? $"return Size{Mark}Restated{Mark}Probe_ISized_Const_2();"
-            : "return ((Probe.ISized<Const_2>)this).Size();";
+            : "return ((global::Probe.ISized<Const_2>)this).Size();";
         Assert.Contains(call, lines);
         Assert.DoesNotContain("public int Size()", lines);
     }
@@ -167,7 +167,7 @@ public sealed class ClosingRestatedDefaultTests
         {
             var copies = TypeBody(twice);
 
-            Assert.Contains($"int Probe.IB<Base, Const_4>.H<T>(T x) => this.H{Mark}Restated{Mark}Probe_IB_Probe_Base_Const_4<T>(x);", copies);
+            Assert.Contains($"int global::Probe.IB<Base, Const_4>.H<T>(T x) => this.H{Mark}Restated{Mark}Probe_IB_Probe_Base_Const_4<T>(x);", copies);
             Assert.Equal("where T : Base", copies[copies.IndexOf($"public int H{Mark}Restated{Mark}Probe_IB_Probe_Base_Const_4<T>(T x)") + 1]);
             Assert.Contains("return ((int)4);", copies);
         }
@@ -233,7 +233,7 @@ public sealed class ClosingRestatedDefaultTests
         Assert.Equal("where T : IShown", lines[copy + 1]);
         Assert.Contains("return ((Leaf)(object)x);", lines);
         Assert.DoesNotContain(lines, line => line.StartsWith("where T : Leaf", StringComparison.Ordinal) || line.StartsWith("public Leaf H<T>", StringComparison.Ordinal));
-        Assert.Contains(lines, line => line.StartsWith("Leaf Probe.IB<Leaf", StringComparison.Ordinal) && line.Contains(".H<T>(", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("Leaf global::Probe.IB<Leaf", StringComparison.Ordinal) && line.Contains(".H<T>(", StringComparison.Ordinal));
         Assert.Contains(lines, line => line.Contains($"this.H{Mark}Restated{Mark}", StringComparison.Ordinal) && line.Contains("<T>(", StringComparison.Ordinal));
     }
 
@@ -337,12 +337,12 @@ public sealed class ClosingRestatedDefaultTests
                 $"t.Item1 = ((Leaf)(object){v});",
                 $"Leaf[] r = new Leaf[] {{ ((Leaf)(object){v}) }};",
                 $"r[0] = ((Leaf)(object){v});",
-                $"System.Func<Leaf> f = () => ((Leaf)(object){v});",
+                $"global::System.Func<Leaf> f = () => ((Leaf)(object){v});",
                 $"b.Take(((Leaf)(object){v}));",
                 $"bool i = {v} is Leaf;",
                 $"bool j = {v} is Leaf k;",
                 $"Leaf s = {v} switch {{ var _ => ((Leaf)(object){v}) }};",
-                $"string q = $\"{{MistInvariant.Text({v})}}\";",
+                $"string q = $\"{{(global::MistInvariant.Text({v}))}}\";",
                 $"string w = {v}.Show();",
                 $"return ((Leaf)(object){v});",
             ],

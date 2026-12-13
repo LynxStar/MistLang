@@ -32,9 +32,9 @@ public sealed class ReadonlyHolderWriteTests
     }
 
     [Theory]
-    [InlineData("assigned through a readonly ref local", "MIST0208")]
-    [InlineData("compound-assigned through a readonly ref local", "MIST0208")]
-    [InlineData("swapped through a readonly ref local", "MIST0208")]
+    [InlineData("assigned through a readonly ref local", "MIST0207")]
+    [InlineData("compound-assigned through a readonly ref local", "MIST0207")]
+    [InlineData("swapped through a readonly ref local", "MIST0207")]
     [InlineData("assigned through a readonly local", "MIST0207")]
     [InlineData("assigned through a readonly tuple element", "MIST0207")]
     [InlineData("assigned through a readonly field", "MIST0262")]

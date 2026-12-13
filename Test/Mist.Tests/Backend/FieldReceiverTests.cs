@@ -43,7 +43,7 @@ public sealed class FieldReceiverTests
 
         using(FieldReceiver.Holding(derived, "Derived", []))
         {
-            Assert.Equal("Probe.Base<int>.", FieldReceiver.Of(made));
+            Assert.Equal("global::Probe.Base<int>.", FieldReceiver.Of(made));
         }
     }
 
@@ -66,7 +66,7 @@ public sealed class FieldReceiverTests
     {
         var made = Field(Generic("Box"), "made", Static);
 
-        Assert.Equal("Probe.Box<T>.", FieldReceiver.Of(made));
+        Assert.Equal("global::Probe.Box<T>.", FieldReceiver.Of(made));
     }
 
     [Fact]

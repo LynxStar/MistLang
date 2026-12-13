@@ -38,8 +38,8 @@ public sealed class ValueRouteStructStorageEmissionTests
         using var routes = SlotRoutes.Enter([n]);
         var seven = slots.Closed(cell, slots.Literal(7));
 
-        Assert.Equal("MistArray.Stamp(new Probe.Cell<Const_7>[2], Probe.Cell<Const_7>.__CreateDefault(7))", Emit(Create(seven)));
-        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell<Const_7>[2], Probe.Cell<Const_7>.__CreateDefault(7))", Emit(Allocate(seven)));
+        Assert.Equal("MistArray.Stamp(new global::Probe.Cell<Const_7>[2], global::Probe.Cell<Const_7>.__CreateDefault(7))", Emit(Create(seven)));
+        Assert.Equal("MistArray.Stamp(stackalloc global::Probe.Cell<Const_7>[2], global::Probe.Cell<Const_7>.__CreateDefault(7))", Emit(Allocate(seven)));
     }
 
     [Fact]
@@ -48,8 +48,8 @@ public sealed class ValueRouteStructStorageEmissionTests
         var m = slots.Dependent("M");
         using var routes = SlotRoutes.Enter([n, m]);
 
-        Assert.Equal("MistArray.Stamp(new Probe.Cell<Anchor_Integral_Min_Max>[2], Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__M))", Emit(Create(slots.Closed(cell, m))));
-        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell<Anchor_Integral_Min_Max>[2], Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__M))", Emit(Allocate(slots.Closed(cell, m))));
+        Assert.Equal("MistArray.Stamp(new global::Probe.Cell<Anchor_Integral_Min_Max>[2], global::Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__M))", Emit(Create(slots.Closed(cell, m))));
+        Assert.Equal("MistArray.Stamp(stackalloc global::Probe.Cell<Anchor_Integral_Min_Max>[2], global::Probe.Cell<Anchor_Integral_Min_Max>.__CreateDefault(__M))", Emit(Allocate(slots.Closed(cell, m))));
     }
 
     [Fact]
@@ -60,8 +60,8 @@ public sealed class ValueRouteStructStorageEmissionTests
         using var kept = Kept((capture, 1, 9));
         var element = slots.Closed(cell, capture.Value);
 
-        Assert.Equal("MistArray.Stamp(new Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(k))", Emit(Create(element, capture)));
-        Assert.Equal("MistArray.Stamp(stackalloc Probe.Cell<Anchor_Integral_1_9>[2], Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(k))", Emit(Allocate(element, capture)));
+        Assert.Equal("MistArray.Stamp(new global::Probe.Cell<Anchor_Integral_1_9>[2], global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(k))", Emit(Create(element, capture)));
+        Assert.Equal("MistArray.Stamp(stackalloc global::Probe.Cell<Anchor_Integral_1_9>[2], global::Probe.Cell<Anchor_Integral_1_9>.__CreateDefault(k))", Emit(Allocate(element, capture)));
     }
 
     [Fact]
@@ -73,8 +73,8 @@ public sealed class ValueRouteStructStorageEmissionTests
 
         var emitted = Emit(Create(element));
 
-        Assert.StartsWith("MistArray.Stamp(new Probe.Holder<Probe.Cell<Const_7>>[2], Probe.Holder<Probe.Cell<Const_7>>.__CreateDefault(", emitted, StringComparison.Ordinal);
-        Assert.Contains("Probe.Cell<Const_7>.__CreateDefault(7)", emitted, StringComparison.Ordinal);
+        Assert.StartsWith("MistArray.Stamp(new global::Probe.Holder<global::Probe.Cell<Const_7>>[2], global::Probe.Holder<global::Probe.Cell<Const_7>>.__CreateDefault(", emitted, StringComparison.Ordinal);
+        Assert.Contains("global::Probe.Cell<Const_7>.__CreateDefault(7)", emitted, StringComparison.Ordinal);
         Assert.Equal(1, emitted.Split("__CreateDefault(7)").Length - 1);
     }
 
@@ -86,7 +86,7 @@ public sealed class ValueRouteStructStorageEmissionTests
         var element = slots.Closed(made, slots.Closed(cell, slots.Literal(7)));
 
         Assert.Equal(
-            "MistArray.Stamp(new Probe.Made<Probe.Cell<Const_7>>[2], Probe.Made<Probe.Cell<Const_7>>.__FromParts(Probe.Cell<Const_7>.__CreateDefault(7), default(Mist.Emission.CSharp.__StructInit)))",
+            "MistArray.Stamp(new global::Probe.Made<global::Probe.Cell<Const_7>>[2], global::Probe.Made<global::Probe.Cell<Const_7>>.__FromParts(global::Probe.Cell<Const_7>.__CreateDefault(7), default(global::Mist.Emission.CSharp.__StructInit)))",
             Emit(Create(element)));
     }
 
@@ -97,8 +97,8 @@ public sealed class ValueRouteStructStorageEmissionTests
         var plain = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Plain<>"), "K", slots.Int);
         using var routes = SlotRoutes.Enter([n, capacity]);
 
-        Assert.Equal("new Probe.Ring[2]", Emit(Create(slots.Closed(ring, slots.Literal(7)))));
-        Assert.Equal("new Probe.Plain<Const_7>[2]", Emit(Create(slots.Closed(plain, slots.Literal(7)))));
+        Assert.Equal("new global::Probe.Ring[2]", Emit(Create(slots.Closed(ring, slots.Literal(7)))));
+        Assert.Equal("new global::Probe.Plain<Const_7>[2]", Emit(Create(slots.Closed(plain, slots.Literal(7)))));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class ValueRouteStructStorageEmissionTests
 
         Assert.True(ArrayLowering.Used());
         Assert.Contains("public static T[] Stamp<T>(T[] storage, T stamp)", stamped.ToString(), StringComparison.Ordinal);
-        Assert.Contains("public static System.Span<T> Stamp<T>(System.Span<T> storage, T stamp)", stamped.ToString(), StringComparison.Ordinal);
+        Assert.Contains("public static global::System.Span<T> Stamp<T>(global::System.Span<T> storage, T stamp)", stamped.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Generate<T>", stamped.ToString(), StringComparison.Ordinal);
 
         ArrayLowering.Reset();

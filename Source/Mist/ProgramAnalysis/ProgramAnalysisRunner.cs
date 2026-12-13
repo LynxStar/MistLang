@@ -59,6 +59,7 @@ internal static class ProgramAnalysisRunner
         new PurityAnalyzer(),
         new EscapeAnalyzer(),
         new RefinementAnalyzer(),
+        new OptionalNarrowingAnalyzer(),
         new ContextAnalyzer(),
     ];
 

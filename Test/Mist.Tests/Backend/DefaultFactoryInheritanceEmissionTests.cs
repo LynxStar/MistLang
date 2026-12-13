@@ -27,7 +27,7 @@ public sealed class DefaultFactoryInheritanceEmissionTests
         var child = shapes.Type("Child");
         child.BaseType = Construct(parent, Parameter(child, "U"));
 
-        Assert.Contains("public new static Child<U> __CreateDefault(System.Func<U> __default_U)", Emit(child), StringComparison.Ordinal);
+        Assert.Contains("public new static Child<U> __CreateDefault(global::System.Func<U> __default_U)", Emit(child), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class DefaultFactoryInheritanceEmissionTests
         var child = shapes.Type("Child", baseType: Construct(shapes.Box(name: "Parent"), shapes.Integer));
         _ = Slot(child, "Value", Parameter(child, "T"));
 
-        Assert.Contains("public static Child<T> __CreateDefault(System.Func<T> __default_T)", Emit(child), StringComparison.Ordinal);
+        Assert.Contains("public static Child<T> __CreateDefault(global::System.Func<T> __default_T)", Emit(child), StringComparison.Ordinal);
         Assert.DoesNotContain("public new static", Emit(child), StringComparison.Ordinal);
     }
 
@@ -53,7 +53,7 @@ public sealed class DefaultFactoryInheritanceEmissionTests
         var value = Parameter(child, "V");
         child.BaseType = Construct(parent, value, shapes.Integer);
 
-        Assert.Contains("public new static Child<V> __CreateDefault(System.Func<V> __default_V)", Emit(child), StringComparison.Ordinal);
+        Assert.Contains("public new static Child<V> __CreateDefault(global::System.Func<V> __default_V)", Emit(child), StringComparison.Ordinal);
     }
 
     private static string Emit(ConcreteType type)

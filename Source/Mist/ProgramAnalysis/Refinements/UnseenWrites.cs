@@ -16,7 +16,7 @@ internal static class UnseenWrites
 {
     public static readonly IReadOnlySet<object> None = new HashSet<object>();
 
-    public static IReadOnlySet<object> Of(object root)
+    public static IReadOnlySet<object> Of(object root, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
         var unseen = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
@@ -25,15 +25,15 @@ internal static class UnseenWrites
             switch(node)
             {
                 case LambdaExpression lambda:
-                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda));
+                    AddCapturedWrites(unseen, lambda.Parameters, Captures.Inside(lambda), writes);
                     break;
 
                 case LocalFunctionStatement function:
-                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function));
+                    AddCapturedWrites(unseen, function.Parameters, Captures.Inside(function), writes);
                     break;
 
                 case AsyncBlockExpression block:
-                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList());
+                    AddCapturedWrites(unseen, [], BodyWalker.DescendantsAndSelf(block.Body).ToList(), writes);
                     break;
 
                 case Expression { Type: var type } built and (InvocationExpression or NewExpression) when RefStructs.Is(type):
@@ -68,20 +68,32 @@ internal static class UnseenWrites
         return unseen;
     }
 
-    private static void AddCapturedWrites(HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)
+    private static void AddCapturedWrites(
+        HashSet<object> unseen, IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes)
     {
-        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside));
+        unseen.UnionWith(CapturedWrites(Captures.OwnNames(parameters, inside), inside, writes));
     }
 
-    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside)
+    public static IEnumerable<object> CapturedWrites(HashSet<LocalVariable> own, IReadOnlyList<object> inside, IReadOnlyDictionary<object, HashSet<Expression>>? writes = null)
     {
-        var targets = inside.OfType<AssignmentExpression>().Select(assignment => assignment.Target)
-            .Concat(inside.OfType<CompoundAssignmentExpression>().Select(compound => compound.Target))
-            .Concat(inside.SelectMany(Exchanges.Written))
-            .Concat(inside.OfType<Expression>().SelectMany(ByRef))
-            .Concat(inside.OfType<LocalDeclarationStatement>().Where(declaration => declaration.Local.IsRef).Select(declaration => declaration.Initializer).OfType<Expression>());
+        var targets = writes is null
+            ? inside.SelectMany(node => Stores(node).Select(store => store.Target))
+            : inside.SelectMany(node => writes.GetValueOrDefault(node) ?? []);
 
         return targets.Select(Referenced).OfType<object>().Where(written => written is not LocalVariable local || !own.Contains(local));
+    }
+
+    public static IEnumerable<(Expression Target, Expression? Value)> Stores(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment).Select(store => (store.Target, (Expression?)store.Value)),
+            CompoundAssignmentExpression compound => [(compound.Target, CompoundAssignments.LongForm(compound).Value)],
+            SwapExpression or ReplaceExpression => Exchanges.Stores(node).Select(store => (store.Target, (Expression?)store.Value)),
+            LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer } => [(initializer, null)],
+            Expression expression => ByRef(expression).Select(target => (target, (Expression?)null)),
+            _ => [],
+        };
     }
 
     private static IEnumerable<Expression> ByRef(Expression node)

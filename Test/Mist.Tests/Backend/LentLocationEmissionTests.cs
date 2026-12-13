@@ -56,7 +56,7 @@ public sealed class LentLocationEmissionTests
 
         var emitted = Emitted(body);
 
-        Assert.Matches(@"Borrow\(ref MistOwnership.Lent\(ref slot, new Value\(\), ref __e\d+\)\)", emitted);
+        Assert.Matches(@"Borrow\(ref global::MistOwnership.Lent\(ref slot, new Value\(\), ref __e\d+\)\)", emitted);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class LentLocationEmissionTests
         using var lifetime = LifetimeLowering.Enter(body, tiers: LocalTiers.Declared);
         var emitted = Emitted(body);
 
-        Assert.Matches(@"Borrow\(ref \(\(MistOwnership\.Taken\(slot = Value\.op_Addition\(ref slot, 2\), ref __e\d+\)\) is var _ \? ref slot :", emitted);
+        Assert.Matches(@"Borrow\(ref \(\(global::MistOwnership\.Taken\(slot = Value\.op_Addition\(ref slot, 2\), ref __e\d+\)\) is var _ \? ref slot :", emitted);
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([value], [parameter], [type], writer, new DiagnosticBag());
 
-        Assert.Equal("ref MistOwnership.Lent(ref (new Ticket[1])[0], new Ticket())", writer.ToString());
+        Assert.Equal("ref global::MistOwnership.Lent(ref (new Ticket[1])[0], new Ticket())", writer.ToString());
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public sealed class LentLocationEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Run(CloneFragments.Call(bump, null, 0, payload))));
 
-        Assert.Matches(@"Bump\(ref MistOwnership\.Lent\(ref \(new Ticket\[1\]\)\[0\], __e\d+\.\w+\.Item2\)\)", emitted);
+        Assert.Matches(@"Bump\(ref global::MistOwnership\.Lent\(ref \(new Ticket\[1\]\)\[0\], __e\d+\.\w+\.Item2\)\)", emitted);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class LentLocationEmissionTests
 
         BodyEmitter.EmitArguments([replace], [parameter], [type], writer, new DiagnosticBag());
 
-        Assert.Equal("ref MistOwnership.Lent(ref (new Ticket[1])[0], MistExchange.Replace<Ticket>(new Ticket(), ref slot))", writer.ToString());
+        Assert.Equal("ref global::MistOwnership.Lent(ref (new Ticket[1])[0], global::MistExchange.Replace<Ticket>(new Ticket(), ref slot))", writer.ToString());
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.ResetTemporaries();
         BodyEmitter.EmitArguments([selection], [parameter], [type], writer, new DiagnosticBag());
 
-        Assert.Equal("ref (MistOwnership.PresentPayload(ref optional) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback)", writer.ToString());
+        Assert.Equal("ref (global::MistOwnership.PresentPayload(ref optional) is { IsEmpty: false } __e1 ? ref __e1[0] : ref fallback)", writer.ToString());
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitArguments([selection], [parameter], [type], writer, new DiagnosticBag());
 
         Assert.Equal(
-            "ref (takeLeft is var __e1 && __e1 is true ? ref left : ref (__e1 is var _ ? ref right : ref MistOwnership.NoMatchingLocation<Ticket>()))",
+            "ref (takeLeft is var __e1 && __e1 is true ? ref left : ref (__e1 is var _ ? ref right : ref global::MistOwnership.NoMatchingLocation<Ticket>()))",
             writer.ToString());
     }
 
@@ -380,8 +380,8 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitSequencedLocation(selection, "scoped ref Ticket answer = ref ", writer, new DiagnosticBag());
 
         var emitted = writer.ToString();
-        Assert.Contains("scoped ref Ticket __e1 = ref System.Runtime.CompilerServices.Unsafe.NullRef<Ticket>();", emitted, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)case true:.*RunEffect\(\);\s+__e1 = ref .*Get\(Standard.Void.Instance\);", emitted);
+        Assert.Contains("scoped ref Ticket __e1 = ref global::System.Runtime.CompilerServices.Unsafe.NullRef<Ticket>();", emitted, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)case true:.*RunEffect\(\);\s+__e1 = ref .*Get\(global::Standard.Void.Instance\);", emitted);
         Assert.Contains("__e1 = ref right;", emitted, StringComparison.Ordinal);
     }
 
@@ -405,9 +405,9 @@ public sealed class LentLocationEmissionTests
         BodyEmitter.EmitSequencedLocation(coalesce, "scoped ref Ticket answer = ref ", writer, new DiagnosticBag());
 
         var emitted = writer.ToString();
-        Assert.Contains("if (MistOwnership.PresentPayload(ref optional) is { IsEmpty: false } __e2)", emitted, StringComparison.Ordinal);
+        Assert.Contains("if (global::MistOwnership.PresentPayload(ref optional) is { IsEmpty: false } __e2)", emitted, StringComparison.Ordinal);
         Assert.Contains("__e1 = ref __e2[0];", emitted, StringComparison.Ordinal);
-        Assert.Matches(@"(?s)else\s+\{\s+(?:\w+\.)?RunEffect\(\);\s+__e1 = ref .*Get\(Standard.Void.Instance\);", emitted);
+        Assert.Matches(@"(?s)else\s+\{\s+(?:\w+\.)?RunEffect\(\);\s+__e1 = ref .*Get\(global::Standard.Void.Instance\);", emitted);
         Assert.Contains("scoped ref Ticket answer = ref __e1;", emitted, StringComparison.Ordinal);
     }
 }

@@ -32,7 +32,7 @@ public sealed class DelegateInvocationEmissionTests
 
         Assert.Null(call.Method);
         Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
-        Assert.Equal("Fixture.Callback", TypeNameEmitter.Emit(call.Receiver.Type));
+        Assert.Equal("global::Fixture.Callback", TypeNameEmitter.Emit(call.Receiver.Type));
     }
 
     [Fact]
@@ -53,7 +53,36 @@ public sealed class DelegateInvocationEmissionTests
             InvokeMethod = invoke,
         };
 
-        Assert.Equal("callback(new Fixture.Predicate<int>((handler).Invoke))", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("callback(new global::Fixture.Predicate<int>((handler).Invoke))", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(false, "(value, new global::Fixture.Predicate((handler).Invoke))")]
+    [InlineData(true, "(value, (value, new global::Fixture.Predicate((handler).Invoke)))")]
+    public void ADelegateTupleSlotUsesScalarConstruction(bool nested, string expected)
+    {
+        var integer = Type("Int32", "Standard");
+        var predicate = Type("Predicate", "Fixture");
+        predicate.BaseType = Type("MulticastDelegate", "System");
+        predicate.MethodsList.Add(new Method("Invoke", integer, [new Parameter("input", integer)], default));
+        var function = new FunctionType([integer], integer);
+        var literal = Tuple(Local("value", integer), Local("handler", function));
+        var target = new TupleType([integer, predicate]);
+        if(nested)
+        {
+            literal = Tuple(Local("value", integer), literal);
+            target = new TupleType([integer, target]);
+        }
+
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(literal, target, writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    private static TupleLiteralExpression Tuple(Expression first, Expression second)
+    {
+        return new TupleLiteralExpression(null!, [first, second], [null, null], new TupleType([first.Type, second.Type]));
     }
 
     private static ClassType Type(string name, string namespaceName)

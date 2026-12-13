@@ -45,6 +45,26 @@ public sealed class CommonTypeConstraintDecisionTests
         Assert.Null(CommonTypeInference.Infer([right, left], primitive => model.Type(primitive.Name)));
     }
 
+    [Fact]
+    public void AConstrainedTupleLiteralCanUseAnExistingTupleType()
+    {
+        var model = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("Owner");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var number = HandBuiltModel.Literal(model.Type("Int32"), 1);
+        var element = new LocalReferenceExpression(number.Node, new LocalVariable("element", source));
+        var natural = model.Interner.GetOrCreateTupleType([source, number.Type]);
+        var target = model.Interner.GetOrCreateTupleType([bound, number.Type]);
+        var literal = new TupleLiteralExpression(number.Node, [element, number], [null, null], natural);
+        var typed = new LocalReferenceExpression(number.Node, new LocalVariable("typed", target));
+        var nonliteral = new LocalReferenceExpression(number.Node, new LocalVariable("other", natural));
+
+        Assert.Same(target, CommonTypeInference.Infer([literal, typed], primitive => model.Type(primitive.Name), model.Interner));
+        Assert.Null(CommonTypeInference.Infer([nonliteral, typed], primitive => model.Type(primitive.Name), model.Interner));
+    }
+
     private static (Expression Left, Expression Right) Parameters(IMistType[] leftConstraints, IMistType[] rightConstraints)
     {
         var owner = HandBuiltModel.Class("Owner<,>");

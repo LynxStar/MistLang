@@ -19,10 +19,10 @@ public sealed class ConformanceForwarderEmissionTests
     private readonly HandBuiltModel built = new();
 
     [Theory]
-    [InlineData("Void", ByRefDirection.None, false, "void Probe.IContract.Act(int x) => this.Poke(x);")]
-    [InlineData("Int32", ByRefDirection.Ref, false, "int Probe.IContract.Act(ref int x) => this.Poke(ref x);")]
-    [InlineData("Int32", ByRefDirection.In, false, "int Probe.IContract.Act(ref readonly int x) => this.Poke(in x);")]
-    [InlineData("Int32", ByRefDirection.None, true, "ref int Probe.IContract.Act(int x) => ref this.Poke(x);")]
+    [InlineData("Void", ByRefDirection.None, false, "void global::Probe.IContract.Act(int x) => this.Poke(x);")]
+    [InlineData("Int32", ByRefDirection.Ref, false, "int global::Probe.IContract.Act(ref int x) => this.Poke(ref x);")]
+    [InlineData("Int32", ByRefDirection.In, false, "int global::Probe.IContract.Act(ref readonly int x) => this.Poke(in x);")]
+    [InlineData("Int32", ByRefDirection.None, true, "ref int global::Probe.IContract.Act(int x) => ref this.Poke(x);")]
     public void AMappingIsForwardedWithTheSlotsReturnAndPassing(string returns, ByRefDirection passing, bool refReturn, string expected)
     {
         var integer = built.Type("Int32");

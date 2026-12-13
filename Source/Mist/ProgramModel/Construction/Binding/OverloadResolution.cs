@@ -441,9 +441,20 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter)
-                && !ConstantConversion.Fits(arguments[i], parameter)
-                && !OwesSlotProof(arguments[i].Type, parameter, interner))
+            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
+            {
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask)))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
+                && !OwesSlotProof(arguments[i].Type, parameter, interner)
+                && !(arguments[i] is TupleLiteralExpression literal
+                    && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
             {
                 return false;
             }
@@ -478,11 +489,12 @@ internal static class OverloadResolution
         {
             var leftParameter = ParameterType(left, i, arguments, interner);
             var rightParameter = ParameterType(right, i, arguments, interner);
-            var argument = arguments[i] is UnboundLambdaExpression lambda && lambdas is not null
-                ? lambdas.ComparedType(lambda, leftParameter, rightParameter)
-                : arguments[i].Type;
-
-            var comparison = CompareConversions(argument, leftParameter, rightParameter);
+            var comparison = arguments[i] switch
+            {
+                TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
+                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
+                var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
+            };
 
             if(comparison > 0)
             {

@@ -43,7 +43,7 @@ internal static class ConstructorConstraintInterfaces
     {
         var open = OpenPositions(signature).Select(i => TypeNameEmitter.Emit(closedSignature[i]));
 
-        return $"{Namespace}.{InterfaceName(signature)}<{string.Join(", ", open.Prepend(product))}>";
+        return $"global::{Namespace}.{InterfaceName(signature)}<{string.Join(", ", open.Prepend(product))}>";
     }
 
     /// <summary>

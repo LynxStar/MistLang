@@ -203,7 +203,7 @@ public class ClosingComposition
         var pairs = [(boxed, 1)];
         foreach ((LoopTag<unknown>, int) row in pairs)
         {
-            row.Item1.SetValue(9);
+            pairs[0].Item1.SetValue(9);
             Console.WriteLine($"foreach boxed tuple copy: {row.Item1.Value}, {row.Item2}");
         }
 

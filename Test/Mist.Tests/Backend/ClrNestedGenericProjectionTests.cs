@@ -41,7 +41,7 @@ public sealed class ClrNestedGenericProjectionTests(AmbientTypeProviderV2Interop
         var current = Assert.IsAssignableFrom<MemberType>(enumerator.Definition).PropertiesList.Single(property => property.Name == "Current");
 
         Assert.Equal("Bag<int>.Enumerator", TypeDisplay.Mist(enumerator));
-        Assert.Equal("Mist.Tests.InteropFixtures.Bag<int>.Enumerator", TypeNameEmitter.Emit(enumerator));
+        Assert.Equal("global::Mist.Tests.InteropFixtures.Bag<int>.Enumerator", TypeNameEmitter.Emit(enumerator));
         Assert.Same(int32, TypeSubstitution.ForReceiver(enumerator).Apply(current.Type, fixture.Model.TypeInterner));
     }
 

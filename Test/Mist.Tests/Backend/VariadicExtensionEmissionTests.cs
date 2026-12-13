@@ -50,8 +50,8 @@ public sealed class VariadicExtensionEmissionTests
         ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted, uses);
 
         var text = writer.ToString();
-        Assert.Contains("Count_0(this Holder self, System.ValueTuple us)", text);
-        Assert.Contains("Count_1<T1>(this Holder self, System.ValueTuple<T1> us)", text);
+        Assert.Contains("Count_0(this Holder self, global::System.ValueTuple us)", text);
+        Assert.Contains("Count_1<T1>(this Holder self, global::System.ValueTuple<T1> us)", text);
         Assert.Contains("Count_3<T1, T2, T3>(this Holder self, (T1, T2, T3) us)", text);
         Assert.Contains("return 3;", text);
         Assert.Equal(3, text.Split("public static int Count_").Length - 1);
@@ -120,8 +120,8 @@ public sealed class VariadicExtensionEmissionTests
         ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted, MonomorphSet.Discover(built.Model).Methods);
 
         var text = writer.ToString();
-        Assert.Contains($"Count_1<{blockParameter}, {singleElement}>(this Probe.Holder<{blockParameter}> self, System.ValueTuple<{singleElement}> us)", text);
-        Assert.Contains($"Count_3<{blockParameter}, {threeElements}>(this Probe.Holder<{blockParameter}> self, ({threeElements}) us)", text);
+        Assert.Contains($"Count_1<{blockParameter}, {singleElement}>(this global::Probe.Holder<{blockParameter}> self, global::System.ValueTuple<{singleElement}> us)", text);
+        Assert.Contains($"Count_3<{blockParameter}, {threeElements}>(this global::Probe.Holder<{blockParameter}> self, ({threeElements}) us)", text);
         Assert.Contains("return 1;", text);
         Assert.Contains("return 3;", text);
         Assert.Equal(2, text.Split("public static int Count_").Length - 1);

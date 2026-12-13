@@ -59,7 +59,7 @@ public sealed class UnionMemberLeaseEmissionTests
         var emitted = EmittedIn(HandBuiltModel.Block(branch));
 
         Assert.False(SlotRoutes.IsAnchored(shared.TypeParametersList[0]));
-        Assert.Contains("ref Probe.SharedGauge e = ref m.StoredSharedGauge_1_Int32;", emitted);
+        Assert.Contains("ref global::Probe.SharedGauge e = ref m.StoredSharedGauge_1_Int32;", emitted);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class UnionMemberLeaseEmissionTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.Linear, "o is Gauge _", "ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];")]
+    [InlineData(SubstructuralDiscipline.Linear, "o is Gauge _", "ref Gauge e = ref global::MistOwnership.PresentPayload(ref o)[0];")]
     [InlineData(SubstructuralDiscipline.None, "o is Gauge e", null)]
     public void AnIsOverAnOptionalBorrowsThePresentPayload(SubstructuralDiscipline discipline, string test, string? lease)
     {
@@ -168,7 +168,7 @@ public sealed class UnionMemberLeaseEmissionTests
 
         var emitted = EmittedIn(HandBuiltModel.Block(branch));
 
-        Assert.Contains("ref Gauge e = ref MistOwnership.NarrowedPayload(in o);", emitted);
+        Assert.Contains("ref Gauge e = ref global::MistOwnership.NarrowedPayload(in o);", emitted);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public sealed class UnionMemberLeaseEmissionTests
 
         Assert.Contains("public ref Gauge StoredGauge", carrier);
         Assert.Contains("if (_value is not Gauge)", carrier);
-        Assert.Contains("return ref System.Runtime.CompilerServices.Unsafe.Unbox<Gauge>(_value);", carrier);
+        Assert.Contains("return ref global::System.Runtime.CompilerServices.Unsafe.Unbox<Gauge>(_value);", carrier);
         Assert.DoesNotContain("StoredTally", carrier);
         Assert.Contains("value.IsGauge ? new Wide(1, value.Payload) : new Wide(2, value.AsTally)", carrier);
         Assert.Equal("(u.IsGauge ? (Union_Gauge_Tally)(u.AsGauge) : u)", DerivedCloneEmitter.Copy("u", union, new CloneDerivation([]), ref counter));

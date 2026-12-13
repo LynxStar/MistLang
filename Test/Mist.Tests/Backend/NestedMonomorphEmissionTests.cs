@@ -66,7 +66,7 @@ public sealed class NestedMonomorphEmissionTests
         Assert.Same(first, methodParameters[0]);
         Assert.Same(last, methodParameters[^1]);
         Assert.Contains($"Types_{width}<{string.Join(", ", methodParameters.Select(parameter => parameter.Name))}>", writer.ToString());
-        Assert.Contains($"return new System.Type[] {{ typeof({outerNames[0]}), typeof({outerNames[1]}) }};", writer.ToString());
+        Assert.Contains($"return new global::System.Type[] {{ typeof({outerNames[0]}), typeof({outerNames[1]}) }};", writer.ToString());
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

@@ -11,9 +11,9 @@ namespace Mist.Tests.Backend;
 public sealed class InheritedStaticMethodGroupTests
 {
     [Theory]
-    [InlineData(false, false, "() => Probe.Base.Read(5)")]
-    [InlineData(true, false, "() => Probe.Base<int>.Read(5)")]
-    [InlineData(true, true, "() => Probe.Base<int>.Read(5)")]
+    [InlineData(false, false, "() => global::Probe.Base.Read(5)")]
+    [InlineData(true, false, "() => global::Probe.Base<int>.Read(5)")]
+    [InlineData(true, true, "() => global::Probe.Base<int>.Read(5)")]
     public void AnUnqualifiedStaticGroupCallsTheInheritedClosing(bool retainsTypeParameter, bool throughMiddle, string expected)
     {
         var slots = new HandBuiltSlots();
@@ -56,9 +56,9 @@ public sealed class InheritedStaticMethodGroupTests
         var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
         var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([], slots.Int));
         using var routes = SlotRoutes.Enter([ancestor.TypeParametersList[0]]);
-        using var holding = FieldReceiver.Holding(outer, "Probe.Outer", []);
+        using var holding = FieldReceiver.Holding(outer, "global::Probe.Outer", []);
 
-        Assert.Equal("() => Probe.Base<int>.Read(5)",
+        Assert.Equal("() => global::Probe.Base<int>.Read(5)",
             RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
     }
 }

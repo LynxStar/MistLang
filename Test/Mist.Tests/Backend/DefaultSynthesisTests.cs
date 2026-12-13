@@ -1,8 +1,10 @@
-// Tier 3 (Component).
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -79,28 +81,28 @@ public sealed class DefaultSynthesisTests : ProgramModelProbe
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void TypeBindingEntry_BuildsTheBoundTypeAndAppliesTheNestedOverrides()
     {
-        var emitted = Emit(
-            """
-            public abstract Shape { string Describe(); }
+        var shape = HandBuiltModel.Class("Shape");
+        var circle = HandBuiltModel.Class("Circle", shape);
+        circle.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var scene = HandBuiltModel.Class("Scene");
+        var integer = new HandBuiltModel().Type("Int32");
+        circle.FieldsList.Add(new Field("Radius", integer, default, default));
+        scene.FieldsList.Add(new Field("Primary", shape, default, default));
+        var nested = new DefaultValueEntry("Radius", HandBuiltModel.Literal(integer, 7));
+        var entry = new DefaultBindingEntry("Primary", circle, [nested], new DefaultTypeBindingDefaultFieldInitializerNode());
+        scene.DefaultBlock = new DefaultBlock([entry], new DefaultBlockDeclarationNode());
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var anyEmitted = false;
 
-            public class Circle : Shape
-            {
-                public int Radius;
-                public string Describe() { return "circle"; }
-            }
+        DefaultEmitter.Emit(scene, writer, diagnostics, ref anyEmitted);
 
-            public class Scene
-            {
-                public Shape Primary;
-
-                default { Primary : Circle { Radius = 7 } }
-            }
-            """,
-            "Scene");
-
-        Assert.Contains("var __default_Primary = Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Contains("var __default_Primary = global::Probe.Circle.__CreateDefault();", emitted, StringComparison.Ordinal);
         Assert.Contains("__default_Primary.Radius = 7;", emitted, StringComparison.Ordinal);
         Assert.Contains("this.Primary = __default_Primary;", emitted, StringComparison.Ordinal);
     }

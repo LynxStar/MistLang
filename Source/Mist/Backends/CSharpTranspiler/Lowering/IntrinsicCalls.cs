@@ -77,7 +77,7 @@ internal static class IntrinsicCalls
             Respelling.RegexFullMatch => RegexLowering.IsFullMatch(
                 arguments[0], RegexLowering.PatternOf(Receiver(callee, receiver))),
             Respelling.InvariantCase => $"{Receiver(callee, receiver)}{access}{callee.Name}Invariant()",
-            Respelling.InvariantConversion => $"System.Convert.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
+            Respelling.InvariantConversion => $"global::System.Convert.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
             Respelling.InvariantOrder => $"{Receiver(callee, receiver)}{access}Sort({InvariantCulture.Order(receiverType)})",
             _ => throw new InvalidOperationException(
                 $"ICE: '{callee.Name}' is not an invocation the backend respells."),

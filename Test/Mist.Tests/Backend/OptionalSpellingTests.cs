@@ -21,7 +21,7 @@ public sealed class OptionalSpellingTests
         Assert.Equal("string?", TypeNameEmitter.Emit(OptionalOf(Text)));
         Assert.Equal("int?", TypeNameEmitter.Emit(OptionalOf(Number)));
         Assert.Equal("int[]?", TypeNameEmitter.Emit(OptionalOf(ArrayOf(Number, 3))));
-        Assert.Equal("System.Func<string>?", TypeNameEmitter.Emit(OptionalOf(new FunctionType([], Text))));
+        Assert.Equal("global::System.Func<string>?", TypeNameEmitter.Emit(OptionalOf(new FunctionType([], Text))));
         Assert.Equal("object?", TypeNameEmitter.Emit(OptionalOf(UnknownType.Instance)));
     }
 
@@ -61,8 +61,8 @@ public sealed class OptionalSpellingTests
     [Fact]
     public void AContextKey_KeepsItsMarkerAndCarriesNoAnnotation()
     {
-        Assert.Equal("MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(OptionalOf(Text)));
-        Assert.Equal("MistContext.Optional<int[]>", TypeNameEmitter.EmitContextKey(OptionalOf(ArrayOf(Number, 3))));
+        Assert.Equal("global::MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(OptionalOf(Text)));
+        Assert.Equal("global::MistContext.Optional<int[]>", TypeNameEmitter.EmitContextKey(OptionalOf(ArrayOf(Number, 3))));
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class OptionalSpellingTests
         {
             Assert.Equal("string", TypeNameEmitter.Emit(OptionalOf(Text)));
             Assert.Equal("(string, int?)", TypeNameEmitter.Emit(TupleOf(OptionalOf(Text), OptionalOf(Number))));
-            Assert.Equal("MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(OptionalOf(Text)));
+            Assert.Equal("global::MistContext.Optional<string>", TypeNameEmitter.EmitContextKey(OptionalOf(Text)));
         }
 
         Assert.Equal("string?", TypeNameEmitter.Emit(OptionalOf(Text)));
@@ -84,7 +84,7 @@ public sealed class OptionalSpellingTests
         Assert.Equal("string", TypeNameEmitter.EmitUnannotated(OptionalOf(Text)));
         Assert.Equal("string", TypeNameEmitter.EmitUnannotated(AliasOf("Maybe", OptionalOf(Text))));
         Assert.Equal("int?", TypeNameEmitter.EmitUnannotated(OptionalOf(Number)));
-        Assert.Equal("System.Collections.Generic.List<string?>", TypeNameEmitter.EmitUnannotated(ListOf(OptionalOf(Text))));
+        Assert.Equal("global::System.Collections.Generic.List<string?>", TypeNameEmitter.EmitUnannotated(ListOf(OptionalOf(Text))));
         Assert.Equal("string", TypeNameEmitter.EmitAsPatternType(OptionalOf(Text)));
     }
 

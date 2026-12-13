@@ -177,7 +177,7 @@ public sealed class StructReceiverDeclarationEmissionTests
         };
         var call = CloneFragments.Call(closed, CloneFragments.Ref(receiver), 0, CloneFragments.Ref(new LocalVariable("value", ticket)));
 
-        Assert.Equal("HolderExtensions.Read(self, value)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Equal("global::HolderExtensions.Read(self, value)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     private static Signatures For(Method method, ThisTier level, bool readOnly = false)

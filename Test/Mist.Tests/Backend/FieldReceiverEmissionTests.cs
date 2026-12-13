@@ -59,7 +59,7 @@ public sealed class FieldReceiverEmissionTests
 
         var text = Emit(derived);
 
-        Assert.Contains("Probe.Base<int>.made = Probe.Base<int>.made + 1;", text, StringComparison.Ordinal);
+        Assert.Contains("global::Probe.Base<int>.made = global::Probe.Base<int>.made + 1;", text, StringComparison.Ordinal);
     }
 
     [Fact]

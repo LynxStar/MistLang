@@ -94,7 +94,7 @@ public sealed class GenericCloneEmissionTests
                 TypeEmitter.EmitTypeBody(frozen, closures, model.Model.VariadicUses, frozenWriter, diagnostics);
             }
 
-            var predicate = "private static bool __MistUnchangeable(System.Func<System.Type, bool> judge)";
+            var predicate = "private static bool __MistUnchangeable(global::System.Func<global::System.Type, bool> judge)";
 
             if(shape == "changeable")
             {
@@ -110,14 +110,14 @@ public sealed class GenericCloneEmissionTests
                     _ => "return true;",
                 };
                 Assert.Contains(expected, frozenWriter.ToString());
-                Assert.DoesNotContain("public Probe.FrozenValue Clone()", frozenWriter.ToString());
+                Assert.DoesNotContain("public global::Probe.FrozenValue Clone()", frozenWriter.ToString());
             }
 
             var holderWriter = new CSharpWriter();
             TypeEmitter.EmitTypeBody(holder, closures, model.Model.VariadicUses, holderWriter, diagnostics);
-            Assert.Contains("type.GetMethod(\"__MistUnchangeable\", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly)", holderWriter.ToString());
-            Assert.Contains("System.Func<System.Type, bool> judge = __Unchangeable;", holderWriter.ToString());
-            Assert.Contains("type == typeof(System.Text.RegularExpressions.Regex)", holderWriter.ToString());
+            Assert.Contains("type.GetMethod(\"__MistUnchangeable\", global::System.Reflection.BindingFlags.NonPublic | global::System.Reflection.BindingFlags.Static | global::System.Reflection.BindingFlags.DeclaredOnly)", holderWriter.ToString());
+            Assert.Contains("global::System.Func<global::System.Type, bool> judge = __Unchangeable;", holderWriter.ToString());
+            Assert.Contains("type == typeof(global::System.Text.RegularExpressions.Regex)", holderWriter.ToString());
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());
@@ -232,17 +232,17 @@ public sealed class GenericCloneEmissionTests
             var closures = ConstraintClosureMap.Build(model.Model, diagnostics);
             var styleWriter = new CSharpWriter();
             TypeEmitter.EmitTypeBody(style, closures, model.Model.VariadicUses, styleWriter, diagnostics);
-            Assert.Contains("public Probe.Style Clone()", styleWriter.ToString());
-            Assert.Contains("Standard.IClonable<Probe.Style>", styleWriter.ToString());
+            Assert.Contains("public global::Probe.Style Clone()", styleWriter.ToString());
+            Assert.Contains("global::Standard.IClonable<global::Probe.Style>", styleWriter.ToString());
             var holderWriter = new CSharpWriter();
             TypeEmitter.EmitTypeBody(holder, closures, model.Model.VariadicUses, holderWriter, diagnostics);
-            Assert.Contains("public Probe.Holder<T> Clone()", holderWriter.ToString());
+            Assert.Contains("public global::Probe.Holder<T> Clone()", holderWriter.ToString());
             Assert.Contains("__CloneSlot(", holderWriter.ToString());
-            Assert.Contains("is Standard.IClonable<TValue>", holderWriter.ToString());
+            Assert.Contains("is global::Standard.IClonable<TValue>", holderWriter.ToString());
             Assert.Contains("return (TValue)__CloneBox(value, typeof(TValue));", holderWriter.ToString());
             Assert.Contains("field.SetValue(value, __CloneBox(field.GetValue(value), field.FieldType));", holderWriter.ToString());
             Assert.Contains("if(__Unchangeable(type)) return value;", holderWriter.ToString());
-            Assert.Contains("throw new System.InvalidOperationException", holderWriter.ToString());
+            Assert.Contains("throw new global::System.InvalidOperationException", holderWriter.ToString());
 
             if(shape is "optional" or "multiple-optionals")
             {
@@ -278,7 +278,7 @@ public sealed class GenericCloneEmissionTests
                 var packWriter = new CSharpWriter();
                 TypeEmitter.EmitTypeBody(packType, closures, model.Model.VariadicUses, packWriter, diagnostics);
                 Assert.Contains("public Pack_2<T1, T2> Clone()", packWriter.ToString());
-                Assert.Contains("Standard.IClonable<Pack_2<T1, T2>>", packWriter.ToString());
+                Assert.Contains("global::Standard.IClonable<Pack_2<T1, T2>>", packWriter.ToString());
             }
 
             if(stackType is not null)

@@ -45,7 +45,7 @@ internal static class StorageStamping
     public static (string Helper, string? Value)? Fill(IMistType elementType, bool onStack)
     {
         var closed = TypeNameEmitter.Closed(elementType);
-        var helper = onStack ? "MistStamp.Span" : "MistStamp.Array";
+        var helper = onStack ? "global::MistStamp.Span" : "global::MistStamp.Array";
 
         if(DeclaredZero.Holds(closed) || HoldsReference(closed, depth: 0))
         {
@@ -94,7 +94,7 @@ internal static class StorageStamping
 
         var registrations = hidden
             .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part)))
-            .Select(type => $"MistDefault<{TypeNameEmitter.Emit(type)}>.Ensure(() => {DefaultSynthesis.Expression(type)});")
+            .Select(type => $"global::MistDefault<{TypeNameEmitter.Emit(type)}>.Ensure(() => {DefaultSynthesis.Expression(type)});")
             .ToList();
 
         used |= registrations.Count > 0;
@@ -103,11 +103,11 @@ internal static class StorageStamping
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistDefault<T>");
         using(writer.Block())
         {
-            writer.WriteLine("private static System.Func<T> factory;");
+            writer.WriteLine("private static global::System.Func<T> factory;");
             writer.WriteLine("private static T value;");
             writer.WriteLine("private static bool resolved;");
             writer.WriteBlankLine();
@@ -120,7 +120,7 @@ internal static class StorageStamping
                     writer.WriteLine("if(!resolved)");
                     using(writer.Block())
                     {
-                        writer.WriteLine("value = factory is { } create ? create() : MistStamp.Default(typeof(T)) is T stamped ? stamped : default(T);");
+                        writer.WriteLine("value = factory is { } create ? create() : global::MistStamp.Default(typeof(T)) is T stamped ? stamped : default(T);");
                         writer.WriteLine("resolved = true;");
                     }
 
@@ -130,7 +130,7 @@ internal static class StorageStamping
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static void Ensure(System.Func<T> create)");
+            writer.WriteLine("public static void Ensure(global::System.Func<T> create)");
             using(writer.Block())
             {
                 writer.WriteLine("if(factory is null)");
@@ -143,12 +143,12 @@ internal static class StorageStamping
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("[global::System.Runtime.CompilerServices.CompilerGenerated]");
         writer.WriteLine("internal static class MistStamp");
         using(writer.Block())
         {
-            EmitFill(writer, "T[]", "System.Array.Fill(storage, value);");
-            EmitFill(writer, "System.Span<T>", "storage.Fill(value);");
+            EmitFill(writer, "T[]", "global::System.Array.Fill(storage, value);");
+            EmitFill(writer, "global::System.Span<T>", "storage.Fill(value);");
             EmitRegistrar(writer);
         }
     }
@@ -160,7 +160,7 @@ internal static class StorageStamping
         writer.WriteLine($"public static {storage} {name}<T>({storage} storage)");
         using(writer.Block())
         {
-            writer.WriteLine($"return {name}(storage, MistDefault<T>.Value);");
+            writer.WriteLine($"return {name}(storage, global::MistDefault<T>.Value);");
         }
 
         writer.WriteBlankLine();
@@ -176,7 +176,7 @@ internal static class StorageStamping
 
     private static void EmitRegistrar(CSharpWriter writer)
     {
-        writer.WriteLine("public static object Default(System.Type type)");
+        writer.WriteLine("public static object Default(global::System.Type type)");
         using(writer.Block())
         {
             var registered = program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true);

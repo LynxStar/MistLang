@@ -44,6 +44,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Append(value.StartsWith("global::", StringComparison.Ordinal) ? $"(await {value})" : $"await {value}");
+        writer.Append($"await {value}");
     }
 }

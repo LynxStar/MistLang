@@ -32,7 +32,7 @@ internal static class IndexerEmitter
         var metadataName = IndexerMetadataName.Of(indexer.DeclaringType);
         if(metadataName != "Item")
         {
-            writer.WriteLine($"[System.Runtime.CompilerServices.IndexerName(\"{metadataName}\")]");
+            writer.WriteLine($"[global::System.Runtime.CompilerServices.IndexerName(\"{metadataName}\")]");
         }
 
         if(IntrinsicCloneEmitter.Forwards(indexer.Modifiers, indexer.DeclaringType))

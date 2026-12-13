@@ -47,16 +47,16 @@ public sealed partial class NominalBasePropertyPatternTests
         using var bases = SlotBases.Enter(ModelWithTest(held, pattern, present).Model);
         var emitted = PropertyPatternEmissionTests.Emit(expression);
         var receiver = isStruct && (switched || !optional) ? "__e2" : "__e1";
-        var typedReceiver = $"((Probe.Root<Const_4>)(object){receiver})";
+        var typedReceiver = $"((global::Probe.Root<Const_4>)(object){receiver})";
 
         if(optional)
         {
-            Assert.Contains($"({receiver} is Probe.Root<Const_4>) && ({typedReceiver} is {{ Word: var", emitted);
+            Assert.Contains($"({receiver} is global::Probe.Root<Const_4>) && ({typedReceiver} is {{ Word: var", emitted);
         }
         else
         {
-            Assert.Contains($"({receiver} is Probe.Root<Const_4>) && ({typedReceiver} is var __e3 && (__e3 is {{ Word: var", emitted);
-            Assert.Contains($"(global::System.Runtime.CompilerServices.Unsafe.Unbox<Probe.Root<Const_4>>((object){receiver}) = __e3) is var _ && __e5", emitted);
+            Assert.Contains($"({receiver} is global::Probe.Root<Const_4>) && ({typedReceiver} is var __e3 && (__e3 is {{ Word: var", emitted);
+            Assert.Contains($"(global::System.Runtime.CompilerServices.Unsafe.Unbox<global::Probe.Root<Const_4>>((object){receiver}) = __e3) is var _ && __e5", emitted);
         }
     }
 

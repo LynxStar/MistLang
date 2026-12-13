@@ -1,5 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -9,49 +13,44 @@ namespace Mist.Tests.Backend;
 /// AllFeaturesV2 witnesses the names but not the pairing <see cref="EnumEmitter"/> documents: nothing there
 /// tells whether the conversion operator still matches on the value.
 /// </summary>
-public sealed class EnumVariantIdentityTests : ProgramModelProbe
+[Trait("Tier", "1")]
+public sealed class EnumVariantIdentityTests
 {
-    public EnumVariantIdentityTests()
-        : base("MistEnumIdentity_")
-    {
-    }
+    private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
 
-    protected override string Fixtures { get; } = """
-        public readonly struct Discarding
+    private static string Emit(string enumName)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var type = new EnumType(enumName, "Probe", null, null, null) { Assembly = Source, UnderlyingType = integer };
+
+        if(enumName == "Corner")
         {
-            public Discarding(int x)
+            var discarding = HandBuiltModel.Struct("Discarding");
+            discarding.Assembly = Source;
+            var constructor = new Constructor("Discarding", discarding, [new Parameter("x", integer)], default)
             {
-            }
+                DeclaringType = discarding,
+                Body = HandBuiltModel.Block(),
+            };
+            discarding.ConstructorsList.Add(constructor);
+            type.UnderlyingType = discarding;
+            type.MembersList.Add(new EnumMember("First", false,
+                new NewExpression(HandBuiltModel.Node(), discarding, [HandBuiltModel.Literal(integer, 1L)], constructor, [], [integer])));
+            type.MembersList.Add(new EnumMember("Second", false,
+                new NewExpression(HandBuiltModel.Node(), discarding, [HandBuiltModel.Literal(integer, 2L)], constructor, [], [integer])));
         }
-
-        public enum Corner : Discarding
+        else
         {
-            First = new Discarding(1),
-            Second = new Discarding(2)
+            type.MembersList.Add(new EnumMember("Low", false, HandBuiltModel.Literal(integer, 1L)));
+            type.MembersList.Add(new EnumMember("High", false, HandBuiltModel.Literal(integer, 2L)));
         }
 
-        public enum Rank : int
-        {
-            Low = 1,
-            High = 2
-        }
-        """;
-
-    protected override string Preamble { get; } = "";
-
-    private string Emit(string enumName)
-    {
-        var model = BuildModel(statement: "", extraTypes: "", extraPreamble: "", out var buildDiagnostics);
-        Assert.Empty(buildDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
-
-        var type = Assert.IsType<EnumType>(model.TypesByFQN[$"Probe.{enumName}"]);
-        var emitDiagnostics = new DiagnosticBag();
+        var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
 
-        EnumEmitter.Emit(type, writer, emitDiagnostics);
+        EnumEmitter.Emit(type, writer, diagnostics);
 
-        Assert.Empty(emitDiagnostics.ToImmutableArray().Where(d => d.Severity == DiagnosticSeverity.Error));
-
+        Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
     }
 
@@ -88,7 +87,7 @@ public sealed class EnumVariantIdentityTests : ProgramModelProbe
     public void AVariantIsNamedByWhichSingletonItIs(string enumName, string variant)
     {
         Assert.Contains(
-            $"ReferenceEquals(this, {enumName}.{variant})) return \"{variant}\";",
+            $"ReferenceEquals(this, global::Probe.{enumName}.{variant})) return \"{variant}\";",
             ToStringBody(Emit(enumName)));
     }
 
@@ -111,7 +110,7 @@ public sealed class EnumVariantIdentityTests : ProgramModelProbe
     public void ConvertingFromTheUnderlyingTypeStillReadsTheValue(string enumName, string variant)
     {
         Assert.Contains(
-            $"if(Equals(value, {enumName}.{variant}.Value)) return {enumName}.{variant};",
+            $"if(Equals(value, global::Probe.{enumName}.{variant}.Value)) return global::Probe.{enumName}.{variant};",
             ConversionBody(Emit(enumName)));
     }
 }

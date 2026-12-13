@@ -40,7 +40,7 @@ public sealed class BlockingConditionalStatementEmissionTests
         BodyEmitter.EmitStatement(declaration, writer, diagnostics);
 
         const string expected = """
-            System.Action run = () =>
+            global::System.Action run = () =>
             {
                 if (reader is { } __e1)
                 {

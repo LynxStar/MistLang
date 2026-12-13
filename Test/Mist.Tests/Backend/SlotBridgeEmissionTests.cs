@@ -25,8 +25,8 @@ public sealed class SlotBridgeEmissionTests
     private readonly HandBuiltModel built = new();
 
     [Theory]
-    [InlineData(false, "Probe.ITransform<int, string> Probe.IConverter<int>.ConvertToString(int input) => this.ConvertToString(input);")]
-    [InlineData(true, "Probe.ITransform<int, string> Probe.IConverter<int>.ConvertToString(int input) => this.ConvertToString(input).GetAwaiter().GetResult();")]
+    [InlineData(false, "global::Probe.ITransform<int, string> global::Probe.IConverter<int>.ConvertToString(int input) => this.ConvertToString(input);")]
+    [InlineData(true, "global::Probe.ITransform<int, string> global::Probe.IConverter<int>.ConvertToString(int input) => this.ConvertToString(input).GetAwaiter().GetResult();")]
     public void ASlotReturn_IsBridgedAsItsBoundClosedByTheConformedArguments(bool promoted, string expected)
     {
         var (converter, slot) = Converter(declaration: null);

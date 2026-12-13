@@ -93,8 +93,8 @@ internal static class PackSlotBridgeEmitter
 
                 arguments.Add(items.Count switch
                 {
-                    0 => "default(System.ValueTuple)",
-                    1 => $"System.ValueTuple.Create({items[0]})",
+                    0 => "default(global::System.ValueTuple)",
+                    1 => $"global::System.ValueTuple.Create({items[0]})",
                     _ => $"({string.Join(", ", items)})",
                 });
             }

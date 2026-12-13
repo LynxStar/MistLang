@@ -185,7 +185,7 @@ public sealed class AsyncStructReceiverTests
         if(temporaryReceiver)
         {
             Assert.Equal(
-                ["return (Pick() switch { var __e1 => (((int)(Mark())) switch { var __e2 => (((Probe.Box)(Make())) switch { var __e3 => "
+                ["return (Pick() switch { var __e1 => (((int)(Mark())) switch { var __e2 => (((global::Probe.Box)(Make())) switch { var __e3 => "
                     + "Meter.Read(new global::System.Runtime.CompilerServices.StrongBox<Meter>(__e1), __e3.__N, __e2, __e3) }) }) });"],
                 emitted);
             return;
@@ -193,7 +193,7 @@ public sealed class AsyncStructReceiverTests
 
         Assert.Equal(
             ["var m = new global::System.Runtime.CompilerServices.StrongBox<Meter>();", "m.Value = Pick();",
-                "return (((int)(Mark())) switch { var __e1 => (((Probe.Box)(Make())) switch { var __e2 => Meter.Read(m, __e2.__N, __e1, __e2) }) });"],
+                "return (((int)(Mark())) switch { var __e1 => (((global::Probe.Box)(Make())) switch { var __e2 => Meter.Read(m, __e2.__N, __e1, __e2) }) });"],
             emitted);
 
         InvocationExpression callStatic(Method method)

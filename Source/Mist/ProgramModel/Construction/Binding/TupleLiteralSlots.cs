@@ -60,7 +60,12 @@ internal static class TupleLiteralSlots
 
         return ReferenceEquals(type, literal.Type) && elements.SequenceEqual(literal.Elements)
             ? literal
-            : new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, type) { IsTargetTyped = literal.IsTargetTyped };
+            : new TupleLiteralExpression(literal.Node, elements, literal.ElementNames, type)
+            {
+                IsTargetTyped = literal.IsTargetTyped,
+                ContextualSlots = literal.ContextualSlots,
+                UnionEntry = literal.UnionEntry,
+            };
     }
 
     public static IMistType ElementType(Expression element, IMistType? expected, TypeInterner interner)

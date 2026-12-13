@@ -6,14 +6,14 @@ namespace Mist.Tests.Backend;
 public sealed class ValueTupleNestingTests
 {
     [Theory]
-    [InlineData(0, "System.ValueTuple")]
-    [InlineData(1, "System.ValueTuple<T1>")]
-    [InlineData(7, "System.ValueTuple<T1, T2, T3, T4, T5, T6, T7>")]
-    [InlineData(8, "System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, System.ValueTuple<T8>>")]
-    [InlineData(9, "System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, System.ValueTuple<T8, T9>>")]
-    [InlineData(14, "System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, System.ValueTuple<T8, T9, T10, T11, T12, T13, T14>>")]
+    [InlineData(0, "global::System.ValueTuple")]
+    [InlineData(1, "global::System.ValueTuple<T1>")]
+    [InlineData(7, "global::System.ValueTuple<T1, T2, T3, T4, T5, T6, T7>")]
+    [InlineData(8, "global::System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, global::System.ValueTuple<T8>>")]
+    [InlineData(9, "global::System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, global::System.ValueTuple<T8, T9>>")]
+    [InlineData(14, "global::System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, global::System.ValueTuple<T8, T9, T10, T11, T12, T13, T14>>")]
     [InlineData(15,
-        "System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, System.ValueTuple<T8, T9, T10, T11, T12, T13, T14, System.ValueTuple<T15>>>")]
+        "global::System.ValueTuple<T1, T2, T3, T4, T5, T6, T7, global::System.ValueTuple<T8, T9, T10, T11, T12, T13, T14, global::System.ValueTuple<T15>>>")]
     public void Spelled_NestsEverythingPastTheSeventhUnderRest(int width, string expected)
     {
         Assert.Equal(expected, ValueTupleNesting.Spelled([.. Enumerable.Range(1, width).Select(i => $"T{i}")]));

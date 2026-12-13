@@ -82,7 +82,7 @@ internal static class BodyWalker
         add<CastExpression>(e => [.. e.Captures.Select(capture => capture.Initializer), e.Operand]);
         add<CloneExpression>(e => [e.Source]);
         add<CoalesceExpression>(e => [e.Left, e.Right]);
-        add<CompoundAssignmentExpression>(e => [e.Target, e.Value]);
+        add<CompoundAssignmentExpression>(e => ReferenceEquals(e.Target, e.TargetRead) ? [e.Target, e.Value] : [e.Target, e.TargetRead, e.Value]);
         add<DefaultExpression>(e => [.. e.Captures.Select(capture => capture.Initializer)]);
         add<ElementReadExpression>(_ => []);
         add<ErrorExpression>(e => [.. e.Children]);

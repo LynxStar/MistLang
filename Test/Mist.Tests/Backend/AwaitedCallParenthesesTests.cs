@@ -10,7 +10,7 @@ public sealed class AwaitedCallParenthesesTests
     private static readonly Lazy<ImmutableDictionary<string, string>> Bodies =
         new(() => ParenthesesMethodBodies.Emit(Statements(), "var f = new Foo();", Types));
 
-    private const string Invariant = "System.Globalization.CultureInfo.InvariantCulture";
+    private const string Invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
 
     private const string Types = """
         public class Foo
@@ -59,7 +59,7 @@ public sealed class AwaitedCallParenthesesTests
         { "var negated = -f.@();", "int negated = -await f.@();" },
         { "var inverted = !f.@Flag();", "bool inverted = !await f.@Flag();" },
         { "var text = $\"v={f.@()}\";", "$\"v={await f.@()}\"" },
-        { "var taken = Foo.Take(f.@());", "int taken = Probe.Foo.Take(await f.@());" },
+        { "var taken = Foo.Take(f.@());", "int taken = global::Probe.Foo.Take(await f.@());" },
         { "var matched = f.@() is 7;", "bool matched = await f.@() is 7;" },
         { "var named = f.@() switch { 7 => \"seven\", _ => \"other\" };", "string named = await f.@() switch {" },
         { "var held = f.@Maybe() ?? \"none\";", "string held = await f.@Maybe() ?? \"none\";" },

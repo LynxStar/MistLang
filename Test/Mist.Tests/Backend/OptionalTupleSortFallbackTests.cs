@@ -21,7 +21,7 @@ public sealed class OptionalTupleSortFallbackTests
         var optionalTuple = new UnionType([tuple, absence]);
 
         Assert.Equal(
-            "MistInvariant.Elements<(string, int)>(System.StringComparer.InvariantCulture, System.Collections.Generic.Comparer<int>.Default)",
+            "global::MistInvariant.Elements<(string, int)>(global::System.StringComparer.InvariantCulture, global::System.Collections.Generic.Comparer<int>.Default)",
             InvariantCulture.Order(new ConstructedType(list, [tuple])));
         Assert.Null(InvariantCulture.Order(new ConstructedType(list, [optionalTuple])));
     }

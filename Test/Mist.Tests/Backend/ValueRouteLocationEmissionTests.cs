@@ -51,10 +51,10 @@ public sealed class ValueRouteLocationEmissionTests
         }
 
         Assert.Equal(
-            "(Make() switch { var __e1 => (p.Count switch { _ => MistExchange.Replace<int>(__e1, ref box.tally.count) }) })",
+            "(Make() switch { var __e1 => (p.Count switch { _ => global::MistExchange.Replace<int>(__e1, ref box.tally.count) }) })",
             Emit(replace()));
         Assert.Equal(
-            ["int __e1 = Make();", "_ = p.Count;", "int old = MistExchange.Replace<int>(__e1, ref box.tally.count);"],
+            ["int __e1 = Make();", "_ = p.Count;", "int old = global::MistExchange.Replace<int>(__e1, ref box.tally.count);"],
             Statements(new LocalDeclarationStatement(new LocalVariable("old", slots.Int), replace())));
     }
 
@@ -65,7 +65,7 @@ public sealed class ValueRouteLocationEmissionTests
         var taken = new ReplaceExpression(HandBuiltModel.Node(), Located("box", capture), HandBuiltModel.Literal(slots.Int, 0L), slots.Int, isTake: true);
 
         Assert.Equal(
-            ["_ = p.Count;", "int t = MistExchange.Replace<int>(0, ref box.tally.count);"],
+            ["_ = p.Count;", "int t = global::MistExchange.Replace<int>(0, ref box.tally.count);"],
             Statements(new LocalDeclarationStatement(new LocalVariable("t", slots.Int), taken)));
     }
 
@@ -77,7 +77,7 @@ public sealed class ValueRouteLocationEmissionTests
         var swap = new SwapExpression(HandBuiltModel.Node(), Located("box", capture), Located("other", second), slots.Refinements.Built.Type("Void"));
 
         Assert.Equal(
-            ["_ = p.Count;", "_ = q.Count;", "MistExchange.Swap(ref box.tally.count, ref other.tally.count);"],
+            ["_ = p.Count;", "_ = q.Count;", "global::MistExchange.Swap(ref box.tally.count, ref other.tally.count);"],
             Statements(HandBuiltRefinements.Evaluate(swap)));
     }
 

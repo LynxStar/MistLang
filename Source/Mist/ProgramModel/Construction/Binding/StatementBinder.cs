@@ -363,8 +363,10 @@ internal static class StatementBinder
 
         for(var i = 0; i < names.Count; i++)
         {
-            var local = new LocalVariable(names[i].Lexeme, elementTypes?[i] ?? ErrorType.Instance)
+            var type = elementTypes?[i] ?? ErrorType.Instance;
+            var local = new LocalVariable(names[i].Lexeme, type)
             {
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -392,15 +394,16 @@ internal static class StatementBinder
         var resolutions = elementNodes.ConvertAll(
             element => context.Resolver.ResolveWithFailure(element.Type, ctx.Scope, values));
         var declaredTypes = resolutions.ConvertAll(resolution => resolution.Type);
+        var interner = context.ProgramModel.TypeInterner;
+        var targetType = interner.GetOrCreateTupleType(declaredTypes);
 
         Expression initializer;
-        using(ctx.PushTargetType(context.ProgramModel.TypeInterner.GetOrCreateTupleType(declaredTypes)))
+        using(ctx.PushTargetType(targetType))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }
 
         var elementTypes = ElementTypesFor(initializer, elementNodes.Count, node, context);
-        var interner = context.ProgramModel.TypeInterner;
         var targets = new List<LocalVariable>(elementNodes.Count);
 
         for(var i = 0; i < elementNodes.Count; i++)
@@ -408,6 +411,7 @@ internal static class StatementBinder
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
                 DeclarationNode = elementNodes[i],
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -418,6 +422,12 @@ internal static class StatementBinder
         if(elementTypes is null || resolutions.Any(resolution => resolution.IsFailed))
         {
             return new UnsupportedStatement(node);
+        }
+
+        if(initializer is TupleLiteralExpression tuple)
+        {
+            var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
+            return new TupleDeconstructionStatement(targets, converted) { Captures = values.Captures };
         }
 
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
@@ -654,6 +664,7 @@ internal static class StatementBinder
             DeclarationNode = node,
             IsDiscard = variableName.Lexeme == "_",
             IsReadonly = true,
+            IsIterationVariable = true,
             IsFailed = failed,
         };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);

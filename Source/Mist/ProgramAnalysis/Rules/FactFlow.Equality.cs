@@ -18,7 +18,7 @@ internal sealed partial class FactFlow
 
         if(left.Bindings.Values.Count != right.Bindings.Values.Count || left.Results.Count != right.Results.Count
             || left.CompoundInputs.Count != right.CompoundInputs.Count || left.Bag.Common.Length != right.Bag.Common.Length
-            || left.Bag.Alternatives.Length != right.Bag.Alternatives.Length)
+            || left.Bag.Alternatives.Length != right.Bag.Alternatives.Length || !left.SeenClosures.SetEquals(right.SeenClosures))
         {
             return false;
         }

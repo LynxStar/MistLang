@@ -20,9 +20,9 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "3")]
 public sealed class InvariantCultureEmissionTests
 {
-    private const string Provider = "System.Globalization.CultureInfo.InvariantCulture";
+    private const string Provider = "global::System.Globalization.CultureInfo.InvariantCulture";
 
-    private const string RegexType = "System.Text.RegularExpressions.Regex";
+    private const string RegexType = "global::System.Text.RegularExpressions.Regex";
 
     private static readonly MemberModifiers Instance = new() { Accessibility = Accessibility.Public, IsIntrinsic = true };
 
@@ -49,14 +49,14 @@ public sealed class InvariantCultureEmissionTests
 
     [Theory]
     [InlineData("case-mapping", "string up = \"i\".ToUpperInvariant();")]
-    [InlineData("conversion-from-text", $"int parsed = System.Convert.ToInt32(\"1234\", {Provider});")]
+    [InlineData("conversion-from-text", $"int parsed = global::System.Convert.ToInt32(\"1234\", {Provider});")]
     [InlineData("own-text", $"string shown = 1.5.ToString({Provider});")]
     [InlineData("concatenation", $"string glued = \"d=\" + 1.5.ToString({Provider});")]
-    [InlineData("console", $"System.Console.WriteLine((-2.5).ToString({Provider}));")]
-    [InlineData("negative-literal-to-console", $"System.Console.WriteLine((-9223372036854775808L).ToString({Provider}));")]
-    [InlineData("numeric-hole", "string hole = System.FormattableString.Invariant($\"d={d}\");")]
-    [InlineData("tuple-hole", "string tupled = $\"t={MistInvariant.Text(t)}\";")]
-    [InlineData("unknown-to-console", "System.Console.WriteLine(MistInvariant.Text(u));")]
+    [InlineData("console", $"global::System.Console.WriteLine((-2.5).ToString({Provider}));")]
+    [InlineData("negative-literal-to-console", $"global::System.Console.WriteLine((-9223372036854775808L).ToString({Provider}));")]
+    [InlineData("numeric-hole", "string hole = global::System.FormattableString.Invariant($\"d={d}\");")]
+    [InlineData("tuple-hole", "string tupled = $\"t={(global::MistInvariant.Text(t))}\";")]
+    [InlineData("unknown-to-console", "global::System.Console.WriteLine(global::MistInvariant.Text(u));")]
     public void ValueToText_NamesTheInvariantCulture(string form, string expected)
     {
         Statement statement = form switch
@@ -79,7 +79,7 @@ public sealed class InvariantCultureEmissionTests
     [Theory]
     [InlineData("text-hole", "string hole = $\"n={name}\";")]
     [InlineData("fixed-concatenation", "string glued = \"a\" + 'b' + true;")]
-    [InlineData("boolean-to-console", "System.Console.WriteLine(true);")]
+    [InlineData("boolean-to-console", "global::System.Console.WriteLine(true);")]
     public void TextNoCultureCanChange_IsLeftAsWritten(string form, string expected)
     {
         Statement statement = form switch
@@ -93,11 +93,11 @@ public sealed class InvariantCultureEmissionTests
     }
 
     [Theory]
-    [InlineData("String", "l.Sort(System.StringComparer.InvariantCulture);")]
-    [InlineData("unknown", "l.Sort(MistInvariant.Comparer<object>());")]
+    [InlineData("String", "l.Sort(global::System.StringComparer.InvariantCulture);")]
+    [InlineData("unknown", "l.Sort(global::MistInvariant.Comparer<object>());")]
     [InlineData(
         "(String, Int32)",
-        "l.Sort(MistInvariant.Elements<(string, int)>(System.StringComparer.InvariantCulture, System.Collections.Generic.Comparer<int>.Default));")]
+        "l.Sort(global::MistInvariant.Elements<(string, int)>(global::System.StringComparer.InvariantCulture, global::System.Collections.Generic.Comparer<int>.Default));")]
     [InlineData("Int32", "l.Sort();")]
     public void ListSort_OrdersTextByTheInvariantCulture(string element, string expected)
     {

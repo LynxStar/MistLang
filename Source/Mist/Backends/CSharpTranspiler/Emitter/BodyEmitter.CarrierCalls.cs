@@ -131,7 +131,20 @@ internal static partial class BodyEmitter
         var arguments = reference.TypeArguments.Count == 0 && !method.Modifiers.IsStatic && method.ClosedBlock is not null
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])
             : ([.. block.TypeParametersList, .. reference.TypeArguments], ExtensionBlockEmitter.CarrierTypeParameters(method, block));
-        EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments);
+        var carrier = ExtensionCalls.Carrier(method)!;
+        if(HasDependentCallSlot(call))
+        {
+            EmitRestoringCall(call, emitCarrier, writer, diagnostics);
+        }
+        else
+        {
+            emitCarrier();
+        }
+
+        void emitCarrier()
+        {
+            EmitCarrierCall(call, callee, carrier, writer, diagnostics, arguments);
+        }
     }
 
     private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)

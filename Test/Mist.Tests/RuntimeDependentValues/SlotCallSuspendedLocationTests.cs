@@ -114,8 +114,10 @@ public sealed class SlotCallSuspendedLocationTests
         }
     }
 
-    [Fact]
-    public void ACarrierExtensionRestoresTheMemberLentThroughAnOptional()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACarrierExtensionRestoresTheMemberLentThroughAnOptional(bool sibling)
     {
         var slots = new HandBuiltSlots();
         var tasks = new LifetimeFragments();
@@ -127,6 +129,7 @@ public sealed class SlotCallSuspendedLocationTests
         var block = new ExtensionBlock("self", "", worker.Scope, new ExtensionBlockDeclarationNode())
         {
             ResolvedReceiverType = worker,
+            Receiver = new LocalVariable("self", worker),
             CarrierName = "WorkerExtensions",
         };
         var slot = slots.Dependent("N");
@@ -139,12 +142,16 @@ public sealed class SlotCallSuspendedLocationTests
         change.TypeParametersList.Add(slot);
         var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
         var receiver = Ref(new LocalVariable("worker", worker));
-        var access = new MemberAccessExpression(node, receiver, change.Name, unit, [length]);
+        Expression callee = sibling
+            ? new MethodReferenceExpression(node, change, [length])
+            : new MemberAccessExpression(node, receiver, change.Name, unit, [length]);
         var pending = Ref(new LocalVariable("pending", tasks.ValueTaskOf(array)));
-        var call = new InvocationExpression(node, access, [lender, DropOf(pending)], unit, change, [target.Type, array]);
+        var call = new InvocationExpression(node, callee, [lender, DropOf(pending)], unit, change, [target.Type, array]);
 
+        using var extension = ReceiverSpelling.EnterExtension(block);
         using var routes = SlotRoutes.Enter([slot]);
-        Assert.Matches(@"(?s)await pending.*WorkerExtensions\.Change\(.*MistOwnership\.Held.*;\r?\ngauge = MistOwnership\.PresentPayload", EmitStatement(call));
+        var emitted = EmitStatement(call);
+        Assert.Matches(@"(?s)(?<data>\w+) = .*?await pending.*WorkerExtensions\.Change\(.*?\(\k<data>\)\.Length, ref MistOwnership\.Held.*;\r?\ngauge = MistOwnership\.PresentPayload", emitted);
     }
 
     [Fact]

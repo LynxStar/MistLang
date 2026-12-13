@@ -73,6 +73,7 @@ internal sealed class SourceScanner
     private int Code(int hole, int braces = 1)
     {
         var nesting = 0;
+        var typeArgumentDepth = 0;
         var expressionEnd = -1;
 
         while(!Ended)
@@ -166,9 +167,21 @@ internal sealed class SourceScanner
                     position++;
                     return expressionEnd < 0 ? position - 1 : expressionEnd;
                 }
-                else if(nesting == 0 && expressionEnd < 0 && (c == ',' || (c == ':' && Peek(1) != ':' && previous != ":")))
+                else if(nesting == 0 && expressionEnd < 0)
                 {
-                    expressionEnd = position;
+                    // The emitter attaches type arguments to their name and surrounds infix operators with spaces.
+                    if(c == '<' && previous == "name" && !char.IsWhiteSpace(text[position - 1]) && Peek(1) is not ('<' or '='))
+                    {
+                        typeArgumentDepth++;
+                    }
+                    else if(c == '>' && typeArgumentDepth > 0)
+                    {
+                        typeArgumentDepth--;
+                    }
+                    else if(typeArgumentDepth == 0 && (c == ',' || (c == ':' && Peek(1) != ':' && previous != ":")))
+                    {
+                        expressionEnd = position;
+                    }
                 }
             }
             else

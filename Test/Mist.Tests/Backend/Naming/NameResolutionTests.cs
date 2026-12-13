@@ -100,6 +100,17 @@ public sealed class NameResolutionTests
         Assert.Contains("$\"{Func<int>.Equals(null, null)}\"", resolved);
     }
 
+    [Theory]
+    [InlineData("int System = 1; int Func = 2;", "(global::System.Func<int, string>.Equals(null, null))")]
+    [InlineData("int Func = 2;", "System.Func<int, string>.Equals(null, null)")]
+    [InlineData("", "Func<int, string>.Equals(null, null)")]
+    public void AGenericCallInAHoleUsesTheShortestNameThatBinds(string locals, string expected)
+    {
+        var resolved = Resolve($"using System;\n{locals}\nvar s = $\"{{{Func}<int, string>.Equals(null, null),3}}\";");
+
+        Assert.Contains("$\"{" + expected + ",3}\"", resolved);
+    }
+
     [Fact]
     public void AReferenceInStringTextIsWrittenInFull()
     {

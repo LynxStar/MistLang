@@ -83,6 +83,24 @@ public sealed class SourceScannerTests
         Assert.Equal("(o is int Declared ? Declared : 0)", text[hole.Start..hole.End]);
     }
 
+    [Theory]
+    [InlineData("Packet<int, string>.Next(5)", "")]
+    [InlineData("Packet<int, string, bool>.Next(5)", ",5")]
+    [InlineData("Packet<Dictionary<int, Dictionary<string, int>>, (bool, int[,])>.Next(5)", ",5:N2")]
+    [InlineData("Packet.Next<int, string>(5)", ":N2")]
+    [InlineData("Packet<int, string>.Next(5) + Packet<string, int>.Next(6)", ",5")]
+    [InlineData("a < Packet<int, string>.Next(5)", ",5")]
+    [InlineData("Packet<int, string>.Next(5) < b", ":N2")]
+    [InlineData("a < b", ",5")]
+    public void AHoleEndsAfterItsExpression(string expression, string suffix)
+    {
+        var text = "$\"{" + expression + suffix + "}\"";
+
+        var hole = Assert.Single(SourceScanner.Scan(text).Holes);
+
+        Assert.Equal(expression, text[hole.Start..hole.End]);
+    }
+
     [Fact]
     public void ARawInterpolationOpensAHoleOnlyAtItsDollarCount()
     {

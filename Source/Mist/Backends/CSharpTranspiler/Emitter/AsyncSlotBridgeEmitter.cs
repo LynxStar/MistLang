@@ -38,9 +38,9 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                var synchronous = !slot.Modifiers.IsAsync && AsyncPromotion.IsPromoted(source);
-                if((!synchronous && OverloadNames.Spelled(source) == OverloadNames.Spelled(slot)) || (slot.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is not null
-                    && !OverloadResolution.AdmitsConstraintOverload(slot, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(reached) as ConstructedType), new())))
+                if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source)
+                    || (slot.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is not null
+                        && !OverloadResolution.AdmitsConstraintOverload(slot, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(reached) as ConstructedType), new())))
                 {
                     continue;
                 }

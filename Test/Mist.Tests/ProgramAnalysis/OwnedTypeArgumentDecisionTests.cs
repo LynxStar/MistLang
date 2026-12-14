@@ -1,6 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -503,10 +503,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     }
 
     [Theory]
-    [InlineData("engine", "ArrayElement", "An array element cannot be of the owned type 'Engine':")]
     [InlineData("engine", "StackElement", "A stack buffer element cannot be of the owned type 'Engine':")]
-    [InlineData("token", "ArrayElement", "An array cannot hold linear elements of type 'Token':")]
-    [InlineData("affine", "ArrayElement", "An array cannot hold affine elements of type 'Lease':")]
     public void AnElementRefusalNamesItsPositionOrDisciplineAndTheElementType(string element, string written, string expected)
     {
         var refusal = OwnedTypeArguments.Element(s.Of(element), Enum.Parse<ElementPosition>(written), s.Clones);

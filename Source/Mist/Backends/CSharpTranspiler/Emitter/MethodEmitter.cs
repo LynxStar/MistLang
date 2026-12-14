@@ -170,7 +170,7 @@ internal static class MethodEmitter
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
         var declared = Kept(method);
-        var name = OverloadNames.Spelled(method);
+        var name = IdentifierSpelling.Of(method.Name);
 
         if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
         {
@@ -253,12 +253,9 @@ internal static class MethodEmitter
 
     private static List<TypeParameter> Declared(Method method)
     {
-        if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
-        {
-            return [.. monomorph.Parameters(method.TypeParametersList)];
-        }
-
-        return ReferenceEquals(UnionSpecialization.CurrentMethod()?.Method, method) ? [] : method.TypeParametersList;
+        return Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
+            ? [.. monomorph.Parameters(method.TypeParametersList)]
+            : method.TypeParametersList;
     }
 
     private static bool IsCopy(Method method)

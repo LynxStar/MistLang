@@ -22,6 +22,19 @@ internal static partial class BodyEmitter
         InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
         (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments = null)
     {
+        if(HasDependentCallSlot(call) && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0))
+        {
+            EmitCallWithBindings(call, () => WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments), writer, diagnostics);
+            return;
+        }
+
+        WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments);
+    }
+
+    private static void WriteCarrierCall(
+        InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
+        (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments)
+    {
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
         var declaredName = call.Method!.Name;
         writer.Append($"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
@@ -131,20 +144,7 @@ internal static partial class BodyEmitter
         var arguments = reference.TypeArguments.Count == 0 && !method.Modifiers.IsStatic && method.ClosedBlock is not null
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])
             : ([.. block.TypeParametersList, .. reference.TypeArguments], ExtensionBlockEmitter.CarrierTypeParameters(method, block));
-        var carrier = ExtensionCalls.Carrier(method)!;
-        if(HasDependentCallSlot(call))
-        {
-            EmitRestoringCall(call, emitCarrier, writer, diagnostics);
-        }
-        else
-        {
-            emitCarrier();
-        }
-
-        void emitCarrier()
-        {
-            EmitCarrierCall(call, callee, carrier, writer, diagnostics, arguments);
-        }
+        EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments);
     }
 
     private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)

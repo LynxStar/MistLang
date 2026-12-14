@@ -102,7 +102,7 @@ public sealed class SlotCallSuspendedLocationTests
             [lender, DropOf(pending)], unit, change, [target.Type, array]);
 
         using var routes = SlotRoutes.Enter([slot]);
-        var emitted = EmitStatement(call);
+        var emitted = EmitSequencedCall(call);
         if(indexed)
         {
             _ = Assert.Single(Regex.Matches(emitted, @"Next\(\)"));
@@ -115,14 +115,44 @@ public sealed class SlotCallSuspendedLocationTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ACarrierExtensionBindsTheRoutedArgumentOnceAndRestoresTheLender(bool sibling, bool valued)
+    {
+        var emitted = EmitCarrierExtension(sibling, valued, routed: true);
+
+        _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
+        var binding = valued ? @"await pending.*?switch \{ var (?<data>\w+) =>" : @"(?<data>\w+) = [^\r\n]*await pending";
+        Assert.Matches(@"(?s)" + binding + @".*WorkerExtensions\.Change\(.*?\(\k<data>\)\.Length, ref MistOwnership\.Held.*MistOwnership\.Filled<[^>]*>\(\k<data>,", emitted);
+        if(valued)
+        {
+            Assert.Matches(@"MistOwnership\.Restored\(WorkerExtensions\.Change\(.*\), ref gauge, MistOwnership\.PresentPayload", emitted);
+        }
+        else
+        {
+            Assert.Matches(@"WorkerExtensions\.Change\([^\r\n]*;\r?\ngauge = MistOwnership\.PresentPayload", emitted);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ACarrierExtensionRestoresTheMemberLentThroughAnOptional(bool sibling)
+    public void AnOrdinaryExplicitCarrierExtensionKeepsTheOptionalConversionTemporary(bool valued)
+    {
+        var emitted = EmitCarrierExtension(sibling: false, valued, routed: false);
+
+        Assert.Contains("WorkerExtensions.Change(worker,", emitted);
+        Assert.DoesNotContain("MistOwnership.PresentPayload", emitted);
+    }
+
+    private static string EmitCarrierExtension(bool sibling, bool valued, bool routed)
     {
         var slots = new HandBuiltSlots();
         var tasks = new LifetimeFragments();
         var node = HandBuiltModel.Node();
-        var unit = slots.Refinements.Built.Type("Void");
+        var result = valued ? slots.Int : slots.Refinements.Built.Type("Void");
         var gauge = HandBuiltModel.OwnedStruct("Gauge");
         var target = BorrowedOptional(slots, gauge);
         var worker = HandBuiltModel.Class("Worker");
@@ -133,25 +163,29 @@ public sealed class SlotCallSuspendedLocationTests
             CarrierName = "WorkerExtensions",
         };
         var slot = slots.Dependent("N");
-        var length = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        IMistType length = routed ? slots.Capture(new LocalVariable("n", slots.Int)).Value : slots.ZeroOrPositive;
         var array = slots.ArrayOf(length);
-        var change = new Method("Change", unit, [target, new Parameter("data", slots.ArrayOf(slot))], default)
+        var change = new Method("Change", result, [target, new Parameter("data", routed ? slots.ArrayOf(slot) : array)], default)
         {
             DeclaringBlock = block,
         };
-        change.TypeParametersList.Add(slot);
+        if(routed)
+        {
+            change.TypeParametersList.Add(slot);
+        }
+
         var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
         var receiver = Ref(new LocalVariable("worker", worker));
+        IReadOnlyList<IMistType> typeArguments = routed ? [length] : [];
         Expression callee = sibling
-            ? new MethodReferenceExpression(node, change, [length])
-            : new MemberAccessExpression(node, receiver, change.Name, unit, [length]);
+            ? new MethodReferenceExpression(node, change, typeArguments)
+            : new MemberAccessExpression(node, receiver, change.Name, result, typeArguments);
         var pending = Ref(new LocalVariable("pending", tasks.ValueTaskOf(array)));
-        var call = new InvocationExpression(node, callee, [lender, DropOf(pending)], unit, change, [target.Type, array]);
+        var call = new InvocationExpression(node, callee, [lender, DropOf(pending)], result, change, [target.Type, array]);
 
         using var extension = ReceiverSpelling.EnterExtension(block);
-        using var routes = SlotRoutes.Enter([slot]);
-        var emitted = EmitStatement(call);
-        Assert.Matches(@"(?s)(?<data>\w+) = .*?await pending.*WorkerExtensions\.Change\(.*?\(\k<data>\)\.Length, ref MistOwnership\.Held.*;\r?\ngauge = MistOwnership\.PresentPayload", emitted);
+        using var routes = SlotRoutes.Enter(change.TypeParametersList);
+        return EmitSequencedCall(call, valued ? "int result = " : null);
     }
 
     [Fact]
@@ -184,7 +218,7 @@ public sealed class SlotCallSuspendedLocationTests
         using var routes = SlotRoutes.Enter(baseType.TypeParametersList);
         using var predicates = SlotPredicates.Enter(refinements);
         using var anchors = SlotAnchors.Enter([]);
-        var emitted = EmitStatement(call);
+        var emitted = EmitSequencedCall(call);
         Assert.Contains("else", emitted);
         Assert.Equal(2, Regex.Matches(emitted, @"\.Change\([^\r\n]*\bawait pending[^\r\n]*;\r?\n\s*gauge = MistOwnership\.PresentPayload").Count);
     }
@@ -195,13 +229,13 @@ public sealed class SlotCallSuspendedLocationTests
         return new Parameter("target", optional, new ParameterModifier(false, false, OwnershipKind.Borrowed));
     }
 
-    private static string EmitStatement(InvocationExpression call)
+    private static string EmitSequencedCall(InvocationExpression call, string? lead = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.ResetTemporaries();
 
-        BodyEmitter.EmitSequenced(call, null, writer, diagnostics);
+        BodyEmitter.EmitSequenced(call, lead, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();

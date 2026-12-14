@@ -1089,7 +1089,7 @@ internal static partial class BodyEmitter
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } extended } extension
                 when ExtensionCalls.Carrier(extension.Method) is { } carrier:
-                EmitCallWithBindings(extension, () => EmitCarrierCall(extension, extended, carrier, writer, diagnostics), writer, diagnostics);
+                EmitCarrierCall(extension, extended, carrier, writer, diagnostics);
                 break;
 
             case InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false } formatted } formatting

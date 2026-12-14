@@ -2764,36 +2764,58 @@ owner resumed 7
 drop 7
 owning list added page True
 owning list added second page True
+owned capacity 8
+removed after growth 62
+drop 62
 list dropped with item
+drop 61
+drop 60
 drop 10
 drop 8
 owning list scope ended
 list added page True
 list added second page True
+borrowed capacity 8
 list dropped with item
 list owner resumed 9
 list owner resumed 11
+list owners resumed 63 64 65
 drop 9
 drop 11
+drop 63
+drop 64
+drop 65
 frozen list added page True
+frozen capacity 4
 owner reads frozen page 12
 list dropped with item
 owner changed page to 13
 drop 13
+drop 67
+drop 66
 live list added page True
+live capacity 4
 owner changed retained page to 15
 list dropped with item
 owner drops page 15
 drop 15
+drop 69
+drop 68
 affine list added page True
+affine capacity 4
 list dropped with item
 drop affine 16
+drop affine 18
+drop affine 19
 affine list added second page True
 affine list scope ended
 ticket added True
+ticket capacity 4
 alias updated ticket to 1
 list dropped with item
 ticket drop at revision 1
+ticket drop at revision 0
+ticket drop at revision 0
 list scope ended at revision 2
 ticket drop at revision 2
 caller still holds ticket at revision 3
@@ -2813,6 +2835,7 @@ drop 52
 caller resumed 51
 drop 51
 stored integer True
+integer capacity 4
 restored page 43
 drop 43
 === Explicit Closing Implementations Sample ===

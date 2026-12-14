@@ -118,7 +118,7 @@ internal sealed class MethodBuilder
         if(methodDecl.Loan is not null && methodDecl.ReturnOwnership is null)
         {
             var source = common.Parameters.Find(parameter => parameter.Name == methodDecl.Loan.Source.Lexeme);
-            returnOwnership = source is not null && TypeIdentity.Same(returnType, source.Type) ? OwnershipKind.Borrowed : OwnershipKind.Owned;
+            returnOwnership = source is not null && (TypeIdentity.Same(returnType, source.Type) || BorrowedElements.IsRelocation(host as MemberType, name, modifiers)) ? OwnershipKind.Borrowed : OwnershipKind.Owned;
         }
         else if(methodDecl.ReturnOwnership is null && (OptionalUnion.InnerType(declaredReturn) ?? declaredReturn) is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
         {
@@ -139,7 +139,11 @@ internal sealed class MethodBuilder
         if(methodDecl.Loan is { } loan)
         {
             var source = resolvedMethod.ParametersList.FindIndex(parameter => parameter.Name == loan.Source.Lexeme);
-            if(source >= 0 && resolvedMethod.ParametersList[source].Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
+            if(source == 0 && BorrowedElements.IsRelocation(resolvedMethod))
+            {
+                resolvedMethod.ReturnedLoanParameter = source;
+            }
+            else if(source >= 0 && resolvedMethod.ParametersList[source].Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
                 && !common.Modifiers.IsAsync && common.Body is not null
                 && (returnOwnership == OwnershipKind.Owned || (returnOwnership == OwnershipKind.Borrowed && TypeIdentity.Same(returnType, resolvedMethod.ParametersList[source].Type)))
                 && (OwnedDeclarations.IsOwned(returnType) || returnType is ConstructedType { Definition: ClassType { ProjectionSource: not null, ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } }))

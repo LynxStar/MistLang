@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -125,6 +126,8 @@ internal static partial class UsesTable
         return node.Member switch
         {
             FieldResult => Reading(node, view),
+            TypeResult when SlotReads.Parameter(node) is not null && view.IsOwnedValue(node.Receiver.Type)
+                => [new Call { Uses = Takes.By(Operand(node.Receiver, view), UseAction.Read, node.Receiver, view) }],
             PropertyResult { Property: var property }
                 => CallOf(property, view.Signatures.OfGetter(property), ReceiverOf(node.Receiver, view, node.BoundReceiverType), [], node, view, new CallResult(node, node.Type)),
             _ => [],

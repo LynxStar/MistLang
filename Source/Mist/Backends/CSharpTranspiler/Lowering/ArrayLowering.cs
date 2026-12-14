@@ -30,15 +30,25 @@ internal static class ArrayLowering
     [ThreadStatic]
     private static bool stamped;
 
+    [ThreadStatic]
+    private static bool relocated;
+
     public static void Reset()
     {
         used = false;
         stamped = false;
+        relocated = false;
     }
 
     public static bool Used()
     {
-        return used || stamped;
+        return used || stamped || relocated;
+    }
+
+    public static string FromSource()
+    {
+        relocated = true;
+        return "MistArray.FromSource";
     }
 
     public static string Stamp()
@@ -98,7 +108,19 @@ internal static class ArrayLowering
                 }
             }
 
-            if(used && stamped)
+            if(relocated)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public static T[] FromSource<T>(int length, T[] source)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("var result = new T[length];");
+                    writer.WriteLine($"{TypeNames.Of("System.Array")}.Copy(source, result, source.Length);");
+                    writer.WriteLine("return result;");
+                }
+            }
+
+            if((used || relocated) && stamped)
             {
                 writer.WriteBlankLine();
             }

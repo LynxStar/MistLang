@@ -12,6 +12,9 @@ intrinsic public class Array<TValue, Length:ZeroOrPositiveInt> : IEnumerable<TVa
 
     intrinsic public Array(Func<int, TValue> initializer);
 
+    intrinsic public static borrow(source) Array<TValue, Length> FromSource<SourceSize:ZeroOrPositiveInt>(borrowed Array<TValue, SourceSize> source)
+        where SourceSize <= Length;
+
     intrinsic public struct Enumerator : IEnumerator<TValue> {
         intrinsic public bool MoveNext();
         intrinsic public TValue Current { get; }

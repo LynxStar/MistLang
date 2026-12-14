@@ -117,7 +117,13 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
         if(call.ForwardLoan is { } forwarded && allowed.Any(use => use.Place == forwarded.Source && use.Action == UseAction.Borrow))
         {
-            after = after.ForwardLoan(forwarded.Source, forwarded.Destination, forwarded.At);
+            if(call.RequiresRestore && !forwarded.Source.IsField
+                && !entering.Carried.Any(pair => pair.Holder == forwarded.Source && pair.Lender.IsField))
+            {
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, forwarded.At, "growth requires the exclusive lease of one backing field on every path"));
+            }
+
+            after = after.ForwardLoan(forwarded.Source, forwarded.Destination, forwarded.At, call.RequiresRestore);
         }
 
         var facts = call.InvalidatesStorage ? entering.SlotFacts.Clear() : entering.SlotFacts;
@@ -161,6 +167,17 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
             if(call.RequiredSlot is { } required && !state.SlotFacts.Contains(required.Slot))
             {
                 rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, required.At, required.Slot.RequiresVoid ? "the destination slot must be proven void at this call" : "the overwritten slot must be proven free of tracked obligations"));
+            }
+
+            if(rows is not null && !call.Releases.IsDefaultOrEmpty)
+            {
+                foreach(var grant in state.Grants)
+                {
+                    if(grant.RequiresRestore && call.Releases.Contains(grant.Until))
+                    {
+                        rows.Add(new RowRefusal(RowReason.RetainedArrayLease, grant.At, "the grown array must be restored to its original field on every path"));
+                    }
+                }
             }
 
             state = Run(state.Continuing(call.Continues).Ending(call.Releases), call, refused, dropRead, rows);

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -106,6 +107,16 @@ internal static partial class UsesTable
 
     private static bool InvalidatesSlotFacts(FlowStep step, BodyView view)
     {
+        if((step.Node is MemberAccessExpression length && SlotReads.IsLength(length))
+            || step.Node is BinaryExpression
+            {
+                Operator: null or { Modifiers.IsIntrinsic: true },
+                OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+            })
+        {
+            return false;
+        }
+
         if(step.Node is MemberAccessExpression access && view.Taker(access) is InvocationExpression { Method: not null } invocation
             && ReferenceEquals(invocation.Receiver, access))
         {
@@ -301,8 +312,8 @@ internal static partial class UsesTable
 
     private static bool IsRetainedBacking(Place storage, BodyView view)
     {
-        return BodyView.IsReceiver(storage.Root) && storage.Path is [Field { Modifiers.IsReadonly: true } field]
-            && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones) && BorrowedElements.In(field.Type);
+        return BodyView.IsReceiver(storage.Root) && storage.Path is [Field field]
+            && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones) && BorrowedElements.RetainedBacking(field);
     }
 
     private static bool SameStorageHolder(Expression left, Expression right, BodyView view)

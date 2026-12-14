@@ -133,6 +133,11 @@ internal static class DeclarationSites
 
     private static IEnumerable<DeclarationSite> Callable(Method method, IMistType? receiver)
     {
+        if(BorrowedElements.IsRelocation(method))
+        {
+            yield break;
+        }
+
         foreach(var parameter in method.ParametersList)
         {
             yield return Site(parameter, method);

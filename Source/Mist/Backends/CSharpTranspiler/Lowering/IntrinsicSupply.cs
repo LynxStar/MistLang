@@ -167,7 +167,7 @@ internal sealed class IntrinsicSupply
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = MetadataOnlyReflection.Justification)]
     private static Kind Classify(Method method, Func<string, Type?> clrType)
     {
-        if(IntrinsicCalls.Respells(method) || TaskResult.IsDrop(method))
+        if(IntrinsicCalls.Respells(method) || TaskResult.IsDrop(method) || BorrowedElements.IsRelocation(method))
         {
             return Kind.Respelled;
         }

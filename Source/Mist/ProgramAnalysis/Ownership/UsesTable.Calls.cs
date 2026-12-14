@@ -119,6 +119,11 @@ internal static partial class UsesTable
     private static ImmutableArray<Call> Invoking(InvocationExpression node, BodyView view)
     {
         var method = node.Method;
+        if(BorrowedElements.IsRelocation(method))
+        {
+            return Relocating(node, view);
+        }
+
         var signature = method is null ? MemberSignature.Nothing : view.Signatures.Of(method);
 
         if(method is not null && TaskResult.IsDrop(method) && TaskResult.Dropped(node) is { } task)

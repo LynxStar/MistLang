@@ -40,16 +40,16 @@ internal readonly record struct ReadThrough(IMistType Context, object? Member);
 /// <see cref="Through"/> is the read of the context read that made the grant, kept, like <see cref="Use.For"/>,
 /// for the report of a use the grant refuses and out of equality.
 /// </summary>
-internal readonly record struct Grant(Place Lender, Holder Tier, object Until, object At, ReadThrough? Through = null)
+internal readonly record struct Grant(Place Lender, Holder Tier, object Until, object At, ReadThrough? Through = null, bool RequiresRestore = false)
 {
     public bool Equals(Grant other)
     {
-        return Lender == other.Lender && Tier == other.Tier && Equals(Until, other.Until) && Equals(At, other.At);
+        return Lender == other.Lender && Tier == other.Tier && Equals(Until, other.Until) && Equals(At, other.At) && RequiresRestore == other.RequiresRestore;
     }
 
     public override int GetHashCode()
     {
-        return HashCode.Combine(Lender, Tier, Until, At);
+        return HashCode.Combine(Lender, Tier, Until, At, RequiresRestore);
     }
 }
 

@@ -96,7 +96,7 @@ internal static class ForeignMembers
 
     private static bool IsMethod(Method method)
     {
-        if(method is Operator or CastOperator)
+        if(method is Operator or CastOperator || BorrowedElements.IsRelocation(method))
         {
             return method.Modifiers.IsClrProjected || method.DeclaringType is { Modifiers.IsClrProjected: true } || Assembly(method.DeclaringType) == MistAssemblyKind.Ambient;
         }

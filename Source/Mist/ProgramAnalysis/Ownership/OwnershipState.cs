@@ -81,16 +81,21 @@ internal sealed class OwnershipState(
         return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until is RetainedBy retained ? retained.Holder.Root : grant.Until)).ToImmutableHashSet(), DefinitelyMoved, SlotFacts, Carried.Except(Carried.Where(pair => ends.Contains(pair.Holder.Root))), Handoffs);
     }
 
-    public OwnershipState ForwardLoan(Place source, Place destination, object at)
+    public OwnershipState ForwardLoan(Place source, Place destination, object at, bool requiresRestore = false)
     {
         var upstream = Grants.Where(grant => Equals(grant.Until, source.Root) && grant.Tier == Holder.Borrowed).ToList();
         if(source.IsField || upstream.Count == 0)
         {
-            return After(new Use(source, Holder.Borrowed, UseAction.Borrow, at, destination.Root));
+            return After(new Use(source, Holder.Borrowed, UseAction.Borrow, at, destination.Root), requiresRestore: requiresRestore);
         }
 
         var carried = Carried.Where(pair => pair.Holder == source).ToList();
-        return new OwnershipState(Moved.SetItem(source, at), Grants.Except(upstream).Union(upstream.Select(grant => grant with { Until = destination.Root })),
+        return new OwnershipState(Moved.SetItem(source, at), Grants.Except(upstream).Union(upstream.Select(grant => grant with
+        {
+            Until = destination.Root,
+            RequiresRestore = requiresRestore || grant.RequiresRestore,
+            At = requiresRestore ? at : grant.At,
+        })),
             DefinitelyMoved.Add(source), SlotFacts, Carried.Except(carried).Union(carried.Select(pair => (destination, pair.Lender))), ConsumedBy(source));
     }
 
@@ -164,7 +169,7 @@ internal sealed class OwnershipState(
             Handoffs.RemoveRange(Handoffs.Keys.Where(moved => places.Any(place => Holds(place, moved)))));
     }
 
-    public OwnershipState After(Use use, object? callMarker = null, ArmHandoff? handoff = null)
+    public OwnershipState After(Use use, object? callMarker = null, ArmHandoff? handoff = null, bool requiresRestore = false)
     {
         if(use.Action == UseAction.Move)
         {
@@ -196,7 +201,7 @@ internal sealed class OwnershipState(
                 LocalVariable alias when use.Action == UseAction.Borrow && use.Place.IsField => Carried.Add((new Place(alias), use.Place)),
                 _ => Carried,
             };
-            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, lastingTier, until, use.At, use.For as ReadThrough?)), DefinitelyMoved, SlotFacts, next, Handoffs);
+            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, lastingTier, until, use.At, use.For as ReadThrough?, requiresRestore)), DefinitelyMoved, SlotFacts, next, Handoffs);
         }
 
         return this;

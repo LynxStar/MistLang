@@ -185,6 +185,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
+        if(Operands.Unwrapped(from) is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
+        {
+            return [];
+        }
+
         if(BorrowedElements.StoredField(target) is { } field && BorrowedElements.Lease(field.Type) is { } stored)
         {
             if(!view.InConstructor || target is not (FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
@@ -243,10 +248,15 @@ internal static partial class UsesTable
         }
 
         if(at is AssignmentExpression { IsCoalescing: false } assignmentToField && !ResultIsUsed(assignmentToField, view)
-            && slot.Places is [{ IsField: true } origin] && from is LocalReferenceExpression { Local: var alias }
+            && slot.Places is [{ IsField: true } origin] && Operands.Unwrapped(from) is LocalReferenceExpression { Local: var alias }
             && alias.Parameter is null && view.TierOf(alias) == Holder.Borrowed && OwnedTypes.IsReferenceStorage(target.Type) && view.IsOwnedValue(target.Type))
         {
             return [new Call { ReturnToField = (origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
+        }
+
+        if(!view.InConstructor && RetainedField(target))
+        {
+            return [RetainedRefusal(target, "retained storage must remain with its original holder")];
         }
 
         var stores = slot.As == StandsAs.Copy
@@ -344,6 +354,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Swapping(SwapExpression node, BodyView view)
     {
+        if(RetainedField(node.Left) || RetainedField(node.Right))
+        {
+            return [RetainedRefusal(node, "retained storage must remain with its original holder")];
+        }
+
         if((RetainedSlot(node.Left) || RetainedSlot(node.Right)) && !SameStorageHolder(node.Left, node.Right, view))
         {
             return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
@@ -369,6 +384,11 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
     {
+        if(RetainedField(node.Slot))
+        {
+            return [RetainedRefusal(node, "retained storage must remain with its original holder")];
+        }
+
         if(node.Slot is IndexExpression index && BorrowedElements.InArray(index.Receiver.Type) is { } lease)
         {
             if(node.IsTake || ResultIsUsed(node, view) || StoragePlace(index.Receiver, view) is not { } holder)

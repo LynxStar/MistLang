@@ -280,9 +280,11 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var target = owners.TargetOf(assignment.Target);
             var holding = target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
+            var source = Operands.Unwrapped(assignment.Value);
             var returnedField = assignment.Target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-                && assignment.Value is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
-                && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones);
+                && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
+                    || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
+                        && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones)));
             if(!returnedField && (target is null || !ReferenceEquals(Source(assignment.Value, state), target)))
             {
                 plan.Replace(assignment, target, holding);

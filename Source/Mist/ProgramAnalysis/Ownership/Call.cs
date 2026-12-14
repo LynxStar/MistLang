@@ -22,6 +22,8 @@ internal sealed record Call
 
     public (Place Holder, Place Lender, object At)? RequiredLoan { get; init; }
 
+    public bool RequiresRestore { get; init; }
+
     public (Place Source, Place Destination, object At)? ForwardLoan { get; init; }
 
     public (Place Origin, Place Alias, object At)? ReturnToField { get; init; }

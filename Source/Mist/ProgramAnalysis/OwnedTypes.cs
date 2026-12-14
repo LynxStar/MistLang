@@ -190,7 +190,7 @@ internal static class OwnedTypes
         return possible.Exists(declaration => declaration.MethodsList.Exists(method => method.ParametersList.Exists(parameter => parameter.IsRetainedByReceiver))
             || declaration.ConstructorsList.Exists(constructor => constructor.ParametersList.Exists(parameter => parameter.IsRetainedByReceiver)))
             ? possible.SelectMany(declaration => declaration.FieldsList).Where(field => OwnedDeclarations.Holds(field)
-                && ((field.Modifiers.IsReadonly && BorrowedElements.In(field.Type)) || BorrowedElements.Lease(field.Type) is not null))
+                && (BorrowedElements.RetainedBacking(field) || BorrowedElements.Lease(field.Type) is not null))
             : [];
     }
 

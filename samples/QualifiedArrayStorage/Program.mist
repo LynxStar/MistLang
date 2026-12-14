@@ -83,6 +83,9 @@ public class Program
         StoreMixedPages();
         var numbers = new UserList<int>();
         Console.WriteLine($"stored integer {numbers.Add(7)}");
+        numbers.Add(8);
+        numbers.Add(9);
+        Console.WriteLine($"integer capacity {numbers.Capacity()}");
         owned var holder = new PageHolder(43);
         holder.Restore();
     }
@@ -146,7 +149,16 @@ public class Program
             owned var list = new UserList<owned Page>();
             Console.WriteLine($"owning list added page {list.Add(page)}");
             Console.WriteLine($"owning list added second page {list.Add(new Page(10))}");
+            list.Add(new Page(60));
+            list.Add(new Page(61));
+            list.Add(new Page(62));
+            Console.WriteLine($"owned capacity {list.Capacity()}");
             list.Reverse();
+            owned var removed = list.RemoveFirst();
+            if (removed is Page last)
+            {
+                Console.WriteLine($"removed after growth {last.Id}");
+            }
         }
 
         Console.WriteLine("owning list scope ended");
@@ -156,25 +168,42 @@ public class Program
     {
         owned var page = new Page(9);
         owned var second = new Page(11);
+        owned var third = new Page(63);
+        owned var fourth = new Page(64);
+        owned var fifth = new Page(65);
         {
             owned var list = new UserList<borrowed Page>();
             Console.WriteLine($"list added page {list.Add(page)}");
             Console.WriteLine($"list added second page {list.Add(second)}");
+            list.Add(third);
+            list.Add(fourth);
+            list.Add(fifth);
+            Console.WriteLine($"borrowed capacity {list.Capacity()}");
             list.Reverse();
+            owned var moved = list;
         }
 
         Console.WriteLine($"list owner resumed {page.Id}");
         Console.WriteLine($"list owner resumed {second.Id}");
+        Console.WriteLine($"list owners resumed {third.Id} {fourth.Id} {fifth.Id}");
         page.Drop();
         second.Drop();
+        third.Drop();
+        fourth.Drop();
+        fifth.Drop();
     }
 
     private static void FreezePageInList()
     {
         owned var page = new Page(12);
+        owned var second = new Page(66);
+        owned var third = new Page(67);
         {
             owned var list = new UserList<frozen Page>();
             Console.WriteLine($"frozen list added page {list.Add(page)}");
+            list.Add(second);
+            list.Add(third);
+            Console.WriteLine($"frozen capacity {list.Capacity()}");
             Console.WriteLine($"owner reads frozen page {page.Id}");
         }
 
@@ -188,6 +217,9 @@ public class Program
         owned var page = new AffinePage(16);
         owned var list = new UserList<owned AffinePage>();
         Console.WriteLine($"affine list added page {list.Add(page)}");
+        list.Add(new AffinePage(18));
+        list.Add(new AffinePage(19));
+        Console.WriteLine($"affine capacity {list.Capacity()}");
         list.Drop();
 
         {
@@ -259,6 +291,9 @@ public class Program
             {
                 var list = new UserList<Ticket>();
                 Console.WriteLine($"ticket added {list.Add(ticket)}");
+                list.Add(new Ticket());
+                list.Add(new Ticket());
+                Console.WriteLine($"ticket capacity {list.Capacity()}");
                 alias.Revision += 1;
                 Console.WriteLine($"alias updated ticket to {ticket.Revision}");
             }
@@ -274,9 +309,14 @@ public class Program
     private static void RetainLivePageInList()
     {
         owned var page = new Page(14);
+        owned var second = new Page(68);
+        owned var third = new Page(69);
         {
             owned var list = new UserList<readonly ref Page>();
             Console.WriteLine($"live list added page {list.Add(page)}");
+            list.Add(second);
+            list.Add(third);
+            Console.WriteLine($"live capacity {list.Capacity()}");
             page.Id = 15;
             Console.WriteLine($"owner changed retained page to {page.Id}");
         }

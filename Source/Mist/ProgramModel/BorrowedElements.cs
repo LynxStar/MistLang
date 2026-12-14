@@ -10,6 +10,23 @@ namespace Mist.ProgramModel;
 
 internal static class BorrowedElements
 {
+    public static bool IsRelocation(Method? method)
+    {
+        var declaration = method?.SourceDeclaration ?? method;
+        return declaration is not null && IsRelocation(declaration.DeclaringType, declaration.Name, declaration.Modifiers);
+    }
+
+    public static bool IsRelocation(MemberType? type, string name, MemberModifiers modifiers)
+    {
+        return name == "FromSource" && modifiers is { IsIntrinsic: true, IsStatic: true }
+            && type?.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
+    }
+
+    public static bool RetainedBacking(Field field)
+    {
+        return (field.Modifiers.IsReadonly || field.Modifiers.Accessibility == Accessibility.Private) && In(field.Type);
+    }
+
     public static IQualifiedType? Lease(IMistType element)
     {
         if(element is UnionType union)

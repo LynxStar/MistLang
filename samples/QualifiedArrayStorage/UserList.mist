@@ -4,7 +4,7 @@ namespace QualifiedArrayStorage;
 
 public @discipline class UserList<@discipline T>
 {
-    private readonly Array<T | void, 2> backing;
+    private (T | void)[] backing;
     private int count;
 
     public UserList()
@@ -14,6 +14,11 @@ public @discipline class UserList<@discipline T>
 
     public bool Add(T value) with @discipline(value)
     {
+        if (this.count == this.backing.Length)
+        {
+            this.Grow();
+        }
+
         var index = this.count;
         if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
         {
@@ -25,25 +30,47 @@ public @discipline class UserList<@discipline T>
         return false;
     }
 
+    public int Capacity() { return this.backing.Length; }
+
+    private void Grow()
+    {
+        var capacity = this.backing.Length;
+        var next = 2147483647;
+        if (capacity <= 1073741823)
+        {
+            next = capacity * 2;
+        }
+
+        if (next >= 0 && this.backing.Length < next)
+        {
+            this.backing = Array<T | void, next>.FromSource(this.backing);
+        }
+    }
+
     private void StoreAt(int index, T value) with @discipline(value)
-        where index >= 0 and < 2
+        where index >= 0
         where backing[index] is void
     {
-        this.backing[index] = value;
+        if (index < this.backing.Length)
+        {
+            this.backing[index] = value;
+        }
     }
 
     public T? RemoveFirst() with borrowed
         where T : owned
     {
-        if (this.count == 0)
+        if (this.count == 0 || this.backing.Length == 0)
         {
             return void;
         }
 
         owned var first = this.backing[0] =: void;
-        if (this.count == 2)
+        var index = 1;
+        while (index > 0 && index < this.count && index < this.backing.Length)
         {
-            this.backing[0] :=: this.backing[1];
+            this.backing[index - 1] :=: this.backing[index];
+            index += 1;
         }
 
         this.count -= 1;
@@ -52,15 +79,19 @@ public @discipline class UserList<@discipline T>
 
     public void Reverse()
     {
-        if (this.count == 2)
+        var left = 0;
+        var right = this.count - 1;
+        while (left >= 0 && left < right && right < this.backing.Length)
         {
-            this.backing[0] :=: this.backing[1];
+            this.backing[left] :=: this.backing[right];
+            left += 1;
+            right -= 1;
         }
     }
 
     public void Drop()
     {
-        if (this.backing[0] is void)
+        if (this.backing.Length == 0 || this.backing[0] is void)
         {
             Console.WriteLine("list dropped empty");
         }

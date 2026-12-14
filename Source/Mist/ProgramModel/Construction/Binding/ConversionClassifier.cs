@@ -39,7 +39,7 @@ internal enum ConversionKind
 /// rule refusing on it would be complaining about the compiler rather than the program.
 /// </para>
 /// </summary>
-internal static class ConversionClassifier
+internal static partial class ConversionClassifier
 {
     public static ConversionKind Classify(IMistType from, IMistType to, TypeInterner? interner = null)
     {
@@ -115,6 +115,8 @@ internal static class ConversionClassifier
             TypeAlias { AliasedType: { } aliased } => Normalize(aliased),
             LiftedType lifted => Normalize(lifted.Type),
             UnknownValueType value => Normalize(value.Domain),
+            CapturedValue captured => Normalize(captured.Domain),
+            ParameterValue held => Normalize(held.Domain),
             _ => type,
         };
     }
@@ -133,10 +135,10 @@ internal static class ConversionClassifier
     {
         if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
         {
-            return ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to);
+            return ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || AgreesUpToProof(from, to);
         }
 
-        if(ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || CrossesDelegateShape(from, to))
+        if(ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || AgreesUpToProof(from, to) || CrossesDelegateShape(from, to))
         {
             return true;
         }
@@ -144,7 +146,7 @@ internal static class ConversionClassifier
         // A fresh visited set per constituent: a type visited toward one target may still reach another.
         if(to is UnionType union
             && ConversionRelation.CloneSourceOf(from) is null
-            && union.Constituents.Any(constituent => Reaches(from, constituent, [])))
+            && (union.Constituents.Any(constituent => Reaches(from, constituent, [])) || TupleConstituents.Entered(union, from) is not null))
         {
             return true;
         }
@@ -168,6 +170,11 @@ internal static class ConversionClassifier
         }
 
         return false;
+    }
+
+    public static ITupleType? EnteredTuple(IMistType from, UnionType union)
+    {
+        return union.Constituents.Any(constituent => Reaches(from, constituent, [])) ? null : TupleConstituents.Entered(union, from);
     }
 
     private static bool Reaches(IMistType from, IMistType to, HashSet<string> visited)
@@ -203,14 +210,75 @@ internal static class ConversionClassifier
         return true;
     }
 
-    private static bool ErasesDependentValue(IMistType argument, IMistType slot, IMistType definition, int ordinal)
+    /// <summary>
+    /// Two closings of one definition that differ only where Stage 5 can still prove them one type: a
+    /// dependent slot whose two values are not both literals. Admitted here and proven by
+    /// <c>SlotIdentity</c>, because the binder sees no facts. A value held as an abstract closed with
+    /// <c>unknown</c> holds one of its object's closings, so its slot is proven as a class's is (Requirement 11.5).
+    /// </summary>
+    public static bool AgreesUpToProof(IMistType from, IMistType to)
     {
-        if(argument is not (LiftedType or UnknownValueType))
+        if(from is not ConstructedType source
+            || to is not ConstructedType target
+            || !Same(source.Definition, target.Definition)
+            || source.TypeArguments.Count != target.TypeArguments.Count)
         {
             return false;
         }
 
-        if(slot is UnknownValueType unknown)
+        for(var i = 0; i < source.TypeArguments.Count; i++)
+        {
+            var argument = source.TypeArguments[i];
+            var slot = target.TypeArguments[i];
+
+            if(!Same(argument, slot)
+                && !ErasesDependentValue(argument, slot, target.Definition, i)
+                && !AgreesUpToUnknownValues(argument, slot)
+                && !AgreesUpToProof(argument, slot)
+                && !OwesProof(argument, slot, target.Definition, i))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool OwesProof(IMistType argument, IMistType slot, IMistType definition, int ordinal)
+    {
+        if(definition is not IHasTypeParameters declared
+            || !declared.TypeParametersList.Exists(parameter => parameter.Ordinal == ordinal && parameter is { IsDependent: true, IsPack: false })
+            || (argument is LiftedType && slot is LiftedType))
+        {
+            return false;
+        }
+
+        if(argument is UnknownType or (UnknownValueType and not RefinementArgument))
+        {
+            return definition is ClassType or StructType or AbstractType && IsNamedValue(slot);
+        }
+
+        return IsRuntimeValue(argument) || IsRuntimeValue(slot);
+    }
+
+    private static bool IsRuntimeValue(IMistType value)
+    {
+        return value is CapturedValue or ParameterValue or RefinementArgument or TypeParameter { IsDependent: true, IsPack: false };
+    }
+
+    private static bool IsNamedValue(IMistType value)
+    {
+        return value is LiftedType { Value: not TypePackValue } || IsRuntimeValue(value);
+    }
+
+    private static bool ErasesDependentValue(IMistType argument, IMistType slot, IMistType definition, int ordinal)
+    {
+        if(argument is not (LiftedType or UnknownValueType or CapturedValue or ParameterValue))
+        {
+            return false;
+        }
+
+        if(slot is UnknownValueType unknown and not RefinementArgument)
         {
             return Same(Normalize(argument), unknown.Domain);
         }

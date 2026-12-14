@@ -81,6 +81,32 @@ public sealed class OptionalAsyncPromotionTests
     }
 
     [Fact]
+    public void ConditionalPromotedCall_ReadsItsWrittenSlotOnlyInThePresentBranch()
+    {
+        var integer = Type("Int32");
+        var result = Optional(integer);
+        var method = Method("Read", integer);
+        var n = new TypeParameter("N", 0, new Scope(null), null)
+        {
+            IsDependent = true,
+            Domain = (MistType)integer,
+            DeclaringMethod = method,
+        };
+        method.TypeParametersList.Add(n);
+        var size = new MemberAccessExpression(HandBuiltModel.Node(), Local("source", reader), "Size", integer);
+        var capture = new SlotCapture("source.Size", integer, integer, size, 0);
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), Local("reader", Optional(reader)),
+            "Read", result, [capture.Value], isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [], result, method, null) { Captures = [capture] };
+        model.Model.TaskDrops.RecordDrop(method);
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var promotion = AsyncPromotion.Enter(model.Model);
+
+        Assert.Equal("(reader is { } __e1 ? await __e1.Read(source.Size) : default(int?))", Emit(call));
+    }
+
+    [Fact]
     public void ConditionalPromotedStatement_GuardsCompletionWithoutAConditionalExpressionStatement()
     {
         var method = Method("Read", Type("Int32"));

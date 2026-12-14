@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,12 +6,12 @@ public class Program
 {
     public static void Below(int i, int n)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"{i} < {n}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{i} < {n}"));
     }
 
     public static void Ordered(double left, double right)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"{left} < {right}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{left} < {right}"));
     }
 
     public static void Select(int i, int n)

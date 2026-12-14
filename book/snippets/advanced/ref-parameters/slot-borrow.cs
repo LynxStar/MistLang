@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -15,16 +15,16 @@ public class Session
 
 public class Desk
 {
-    private Snippet.Session current;
+    private global::Snippet.Session current;
 
     public Desk()
     {
-        this.current = new Snippet.Session(1);
+        this.current = new global::Snippet.Session(1);
     }
 
     public void Renew()
     {
-        Snippet.Program.Rotate(ref this.current);
+        global::Snippet.Program.Rotate(ref this.current);
     }
 
     public int CurrentId()
@@ -35,27 +35,27 @@ public class Desk
 
 public class Program
 {
-    public static void Touch(Snippet.Session s)
+    public static void Touch(global::Snippet.Session s)
     {
         s.Id = s.Id + 100;
     }
 
-    public static void Rotate(ref Snippet.Session s)
+    public static void Rotate(ref global::Snippet.Session s)
     {
-        Snippet.Session old = MistExchange.Replace<Snippet.Session>(new Snippet.Session(s.Id + 1), ref s);
-        System.Console.WriteLine(System.FormattableString.Invariant($"retired session {old.Id}"));
+        global::Snippet.Session old = global::MistExchange.Replace<global::Snippet.Session>(new global::Snippet.Session(s.Id + 1), ref s);
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"retired session {old.Id}"));
     }
 
     public static void Main()
     {
-        Snippet.Session session = new Snippet.Session(7);
+        global::Snippet.Session session = new global::Snippet.Session(7);
         Touch(session);
-        System.Console.WriteLine(System.FormattableString.Invariant($"same object, changed: {session.Id}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"same object, changed: {session.Id}"));
         Rotate(ref session);
-        System.Console.WriteLine(System.FormattableString.Invariant($"a different object now: {session.Id}"));
-        Snippet.Desk desk = new Snippet.Desk();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"a different object now: {session.Id}"));
+        global::Snippet.Desk desk = new global::Snippet.Desk();
         desk.Renew();
-        System.Console.WriteLine(System.FormattableString.Invariant($"desk holds session {desk.CurrentId()}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"desk holds session {desk.CurrentId()}"));
     }
 
     public Program()

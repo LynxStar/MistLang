@@ -143,7 +143,8 @@ internal static partial class UsesTable
         var written = receiver is null ? default : Operand(receiver, view);
         var refused = new List<RowRefusal>();
 
-        if(receiver is not null && view.IsOwnedValue(receiver.Type) && written.As is StandsAs.Places or StandsAs.Temporary)
+        if(receiver is not null && ((view.IsOwnedValue(receiver.Type) && written.As is StandsAs.Places or StandsAs.Temporary)
+            || written.Places.Any(place => !place.IsField && IsEnclosing(place, view))))
         {
             var place = written.Places[0];
             var hasAlternatives = written.Places.Length > 1;
@@ -214,7 +215,7 @@ internal static partial class UsesTable
 
     private static bool IsEnclosing(Place place, BodyView view)
     {
-        return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && view.IsOwnedValue(local.Type));
+        return place.Root is Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) || (place.Root is LocalVariable local && LocalTiers.Applies(local, view.TierOf(local), view.Clones, name => BoundFromLease(name, view)));
     }
 
     private static bool IsDeclaredIn(HashSet<object> nodes, Place place, BodyView view)

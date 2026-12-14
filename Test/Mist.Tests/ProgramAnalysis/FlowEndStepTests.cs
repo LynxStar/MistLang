@@ -45,8 +45,7 @@ public sealed class FlowEndStepTests
         var body = Block(loop);
 
         Shows(Along(FlowGraphBuilder.Build(body)),
-            (Kind.Evaluate, condition), (Kind.End, condition), (Kind.Evaluate, stop), (Kind.Leave, round), (Kind.End, loop),
-            (Kind.End, loop), (Kind.Leave, body));
+            (Kind.Evaluate, condition), (Kind.End, condition), (Kind.Evaluate, stop), (Kind.Leave, round), (Kind.End, loop), (Kind.Leave, body));
     }
 
     [Fact]
@@ -60,12 +59,15 @@ public sealed class FlowEndStepTests
         var loop = new WhileStatement(test, round);
         var body = Block(loop);
         var graph = FlowGraphBuilder.Build(body);
+        var breakPath = Along(graph, 0, 0);
+        var conditionExit = Along(graph, 0, 1, 1);
 
-        Shows(Along(graph, 0, 0),
+        Assert.DoesNotContain(breakPath, step => step is { Kind: Kind.Assume, Holds: false } && ReferenceEquals(step.Node, test));
+        Assert.Contains(conditionExit, step => step is { Kind: Kind.Assume, Holds: false } && ReferenceEquals(step.Node, test));
+        Shows(breakPath,
             (Kind.Run, test), (Kind.Bind, test.Pattern), (Kind.End, test), (Kind.End, check.Condition), (Kind.Evaluate, stop),
-            (Kind.Leave, stopping), (Kind.End, check), (Kind.Leave, round), (Kind.End, loop),
-            (Kind.End, test), (Kind.End, loop), (Kind.Leave, body));
-        Shows(Along(graph, 0, 1, 1),
+            (Kind.Leave, stopping), (Kind.End, check), (Kind.Leave, round), (Kind.End, loop), (Kind.Leave, body));
+        Shows(conditionExit,
             (Kind.Run, test), (Kind.Bind, test.Pattern), (Kind.End, test), (Kind.End, check.Condition), (Kind.End, check),
             (Kind.Leave, round), (Kind.End, loop),
             (Kind.Run, test), (Kind.End, test), (Kind.End, loop), (Kind.Leave, body));

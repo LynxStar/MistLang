@@ -15,8 +15,8 @@ internal static partial class BodyEmitter
     {
         return expression switch
         {
-            ArrayCreationExpression creation => StorageStamping.Fill(creation.ElementType, onStack: false) is null,
-            StackallocExpression allocation => StorageStamping.Fill(allocation.ElementType, onStack: true) is null,
+            ArrayCreationExpression creation => !StructStamp.Stamps(creation.ElementType) && StorageStamping.Fill(creation.ElementType, onStack: false) is null,
+            StackallocExpression allocation => !StructStamp.Stamps(allocation.ElementType) && StorageStamping.Fill(allocation.ElementType, onStack: true) is null,
             ResultIdentityExpression identity => IsBareStorage(identity.Operand),
             AsExpression { Kind: AsConversionKind.Identity } identity => IsBareStorage(identity.Operand),
             _ => false,

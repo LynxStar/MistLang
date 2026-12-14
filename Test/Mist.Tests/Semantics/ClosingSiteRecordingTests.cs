@@ -344,8 +344,8 @@ public sealed class ClosingSiteRecordingTests
         };
         owner.PropertiesList.Add(count);
         owner.IndexersList.Add(indexer);
-        var slice = DeclarationFragments.Method(owner, "Slice", receiver);
-        slice.ParametersList.AddRange([new Parameter("start", integer), new Parameter("length", integer)]);
+        var projected = BindingFragments.ProjectedSlice(owner, count, f.Built.Type("Range"), receiver, integer);
+        var slice = projected.ProjectedSlice!.Method!;
         var node = BindingFragments.At<ListPatternPrimaryPatternNode>();
         var sliceNode = BindingFragments.At<SliceElementListPatternElementNode>();
         sliceNode.Subpattern = Pattern(BindingFragments.At<DiscardPatternPrimaryPatternNode>());

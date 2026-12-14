@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Pair<A, B>
 {
     public A First;
@@ -16,19 +16,19 @@ public struct Pair<A, B>
         this.Second = second;
     }
 
-    private Pair(A p0, B p1, Mist.Emission.CSharp.__StructInit marker)
+    private Pair(A p0, B p1, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.First = p0;
         this.Second = p1;
     }
 
-    internal static Pair<A, B> __FromParts(A p0, B p1, Mist.Emission.CSharp.__StructInit marker)
+    internal static Pair<A, B> __FromParts(A p0, B p1, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Pair<A, B>(p0, p1, default(Mist.Emission.CSharp.__StructInit));
+        return new Pair<A, B>(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly string Describe()
     {
-        return $"({MistInvariant.Text(this.First)}, {MistInvariant.Text(this.Second)})";
+        return $"({(global::MistInvariant.Text(this.First))}, {(global::MistInvariant.Text(this.Second))})";
     }
 }

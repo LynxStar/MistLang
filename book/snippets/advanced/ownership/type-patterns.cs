@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -21,26 +21,26 @@ public class Program
         {
             return "no such seat";
         }
-        return new Snippet.Ticket(seat);
+        return new global::Snippet.Ticket(seat);
     }
 
-    public static void Keep(Snippet.Ticket ticket)
+    public static void Keep(global::Snippet.Ticket ticket)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"kept seat {ticket.Seat}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"kept seat {ticket.Seat}"));
     }
 
     public static void Main()
     {
         Union_String_Ticket issued = Issue(12);
         {
-            if (issued.AsTicketOrNull is Snippet.Ticket seen)
+            if (issued.AsTicketOrNull is global::Snippet.Ticket seen)
             {
                 seen.Seat = seen.Seat + 1;
-                System.Console.WriteLine(System.FormattableString.Invariant($"lent: seat {seen.Seat}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"lent: seat {seen.Seat}"));
             }
         }
         {
-            if (issued.AsTicketOrNull is Snippet.Ticket mine)
+            if (issued.AsTicketOrNull is global::Snippet.Ticket mine)
             {
                 Keep(mine);
             }
@@ -49,7 +49,7 @@ public class Program
         {
             if (refused.AsStringOrNull is string reason)
             {
-                System.Console.WriteLine($"refused: {reason}");
+                global::System.Console.WriteLine($"refused: {reason}");
             }
         }
     }

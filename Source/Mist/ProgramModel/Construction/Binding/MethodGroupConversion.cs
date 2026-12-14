@@ -66,14 +66,22 @@ internal static class MethodGroupConversion
         if(preferred is not [var match])
         {
             ambiguous = preferred.Count > 1;
-            return null;
+            return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
         }
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method, target)
+        List<IMistType> closedParameters = [.. ValuePack.Expand(match.Method.ParametersList, match.Substitution, interner).Select(parameter => parameter.Type)];
+        var closedReturn = match.ReturnType;
+
+        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, target)
         {
+            ReceiverPath = group.Paths?.GetValueOrDefault(match.Method) ?? [],
             CatchAdapter = match.Adapter,
+            DefaultClosing = match.Method.DefaultClosing,
             TypeArguments = match.Method.TypeParametersList.ConvertAll(parameter => match.Substitution.Apply(parameter, interner)),
             ContextTypes = ContextBinding.TypesOf(match.Method, type => match.Substitution.Apply(type, interner)),
+            Captures = [.. group.StatedCapturesFor(match.Method), .. ReceiverSlots.Used(group.ReceiverCaptures, [closedReturn, .. closedParameters])],
+            ClosedParameterTypes = closedParameters,
+            ClosedReturnType = closedReturn,
         };
     }
 
@@ -100,11 +108,21 @@ internal static class MethodGroupConversion
             return Receiver(group, candidate, interner);
         }
 
-        var closed = group.Candidates
-            .Select(candidate => Closing(candidate, group.StatedTypeArguments, parameterTypes, returnType, substitutionOf(candidate), interner, constructTask))
-            .OfType<Match>()
-            .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
-            .ToDictionary(match => match.Method);
+        Dictionary<Method, Match> closedBy(bool proof)
+        {
+            return group.Candidates
+                .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
+                .OfType<Match>()
+                .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
+                .ToDictionary(match => match.Method);
+        }
+
+        var closed = closedBy(proof: false);
+
+        if(closed.Count == 0)
+        {
+            closed = closedBy(proof: true);
+        }
 
         var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner);
 
@@ -119,11 +137,22 @@ internal static class MethodGroupConversion
         MethodGroupExpression group, IMistType? targetType, BuilderContext context, out bool ambiguous, Scope? boundIn = null)
     {
         var converted = Convert(group, targetType, context.ProgramModel.TypeInterner, out ambiguous, context.Resolver.ConstructTask);
+        group.SettleStated((converted as FunctionReferenceExpression)?.Method);
 
         if(converted is FunctionReferenceExpression reference)
         {
-            var closing = Receiver(group, reference.Method, context.ProgramModel.TypeInterner)
+            var receiver = reference.DefaultClosing is ConstructedType constructed
+                ? TypeSubstitution.ForReceiver(constructed)
+                : Receiver(group, reference.Method, context.ProgramModel.TypeInterner);
+            var closing = receiver
                 .Extend(TypeSubstitution.ForMethod(reference.Method, reference.TypeArguments));
+
+            if(SlotInference.RefuseUncarriedReceiver(reference.Method.ClosedBlock, reference.Method.BlockClosing,
+                    !reference.Method.Modifiers.IsStatic && reference.Receiver is not null and not TypeReferenceExpression, group.Node, context)
+                || SlotInference.RefuseUncarriedMethod(reference.Method, closing, readsArguments: true, group.Node, context))
+            {
+                return new ErrorExpression(group.Node, [group]);
+            }
 
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage);
             if(reference.TypeArguments.Count > 0)
@@ -144,7 +173,7 @@ internal static class MethodGroupConversion
     internal static bool Accepts(MethodGroupExpression group, IMistType parameterType, TypeInterner interner,
         Func<IMistType, IMistType>? constructTask = null)
     {
-        return Convert(group, parameterType, interner, out _, constructTask) is not null;
+        return Convert(group, parameterType, interner, out _, constructTask) is FunctionReferenceExpression;
     }
 
     internal static IReadOnlyList<Expression> Settle(
@@ -174,10 +203,15 @@ internal static class MethodGroupConversion
                 ? substitution.Apply(parameters[i].Type, interner)
                 : null;
 
-            settled.Add(Convert(group, target, context, out var ambiguous) ?? Refuse(group, target, ambiguous, context, boundIn));
+            settled.Add(SettleArgument(group, target, context, boundIn));
         }
 
         return settled;
+    }
+
+    internal static Expression SettleArgument(MethodGroupExpression group, IMistType? target, BuilderContext context, Scope? boundIn)
+    {
+        return Convert(group, target, context, out var ambiguous) ?? Refuse(group, target, ambiguous, context, boundIn);
     }
 
     private static Expression Refuse(MethodGroupExpression group, IMistType? target, bool ambiguous, BuilderContext context, Scope? boundIn)
@@ -199,7 +233,8 @@ internal static class MethodGroupConversion
         IMistType? returnType,
         TypeSubstitution substitution,
         TypeInterner interner,
-        Func<IMistType, IMistType>? constructTask)
+        Func<IMistType, IMistType>? constructTask,
+        bool proof)
     {
         if(stated is not null && stated.Count != candidate.TypeParametersList.Count)
         {
@@ -216,7 +251,7 @@ internal static class MethodGroupConversion
             substitution = substitution.Extend(TypeSubstitution.ForMethod(candidate, closing));
         }
 
-        if(!ParametersMatch(candidate, parameterTypes, substitution, interner))
+        if(!ParametersMatch(candidate, parameterTypes, substitution, interner, proof))
         {
             return null;
         }
@@ -226,13 +261,13 @@ internal static class MethodGroupConversion
         // Result<Task<T>, E>, so completion is intercepted rather than left as a success payload.
         var (effectiveReturn, adapter) = ClrCatch.Adapt(candidate, substitution.Apply(candidate.ReturnType, interner), constructTask, interner);
 
-        return returnType is null || IsTheSame(effectiveReturn, returnType)
+        return returnType is null || IsTheSame(effectiveReturn, returnType) || (proof && ConversionClassifier.AgreesUpToProof(effectiveReturn, returnType))
             ? new Match(candidate, substitution, effectiveReturn, adapter)
             : null;
     }
 
     private static bool ParametersMatch(
-        Method candidate, IReadOnlyList<IMistType> parameterTypes, TypeSubstitution substitution, TypeInterner interner)
+        Method candidate, IReadOnlyList<IMistType> parameterTypes, TypeSubstitution substitution, TypeInterner interner, bool proof)
     {
         var parameters = ValuePack.Expand(candidate.ParametersList, substitution, interner);
         if(candidate.Modifiers.IsRef || parameters.Count != parameterTypes.Count || parameters.Any(parameter => parameter.Modifier.IsRef))
@@ -242,7 +277,7 @@ internal static class MethodGroupConversion
 
         for(var i = 0; i < parameters.Count; i++)
         {
-            if(!IsTheSame(parameters[i].Type, parameterTypes[i]))
+            if(!IsTheSame(parameters[i].Type, parameterTypes[i]) && !(proof && ConversionClassifier.AgreesUpToProof(parameterTypes[i], parameters[i].Type)))
             {
                 return false;
             }

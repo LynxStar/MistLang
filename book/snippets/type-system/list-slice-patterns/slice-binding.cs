@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -10,10 +10,10 @@ public class Program
         {
             if (numbers is [var first, .. var middle, var last])
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"first={first}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"last={last}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"middleLength={middle.Length}"));
-                System.Console.WriteLine(System.FormattableString.Invariant($"middleFirst={middle[0]}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"first={first}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"last={last}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"middleLength={middle.Length}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"middleFirst={middle[0]}"));
             }
         }
     }

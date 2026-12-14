@@ -1,7 +1,7 @@
-using Standard;
+using global::Standard;
 
 static void PrintMessage(string msg)
 {
-    System.Console.WriteLine(msg);
+    global::System.Console.WriteLine(msg);
 }
 PrintMessage("fire-and-forget call");

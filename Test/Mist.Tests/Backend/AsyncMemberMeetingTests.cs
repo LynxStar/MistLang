@@ -233,7 +233,7 @@ public sealed class AsyncMemberMeetingTests
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(local, Number(4)), Run(creation)), writer, diagnostics);
 
         var code = Result();
-        Assert.Contains("__Create_Box_0(global::System.Runtime.CompilerServices.StrongBox<int> n)", code);
+        Assert.Contains("__Create_Box_0(System.Runtime.CompilerServices.StrongBox<int> n)", code);
         Assert.Contains("await @this.__Initialize_Box_0(n)", code);
         Assert.Contains("n.Value = await Sink.Risky()", code);
         Assert.Contains("await Box.__Create_Box_0(n)", code);
@@ -290,7 +290,7 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Fact]
-    public void AbstractBridgeUsesTheInstanceEntryAndDirectCallsCanSupplyTheirOwnCell()
+    public void AbstractBridgeCopiesItsCellBackAndDirectCallsCanSupplyTheirOwnCell()
     {
         var (_, _, implementation) = WritingSlot();
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
@@ -299,9 +299,16 @@ public sealed class AsyncMemberMeetingTests
         AsyncSlotBridgeEmitter.Emit(meter, writer, diagnostics, ref emitted);
 
         var code = Result();
-        Assert.Contains("Bump(new global::System.Runtime.CompilerServices.StrongBox<Meter>(this))", code);
+        Assert.Contains("Bump(new System.Runtime.CompilerServices.StrongBox<Meter>(this))", code);
         Assert.Contains("StrongBox<Meter> @this)", code);
-        Assert.Contains("void IBump.Bump() => this.Bump().GetAwaiter().GetResult();", code);
+        Assert.Contains("""
+            void IBump.Bump()
+            {
+                var __slotCell = new System.Runtime.CompilerServices.StrongBox<Meter>(this);
+                Meter.Bump(__slotCell).GetAwaiter().GetResult();
+                this = __slotCell.Value;
+            }
+            """, code);
     }
 
     [Theory]
@@ -447,7 +454,7 @@ public sealed class AsyncMemberMeetingTests
 
         BodyEmitter.EmitExpression(creation, writer, diagnostics);
 
-        Assert.Equal("await global::Probe.Meter.__Create_Meter_0(1)", Result());
+        Assert.Equal("await Probe.Meter.__Create_Meter_0(1)", Result());
     }
 
     [Fact]

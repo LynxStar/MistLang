@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -23,8 +23,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Connection conn = new Snippet.Connection("localhost", 8080);
-        System.Console.WriteLine(System.FormattableString.Invariant($"host={conn.Host} port={conn.Port} secure={conn.Secure}"));
+        global::Snippet.Connection conn = new global::Snippet.Connection("localhost", 8080);
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"host={conn.Host} port={conn.Port} secure={conn.Secure}"));
     }
 
     public Program()

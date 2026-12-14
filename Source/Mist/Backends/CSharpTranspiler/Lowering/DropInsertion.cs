@@ -311,7 +311,8 @@ internal static partial class DropInsertion
         }
 
         var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
+        if((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, remainder))
+            || HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
         {
             return LifetimeRelease.AtExit;
         }
@@ -330,7 +331,8 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
     {
         var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows).Any();
-        return Releases(declaration.Local.Type) && HoldsLeaseCopy(declaration, lifetimes, lent) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
+        return Releases(declaration.Local.Type) && ((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, null))
+            || HoldsLeaseCopy(declaration, lifetimes, lent)) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
     }
 
     private static bool HoldsLeaseCopy(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool lent)
@@ -350,13 +352,27 @@ internal static partial class DropInsertion
     }
 
     /// <summary>
-    /// A statement that PRODUCES a task and keeps it nowhere. An assignment is not one however
-    /// task-typed it is -- `this.Pending = task;` hands the task to a field, which takes the
-    /// obligation with it, and hoisting it would await a value the type is still holding.
+    /// A statement whose discarded task must complete at scope exit. A sync conditional call
+    /// completes at the statement even though the model still carries the optional task. An
+    /// assignment such as `this.Pending = task;` transfers the obligation to the field.
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+    }
+
+    public static bool CompletesConditionalTaskImmediately(Expression expression)
+    {
+        return expression is InvocationExpression
+        {
+            InAsyncContext: false,
+            Receiver: MemberAccessExpression { IsConditional: true },
+            Method: { } method,
+        }
+            && TaskResult.IsTask(method.ReturnType)
+            && !TaskResult.IsDrop(method)
+            && OptionalUnion.InnerType(expression.Type) is { } inner
+            && TaskResult.IsTask(inner);
     }
 
     public static bool IsAwaitable(IMistType type)

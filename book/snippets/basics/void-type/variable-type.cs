@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
-Standard.Void unit = Standard.Void.Instance;
-System.Console.WriteLine($"typed void variable: {unit}");
+global::Standard.Void unit = global::Standard.Void.Instance;
+global::System.Console.WriteLine($"typed void variable: {unit}");

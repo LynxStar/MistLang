@@ -58,12 +58,14 @@ public sealed class FlowStepsAdditiveTests
             ([], []),
             ([], [2]),
             ([Evaluate(always)], [3]),
-            ([Evaluate(stop), Leave(round)], [4]),
-            ([Evaluate(zero), new(FlowStepKind.Declare, initializer, counter)], [6]),
+            ([Evaluate(stop), Leave(round)], [5]),
+            ([], [5]),
+            ([Evaluate(zero), new(FlowStepKind.Declare, initializer, counter)], [7]),
             ([Leave(round)], [2]),
-            ([Evaluate(check)], [7, 8]),
-            ([Assume(check, true), Leave(counted), Evaluate(one), Evaluate(step)], [6]),
-            ([Assume(check, false), Leave(loop), Leave(body)], [0]));
+            ([Evaluate(check)], [8, 9]),
+            ([Assume(check, true), Leave(counted), Evaluate(one), Evaluate(step)], [7]),
+            ([Assume(check, false)], [10]),
+            ([Leave(loop), Leave(body)], [0]));
     }
 
     [Fact]
@@ -100,6 +102,7 @@ public sealed class FlowStepsAdditiveTests
             ([Evaluate(choice), new(FlowStepKind.Declare, pick, picked), Evaluate(three), Evaluate(bump), Evaluate(collection)], [9]),
             ([], [10, 11]),
             ([new(FlowStepKind.Introduce, each, item), Leave(round)], [9]),
+            ([], [12]),
             ([Leave(body)], [0]));
     }
 

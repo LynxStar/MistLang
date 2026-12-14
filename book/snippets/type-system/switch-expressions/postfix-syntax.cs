@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -8,7 +8,7 @@ public class Program
     {
         int num = 2;
         string parity = num switch { 1 => "odd", 2 => "even", 3 => "odd", var _ => "unknown" };
-        System.Console.WriteLine(System.FormattableString.Invariant($"num={num} parity={parity}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"num={num} parity={parity}"));
     }
 
     public Program()

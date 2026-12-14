@@ -24,6 +24,12 @@ internal static class ReceiverSpelling
     [ThreadStatic]
     private static bool? asyncReceiverCell;
 
+    [ThreadStatic]
+    private static string? abstractDefaultReceiver;
+
+    [field: ThreadStatic]
+    public static bool IsReadonly { get; private set; }
+
     public static bool HasCell => asyncReceiverCell == true;
 
     public static bool QualifiesBackingStorage => asyncReceiverCell.HasValue;
@@ -33,18 +39,38 @@ internal static class ReceiverSpelling
 
     public static IMistType? CellOwner => HasCell ? CarriedType : null;
 
-    public static string This => CarriedType is null ? "this" : HasCell ? Carrier + ".Value" : Carrier;
+    public static string This => CarriedType is null ? abstractDefaultReceiver ?? "this" : HasCell ? Carrier + ".Value" : Carrier;
 
     public static bool Carries => CarriedType is not null;
 
     public static string Qualifier(MemberType? declaringType, bool isStatic)
     {
+        if(abstractDefaultReceiver is not null && declaringType is AbstractType && !isStatic)
+        {
+            return This + ".";
+        }
+
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
             return "";
         }
 
         return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
+    }
+
+    public static ReadonlyScope WithReadonly(bool isReadonly)
+    {
+        var scope = new ReadonlyScope(IsReadonly);
+        IsReadonly = isReadonly;
+        return scope;
+    }
+
+    internal readonly struct ReadonlyScope(bool previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            IsReadonly = previous;
+        }
     }
 
     public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null)
@@ -61,6 +87,21 @@ internal static class ReceiverSpelling
         var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, asyncReceiverCell);
         Extension = block;
         return scope;
+    }
+
+    public static IDisposable EnterAbstractDefault(string interfaceName)
+    {
+        var scope = new AbstractDefaultScope(abstractDefaultReceiver);
+        abstractDefaultReceiver = $"(({interfaceName})this)";
+        return scope;
+    }
+
+    private sealed class AbstractDefaultScope(string? previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            abstractDefaultReceiver = previous;
+        }
     }
 
     private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool? outerCell) : IDisposable

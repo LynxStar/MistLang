@@ -67,6 +67,11 @@ internal sealed class ParameterBuilder
             }
         }
 
+        if(scope is MemberScope member)
+        {
+            member.Parameters = parameters;
+        }
+
         return parameters;
     }
 

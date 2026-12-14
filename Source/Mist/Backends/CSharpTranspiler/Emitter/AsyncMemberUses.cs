@@ -30,27 +30,14 @@ internal static class AsyncMemberUses
             return false;
         }
 
-        var fixedMethods = SourceTypes.Of(model).OfType<ConcreteType>()
-            .SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
-            .Where(answer => !answer.Slot.Modifiers.IsAsync)
-            .Select(answer => answer.Answer.Member).ToHashSet();
-
         foreach(var source in SourceBodies.Of(model))
         {
-            if(source.Member is Method method && AsyncPromotion.ThroughSpecial(method))
+            if(source.Member is Method method
+                && method is { Name: "Drop", Modifiers.IsStatic: false, ParametersList.Count: 0, DeclaringType: ConcreteType } and not Constructor
+                && AsyncPromotion.ThroughSpecial(method))
             {
-                var contract = method switch
-                {
-                    { Name: "Drop", Modifiers.IsStatic: false, ParametersList.Count: 0, DeclaringType: ConcreteType } and not Constructor
-                        => "a synchronous scope-exit Drop contract",
-                    _ when NativeSlotFills.Fills(method) || (fixedMethods.Contains(method) && !AsyncStructReceiver.NeedsCell(method)) => "a method implementing a synchronous contract",
-                    _ => null,
-                };
-                if(contract is not null)
-                {
-                    AsyncMemberPosition.Refuse(method.DeclarationNode ?? method.Body!.Node, contract, diagnostics);
-                    return true;
-                }
+                AsyncMemberPosition.Refuse(method.DeclarationNode ?? method.Body!.Node, "a synchronous scope-exit Drop contract", diagnostics);
+                return true;
             }
 
             var position = source.Member switch

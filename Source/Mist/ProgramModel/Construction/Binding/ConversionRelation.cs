@@ -354,6 +354,7 @@ internal static class ConversionRelation
             or ErrorType
             or UnknownType
             or UnknownValueType
+            or CapturedValue
             or NotProjectedType
             or LiftedType
             or RefinedType
@@ -429,7 +430,7 @@ internal static class ConversionRelation
     /// (<see cref="ConcreteType.ConformancesList"/>): asserting the type IS an instance of the abstract
     /// is containment, with or without a callable slot.
     /// </summary>
-    private static bool Inherits(IMistType from, IMistType to)
+    public static bool Inherits(IMistType from, IMistType to)
     {
         return Inherits(from, to, new HashSet<string>(StringComparer.Ordinal));
     }

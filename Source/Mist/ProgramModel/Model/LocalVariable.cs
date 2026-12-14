@@ -10,7 +10,7 @@ namespace Mist.ProgramModel.Model;
 /// <summary>
 /// A local or parameter introduced within a body.
 /// </summary>
-internal sealed class LocalVariable(string name, IMistType type)
+internal class LocalVariable(string name, IMistType type)
 {
     public string Name { get; } = name;
 
@@ -25,6 +25,8 @@ internal sealed class LocalVariable(string name, IMistType type)
     public bool IsRef { get; init; }
 
     public bool IsReceiver { get; init; }
+
+    public bool IsIterationVariable { get; init; }
 
     /// <summary>
     /// The tier the binding was declared at. Every tier erases at emission, but <c>owned</c> is read

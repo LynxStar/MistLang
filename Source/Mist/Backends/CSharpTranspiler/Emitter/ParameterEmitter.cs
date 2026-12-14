@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,7 +12,8 @@ internal static class ParameterEmitter
     /// renamed with it. A method's parameters are spelled as written.
     /// </param>
     public static string Emit(
-        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, Method? method = null)
+        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
+        Method? method = null, bool isIndexer = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -32,8 +32,14 @@ internal static class ParameterEmitter
                 type = AsyncLentLocations.CellType(type);
                 passing = "";
             }
-            else if(LendingConvention.ByLocation(parameter))
+            else if(!isIndexer && ArgumentKeywords.BorrowsByRef(parameter, method))
             {
+                if(BorrowMarker.Name(parameter, method) is { } marker)
+                {
+                    BorrowMarker.Used = true;
+                    parts.Add($"{BorrowMarker.Type} {marker}");
+                }
+
                 passing = "scoped ref ";
             }
 

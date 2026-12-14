@@ -44,32 +44,29 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                var renaming = SlotSignatures.Closing(slot, source, substitution);
-
-                if(SameConstraints(slot, source, renaming, filler.Substitution) && SameChannels(slot, source, renaming))
+                var same = !Bridges(slot, source, substitution, filler.Substitution);
+                if(same && (SamePassing(slot, source)
+                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
                 }
 
-                string signature;
-
-                using(TypeNameEmitter.Substituting(substitution))
-                {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-                }
-
-                if(!bridged.Add(signature))
-                {
-                    continue;
-                }
-
-                var reference = slot.Modifiers.IsRef ? "ref " : "";
-
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine(
-                    $"{signature} => {reference}this.{IdentifierSpelling.Of(source.Name)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)});");
+                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
+    }
+
+    public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        var renaming = SlotSignatures.Closing(slot, source, substitution);
+        return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming);
+    }
+
+    private static bool SamePassing(Method slot, Method answer)
+    {
+        return slot.ParametersList.Zip(answer.ParametersList).All(pair =>
+            ArgumentKeywords.Prefix(pair.First, slot) == ArgumentKeywords.Prefix(pair.Second, answer)
+            && AsyncLentLocations.TakesCell(slot, pair.First) == AsyncLentLocations.TakesCell(answer, pair.Second));
     }
 
     private static bool SameConstraints(Method slot, Method answer, TypeSubstitution renaming, TypeSubstitution inherited)

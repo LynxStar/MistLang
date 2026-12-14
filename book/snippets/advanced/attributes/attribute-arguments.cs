@@ -1,20 +1,20 @@
-using Standard;
-using System;
-using System.ComponentModel.DataAnnotations;
+using global::Standard;
+using global::System;
+using global::System.ComponentModel.DataAnnotations;
 
 namespace Snippet;
 
 internal class Validator
 {
-    [System.ComponentModel.DataAnnotations.RangeAttribute(1, 100)]
+    [global::System.ComponentModel.DataAnnotations.RangeAttribute(1, 100)]
     public int Score;
-    [System.ComponentModel.DataAnnotations.DisplayAttribute(Name = "User Score")]
+    [global::System.ComponentModel.DataAnnotations.DisplayAttribute(Name = "User Score")]
     public int DisplayScore;
 
-    [System.ObsoleteAttribute("use ValidateV2", true)]
+    [global::System.ObsoleteAttribute("use ValidateV2", true)]
     public void Validate()
     {
-        System.Console.WriteLine("Validating");
+        global::System.Console.WriteLine("Validating");
     }
 
     public Validator()
@@ -33,8 +33,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Validator v = new Snippet.Validator();
-        System.Console.WriteLine($"Score field exists: true");
+        global::Snippet.Validator v = new global::Snippet.Validator();
+        global::System.Console.WriteLine($"Score field exists: true");
     }
 
     public Program()

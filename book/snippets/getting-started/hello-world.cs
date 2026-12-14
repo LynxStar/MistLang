@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Hello;
 
@@ -6,7 +6,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Console.WriteLine("Hello, World!");
+        global::System.Console.WriteLine("Hello, World!");
     }
 
     public Program()

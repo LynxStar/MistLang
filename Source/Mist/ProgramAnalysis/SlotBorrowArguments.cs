@@ -39,25 +39,6 @@ internal static class SlotBorrowArguments
             .Cast<SlotBorrowSite?>().FirstOrDefault(site => ReferenceEquals(site!.Value.Argument, argument));
     }
 
-    public static IEnumerable<SlotBorrowSite> All(AnalysisContext context)
-    {
-        foreach(var node in context.Nodes)
-        {
-            foreach(var site in Of(node))
-            {
-                yield return site;
-            }
-        }
-
-        foreach(var root in context.Bodies)
-        {
-            if(OfChain(root) is { } chained)
-            {
-                yield return chained;
-            }
-        }
-    }
-
     public static bool IsSlotBorrow(Parameter parameter)
     {
         return WrittenTiers.Of(parameter).Tier == Tier.SlotBorrow;

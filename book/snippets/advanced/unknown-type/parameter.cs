@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,13 +9,13 @@ public class Program
         {
             if (value is int i)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"int: {i}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"int: {i}"));
             }
         }
         {
             if (value is string s)
             {
-                System.Console.WriteLine($"string: {s}");
+                global::System.Console.WriteLine($"string: {s}");
             }
         }
     }

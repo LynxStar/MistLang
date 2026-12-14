@@ -110,7 +110,11 @@ internal static partial class PatternBinder
             }
         }
 
-        return new ConjunctionPattern(node, narrowed, operands) { IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed) };
+        return new ConjunctionPattern(node, narrowed, operands)
+        {
+            UnionInput = scrutineeType as UnionType,
+            IsFailed = scrutineeFailed || operands.Any(operand => operand.IsFailed),
+        };
     }
 
     private static Pattern? BindUnary(
@@ -191,7 +195,8 @@ internal static partial class PatternBinder
             return new ComparisonPattern(node, scrutineeType, ComparisonKind.Equal, variant);
         }
 
-        var resolution = context.Resolver.ResolveWithFailure(bareType.Type, ctx.Scope);
+        var values = new SlotValueBinder(ctx, context);
+        var resolution = context.Resolver.ResolveWithFailure(bareType.Type, ctx.Scope, values);
 
         return BindTypeTest(
             node,
@@ -200,7 +205,8 @@ internal static partial class PatternBinder
             scrutineeType,
             ctx,
             context,
-            scrutineeFailed || resolution.IsFailed);
+            scrutineeFailed || resolution.IsFailed,
+            values.Captures);
     }
 
     /// <summary>
@@ -269,7 +275,8 @@ internal static partial class PatternBinder
         PrimaryPatternNode node, TypeReferenceNode type, Token? name, bool movesScrutinee, IMistType scrutineeType,
         bool bindingsPermitted, BindingContext ctx, BuilderContext context, bool scrutineeFailed)
     {
-        var resolution = context.Resolver.ResolveWithFailure(type, ctx.Scope);
+        var values = new SlotValueBinder(ctx, context);
+        var resolution = context.Resolver.ResolveWithFailure(type, ctx.Scope, values);
         var tested = CloneConversionBody.Tested(resolution.Type, scrutineeType, ctx.Scope);
         var failed = scrutineeFailed || resolution.IsFailed;
 
@@ -279,7 +286,7 @@ internal static partial class PatternBinder
         }
 
         var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested), movesScrutinee) : null;
-        return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed, movesScrutinee);
+        return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed, values.Captures, movesScrutinee);
     }
 
     private static TypeTestPattern BindTypeTest(
@@ -290,9 +297,11 @@ internal static partial class PatternBinder
         BindingContext ctx,
         BuilderContext context,
         bool isFailed = false,
+        IReadOnlyList<SlotCapture>? captures = null,
         bool movesScrutinee = false)
     {
-        var refinement = ComposeRefinement(tested, node, refined => PredicateOfTest(refined, ctx, context));
+        var refinement = TestRefinement(tested, node, ctx, context);
+        captures ??= [];
 
         if(scrutineeType is not UnionType union || OptionalUnion.IsOptional(union))
         {
@@ -300,18 +309,30 @@ internal static partial class PatternBinder
             {
                 TestsAbsence = OptionalUnion.IsOptional(scrutineeType) && OptionalUnion.IsVoid(tested),
                 IsFailed = isFailed,
+                Captures = captures,
                 MovesScrutinee = movesScrutinee,
             };
         }
 
-        if(MatchConstituent(union, tested) is { } constituent)
+        var tupleSlots = TupleConstituents.Agreeing(union, tested);
+        var constituent = tupleSlots.FirstOrDefault(candidate => ReferenceEquals(candidate, tested))
+            ?? tupleSlots.FirstOrDefault()
+            ?? MatchConstituent(union, tested);
+        if(constituent is not null)
         {
-            return new TypeTestPattern(node, tested, binding, constituent, refinement) { IsFailed = isFailed, MovesScrutinee = movesScrutinee };
+            return new TypeTestPattern(node, tested, binding, constituent, refinement)
+            {
+                UnionInput = union,
+                Captures = captures,
+                TupleSlotConstituents = tupleSlots,
+                IsFailed = isFailed,
+                MovesScrutinee = movesScrutinee,
+            };
         }
 
         context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.PatternTypeNotAConstituent, node, null, DiagnosticSnapshot.Type(tested, tested.Name), DiagnosticSnapshot.Type(union, union.Name));
 
-        return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { IsFailed = true, MovesScrutinee = movesScrutinee };
+        return new TypeTestPattern(node, ErrorType.Instance, binding, constituent: null) { IsFailed = true, Captures = captures, MovesScrutinee = movesScrutinee };
     }
 
     private static Pattern? BindTuplePattern(
@@ -400,7 +421,7 @@ internal static partial class PatternBinder
         BuilderContext context, bool scrutineeFailed)
     {
         var matched = OptionalLifting.NonVoidPortion(scrutineeType, context.ProgramModel.TypeInterner);
-        var choice = Indexability.SelectPosition(matched, node, context);
+        var choice = Indexability.SelectPosition(matched, ctx.Scope, context.ProgramModel.TypeInterner);
         var elementType = Indexability.ArrayElement(matched) ?? (choice is { Selected: { } selected }
             ? Indexability.IndexerType(selected, choice.Substitution, context)
             : ErrorType.Instance);
@@ -422,7 +443,7 @@ internal static partial class PatternBinder
             var position = choice.Substitution.Apply(positionalIndexer.ParametersList[0].Type, context.ProgramModel.TypeInterner);
 
             indexer = positionalIndexer;
-            count = Indexability.Count(matched);
+            count = Indexability.Count(matched, ctx.Scope);
             if(written.Any(element => element is PatternElementListPatternElementNode))
             {
                 context.ProgramModel.ConstructorConstraintClosures.RecordMember(indexer.Scope, choice.Substitution, node, ctx.Scope);
@@ -432,7 +453,7 @@ internal static partial class PatternBinder
             {
                 context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ReceiverNotCountable, node, null, DiagnosticSnapshot.Type(matched));
             }
-            else if(!Indexability.IsIndex(position))
+            else if(!Indexability.IsIndex(ConversionRelation.Unrefined(position)))
             {
                 reads = new CountedIndexer(positionalIndexer, position, count.Property);
             }
@@ -464,7 +485,7 @@ internal static partial class PatternBinder
 
                 if(sliceType is ErrorType && !refused && matched is not ErrorType)
                 {
-                    count ??= Indexability.Count(matched);
+                    count ??= Indexability.Count(matched, ctx.Scope);
                     if(count is not null && Indexability.CountedSliceOf(matched, count.Property, slice, ctx.Scope, context) is { } counted)
                     {
                         (sliceType, slices) = counted;
@@ -616,7 +637,7 @@ internal static partial class PatternBinder
             }
         }
 
-        return null;
+        return union.Constituents.FirstOrDefault(constituent => ConversionClassifier.AgreesUpToProof(tested, constituent));
     }
 
     private static Pattern? BindConstant(

@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "task": "MIST-2508",
+  "mode": "lifetime-inputs-v1",
+  "run": "577847ce-821d-40b1-a751-2a86081493bf",
+  "session": "735ba5c4-d4c4-4eb1-8cb9-f5af14c98470",
+  "source": "145ebc6f58e9cda49c879d18ea6b5bdf0f0b79f2",
+  "originMainAtStart": "145ebc6f58e9cda49c879d18ea6b5bdf0f0b79f2",
+  "storm": "b71f605438263e820b6271123f1eb703af458563",
+  "acceptedInputRevision": "44314c04628c6b68864c4110b6f78a50319fc22d",
+  "acceptedAuditCheckpoint": "2c26f37de73fa752b5bc1c99b37a9ffbde4df1e7",
+  "acceptedBundle": "tools/test-ledger/results/44314c04-5601f3bf",
+  "populationDeltaPaths": [
+    "Test/Mist.Tests/Backend/AnonymousEqualityLoweringTests.cs",
+    "Test/Mist.Tests/Backend/GenericInterfaceHidingTests.cs",
+    "Test/Mist.Tests/Backend/MonomorphReferenceMixedWidthTests.cs",
+    "Test/Mist.Tests/Construction/CloneRenamingRepeatedBindingTests.cs",
+    "Test/Mist.Tests/Construction/ResultProjectionTransferSourceTests.cs",
+    "Test/Mist.Tests/ProgramAnalysis/CloneRefusalMemberAttributionTests.cs",
+    "Test/Mist.Tests/ProgramAnalysis/UnknownEnclosingClosureDecisionTests.cs",
+    "Test/Mist.Tests/Semantics/CommonTypeConstraintDecisionTests.cs",
+    "Test/Mist.Tests/Semantics/NestedOverloadSignatureTests.cs"
+  ],
+  "scripts": [
+    {
+      "path": "tools/test-ledger/syntax-lifetime/Program.cs",
+      "bytes": 18705,
+      "sha256": "4d71e0f5d7f199cab8a3c34a44e5258040ea249303a6fee13610a001980199b0"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/analyze.py",
+      "bytes": 12814,
+      "sha256": "1a6127c5457a3a5dabb34b504f4ac50b497e6e93a6d72c16e32091729870f60d"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/capture.py",
+      "bytes": 2268,
+      "sha256": "9ce844256be311c041e99f44d7d6da9b0be66a332ad57f48ab76061c6117cd9c"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/prepare.py",
+      "bytes": 6509,
+      "sha256": "7983bea91392fdaa3cd89912dab49098f7f6c106bd053bf0183535a7d155f1cb"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/probe4/Probe.csproj",
+      "bytes": 407,
+      "sha256": "b5066e88df405976e954441d4d14cef0375386c55c8e36c2ba45bf790599b333"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/probe5/Probe.csproj",
+      "bytes": 406,
+      "sha256": "54d488e3c323a54f659fc807716762fc2e5896e8d8c1cfb1928c21c42701a972"
+    },
+    {
+      "path": "tools/test-ledger/syntax-lifetime/size.py",
+      "bytes": 3214,
+      "sha256": "db86fc39c9cc4dddfca89187103f6a6dd055ad9414a147b68cf8200aaf65e31d"
+    }
+  ],
+  "environment": {
+    "os": "Darwin 27.0.0 arm64",
+    "cpu": "Apple M5 Pro",
+    "memoryBytes": 68719476736,
+    "logicalCpu": 18,
+    "sdk": "10.0.113",
+    "python": "3.12.15",
+    "allowedInheritedSettings": {
+      "DOTNET_TieredCompilation": null,
+      "DOTNET_TieredPGO": null,
+      "DOTNET_gcServer": null,
+      "COMPlus_gcServer": null,
+      "COMPlus_TieredCompilation": null,
+      "COMPlus_TieredPGO": null
+    },
+    "xunit": "Not invoked by standalone owning-domain probes; suite scheduling unchanged"
+  },
+  "reusedEvidence": [
+    "9c9f8dee34ee02a30b250b3aecb74d0223ce3651:tools/test-ledger/results/2f66b1d1-cea02fd4",
+    "e46ddd5777a9901026bde8fe317607fa295f9872:tools/test-ledger/results/9c9f8dee-f3717105",
+    "2c26f37de73fa752b5bc1c99b37a9ffbde4df1e7:tools/test-ledger/results/44314c04-5601f3bf"
+  ],
+  "unchangedProductionAndTests": true,
+  "retainedOptimization": false,
+  "elapsedClaim": false,
+  "uploads": false,
+  "retainedFiles": [
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/COMMANDS.md",
+      "bytes": 12144,
+      "sha256": "72edbf1a02bb3c96ceab30ecf6732f6afda37d2e10f4f7b94705338762e4e1b3",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/PRESERVATION.md",
+      "bytes": 11082,
+      "sha256": "00dbf66157a33f72dc29b0c478b116a761007fa6acacf42807e023dd8209512b",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/REPORT.md",
+      "bytes": 15406,
+      "sha256": "11e6d6036bfdd3a3b9a961e71335106ba98331c108e75e53de92f9539d7366a7",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/attempts.json",
+      "bytes": 7906,
+      "sha256": "bf03f9ddba5c5229e0a120b11409209275bc534cdb7f3f078fda8523ee3f3e32",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/build-checks.json",
+      "bytes": 869,
+      "sha256": "10f9e19df99104e1f00c22e669ca55eb4cad557bd09aa614639f012c8a74c00e",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/checks.json",
+      "bytes": 1263,
+      "sha256": "3b83dee4467151084942d1a364475f9fe32c2e3e6dc1e2665902286428736756",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/derived.json.gz",
+      "bytes": 2185,
+      "sha256": "4fd451a3fc0981c403441df0247c24b1cc79de6a0229714162727dfc46827f1d",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/diagnostic-program.cs.txt.gz",
+      "bytes": 4168,
+      "sha256": "8a5ca56d283de013d786047e6033ab00bff4fc81cb1f099d9ffd5aff588001a6",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/extraction-validation.json",
+      "bytes": 2820,
+      "sha256": "4e1b2d92015ec4da41b980707173d448a14b7f6828953936182fc904333fccb6",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/initial-program.cs.txt.gz",
+      "bytes": 3949,
+      "sha256": "4aa65af1999e4e6b3e090661284ce48ec8f4d178887c3b1ce2d3d3bdd6fec216",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/inputs.json.gz",
+      "bytes": 212279,
+      "sha256": "b089a3f9503b97b67234f771cf3d40951e5e9b47a925dad0749b3974384fc125",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe4-diagnostic.json.gz",
+      "bytes": 16579,
+      "sha256": "b8954511426e735f26150027a99e9a7ff15e1f8b703405d5c5bb92a398b2ea33",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe4-initial.json.gz",
+      "bytes": 15533,
+      "sha256": "b41b3a8e10d514a54c0b0cfba1d628613d4112d1eaafe0ca3310926a357cdef8",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe4-overlap.json.gz",
+      "bytes": 17722,
+      "sha256": "882f1462fc94e48aa4f0efd7e975396aca41a6dff20e12c568326c773419113e",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe4.json.gz",
+      "bytes": 17747,
+      "sha256": "8f8fcb41be932d341500a180bd4190869540aa466ddb551af518bc5c6a63e048",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe5-diagnostic.json.gz",
+      "bytes": 3569,
+      "sha256": "4b070c878dba4c047ad94e95ad1576543e270b1d01ed6e26c8ebe9a5c3f89bfb",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe5-initial.json.gz",
+      "bytes": 3325,
+      "sha256": "510323afb878a172991389e79b426ede1fd6e013a99323a41429114b5667e146",
+      "schema": 1
+    },
+    {
+      "path": "tools/test-ledger/results/145ebc6f-577847ce/probe5.json.gz",
+      "bytes": 3578,
+      "sha256": "4ca93b7ca022dea4cb23e45aacd3b00155da9b3806276f3fe6aba26d06bda150",
+      "schema": 1
+    }
+  ],
+  "retainedFileSchemaNote": "JSON schema 1 applies to structured JSON/gzip observations; *.cs.txt.gz is exact research-source text; Markdown is human evidence."
+}

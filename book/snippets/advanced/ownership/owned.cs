@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -22,7 +22,7 @@ public class Pair
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
+        return global::System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
     }
 }
 
@@ -30,9 +30,9 @@ public class OwnedDemo
 {
     public static void Run()
     {
-        Snippet.Pair p = new Snippet.Pair(3, 7);
+        global::Snippet.Pair p = new global::Snippet.Pair(3, 7);
         p.SetX(100);
-        System.Console.WriteLine($"owned pair={p.Describe()}");
+        global::System.Console.WriteLine($"owned pair={p.Describe()}");
     }
 
     public OwnedDemo()

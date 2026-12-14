@@ -1,3 +1,6 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -12,11 +15,19 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// </summary>
 internal static class TypeMemberLookup
 {
-    public static LookupResult Find(MistType type, LookupRequest request)
+    private readonly record struct Reach(
+        MistType Type, int Depth, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> AbstractAncestors, bool FirstVisit);
+
+    public static LookupResult Find(IMistType receiver, LookupRequest request)
     {
-        var candidates = new CandidateSet();
+        if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
+        {
+            return new NotFoundResult();
+        }
+
+        var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
-        return candidates.Resolve();
+        return candidates.Resolve(receiver);
     }
 
     /// <summary>
@@ -26,21 +37,26 @@ internal static class TypeMemberLookup
     /// </summary>
     public static void Gather(MistType type, LookupRequest request, CandidateSet candidates)
     {
-        var queue = new Queue<(MistType Type, int Depth, IReadOnlyList<ConstructedType> Path)>();
+        var queue = new Queue<Reach>();
         var seen = new HashSet<MistType>();
+        List<IMistType>? closings = type is ConcreteType or TypeParameter && (type is TypeParameter || request.Permits(isStatic: false)) ? [] : null;
 
-        queue.Enqueue((type, 0, []));
+        queue.Enqueue(new Reach(type, 0, [], [], FirstVisit: true));
         _ = seen.Add(type);
 
         while(queue.Count > 0)
         {
-            var (current, depth, path) = queue.Dequeue();
+            var reach = queue.Dequeue();
+            if(reach.FirstVisit)
+            {
+                AddTypeNames(reach.Type, request, reach.Depth, reach.Path, candidates);
+                AddState(reach.Type, request, reach.Depth, reach.Path, candidates);
+            }
 
-            AddTypeNames(current, request, depth, path, candidates);
-            AddState(current, request, depth, path, candidates);
-            AddMethods(current, request, depth, path, candidates);
+            var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
+            AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
 
-            EnqueueBases(current, depth, path, queue, seen);
+            EnqueueBases(reach, queue, seen, closings);
         }
     }
 
@@ -54,22 +70,24 @@ internal static class TypeMemberLookup
     /// </para>
     /// </summary>
     private static void EnqueueBases(
-        MistType type,
-        int depth,
-        IReadOnlyList<ConstructedType> path,
-        Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
     {
+        var type = reach.Type;
+        if(type is AbstractType abstractType && closings is not null)
+        {
+            reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
+        }
+
         if(type is ConcreteType { BaseType: { } concreteBase })
         {
-            Enqueue(concreteBase, depth, path, queue, seen);
+            Enqueue(concreteBase, reach, queue, seen, closings);
         }
 
         if(type is MemberType memberType)
         {
             foreach(var abstractBase in memberType.BaseAbstractTypes.Where(abstractBase => Searches(memberType, abstractBase)))
             {
-                Enqueue(abstractBase, depth, path, queue, seen);
+                Enqueue(abstractBase, reach, queue, seen, closings);
             }
         }
 
@@ -79,7 +97,7 @@ internal static class TypeMemberLookup
             {
                 if(constraint is TypeConstraint { ConstraintType: MistType constraintType })
                 {
-                    Enqueue(constraintType, depth, path, queue, seen);
+                    Enqueue(constraintType, reach, queue, seen, closings);
                 }
             }
         }
@@ -89,7 +107,7 @@ internal static class TypeMemberLookup
         // The newtype stays nominally distinct; only member LOOKUP reaches through.
         if(type is Newtype { SourceType: MistType newtypeSource })
         {
-            Enqueue(newtypeSource, depth, path, queue, seen);
+            Enqueue(newtypeSource, reach, queue, seen, closings);
         }
     }
 
@@ -107,25 +125,48 @@ internal static class TypeMemberLookup
     }
 
     private static void Enqueue(
-        MistType baseType,
-        int depth,
-        IReadOnlyList<ConstructedType> path,
-        Queue<(MistType, int, IReadOnlyList<ConstructedType>)> queue,
-        HashSet<MistType> seen)
+        MistType baseType, Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
     {
         var constructed = baseType as ConstructedType;
 
-        if((constructed?.Definition ?? baseType) is not MistType definition || !seen.Add(definition))
+        if((constructed?.Definition ?? baseType) is not MistType definition)
         {
             return;
         }
 
-        queue.Enqueue((definition, depth + 1, constructed is null ? path : [.. path, constructed]));
+        var firstVisit = seen.Add(definition);
+        if(closings is not null && constructed is not null && definition is AbstractType abstractType)
+        {
+            if(reach.AbstractAncestors.Contains(abstractType))
+            {
+                return;
+            }
+
+            // Slot matching needs each closed signature before the overload set collapses repeated declarations.
+            var closing = TypeSubstitution.Empty.ThroughPath(reach.Path, interner: null).Apply(constructed, interner: null);
+            if(closings.Exists(other => ContextKeys.Same(other, closing)
+                && !SlotIdentity.Compares(other, closing)))
+            {
+                return;
+            }
+
+            closings.Add(closing);
+        }
+        else if(!firstVisit)
+        {
+            return;
+        }
+
+        queue.Enqueue(new Reach(definition, reach.Depth + 1,
+            constructed is null ? reach.Path : [.. reach.Path, constructed], reach.AbstractAncestors, firstVisit));
     }
 
     /// <summary>
     /// Type parameters and abstract slots come from depth 0 only: a base's type parameters are bound
-    /// by the base's own declaration, and the one in scope is the deriving type's.
+    /// by the base's own declaration, and the one in scope is the deriving type's. The one name a base's
+    /// parameter answers at any depth is a dependent parameter read through an instance,
+    /// <c>ring.Capacity</c>, which is the value the instance's type was closed with and so is met through
+    /// the construction on the path, as the static read <see cref="AddValueProperties"/> offers is.
     /// </summary>
     private static void AddTypeNames(
         MistType type, LookupRequest request, int depth, IReadOnlyList<ConstructedType> path, CandidateSet candidates)
@@ -138,22 +179,33 @@ internal static class TypeMemberLookup
             }
         }
 
-        if(depth != 0)
-        {
-            return;
-        }
-
         // A clone's body is its source's syntax, naming the source's parameters, which CloneScope answers;
         // the clone's own are named only by its newtype declaration.
-        if(type is IHasTypeParameters generic and not ConcreteType { CloneSource: not null } && !ProjectsInstead(type, request))
+        if(type is IHasTypeParameters generic and not ConcreteType { CloneSource: not null })
         {
+            var lexical = depth == 0 && !ProjectsInstead(type, request);
+
             foreach(var typeParameter in generic.TypeParametersList)
             {
-                if(typeParameter.Name == request.Name)
+                if(typeParameter.Name != request.Name)
+                {
+                    continue;
+                }
+
+                if(lexical)
                 {
                     candidates.Add(new TypeResult(typeParameter), depth);
                 }
+                else if(IsSlotRead(typeParameter, request))
+                {
+                    candidates.Add(new TypeResult(typeParameter, path), depth);
+                }
             }
+        }
+
+        if(depth != 0)
+        {
+            return;
         }
 
         if(type is AbstractType abstractType)
@@ -187,7 +239,7 @@ internal static class TypeMemberLookup
         {
             foreach(var property in memberType.PropertiesList)
             {
-                if(property.Name == request.Name && Admits(property.Modifiers, request, depth))
+                if(property.Name == request.Name && property.ImplementedClosing is null && Admits(property.Modifiers, request, depth))
                 {
                     candidates.Add(new PropertyResult(property, type, path), depth);
                 }
@@ -288,6 +340,11 @@ internal static class TypeMemberLookup
             && type is MemberType { Modifiers.IsIntrinsic: false };
     }
 
+    private static bool IsSlotRead(TypeParameter parameter, LookupRequest request)
+    {
+        return request.IsQualified && request.Permits(isStatic: false) && parameter is { IsDependent: true, IsPack: false };
+    }
+
     private static PackElementType? ProjectedElement(IMistType declared, string stem, string requested)
     {
         if(declared is not TupleType { ElementTypes: [SpreadType spread] }
@@ -339,7 +396,7 @@ internal static class TypeMemberLookup
         var group = new List<Method>();
         foreach(var method in memberType is ConcreteType { DerivedClone: { } derived } ? memberType.MethodsList.Append(derived) : memberType.MethodsList)
         {
-            if(method.Name == request.Name && Admits(method.Modifiers, request, depth))
+            if(method.Name == request.Name && method.ImplementedClosing is null && Admits(method.Modifiers, request, depth))
             {
                 group.Add(method);
             }

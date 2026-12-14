@@ -47,7 +47,8 @@ public sealed class DiscardedReleaseEmissionTests
 
         Assert.True(LifetimeLowering.Used());
 
-        Assert.StartsWith("MistOwnership.Ended(MistExchange.Replace", emitted);
+        Assert.StartsWith("MistOwnership.Ended(", emitted);
+        Assert.Contains(".Replace", emitted, StringComparison.Ordinal);
         var storage = slot switch
         {
             "field" => "this.slot",

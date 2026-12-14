@@ -49,6 +49,7 @@ internal static class ParameterProjector
                 IsFlattened = IsParams(param) && ParamsCollection.ElementOf(paramType) is not null,
                 HasNativeDefault = HasDefault(param),
                 ClrDeclaresNullable = ClrNullability.ParameterIsNullable(param),
+                IsClrProjected = true,
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);
             parameters.Add(projected);

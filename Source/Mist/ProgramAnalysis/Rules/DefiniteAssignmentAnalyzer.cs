@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -28,9 +29,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var constructor = root.Member as Constructor;
-            var storage = constructor is { Modifiers.IsStatic: false, ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
+            var storage = constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
                 && ReferenceEquals(root.Root, constructor.Body)
-                ? Unassigned(owner)
+                ? Unassigned(owner, constructor.Modifiers.IsStatic)
                 : [];
 
             var tracked = BodyWalker.DescendantsAndSelf(root.Root)
@@ -65,8 +66,13 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             .Select(pattern => pattern.Binding).OfType<LocalVariable>();
     }
 
-    private static List<object> Unassigned(ConcreteType owner)
+    private static List<object> Unassigned(ConcreteType owner, bool isStatic)
     {
+        if(isStatic)
+        {
+            return StorageDefaults.StaticWithoutRefinementValue(owner).Select(slot => slot.Member).ToList();
+        }
+
         return InstanceStorage.Of(owner)
             .Where(slot => !Defaultability.IsUndecided(slot.Type) && !StorageDefaults.HasConstructorDefault(slot))
             .Select(slot => slot.Member)
@@ -183,8 +189,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.LocalReadBeforeAssignment, expression.Node, [expression], new NameValue(path.Name));
                     break;
 
-                case MemberAccessExpression { Receiver: ThisExpression } access
-                    when Storage(access.Member) is { } member && storage.Contains(member) && !state.Contains(member):
+                case Expression access when storage.Count > 0
+                    && (constructor?.Modifiers.IsStatic == true || access is MemberAccessExpression { Receiver: ThisExpression })
+                    && DirectStorage(access) is { } member && storage.Contains(member) && !state.Contains(member):
                     context.Report(
                         ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
                         new NameValue(NameOf(member)), new NameValue(constructor!.Name));
@@ -253,14 +260,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
-        private static Field? Storage(Expression location)
+        private Field? Storage(Expression location)
         {
-            return location switch
-            {
-                FieldReferenceExpression { Field: var field } => field,
-                MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field: var field } } => field,
-                _ => null,
-            };
+            return DirectStorage(location) as Field;
         }
 
         private IEnumerable<object> Written(Expression target)
@@ -280,15 +282,33 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return storage;
             }
 
-            var member = target switch
+            return DirectStorage(target) is { } member ? [member] : [];
+        }
+
+        private object? DirectStorage(Expression target)
+        {
+            return target switch
             {
                 FieldReferenceExpression field => field.Field,
                 PropertyReferenceExpression property => property.Property,
                 MemberAccessExpression { Receiver: ThisExpression } access => Storage(access.Member),
+                MemberAccessExpression { Receiver: TypeReferenceExpression reference } access
+                    when constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
+                        && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) => Storage(access.Member),
                 _ => null,
             };
+        }
 
-            return member is null ? [] : [member];
+        private static bool NamesCurrentClosing(IMistType written, MemberType owner)
+        {
+            if(written is not ConstructedType closing)
+            {
+                return ReferenceEquals(written, owner);
+            }
+
+            return ReferenceEquals(closing.Definition, owner) && closing.TypeArguments.SequenceEqual(owner.TypeParametersList)
+                && (closing.Enclosing is null
+                    || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
         }
 
         private static object? Storage(LookupResult? member)

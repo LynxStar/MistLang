@@ -1,0 +1,165 @@
+using Standard;
+
+namespace ExplicitClosingImplementations;
+
+// A member whose name is qualified by one closing of an abstract, as in 'int IA<1>.Size()', fills that
+// closing's slot and no other: a plain member answers the other closings and calls on the class, the
+// default fills only a closing nothing else fills, and a call on the class reaches a qualified member
+// only where nothing else answers it. Every value is read through a closing or a call on the class, so
+// each line depends on which member the compiler picked for which closing.
+public abstract Named<T>
+{
+    string Name();
+}
+
+public abstract Sized<N:int>
+{
+    int Size() { return N * 10; }
+}
+
+public abstract Counted
+{
+    int Count { get; }
+    string Label { get; set; }
+}
+
+public abstract Ticking
+{
+    int Tick();
+}
+
+public class Both : Named<int>, Named<string>
+{
+    string Named<int>.Name() { return "for int"; }
+    string Named<string>.Name() { return "for string"; }
+}
+
+public class Pair : Sized<1>, Sized<2>
+{
+    int Sized<1>.Size() { return 17; }
+    int Sized<2>.Size() { return 5000; }
+}
+
+public class Half : Sized<1>, Sized<3>
+{
+    int Sized<1>.Size() { return 17; }
+}
+
+public class Single : Sized<4>
+{
+    int Sized<4>.Size() { return 41; }
+
+    public int Doubled() { return Size() * 2; }
+}
+
+public class SingleChild : Single
+{
+}
+
+public class Mixed : Named<int>, Named<string>
+{
+    public string Name() { return "plain"; }
+    string Named<int>.Name() { return "qualified for int"; }
+}
+
+public class Box<T> : Named<T>
+{
+    private T held;
+
+    public Box(T held) { this.held = held; }
+
+    string Named<T>.Name() { return $"box of {held}"; }
+}
+
+public class Counter : Counted
+{
+    private string label = "start";
+
+    int Counted.Count => label.Length;
+
+    string Counted.Label
+    {
+        get { return label; }
+        set { label = value; }
+    }
+}
+
+public struct Clock : Ticking
+{
+    public int Ticks;
+
+    int Ticking.Tick()
+    {
+        Ticks = Ticks + 1;
+        return Ticks;
+    }
+}
+
+public class Program
+{
+    private static string Describe<T>(Named<T> named) { return named.Name(); }
+
+    private static int Measure<N:int>(Sized<N> sized) { return sized.Size(); }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Explicit Closing Implementations Sample ===");
+
+        Console.WriteLine("--- 1. Each closing of a generic abstract has its own member ---");
+        var both = new Both();
+        Named<int> ints = both;
+        Named<string> strings = both;
+        Console.WriteLine($"  {ints.Name()} / {strings.Name()}");
+        Console.WriteLine($"  passed as each closing: {Describe<int>(both)} / {Describe<string>(both)}");
+
+        Console.WriteLine("--- 2. Each literal closing has its own member ---");
+        var pair = new Pair();
+        Sized<1> one = pair;
+        Sized<2> two = pair;
+        Console.WriteLine($"  {one.Size()} / {two.Size()}");
+        Console.WriteLine($"  passed as each closing: {Measure<1>(pair)} / {Measure<2>(pair)}");
+
+        Console.WriteLine("--- 3. The default fills only the closing nothing else fills ---");
+        var half = new Half();
+        Sized<1> halfOne = half;
+        Sized<3> halfThree = half;
+        Console.WriteLine($"  qualified {halfOne.Size()} / default {halfThree.Size()}");
+
+        Console.WriteLine("--- 4. One closing: a call on the class runs the qualified member ---");
+        var single = new Single();
+        Console.WriteLine($"  on the class {single.Size()}, from its body {single.Doubled()}, on a derived class {new SingleChild().Size()}");
+        func<int> measured = single.Size;
+        Console.WriteLine($"  as a method value {measured()}");
+
+        Console.WriteLine("--- 5. A plain member answers every other closing and the class ---");
+        var mixed = new Mixed();
+        Named<int> mixedInts = mixed;
+        Named<string> mixedStrings = mixed;
+        Console.WriteLine($"  class: {mixed.Name()}, int: {mixedInts.Name()}, string: {mixedStrings.Name()}");
+
+        Console.WriteLine("--- 6. A generic class qualifies by its own parameter ---");
+        Named<int> boxed = new Box<int>(7);
+        Named<string> labelled = new Box<string>("text");
+        Console.WriteLine($"  {boxed.Name()} / {labelled.Name()}");
+
+        Console.WriteLine("--- 7. Qualified properties ---");
+        var counter = new Counter();
+        Counted counted = counter;
+        Console.WriteLine($"  through the closing: {counted.Label} ({counted.Count})");
+        counter.Label = "changed";
+        Console.WriteLine($"  set on the class, read on the class: {counter.Label} ({counter.Count})");
+
+        Console.WriteLine("--- 8. A struct keeps what its qualified member writes ---");
+        var clock = new Clock();
+        var first = clock.Tick();
+        var second = clock.Tick();
+        Console.WriteLine($"  ticks {first}, {second}; the struct holds {clock.Ticks}");
+
+        Console.WriteLine("=== Explicit Closing Implementations Done ===");
+    }
+
+    public static void Main()
+    {
+        RunDemo();
+    }
+}

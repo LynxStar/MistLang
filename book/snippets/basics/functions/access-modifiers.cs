@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -29,8 +29,8 @@ public class Account
 
     public static void Main(string[] args)
     {
-        Snippet.Account acct = new Snippet.Account(100);
+        global::Snippet.Account acct = new global::Snippet.Account(100);
         acct.Deposit(50);
-        System.Console.WriteLine(System.FormattableString.Invariant($"Balance: {acct.GetBalance()}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Balance: {acct.GetBalance()}"));
     }
 }

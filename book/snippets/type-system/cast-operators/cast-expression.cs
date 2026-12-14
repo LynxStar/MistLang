@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,9 +6,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Celsius body = new Snippet.Celsius(37.0);
-        Snippet.Kelvin bodyK = ((Snippet.Kelvin)(body));
-        System.Console.WriteLine(bodyK.Describe());
+        global::Snippet.Celsius body = new global::Snippet.Celsius(37.0);
+        global::Snippet.Kelvin bodyK = ((global::Snippet.Kelvin)(body));
+        global::System.Console.WriteLine(bodyK.Describe());
     }
 
     public Program()

@@ -1,9 +1,9 @@
-using Standard;
-using System;
+using global::Standard;
+using global::System;
 
 namespace Snippet;
 
-[System.SerializableAttribute]
+[global::System.SerializableAttribute]
 internal class Config
 {
     private string name;
@@ -17,10 +17,10 @@ internal class Config
 
 internal class Service
 {
-    [System.ObsoleteAttribute("use RunV2")]
+    [global::System.ObsoleteAttribute("use RunV2")]
     public void Run()
     {
-        System.Console.WriteLine("Service.Run called");
+        global::System.Console.WriteLine("Service.Run called");
     }
 
     public Service()
@@ -37,7 +37,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Service svc = new Snippet.Service();
+        global::Snippet.Service svc = new global::Snippet.Service();
         svc.Run();
     }
 

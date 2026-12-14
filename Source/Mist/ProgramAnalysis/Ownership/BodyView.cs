@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -99,6 +100,12 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
             foreach(var child in Under(node))
             {
                 _ = takers.TryAdd(child, node);
+            }
+
+            // A capture's declaration is a flow step of the node that wrote it, though no walk reaches it.
+            foreach(var capture in SlotCapture.Of(node))
+            {
+                _ = takers.TryAdd(capture.Declaration, node);
             }
         }
 

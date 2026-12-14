@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -38,7 +39,7 @@ internal static class ContextLowering
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistContext");
 
         using(writer.Block())
@@ -76,11 +77,11 @@ internal static class ContextLowering
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine("private static readonly System.Threading.AsyncLocal<System.Collections.Generic.Dictionary<System.Type, Frame>> stacks = new();");
+        writer.WriteLine($"private static readonly {TypeNames.Of("System.Threading.AsyncLocal")}<{TypeNames.Of("System.Collections.Generic.Dictionary")}<{TypeNames.Of("System.Type")}, Frame>> stacks = new();");
         writer.WriteBlankLine();
         writer.WriteLine("public static void Push<T>(object value) => Push(typeof(T), value);");
         writer.WriteBlankLine();
-        writer.WriteLine("public static void Push(System.Type key, object value)");
+        writer.WriteLine($"public static void Push({TypeNames.Of("System.Type")} key, object value)");
         using(writer.Block())
         {
             writer.WriteLine("Frame previous = null;");
@@ -97,27 +98,27 @@ internal static class ContextLowering
         writer.WriteBlankLine();
         writer.WriteLine("public static void Pop<T>() => Pop(typeof(T));");
         writer.WriteBlankLine();
-        writer.WriteLine("public static void Pop(System.Type key) => Set(key, Top(key).Previous);");
+        writer.WriteLine($"public static void Pop({TypeNames.Of("System.Type")} key) => Set(key, Top(key).Previous);");
         writer.WriteBlankLine();
         writer.WriteLine("public static object Peek<T>() => Peek(typeof(T));");
         writer.WriteBlankLine();
-        writer.WriteLine("public static object Peek(System.Type key) => Top(key).Value;");
+        writer.WriteLine($"public static object Peek({TypeNames.Of("System.Type")} key) => Top(key).Value;");
         writer.WriteBlankLine();
-        writer.WriteLine("private static Frame Top(System.Type key)");
+        writer.WriteLine($"private static Frame Top({TypeNames.Of("System.Type")} key)");
         using(writer.Block())
         {
-            writer.WriteLine("var current = stacks.Value ?? throw new System.Collections.Generic.KeyNotFoundException();");
-            writer.WriteLine("return current[key] ?? throw new System.InvalidOperationException(\"Stack empty.\");");
+            writer.WriteLine($"var current = stacks.Value ?? throw new {TypeNames.Of("System.Collections.Generic.KeyNotFoundException")}();");
+            writer.WriteLine($"return current[key] ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"Stack empty.\");");
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine("private static void Set(System.Type key, Frame frame)");
+        writer.WriteLine($"private static void Set({TypeNames.Of("System.Type")} key, Frame frame)");
         using(writer.Block())
         {
             // ExecutionContext inherits the map by reference, so published maps and frames must never change.
             writer.WriteLine("var next = stacks.Value is { } current");
-            writer.WriteLine("    ? new System.Collections.Generic.Dictionary<System.Type, Frame>(current)");
-            writer.WriteLine("    : new System.Collections.Generic.Dictionary<System.Type, Frame>();");
+            writer.WriteLine($"    ? new {TypeNames.Of("System.Collections.Generic.Dictionary")}<{TypeNames.Of("System.Type")}, Frame>(current)");
+            writer.WriteLine($"    : new {TypeNames.Of("System.Collections.Generic.Dictionary")}<{TypeNames.Of("System.Type")}, Frame>();");
             writer.WriteLine("next[key] = frame;");
             writer.WriteLine("stacks.Value = next;");
         }

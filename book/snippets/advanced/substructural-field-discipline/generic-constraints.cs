@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -19,13 +19,13 @@ public class FileHandle
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"FileHandle({this.Fd}).Drop()"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"FileHandle({this.Fd}).Drop()"));
     }
 }
 
 public class LinearBox<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T Value;
 
     public LinearBox(T value)
@@ -35,7 +35,7 @@ public class LinearBox<T>
 
     public T Drop()
     {
-        System.Console.WriteLine("LinearBox<T>.Drop()");
+        global::System.Console.WriteLine("LinearBox<T>.Drop()");
         return this.Value;
     }
 }
@@ -53,7 +53,7 @@ public class Gauge
 
 public class OwnedBox<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T Value;
 
     public OwnedBox(T value)
@@ -65,11 +65,11 @@ public class OwnedBox<T>
     {
         try
         {
-            System.Console.WriteLine("OwnedBox<T>.Drop()");
+            global::System.Console.WriteLine("OwnedBox<T>.Drop()");
         }
         finally
         {
-            MistOwnership.Released(this.Value);
+            global::MistOwnership.Released(this.Value);
         }
     }
 }
@@ -78,11 +78,11 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.LinearBox<Snippets.FileHandle> box = new Snippets.LinearBox<Snippets.FileHandle>(new Snippets.FileHandle(42));
+        global::Snippets.LinearBox<global::Snippets.FileHandle> box = new global::Snippets.LinearBox<global::Snippets.FileHandle>(new global::Snippets.FileHandle(42));
         try
         {
-            System.Console.WriteLine("Boxed resource created");
-            Snippets.OwnedBox<Snippets.Gauge> gaugeBox = new Snippets.OwnedBox<Snippets.Gauge>(new Snippets.Gauge(1));
+            global::System.Console.WriteLine("Boxed resource created");
+            global::Snippets.OwnedBox<global::Snippets.Gauge> gaugeBox = new global::Snippets.OwnedBox<global::Snippets.Gauge>(new global::Snippets.Gauge(1));
             try
             {
             }

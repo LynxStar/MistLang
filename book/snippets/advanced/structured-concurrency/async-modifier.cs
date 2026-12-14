@@ -1,20 +1,20 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class DataService
 {
-    private async System.Threading.Tasks.Task<int> FetchCount()
+    private async global::System.Threading.Tasks.Task<int> FetchCount()
     {
         return 42;
     }
 
-    private async System.Threading.Tasks.Task LogMessage(string message)
+    private async global::System.Threading.Tasks.Task LogMessage(string message)
     {
-        System.Console.WriteLine(message);
+        global::System.Console.WriteLine(message);
     }
 
-    public static async System.Threading.Tasks.Task<string> GetName()
+    public static async global::System.Threading.Tasks.Task<string> GetName()
     {
         return "Mist";
     }

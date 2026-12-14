@@ -12,7 +12,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About)
+internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About, bool RequiresIdentity = false)
 {
     public static ValueTarget Of(Expression value, IMistType to, params Expression[] alsoAbout)
     {
@@ -50,7 +50,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Method, call.Node, interner))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner))
                 {
                     yield return pair;
                 }
@@ -166,7 +166,8 @@ internal static class ValueTargets
         foreach(var constructor in (member as ConcreteType)?.ConstructorsList ?? [])
         {
             foreach(var pair in Arguments(
-                constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor, constructor.DeclarationNode, interner))
+                constructor.ChainArgumentsList, constructor.ChainParameterTypes, constructor.ChainedConstructor,
+                constructor.DeclarationNode, interner))
             {
                 yield return pair;
             }
@@ -219,7 +220,8 @@ internal static class ValueTargets
     }
 
     private static IEnumerable<ValueTarget> Arguments(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call, TypeInterner interner)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
+        TypeInterner interner)
     {
         if(parameters is null)
         {
@@ -247,7 +249,18 @@ internal static class ValueTargets
         {
             if(arguments[i] is not SpreadExpression && targets[i] is { } target)
             {
-                yield return ValueTarget.Of(arguments[i], target);
+                var argument = arguments[i];
+                var parameter = callee?.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(callee.ParametersList, arguments.Count, i));
+
+                if(parameter?.Modifier.RequiresStorageIdentity == true)
+                {
+                    var location = SlotBorrowArguments.Location(argument);
+                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
+                }
+                else
+                {
+                    yield return ValueTarget.Of(argument, target);
+                }
             }
         }
     }
@@ -282,12 +295,15 @@ internal static class ValueTargets
             yield break;
         }
 
+        var literal = deconstruction.Initializer as TupleLiteralExpression;
         for(var i = 0; i < elements.Count; i++)
         {
             if(deconstruction.ElementConversions[i] is null)
             {
-                var at = deconstruction.Targets[i].DeclarationNode ?? deconstruction.Initializer.Node;
-                yield return new ValueTarget(null, elements[i], deconstruction.Targets[i].Type, at, [deconstruction.Initializer]);
+                var target = deconstruction.Targets[i];
+                var value = literal?.Elements[i];
+                var at = target.DeclarationNode ?? deconstruction.Initializer.Node;
+                yield return new ValueTarget(value, elements[i], target.Type, at, [value ?? deconstruction.Initializer]);
             }
         }
     }

@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -17,7 +19,19 @@ internal sealed class AsyncLentLocations
     private readonly HashSet<LocalVariable> lenders = [];
     private readonly HashSet<Parameter> incoming = [];
 
+    public HashSet<LocalVariable> SuspendedPatterns { get; } = [];
+
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
+
+    private Block? scope;
+    private HashSet<LocalVariable>? heldOverAwait;
+
+    public bool HeldOverAwait(LocalVariable local)
+    {
+        heldOverAwait ??= scope is null ? [] : [.. UnitHoisting.LocationsBeforeAwait(scope)
+            .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>().Select(reference => reference.Local)];
+        return heldOverAwait.Contains(local);
+    }
 
     public static Method? AsyncBody(Method? method)
     {
@@ -27,12 +41,20 @@ internal sealed class AsyncLentLocations
 
     public static bool TakesCell(Method? method, Parameter parameter)
     {
-        return AsyncBody(method) is not null && LendingConvention.PassesLocation(parameter);
+        if(method is null || !AsyncPromotion.EmitsAsync(method))
+        {
+            return false;
+        }
+
+        var declaration = AsyncPromotion.Declaration(method);
+        return LendingConvention.PassesLocation(parameter, declaration)
+            && (declaration.Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
     }
 
     public static bool NeedsLocationArgument(Method method)
     {
-        return AsyncStructReceiver.NeedsCell(method) || method.ParametersList.Any(parameter => TakesCell(method, parameter));
+        var declaration = AsyncPromotion.Declaration(method);
+        return AsyncStructReceiver.NeedsCell(declaration) || declaration.ParametersList.Any(parameter => TakesCell(declaration, parameter));
     }
 
     public static bool RefusesSlot(Method slot, Method answer, DiagnosticBag diagnostics)
@@ -54,7 +76,7 @@ internal sealed class AsyncLentLocations
     {
         for(var i = 0; asynchronous is not null && i < asynchronous.ParametersList.Count; i++)
         {
-            if(LendingConvention.PassesLocation(asynchronous.ParametersList[i]))
+            if(TakesCell(asynchronous, asynchronous.ParametersList[i]) && LendingConvention.RequiresOriginal(asynchronous.ParametersList[i]))
             {
                 yield return i;
             }
@@ -63,22 +85,33 @@ internal sealed class AsyncLentLocations
 
     public static string CellType(string type)
     {
-        return $"global::System.Runtime.CompilerServices.StrongBox<{type}>";
+        return $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<{type}>";
     }
 
     public static AsyncLentLocations In(Block body, Method? method)
     {
-        var locations = new AsyncLentLocations();
+        var locations = new AsyncLentLocations { scope = body };
         locations.RegisterParameters(method);
+
+        var selected = new Dictionary<LocalVariable, SwitchExpression>();
         foreach(var node in BodyWalker.DescendantsAndSelf(body))
         {
             switch(node)
             {
+                case IsPatternExpression test when BodyEmitter.LocationOperand(test.Scrutinee) is SwitchExpression choice:
+                    registerSelection(choice, BodyEmitter.WholeBindings(test.Pattern));
+                    break;
+                case SwitchExpression test when BodyEmitter.LocationOperand(test.Scrutinee) is SwitchExpression choice:
+                    registerSelection(choice, test.Arms.SelectMany(arm => BodyEmitter.WholeBindings(arm.Pattern)));
+                    break;
                 case InvocationExpression call:
                     locations.RegisterCall(call.Method, call.Arguments, call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call));
                     break;
                 case NewExpression creation:
                     locations.RegisterCall(creation.Constructor, creation.Arguments);
+                    break;
+                case Expression expression when expression is not CompoundAssignmentExpression && AsyncOperators.Called(expression) is { } operation && AsyncOperators.Applies(operation):
+                    locations.RegisterCall(operation, AsyncOperatorEmitter.Operands(expression).Arguments);
                     break;
                 case Expression expression when AsyncAccessors.IsUse(expression):
                     var target = expression is AssignmentExpression assignment ? assignment.Target : expression;
@@ -97,25 +130,47 @@ internal sealed class AsyncLentLocations
             }
         }
 
+        if(selected.Count > 0)
+        {
+            locations.SuspendedPatterns.UnionWith(UnitHoisting.LocationsBeforeAwait(body)
+                .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
+                .Select(reference => reference.Local).Where(selected.ContainsKey));
+            var candidates = locations.SuspendedPatterns.Select(binding => Operands.Selected(selected[binding]).Select(Lender).ToArray())
+                .Where(leaves => leaves.All(local => local is not null)).SelectMany(leaves => leaves).OfType<LocalVariable>().ToHashSet();
+            locations.lenders.UnionWith(BodyWalker.DescendantsAndSelf(body).OfType<Block>()
+                .SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>())
+                .Select(declaration => declaration.Local).Where(candidates.Contains));
+        }
+
         locations.KeepOwners(body);
         return locations;
+
+        void registerSelection(SwitchExpression choice, IEnumerable<LocalVariable> bindings)
+        {
+            foreach(var binding in bindings.Where(binding => StructLeases.PatternUsesLocation(binding, LocalTiers.Current, switchHoldsValue: false)
+                && BodyEmitter.SameLocationType(choice.Type, binding.Type)))
+            {
+                selected[binding] = choice;
+            }
+        }
     }
 
     private void RegisterParameters(Method? method)
     {
         if(AsyncBody(method) is { } declaration)
         {
-            incoming.UnionWith(declaration.ParametersList.Where(LendingConvention.PassesLocation));
+            incoming.UnionWith(declaration.ParametersList.Where(parameter => TakesCell(declaration, parameter)));
         }
     }
 
     private void RegisterCall(Method? target, IReadOnlyList<Expression> arguments, Expression? receiver = null)
     {
-        if(AsyncBody(target) is not { } method)
+        if(target is null || !AsyncPromotion.EmitsAsync(target))
         {
             return;
         }
 
+        var method = AsyncPromotion.Declaration(target);
         if(AsyncStructReceiver.NeedsCell(method))
         {
             RegisterReceiver(receiver);
@@ -125,7 +180,8 @@ internal sealed class AsyncLentLocations
         for(var i = 0; i < arguments.Count; i++)
         {
             var index = ValuePack.SlotOf(parameters, arguments.Count, i);
-            if(index < parameters.Count && LendingConvention.PassesLocation(parameters[index]) && Lender(arguments[i]) is { Parameter: null } local)
+            if(index < parameters.Count && Lender(arguments[i]) is { Parameter: null } local
+                && TakesCell(method, parameters[index]))
             {
                 _ = lenders.Add(local);
             }
@@ -157,7 +213,7 @@ internal sealed class AsyncLentLocations
 
     public static void EmitArgument(Expression argument, Method method, Parameter parameter, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var asynchronous = AsyncBody(method)!;
+        var asynchronous = AsyncPromotion.Declaration(method);
         var reason = EmitCell(argument, target, writer);
         if(reason is null)
         {
@@ -166,12 +222,34 @@ internal sealed class AsyncLentLocations
 
         var slot = method.ParametersList.IndexOf(parameter);
         var declared = slot < 0 ? parameter : asynchronous.ParametersList[slot];
+        if(LendingConvention.AllowsPrivateCopy(declared, argument.Type))
+        {
+            writer.Append($"new {CellType(TypeNameEmitter.EmitInferable(target ?? argument.Type))}(");
+            EmitValue(argument, declared, writer, diagnostics);
+            writer.Append(")");
+            return;
+        }
+
         if(!LendingConvention.PassesLocation(declared) || !RefusesCellType(declared))
         {
             Refuse(method, argument.Node, reason, diagnostics);
         }
 
         writer.Append("default!");
+    }
+
+    private static void EmitValue(Expression argument, Parameter parameter, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(LentCopies.ClonesArgument(parameter, argument, clones))
+        {
+            writer.Append(BodyEmitter.RenderAt(argument, BodyEmitter.PostfixPrecedence, diagnostics));
+            writer.Append(".Clone()");
+        }
+        else
+        {
+            BodyEmitter.EmitExpression(argument, writer, diagnostics);
+        }
     }
 
     public static string? EmitCell(Expression argument, IMistType? target, CSharpWriter writer)
@@ -226,7 +304,7 @@ internal sealed class AsyncLentLocations
         };
     }
 
-    private static LocalVariable? Lender(Expression argument)
+    internal static LocalVariable? Lender(Expression argument)
     {
         return NamedLocal(argument) is { IsNarrowed: false } reference ? reference.Local : null;
     }

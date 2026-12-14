@@ -14,9 +14,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// What ends at an End or a Leave step (ownership-v3 design, "The steps the walk needs"). Every temporary of an
 /// expression and every name of a scope gets its end, taken or not and bound on this path or not: the state table
 /// lets an End stand where nothing is held, so which of them still hold a value is never decided here. An End is
-/// made as the owner's use whatever Tier the name has, because the scope ends the value and not the name: a
-/// <c>borrowed</c> name of a struct uses its own copy at <c>borrowed</c>, and only its scope can end that copy
-/// (Requirement 7.1).
+/// made as the owner's use. Releasing a lease leaves its lender responsible for ending the value.
 /// </summary>
 internal static partial class UsesTable
 {
@@ -107,7 +105,7 @@ internal static partial class UsesTable
     {
         var place = Named(at, new Place(name), view);
         var made = view.DeclarationOf(name) ?? name;
-        var owns = view.IsOwnedValue(name.Type) && (Lends(view.HolderOf(place)) is null || (declaredHere && HoldsItsCopy(name, place, view)));
+        var owns = view.IsOwnedValue(name.Type) && (Lends(view.HolderOf(place)) is null || (declaredHere && HoldsValue(name, place, view)));
 
         if(owns)
         {

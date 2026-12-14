@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Program
     public static void Main(string[] cmdArgs)
     {
         int sum = SumAll(1, 2, 3, 4);
-        System.Console.WriteLine(System.FormattableString.Invariant($"sum={sum}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"sum={sum}"));
     }
 
     public Program()

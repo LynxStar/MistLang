@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ internal interface IResettable
 }
 
 internal interface IStatefulProducer<State>
-    where State : Snippet.IStringable, Snippet.IResettable
+    where State : global::Snippet.IStringable, global::Snippet.IResettable
 {
     string GetProducerName();
 }

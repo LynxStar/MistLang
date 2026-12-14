@@ -17,12 +17,23 @@ internal static class EmissionDiagnostics
         return scope;
     }
 
+    public static DiagnosticBag Ambient => current?.Diagnostics ?? new DiagnosticBag();
+
+
     public static void RefuseImplicitDrop(Method drop)
     {
         if(current is { } scope)
         {
             AsyncLentLocations.Refuse(drop, scope.Node ?? drop.Body!.Node,
                 "this implicit cleanup cannot pass a receiver cell to an awaited Drop", scope.Diagnostics);
+        }
+    }
+
+    public static void RefuseStructDefault(Method method)
+    {
+        if(current is { } scope)
+        {
+            AsyncStructReceiver.RefuseDefault(method, scope.Node ?? method.Body!.Node, scope.Diagnostics);
         }
     }
 
@@ -34,6 +45,19 @@ internal static class EmissionDiagnostics
         }
 
         return comment;
+    }
+
+    public static void Refuse(MistDiagnostic refusal, params SlotValue[] arguments)
+    {
+        if(current is { Node: { } node } scope)
+        {
+            scope.Diagnostics.ReportAtNodeTyped(refusal, node, null, arguments);
+        }
+        else if(current is { } rootless)
+        {
+            rootless.Diagnostics.Admit(DiagnosticFactory.Create(
+                refusal, new OriginResolution(new Absent(AbsenceReason.SyntheticWithoutRoot), []), PipelineStage.Backend, [.. arguments]));
+        }
     }
 
     public static void Report(DiagnosticBag diagnostics, string kind, string detail, SyntaxNode? node = null)

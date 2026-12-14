@@ -9,7 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class PropertyEmitter
 {
     public static void Emit(
-        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false, StructType? self = null)
+        Property property, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics,
+        bool hides = false, bool deferInitializer = false, StructType? self = null)
     {
         if(IntrinsicCloneEmitter.Forwards(property.Modifiers, property.DeclaringType))
         {
@@ -29,11 +30,14 @@ internal static class PropertyEmitter
         var remaining = asyncGetter ? property.Setter : asyncSetter ? property.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, emitReadonly || (asyncSetter && readonlyGetter), fillsNativeSlot);
+        var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
+        var closing = property.ImplementedClosing;
+        var modifiers = MemberModifierEmitter.Emit(closing is null ? ownModifiers : ownModifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Public }, memberReadonly, fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
-        var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {IdentifierSpelling.Of(property.Name)}";
+        var name = closing is null ? IdentifierSpelling.Of(property.Name) : QualifiedCall.HiddenName(property);
+        var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {name}";
         var storage = BackingStorage.DeclaredField(property);
-        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics);
+        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics, deferInitializer);
 
         if(asyncGetter || asyncSetter)
         {
@@ -58,7 +62,7 @@ internal static class PropertyEmitter
             writer.WriteLine(declaration);
             writer.WriteLine("{");
             writer.Indent();
-            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics);
+            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics, self, memberReadonly);
             writer.Dedent();
 
             // Written by hand rather than through CSharpWriter.Block, whose closing brace ends its
@@ -66,26 +70,37 @@ internal static class PropertyEmitter
             writer.Write("}");
         }
 
-        if(storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer)))
+        if(!deferInitializer && storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
         {
             writer.Append(" = ");
             hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics);
             writer.Append(";");
         }
+        else if(!deferInitializer && storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.ForStaticStorage(property.Type, diagnostics) is { } stamp)
+        {
+            writer.Append($" = {stamp};");
+        }
 
         writer.AppendLine();
         StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);
+
+        if(closing is not null)
+        {
+            var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
+            writer.WriteLine($"{typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
+        }
     }
 
     private static StatementHost.Hosted? EmitDeclaredField(
-        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics)
+        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer)
     {
         var isStatic = property.Modifiers.IsStatic;
         var modifiers = isStatic ? "private static " : property.DeclaringType is { IsReadonly: true } ? "private readonly " : "private ";
 
-        if(property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer)))
+        if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
         {
-            writer.WriteLine($"{modifiers}{typeName} {name};");
+            var stamp = !deferInitializer && isStatic && property.Initializer is null ? StructStamp.ForStaticStorage(property.Type, diagnostics) : null;
+            writer.WriteLine($"{modifiers}{typeName} {name}{(stamp is null ? "" : $" = {stamp}")};");
             return null;
         }
 
@@ -114,7 +129,7 @@ internal static class PropertyEmitter
     }
 
     private static void EmitAccessors(
-        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics)
+        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics, StructType? self, bool memberReadonly)
     {
         if(property.Getter is { } getter && !AsyncPromotion.IsPromoted(getter))
         {
@@ -124,7 +139,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(getter, property, isSetter: false, readonlyGetter, writer, diagnostics, property.Type, sole: AsyncPromotion.IsPromoted(property.Setter));
+                AccessorEmitter.Emit(getter, property, isSetter: false, readonlyGetter, writer, diagnostics, property.Type, sole: AsyncPromotion.IsPromoted(property.Setter), self: self, memberReadonly: memberReadonly);
             }
         }
 
@@ -136,7 +151,7 @@ internal static class PropertyEmitter
             }
             else
             {
-                AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, sole: AsyncPromotion.IsPromoted(property.Getter));
+                AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, sole: AsyncPromotion.IsPromoted(property.Getter), self: self, memberReadonly: memberReadonly);
             }
         }
     }

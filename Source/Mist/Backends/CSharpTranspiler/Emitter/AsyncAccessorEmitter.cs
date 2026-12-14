@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -62,7 +63,7 @@ internal static class AsyncAccessorEmitter
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
-        var parameters = ParameterEmitter.Emit(index, diagnostics);
+        var parameters = ParameterEmitter.Emit(index, diagnostics, isIndexer: true);
         if(setter)
         {
             parameters += (parameters.Length == 0 ? "" : ", ") + $"{type} value";
@@ -74,14 +75,14 @@ internal static class AsyncAccessorEmitter
         }
 
         using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
-        writer.WriteLine($"{prefix}async global::System.Threading.Tasks.Task<{type}> {nameOf}({parameters})");
+        writer.WriteLine($"{prefix}async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {
             if(setter)
             {
                 writer.WriteLine("await __Write(value);");
                 writer.WriteLine("return value;");
-                writer.WriteLine($"async global::System.Threading.Tasks.Task __Write({type} value)");
+                writer.WriteLine($"async {TypeNames.Of("System.Threading.Tasks.Task")} __Write({type} value)");
             }
 
             using var localBody = setter ? writer.Block() : (CSharpWriter.BlockScope?)null;
@@ -139,12 +140,12 @@ internal static class AsyncAccessorEmitter
         string receiver;
         if(carried is not null)
         {
-            receiver = TypeNameEmitter.StaticOwner(carried.ReceiverType(target)) + ".";
+            receiver = TypeNameEmitter.Emit(carried.ReceiverType(target)) + ".";
         }
         else if(asynchronous && property is { Modifiers.IsStatic: true, DeclaringType: { } declaring })
         {
             var owner = target is MemberAccessExpression { Receiver: TypeReferenceExpression named } ? named.ReferencedType : RespelledGroups.OpenOwner(declaring);
-            receiver = TypeNameEmitter.StaticOwner(owner) + ".";
+            receiver = TypeNameEmitter.Emit(owner) + ".";
         }
         else if(target is MemberAccessExpression access)
         {

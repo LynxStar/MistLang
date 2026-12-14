@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Mist.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../../Source/Mist/Mist.csproj" />
+    <ProjectReference Include="../../../../../Test/Mist.Tests.InteropFixtures/Mist.Tests.InteropFixtures.csproj" />
+    <Compile Include="../../../../../Test/Mist.Tests/Backend/AmbientProviderTestHelper.cs" Link="AmbientProviderTestHelper.cs" />
+    <Compile Include="../PhaseObserver.cs" Link="PhaseObserver.cs" />
+    <Compile Include="../../../../../Test/Mist.Tests/Backend/ConstraintProjectionTestContext.cs" Link="ConstraintProjectionTestContext.cs" />
+    <PackageReference Include="xunit.assert" Version="2.9.3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

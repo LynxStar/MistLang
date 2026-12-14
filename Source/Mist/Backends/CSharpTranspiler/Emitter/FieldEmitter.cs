@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,10 +16,11 @@ internal static class FieldEmitter
     }
 
     public static void Emit(
-        FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics)
+        FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer = false)
     {
         var modifiers = field.Field.Modifiers with { Accessibility = field.Accessibility };
-        Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics);
+        using var inherited = TypeEmitter.Substituting(field.Path);
+        Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics, deferInitializer);
     }
 
     private static void Emit(
@@ -27,7 +29,8 @@ internal static class FieldEmitter
         MemberModifiers modifiers,
         bool inReadonlyType,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        bool deferInitializer = false)
     {
         if(modifiers.IsRef)
         {
@@ -45,17 +48,18 @@ internal static class FieldEmitter
             modifiers, emitReadonly: modifiers.IsReadonly || inReadonlyType);
         var typeName = TypeNameEmitter.Emit(type);
 
-        if(field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer)))
+        if(deferInitializer || field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))
         {
             // AllowNull admits CLR-zero storage without an initializer that can reset earlier static writes.
             if(field.Initializer is null && field.DeclaringType is ClassType
                 && !TypeNameEmitter.IsValueKind(type)
                 && Defaultability.IsUndecided(TypeNameEmitter.Closed(type)))
             {
-                writer.WriteLine("[System.Diagnostics.CodeAnalysis.AllowNull]");
+                writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.AllowNull")}]");
             }
 
-            writer.WriteLine($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)};");
+            var stamp = !deferInitializer && modifiers.IsStatic && field.Initializer is null ? StructStamp.ForStaticStorage(type, diagnostics) : null;
+            writer.WriteLine($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)}{(stamp is null ? "" : $" = {stamp}")};");
             return;
         }
 

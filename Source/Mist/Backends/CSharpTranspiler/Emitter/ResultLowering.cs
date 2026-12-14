@@ -36,7 +36,7 @@ internal static class ResultLowering
         writer.WriteLine($"if ({snapshot}.Is{failure})");
         using(writer.Block())
         {
-            hoisting.Bind(new UnitHoisting.Step(propagation.ErrorValue, UnitHoisting.StepKind.Spill), $"{snapshot}.As{failure}.Item2");
+            hoisting.Bind(propagation.ErrorValue, $"{snapshot}.As{failure}.Item2");
             BodyEmitter.EmitStatement(propagation.FailureReturn, writer, diagnostics);
         }
 

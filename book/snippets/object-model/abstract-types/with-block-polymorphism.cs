@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public interface IDescribable
     string Describe();
 }
 
-public class Sensor : Snippet.IDescribable
+public class Sensor : global::Snippet.IDescribable
 {
     public string GetReading()
     {
@@ -23,10 +23,12 @@ public class Sensor : Snippet.IDescribable
         return new Sensor();
     }
 
-    string Snippet.IDescribable.Describe() => this.GetReading();
+    string global::Snippet.IDescribable.Describe() => this.GetReading();
+
+    protected string __conformanceλ536e69707065742e53656e736f72_0_0() => this.GetReading();
 }
 
-public class Actuator : Snippet.IDescribable
+public class Actuator : global::Snippet.IDescribable
 {
     public string GetStatus()
     {
@@ -42,20 +44,22 @@ public class Actuator : Snippet.IDescribable
         return new Actuator();
     }
 
-    string Snippet.IDescribable.Describe() => this.GetStatus();
+    string global::Snippet.IDescribable.Describe() => this.GetStatus();
+
+    protected string __conformanceλ536e69707065742e4163747561746f72_0_0() => this.GetStatus();
 }
 
 public class Program
 {
-    private static void PrintInfo(Snippet.IDescribable item)
+    private static void PrintInfo(global::Snippet.IDescribable item)
     {
-        System.Console.WriteLine(item.Describe());
+        global::System.Console.WriteLine(item.Describe());
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Sensor sensor = new Snippet.Sensor();
-        Snippet.Actuator actuator = new Snippet.Actuator();
+        global::Snippet.Sensor sensor = new global::Snippet.Sensor();
+        global::Snippet.Actuator actuator = new global::Snippet.Actuator();
         PrintInfo(sensor);
         PrintInfo(actuator);
     }

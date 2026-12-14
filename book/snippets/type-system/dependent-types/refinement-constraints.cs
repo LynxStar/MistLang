@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class SizedCollection<TCount>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"SizedCollection<{((int)TCount.Value)}>");
+        return global::System.FormattableString.Invariant($"SizedCollection<{((int)TCount.Value)}>");
     }
 
     public SizedCollection()
@@ -27,19 +27,19 @@ public class SizedCollection<TCount>
     }
 }
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct FixedSlot<TCapacity>
     where TCapacity : IConstIntegral
 {
     public static int Capacity => ((int)TCapacity.Value);
 
-    private FixedSlot(Mist.Emission.CSharp.__StructInit marker)
+    private FixedSlot(global::Mist.Emission.CSharp.__StructInit marker)
     {
     }
 
-    internal static FixedSlot<TCapacity> __FromParts(Mist.Emission.CSharp.__StructInit marker)
+    internal static FixedSlot<TCapacity> __FromParts(global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new FixedSlot<TCapacity>(default(Mist.Emission.CSharp.__StructInit));
+        return new FixedSlot<TCapacity>(default(global::Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly int GetCapacity()

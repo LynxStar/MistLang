@@ -25,24 +25,40 @@ internal static class CastLowering
     public static bool ByLocation(CastOperator? operation)
     {
         return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
-            && LendingConvention.ByLocation(operation.SourceParameter);
+            && ArgumentKeywords.BorrowsByRef(operation.SourceParameter, operation);
     }
 
     public static string LocationName(CastOperator operation)
     {
         var declaring = (ConcreteType)operation.DeclaringType!;
-        return $"__mistBorrowCast{declaring.CastOperatorsList.IndexOf(operation)}";
+        var index = declaring.CastOperatorsList.IndexOf(operation);
+        return TakesSlotValues(operation) ? $"{SlotAnchors.Stored}BorrowCast{index}" : $"__mistBorrowCast{index}";
     }
 
     public static string LocationCall(
-        CastOperator operation, Expression operand, IMistType? parameter, IMistType result, DiagnosticBag diagnostics)
+        CastOperator operation, Expression operand, IMistType? parameter, IMistType result, TypeSubstitution closing, DiagnosticBag diagnostics)
     {
-        var declaring = UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
+        var routed = TakesSlotValues(operation);
+        var declaring = routed
+            ? OperatorMethods.Owner(operation, result, closing)
+            : UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
         var writer = new CSharpWriter();
-        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(ref ");
+        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(");
+
+        foreach(var value in routed ? BodyEmitter.SlotValues(declaring, diagnostics) : [])
+        {
+            writer.Append($"{value}, ");
+        }
+
+        writer.Append("ref ");
         BodyEmitter.EmitLocation(operand, writer, diagnostics);
         writer.Append(")");
         return writer.ToString();
+    }
+
+    private static bool TakesSlotValues(CastOperator operation)
+    {
+        return OperatorMethods.Applies(operation) && SlotRoutes.ValueRouted(operation.DeclaringType!).Count > 0;
     }
 
     public static string Argument(CastExpression cast, string operand)
@@ -57,7 +73,7 @@ internal static class CastLowering
             : Step(cast.Operand.Type, parameter, operand);
     }
 
-    public static string Implicit(ImplicitConversionExpression conversion, string operand)
+    public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null)
     {
         if(conversion is not { Operator: { } called, ParameterType: { } parameter })
         {
@@ -67,8 +83,8 @@ internal static class CastLowering
         var argument = !called.Modifiers.IsIntrinsic && OverloadPinning.CastFor(conversion.Operand, parameter, overloaded: true) is { } pinned
             ? $"({pinned})({operand})"
             : Step(conversion.Operand.Type, parameter, operand);
-        var result = ReadsPattern(called, parameter)
-            ? Pattern(argument)
+        var result = ReadsPattern(called, parameter) ? Pattern(argument)
+            : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
             : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
         return Widen(conversion, result);

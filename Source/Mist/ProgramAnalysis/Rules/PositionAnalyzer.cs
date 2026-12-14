@@ -53,6 +53,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             switch(node)
             {
+                case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
+                    break;
+
                 case AssignmentExpression assignment when Exchanges.TakeOf(assignment) is null && StorageLocations.NotAssignable(assignment.Target) is { } value:
                     context.Report(ProgramAnalysisDiagnostics.NotAssignable, assignment.Target.Node, [assignment.Target], new NameValue(value));
                     break;
@@ -73,6 +77,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                 case AssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
                     held.Report(context, "assigned to");
+                    break;
+
+                case CompoundAssignmentExpression compound when ReadonlyLocalReceivers.WriteOf(compound) is { } localWrite:
+                    localWrite.Report(context, "assigned to");
                     break;
 
                 case CompoundAssignmentExpression compound when StorageLocations.NotAssignable(compound.Target) is { } value:
@@ -106,7 +114,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
-                    when LendingConvention.Located(lease.Type) && (BodyTiers.Written(lease) ?? check.Value.TierOf(lease)) == Holder.Borrowed:
+                    when LocalTiers.Located(lease, bound: null) && (BodyTiers.Written(lease) ?? check.Value.TierOf(lease)) == Holder.Borrowed:
                     JudgeLocationLend(context, lent, level);
                     break;
 
@@ -163,6 +171,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 ReportReadonly(context, reassigned, written.Node, target, action);
             }
         }
+        else if(ReadonlyLocalReceivers.WriteThrough(written) is { } localWrite)
+        {
+            localWrite.Report(context, action);
+        }
         else if(PositionDecision.ReadonlyReference(written) is { } through)
         {
             context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, written.Node, [written], new NameValue(through), new EnumValue(action));
@@ -193,18 +205,26 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Func<Method, ThisTier> level)
     {
-        for(var i = 0; i < arguments.Count && i < parameters.Count; i++)
+        for(var i = 0; i < arguments.Count; i++)
         {
-            if(LentValues.ReadonlyTemporary(arguments[i], parameters[i], callee, context.Model.Clones))
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot >= parameters.Count)
             {
                 continue;
             }
 
-            if(PositionDecision.ByReferenceArgument(parameters[i].Modifier) is { } position)
+            var parameter = parameters[slot];
+            if(LentValues.ReadonlyTemporary(arguments[i], parameter, callee, context.Model.Clones))
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameters[i].Modifier) is not null, level);
+                continue;
             }
-            else if(LendingConvention.ByLocation(parameters[i]))
+
+            if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
+            {
+                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, level);
+            }
+            else if(LendingConvention.LendsStorage(parameter, arguments[i].Type)
+                && !LendingConvention.AllowsPrivateCopy(parameter, arguments[i].Type))
             {
                 JudgeLocationLend(context, arguments[i], level);
             }
@@ -232,7 +252,15 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level)?.Report(context, position);
+            if(ReadonlyParameterReceivers.WriteThrough(source, writableReference: true) is { } parameterWrite)
+            {
+                parameterWrite.Report(context, source);
+                return;
+            }
+
+            var hit = ReadonlyLocalReceivers.WriteThrough(source)
+                ?? ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level);
+            hit?.Report(context, position);
         }
     }
 

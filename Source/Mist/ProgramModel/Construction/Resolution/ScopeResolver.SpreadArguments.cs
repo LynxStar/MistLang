@@ -12,22 +12,15 @@ internal sealed partial class ScopeResolver
 {
     public IReadOnlyList<IMistType> ResolveTypeArguments(TypeArgumentListNode syntax, Scope scope, IMistType definition)
     {
-        var nodes = syntax.TypeArguments.Prepend(syntax.TypeArgument).ToList();
-        var slots = (definition as IHasTypeParameters)?.TypeParametersList;
-        var arguments = new List<IMistType>(nodes.Count);
-        for(var i = 0; i < nodes.Count; i++)
-        {
-            var projects = slots is not null && i < slots.Count && slots[i].ProjectedOwnership is not null;
-            var arrayElement = i == 0 && definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
-            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: arrayElement || projects, projects: projects);
-        }
+        var nodes = ArgumentNodes(syntax);
+        var parameters = (definition as IHasTypeParameters)?.TypeParametersList;
+        var arguments = ResolveArguments(nodes, scope, parameters, definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName);
 
-        if(definition is not IHasTypeParameters generic)
+        if(parameters is null)
         {
             return arguments;
         }
 
-        var parameters = generic.TypeParametersList;
         for(var i = 0; i < arguments.Count; i++)
         {
             if(arguments[i] is not SpreadType spread)
@@ -59,5 +52,36 @@ internal sealed partial class ScopeResolver
 
         var qualified = Interner.GetOrCreateQualifiedType(Resolve(referent, scope), mode);
         return rest.Count == 0 ? qualified : Interner.GetOrCreateUnionType([qualified, .. rest.Select(alternative => Resolve(alternative, scope))]);
+    }
+
+    private static List<TypeArgumentNode> ArgumentNodes(TypeArgumentListNode syntax)
+    {
+        return [syntax.TypeArgument, .. syntax.TypeArguments];
+    }
+
+    private List<IMistType> ResolveArguments(List<TypeArgumentNode> nodes, Scope scope, IReadOnlyList<TypeParameter>? parameters, bool array = false)
+    {
+        var arguments = new List<IMistType>(nodes.Count);
+
+        for(var i = 0; i < nodes.Count; i++)
+        {
+            var slot = parameters is null ? null : SlotAt(parameters, nodes.Count, i);
+
+            if(slot is { IsDependent: true, IsPack: false } && SlotValue(nodes[i], slot, scope) is { } value)
+            {
+                arguments.Add(value);
+                continue;
+            }
+
+            var projects = slot?.ProjectedOwnership is not null;
+            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: (array && i == 0) || projects, projects: projects);
+
+            if(slot is not null && RefinementArgumentFor(arguments[^1], slot) is { } refinement)
+            {
+                arguments[^1] = refinement;
+            }
+        }
+
+        return arguments;
     }
 }

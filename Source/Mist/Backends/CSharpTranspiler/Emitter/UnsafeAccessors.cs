@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal sealed class UnsafeAccessors(MemberType home, string prefix, DiagnosticBag diagnostics)
 {
-    private const string Attribute = "[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind";
+    private static string Attribute => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}";
 
     private readonly Dictionary<object, string> names = [];
     private readonly List<IReadOnlyList<string>> declarations = [];
@@ -61,8 +62,8 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         [
             $"{Attribute}.Method, Name = \"{accessor}\")]",
             isSetter
-                ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
-                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics)});",
+                ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
+                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)});",
         ]);
     }
 
@@ -82,7 +83,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
             string[] lines =
             [
-                $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? method.Name}\")]",
+                $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
                 $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, method.Modifiers.IsStatic)}{parameters})",
                 .. constraints.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd()),
             ];
@@ -97,7 +98,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
         [
             $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({ParameterEmitter.Emit(constructor.ParametersList, diagnostics)});",
+            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor) }.Where(part => part.Length > 0))});",
         ]);
     }
 
@@ -161,7 +162,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
         IEnumerable<IMistType> arguments = owner is ConstructedType construction ? construction.TypeArguments : declaring.TypeParametersList;
 
-        return $"{HolderName(declaring)}<{string.Join(", ", arguments.Select(TypeNameEmitter.Emit))}>.{known}";
+        return $"{HolderName(declaring)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)))}>.{known}";
     }
 
     private string Declare(object member, string stem, Func<string, string[]> declaration)

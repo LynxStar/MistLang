@@ -1,5 +1,5 @@
-using Standard;
+using global::Standard;
 
 int flags = 165;
 int mask = 240;
-System.Console.WriteLine(System.FormattableString.Invariant($"flags={flags}, mask={mask}"));
+global::System.Console.WriteLine(global::System.FormattableString.Invariant($"flags={flags}, mask={mask}"));

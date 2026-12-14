@@ -14,8 +14,8 @@ public sealed class StandardPipeline : ICompilationPipeline
 {
     private readonly ICompilationProgressReporter progressReporter;
     private readonly Func<PipelineInput, ModelBuild> build;
-    private readonly Action<IProgramModel, DiagnosticBag, AnalysisTimings> analyze;
-    private readonly Func<IProgramModel, Func<string, Type?>, PipelineInput, Emission> emit;
+    private readonly Func<IProgramModel, DiagnosticBag, AnalysisTimings, SlotRefinements> analyze;
+    private readonly Func<IProgramModel, SlotRefinements, Func<string, Type?>, PipelineInput, Emission> emit;
 
     public StandardPipeline(
         ICompilationProgressReporter progressReporter,
@@ -27,8 +27,8 @@ public sealed class StandardPipeline : ICompilationPipeline
     internal StandardPipeline(
         ICompilationProgressReporter progressReporter,
         Func<PipelineInput, ModelBuild> build,
-        Action<IProgramModel, DiagnosticBag, AnalysisTimings> analyze,
-        Func<IProgramModel, Func<string, Type?>, PipelineInput, Emission> emit)
+        Func<IProgramModel, DiagnosticBag, AnalysisTimings, SlotRefinements> analyze,
+        Func<IProgramModel, SlotRefinements, Func<string, Type?>, PipelineInput, Emission> emit)
     {
         this.progressReporter = progressReporter;
         this.build = build;
@@ -69,7 +69,7 @@ public sealed class StandardPipeline : ICompilationPipeline
         var analysisStopwatch = Stopwatch.StartNew();
         progressReporter.ReportStageStart("5", "Analysis");
         var timings = new AnalysisTimings();
-        analyze(programModel, diagnostics, timings);
+        var refinements = analyze(programModel, diagnostics, timings);
         var analysisElapsed = analysisStopwatch.Elapsed;
         progressReporter.ReportStageComplete("5", analysisElapsed, StandardStageDetails.Analysis(timings, analysisElapsed));
 
@@ -82,7 +82,7 @@ public sealed class StandardPipeline : ICompilationPipeline
 
         var emitStopwatch = Stopwatch.StartNew();
         progressReporter.ReportStageStart("6", "Emit");
-        var emission = emit(programModel, built.ClrType, input);
+        var emission = emit(programModel, refinements, built.ClrType, input);
         var emitElapsed = emitStopwatch.Elapsed;
         progressReporter.ReportStageComplete(
             "6", emitElapsed, StandardStageDetails.Emission(emission.FilesWritten, emission.Result.PrimaryOutputArtifactPath, emission.RuntimeAssetsDeployed));
@@ -131,16 +131,18 @@ public sealed class StandardPipeline : ICompilationPipeline
     /// <summary>
     /// Returns no verdict: the caller gates on Stages 4 and 5 together and reads that off the bag.
     /// </summary>
-    private static void Analyze(IProgramModel programModel, DiagnosticBag diagnostics, AnalysisTimings timings)
+    private static SlotRefinements Analyze(IProgramModel programModel, DiagnosticBag diagnostics, AnalysisTimings timings)
     {
-        ProgramAnalysisRunner.Run((ProgramModelClass)programModel, diagnostics, timings);
+        var refinements = new SlotRefinements();
+        ProgramAnalysisRunner.Run((ProgramModelClass)programModel, diagnostics, timings, refinements);
+        return refinements;
     }
 
-    private static Emission Emit(IProgramModel programModel, Func<string, Type?> clrType, PipelineInput input)
+    private static Emission Emit(IProgramModel programModel, SlotRefinements refinements, Func<string, Type?> clrType, PipelineInput input)
     {
         var emitter = new CSharpEmitterV2(
             programModel, input.Options, input.ResolvedAssemblyPaths, input.Diagnostics, clrType,
-            input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets);
+            input.ExternalAssemblies, input.ComposedProjects, input.RuntimeIdentifiers, input.RuntimeAssets, refinements);
         var result = emitter.Emit();
 
         return new Emission(result, emitter.EmittedFileCount, emitter.RuntimeAssetsDeployed);

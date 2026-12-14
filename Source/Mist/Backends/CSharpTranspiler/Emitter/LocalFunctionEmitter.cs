@@ -2,12 +2,14 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// Only <c>static</c> and <c>async</c> survive of its modifiers: an accessibility modifier is admitted
-/// by Mist and means nothing, since the function is visible exactly where a C# local function is.
+/// by Mist and means nothing, since the function is visible exactly where a C# local function is. A static one
+/// that reads a hidden slot value drops <c>static</c>, as a static lambda does, because the value is a C# local.
 /// </summary>
 internal static class LocalFunctionEmitter
 {
@@ -20,7 +22,7 @@ internal static class LocalFunctionEmitter
             return LocalNames.Identifier(statement.Parameters[function.ParametersList.IndexOf(parameter)]);
         }
 
-        var modifiers = (function.Modifiers.IsStatic ? "static " : "")
+        var modifiers = (function.Modifiers.IsStatic && !BodyEmitter.ReadsHiddenValues(statement) ? "static " : "")
             + (AsyncPromotion.EmitsAsync(function) ? "async " : "");
 
         var owner = BodyEmitter.EnclosingType;
@@ -31,7 +33,9 @@ internal static class LocalFunctionEmitter
         }
 
         var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell, function);
-        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(owner!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
+        var receiverType = owner is StructType structure && BodyEmitter.AccessorReceiverPassing is not null
+            ? RespelledGroups.OpenOwner(structure) : owner;
+        var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(receiverType!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
 
         writer.WriteLine(
             $"{modifiers}{MethodEmitter.EmitReturnType(function)} {LocalNames.Of(function)}"
@@ -39,7 +43,8 @@ internal static class LocalFunctionEmitter
 
         using(writer.Block())
         {
-            using var carried = passing is null ? null : ReceiverSpelling.Enter(owner!, qualifiesEveryMember: true);
+            using var mutability = ReceiverSpelling.WithReadonly(passing == "in");
+            using var carried = passing is null ? null : ReceiverSpelling.Enter(receiverType!, qualifiesEveryMember: true, hasCell: BodyEmitter.AccessorReceiverPassing is null ? null : false);
             BodyEmitter.EmitLocalFunctionBody(statement, spell, writer, diagnostics);
         }
     }

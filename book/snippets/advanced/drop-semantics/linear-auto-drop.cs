@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class FileHandle
 
     public void Drop()
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"FileHandle({this.Fd}) closed"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"FileHandle({this.Fd}) closed"));
     }
 
     public int GetFd()
@@ -27,10 +27,10 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.FileHandle f = new Snippets.FileHandle(42);
+        global::Snippets.FileHandle f = new global::Snippets.FileHandle(42);
         try
         {
-            System.Console.WriteLine(System.FormattableString.Invariant($"Using handle {f.GetFd()}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Using handle {f.GetFd()}"));
         }
         finally
         {

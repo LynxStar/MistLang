@@ -1,10 +1,10 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-public class GenericBox<T> : Snippet.IGenericContainer<T>
+public class GenericBox<T> : global::Snippet.IGenericContainer<T>
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     private T item;
 
     public GenericBox(T item)

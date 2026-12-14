@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Animal
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : global::Snippet.Animal
 {
     public string Breed;
 
@@ -24,7 +24,7 @@ public class Dog : Snippet.Animal
     }
 }
 
-public class Cat : Snippet.Animal
+public class Cat : global::Snippet.Animal
 {
     public int Lives;
 
@@ -39,9 +39,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Animal animal = new Snippet.Cat("Luna", 7);
-        Snippet.Dog dog = (animal as Snippet.Dog) ?? new Snippet.Dog("Default", "Unknown");
-        System.Console.WriteLine($"{dog.Name}, {dog.Breed}");
+        global::Snippet.Animal animal = new global::Snippet.Cat("Luna", 7);
+        global::Snippet.Dog dog = (animal as global::Snippet.Dog) ?? new global::Snippet.Dog("Default", "Unknown");
+        global::System.Console.WriteLine($"{dog.Name}, {dog.Breed}");
     }
 
     public Program()

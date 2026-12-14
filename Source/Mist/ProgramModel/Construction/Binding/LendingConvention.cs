@@ -17,45 +17,116 @@ internal enum LendForm
 }
 
 /// <summary>
-/// How an object borrow lends its argument (ownership-v3 Requirement 7.1): a class by its reference, a struct by a copy that
-/// clones its owned slots, and a <c>linear</c> or <c>affine</c> struct by its storage location, which a copy would turn into a
-/// second holder. The convention is the declared parameter's, so a generic <c>borrowed T</c> under a <c>linear</c> or
-/// <c>affine</c> constraint takes every closing by location, and one under <c>owned</c> takes each closing in its own form, so
-/// the backend lends it through a copy made for the closing (<see cref="LendsCopy"/>).
+/// A borrowed owned struct denotes the lender's storage (Requirement 7.1). A readonly struct can keep
+/// its value representation. A synchronous borrowed type parameter always takes a reference.
 /// </summary>
 internal static class LendingConvention
 {
     public static bool ByLocation(Parameter parameter)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && Located(parameter.Type);
+        return ByLocation(parameter, asynchronous: false);
     }
 
-    public static bool PassesLocation(Parameter parameter)
+    public static bool ByLocation(Parameter parameter, bool asynchronous)
     {
-        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter);
+        return BorrowsTypeParameter(parameter)
+            ? !asynchronous || !AllowsCopy(parameter.Type)
+            : Borrows(parameter) && Located(parameter.Type);
+    }
+
+    private static bool Borrows(Parameter parameter)
+    {
+        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed };
+    }
+
+    public static bool BorrowsTypeParameter(Parameter parameter)
+    {
+        return Borrows(parameter) && Requirement.Unrefined(parameter.Type) is TypeParameter;
+    }
+
+    public static bool LendsStorage(Parameter parameter, IMistType argument)
+    {
+        return BorrowsTypeParameter(parameter) ? LendsStorage(argument) : ByLocation(parameter);
+    }
+
+    public static bool LendsStorage(IMistType argument)
+    {
+        return Requirement.Unrefined(argument) is TypeParameter || Located(argument);
+    }
+
+    public static bool PassesLocation(Parameter parameter, Method? asyncMember = null)
+    {
+        if(asyncMember is Operator or CastOperator or Constructor { ChainKind: not ConstructorChainKind.None }
+            && AllowsPrivateCopy(parameter))
+        {
+            return false;
+        }
+
+        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter, asyncMember is not null);
     }
 
     public static bool Located(IMistType type)
     {
         return Requirement.Unrefined(type) switch
         {
-            TypeParameter parameter => Constrained(parameter),
-            var unrefined => OwnedTypes.IsValue(unrefined) && Substructural(ResultTransfers.Discipline(unrefined)),
+            UnionType union => union.Constituents.Any(LocatedMember),
+            ITupleType tuple => tuple.ElementTypes.Any(LocatedMember),
+            var plain => LocatedStruct(plain),
         };
+    }
+
+    public static bool LocatedStruct(IMistType type)
+    {
+        return Requirement.Unrefined(type) switch
+        {
+            TypeParameter parameter => OwnedTypes.ConstrainedOwned(parameter),
+            StructType structure => MutableOwner(structure),
+            ConstructedType { Definition: StructType structure } => MutableOwner(structure),
+            _ => false,
+        };
+    }
+
+    public static bool LocatedMember(IMistType member)
+    {
+        return Requirement.Unrefined(member) is not TypeParameter && Located(member);
+    }
+
+    private static bool MutableOwner(StructType structure)
+    {
+        return OwnedDeclarations.IsOwned(structure) && (!structure.IsReadonly || !AllowsCopy(structure));
+    }
+
+    public static bool AllowsCopy(IMistType type)
+    {
+        return OwnedTypes.DisciplineOf(type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+    }
+
+    public static bool AllowsPrivateCopy(Parameter parameter)
+    {
+        return ByLocation(parameter) && AllowsCopy(parameter.Type);
+    }
+
+    public static bool AllowsPrivateCopy(Parameter parameter, IMistType argument)
+    {
+        return AllowsPrivateCopy(parameter) && AllowsCopy(argument);
+    }
+
+    public static bool RequiresOriginal(Parameter parameter)
+    {
+        return PassesLocation(parameter) && !AllowsPrivateCopy(parameter);
     }
 
     public static bool LendsCopy(Parameter parameter, IMistType argument)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed } && !ByLocation(parameter)
+        return Borrows(parameter) && !ByLocation(parameter)
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
     public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
-            && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
-            && !ByLocation(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(type))
-            && OwnedTypes.IsOwnedType(type, clones) && Of(type, clones) == LendForm.Clone
+        return Borrows(parameter) && OwnedTypes.IsValue(Requirement.Unrefined(parameter.Type))
+            && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && OwnedTypes.IsOwnedType(type, clones) && OwnedStructCopies.Of(type, clones).Required
             && CallableClone(type, clones, new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance));
     }
 
@@ -122,16 +193,5 @@ internal static class LendingConvention
         {
             _ = visiting.Remove(concrete);
         }
-    }
-
-    private static bool Constrained(TypeParameter parameter)
-    {
-        return parameter.ConstraintsList.OfType<KeywordConstraint>()
-            .Any(constraint => constraint.Kind is TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine);
-    }
-
-    private static bool Substructural(SubstructuralDiscipline discipline)
-    {
-        return discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 }

@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -36,5 +37,44 @@ public sealed class ExtensionPropertyClosingTests
         Assert.Same(block, access.Block);
         Assert.NotNull(access.BlockClosing);
         Assert.Same(integer, access.BlockClosing.Apply(parameter, interner: null));
+    }
+
+    [Fact]
+    public void APropertyTypedWithTheBlocksSlotIsTypedAtTheReceiversClosingSoAReadThroughItClosesTheSlotAgain()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var interner = f.Built.Interner;
+        var box = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", integer);
+
+        var block = new ExtensionBlock("self", "", new Scope(null), null);
+        var slot = DeclarationFragments.Parameter(block, block.Scope, "N");
+        slot.IsDependent = true;
+        slot.Domain = integer;
+        var pattern = interner.GetOrCreateConstructedType(box, [slot]);
+        block.ResolvedReceiverType = pattern;
+        var me = new Property("Me", pattern, DeclarationFragments.Public);
+        var size = new Property("Size", integer, DeclarationFragments.Public);
+        block.PropertiesList.Add(me);
+        block.PropertiesList.Add(size);
+        f.Built.Model.GetOrAddNamespace("").Extensions[pattern] = [block];
+
+        var literal = interner.LiftLiteral(integer, 3L);
+        var capture = new SlotCapture("n", integer, integer, f.Local("n", integer), position: 1).Value;
+
+        foreach(var (receiver, closing) in new (string, IMistType)[] { ("literal", literal), ("runTime", capture) })
+        {
+            var closed = interner.GetOrCreateConstructedType(box, [closing]);
+            var read = Assert.IsType<ExtensionPropertyAccessExpression>(PostfixBinder.BindMemberAccess(
+                HandBuiltModel.Node(), f.Local(receiver, closed), me.Name, f.Binding, f.Builder));
+            var chained = Assert.IsType<ExtensionPropertyAccessExpression>(PostfixBinder.BindMemberAccess(
+                HandBuiltModel.Node(), read, size.Name, f.Binding, f.Builder));
+
+            Assert.Same(closed, read.Type);
+            Assert.NotNull(chained.BlockClosing);
+            Assert.Same(closing, chained.BlockClosing.Apply(slot, interner));
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -17,7 +18,7 @@ internal static class GenericCloneEmitter
         }
 
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine("private static bool __MistUnchangeable(System.Func<System.Type, bool> judge)");
+        writer.WriteLine($"private static bool __MistUnchangeable({TypeNames.Of("System.Func")}<{TypeNames.Of("System.Type")}, bool> judge)");
         using(writer.Block())
         {
             var checks = parameters.Select(parameter => $"judge(typeof({TypeNameEmitter.EmitUnannotated(parameter)}))");
@@ -58,29 +59,29 @@ internal static class GenericCloneEmitter
         }
 
         writer.WriteBlankLine();
-        var source = """
+        var source = $$"""
             private static TValue __CloneSlot<TValue>(TValue value)
             {
                 if(value is null) return value;
-                if(value is Standard.IClonable<TValue> clonable) return clonable.Clone();
+                if(value is {{TypeNames.Of("Standard.IClonable")}}<TValue> clonable) return clonable.Clone();
                 return (TValue)__CloneBox(value, typeof(TValue));
             }
 
-            private static object __CloneBox(object value, System.Type declaredType)
+            private static object __CloneBox(object value, {{TypeNames.Of("System.Type")}} declaredType)
             {
                 if(value is null) return null;
-                var type = System.Nullable.GetUnderlyingType(declaredType) ?? declaredType;
-                var contract = typeof(Standard.IClonable<>).MakeGenericType(type);
+                var type = {{TypeNames.Of("System.Nullable")}}.GetUnderlyingType(declaredType) ?? declaredType;
+                var contract = typeof({{TypeNames.Of("Standard.IClonable")}}<>).MakeGenericType(type);
                 if(contract.IsInstanceOfType(value))
                 {
                     return __InvokeClone(contract.GetMethod("Clone"), value);
                 }
 
-                var method = type.GetMethod("Clone", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, System.Type.EmptyTypes);
+                var method = type.GetMethod("Clone", {{TypeNames.Of("System.Reflection.BindingFlags")}}.Public | {{TypeNames.Of("System.Reflection.BindingFlags")}}.NonPublic | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Instance, {{TypeNames.Of("System.Type")}}.EmptyTypes);
                 if(method is not null) return __InvokeClone(method, value);
-                if(type.IsValueType && value is System.Runtime.CompilerServices.ITuple)
+                if(type.IsValueType && value is {{TypeNames.Of("System.Runtime.CompilerServices.ITuple")}})
                 {
-                    foreach(var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                    foreach(var field in type.GetFields({{TypeNames.Of("System.Reflection.BindingFlags")}}.Public | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Instance))
                     {
                         field.SetValue(value, __CloneBox(field.GetValue(value), field.FieldType));
                     }
@@ -88,30 +89,30 @@ internal static class GenericCloneEmitter
                 }
 
                 if(__Unchangeable(type)) return value;
-                throw new System.InvalidOperationException($"Cannot copy changeable generic slot of type '{type}'.");
+                throw new {{TypeNames.Of("System.InvalidOperationException")}}($"Cannot copy changeable generic slot of type '{type}'.");
             }
 
-            private static object __InvokeClone(System.Reflection.MethodInfo method, object value)
+            private static object __InvokeClone({{TypeNames.Of("System.Reflection.MethodInfo")}} method, object value)
             {
                 try { return method.Invoke(value, null); }
-                catch(System.Reflection.TargetInvocationException error) when(error.InnerException is { } cause)
+                catch({{TypeNames.Of("System.Reflection.TargetInvocationException")}} error) when(error.InnerException is { } cause)
                 {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cause).Throw();
+                    {{TypeNames.Of("System.Runtime.ExceptionServices.ExceptionDispatchInfo")}}.Capture(cause).Throw();
                     throw;
                 }
             }
 
-            private static bool __Unchangeable(System.Type type)
+            private static bool __Unchangeable({{TypeNames.Of("System.Type")}} type)
             {
                 if(type == typeof(string) || type.IsPrimitive || type.IsEnum) return true;
-                var predicate = type.GetMethod("__MistUnchangeable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly);
+                var predicate = type.GetMethod("__MistUnchangeable", {{TypeNames.Of("System.Reflection.BindingFlags")}}.NonPublic | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Static | {{TypeNames.Of("System.Reflection.BindingFlags")}}.DeclaredOnly);
                 if(predicate is not null)
                 {
-                    System.Func<System.Type, bool> judge = __Unchangeable;
+                    {{TypeNames.Of("System.Func")}}<{{TypeNames.Of("System.Type")}}, bool> judge = __Unchangeable;
                     return (bool)predicate.Invoke(null, new object[] { judge });
                 }
                 if(!type.IsValueType) return false;
-                foreach(var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))
+                foreach(var field in type.GetFields({{TypeNames.Of("System.Reflection.BindingFlags")}}.Public | {{TypeNames.Of("System.Reflection.BindingFlags")}}.NonPublic | {{TypeNames.Of("System.Reflection.BindingFlags")}}.Instance))
                 {
                     if(!__Unchangeable(field.FieldType)) return false;
                 }

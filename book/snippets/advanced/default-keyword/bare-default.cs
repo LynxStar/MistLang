@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -25,8 +25,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Config inferred = Snippet.Config.__CreateDefault();
-        System.Console.WriteLine(System.FormattableString.Invariant($"MaxRetries={inferred.MaxRetries} Verbose={inferred.Verbose} Label={inferred.Label}"));
+        global::Snippet.Config inferred = global::Snippet.Config.__CreateDefault();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"MaxRetries={inferred.MaxRetries} Verbose={inferred.Verbose} Label={inferred.Label}"));
     }
 
     public Program()

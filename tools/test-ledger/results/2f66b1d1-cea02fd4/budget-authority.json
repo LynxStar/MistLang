@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "task": "MIST-2459",
+  "session": "22b94114-7695-46f9-8dc7-0747b8a7e2e5",
+  "date": "2026-12-10",
+  "authority": "Recorded operator answer through native request_user_input",
+  "request_id": "mist_2459_evidence_budget",
+  "answer": "Approve 16 MiB (Recommended)",
+  "previous_limit_bytes": 8388608,
+  "approved_cumulative_limit_bytes": 16777216,
+  "scope": "Complete local evidence checkpoint and Git-readback checks for MIST-2459; no upload or publication."
+}

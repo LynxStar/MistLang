@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
@@ -49,7 +50,9 @@ internal static class OverloadResolution
         IReadOnlyDictionary<T, IReadOnlyList<ConstructedType>>? paths = null,
         ILambdaTrials? lambdas = null,
         IContextualExpressionTrials? contextual = null,
-        Func<IMistType, IMistType>? constructTask = null)
+        Func<IMistType, IMistType>? constructTask = null,
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
+        ISlotInference? slots = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -100,7 +103,8 @@ internal static class OverloadResolution
 
         foreach(var candidate in byArity)
         {
-            var substitution = Close(candidate, arguments, substitutionFor(candidate), typeArguments, interner, lambdas, constructTask, out var conflict);
+            var substitution = Close(
+                candidate, arguments, substitutionFor(candidate), statedFor?.Invoke(candidate) ?? typeArguments, interner, lambdas, constructTask, slots, out var conflict);
 
             if(substitution is null)
             {
@@ -156,12 +160,13 @@ internal static class OverloadResolution
 
         var maximal = Maximal(applicable, arguments, interner, lambdas);
 
-        if(maximal.Count == 1 || !AreDistinguishable(Methods(maximal)))
+        var tied = Methods(maximal);
+        if(maximal.Count == 1 || (!AreDistinguishable(tied) && DefaultOverloads.TiedClosings(tied).Count < 2))
         {
             return Winner(maximal[0]);
         }
 
-        return new OverloadChoice<T> { Selected = null, Ambiguous = Methods(maximal) };
+        return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
     }
 
     internal static bool AdmitsConstraintOverload(Method method, TypeSubstitution substitution, TypeInterner interner)
@@ -231,6 +236,7 @@ internal static class OverloadResolution
                         || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType))
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 
@@ -241,6 +247,12 @@ internal static class OverloadResolution
         }
 
         return kept;
+    }
+
+    private static bool DifferentDefaultClosings(IOverload left, IOverload right)
+    {
+        return left is Method { DefaultClosing: { } first } && right is Method { DefaultClosing: { } second }
+            && !ContextKeys.Same(first, second);
     }
 
     private static bool Derives(MemberType? derived, MemberType? ancestor)
@@ -317,6 +329,7 @@ internal static class OverloadResolution
         TypeInterner interner,
         ILambdaTrials? lambdas,
         Func<IMistType, IMistType>? constructTask,
+        ISlotInference? slots,
         out TypeArgumentConflict? conflict)
         where T : class, IOverload
     {
@@ -328,7 +341,7 @@ internal static class OverloadResolution
         }
 
         var own = typeArguments is null
-            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict, constructTask))
+            ? TypeSubstitution.ForMethod(candidate, TypeArgumentInference.Infer(candidate, arguments, receiver, interner, lambdas, out conflict, constructTask, slots))
             : TypeSubstitution.ForMethod(candidate, typeArguments)
             ;
 
@@ -465,13 +478,42 @@ internal static class OverloadResolution
                 continue;
             }
 
-            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter))
+            if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
+            {
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask)))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
+                && !OwesSlotProof(arguments[i].Type, parameter, interner)
+                && !(arguments[i] is TupleLiteralExpression literal
+                    && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// A closing that differs in a slot Stage 5 can still prove one value applies, as it does to a lone
+    /// candidate: the binder sees no facts, so it admits and <c>SlotIdentity</c> proves or refuses. Declining
+    /// it here would let a second overload change which member a call reaches, and would set aside a member
+    /// taking its own type's closing wherever the receiver's slot is read as a capture (Requirement 7.6). A
+    /// closing that only erases a value, a sized array for an unsized one, owes no proof and is left as the
+    /// relation answers it.
+    /// </summary>
+    private static bool OwesSlotProof(IMistType argument, IMistType parameter, TypeInterner interner)
+    {
+        var from = ConversionClassifier.Normalized(ConversionRelation.Unrefined(argument), interner);
+        var to = ConversionClassifier.Normalized(ConversionRelation.Unrefined(parameter), interner);
+
+        return ConversionClassifier.AgreesUpToProof(from, to) && !ConversionClassifier.AgreesUpToUnknownValues(from, to);
     }
 
     private static bool IsBetter<T>(
@@ -484,11 +526,12 @@ internal static class OverloadResolution
         {
             var leftParameter = ParameterType(left, i, arguments, interner);
             var rightParameter = ParameterType(right, i, arguments, interner);
-            var argument = arguments[i] is UnboundLambdaExpression lambda && lambdas is not null
-                ? lambdas.ComparedType(lambda, leftParameter, rightParameter)
-                : arguments[i].Type;
-
-            var comparison = CompareConversions(argument, leftParameter, rightParameter);
+            var comparison = arguments[i] switch
+            {
+                TupleLiteralExpression tuple => TupleLiteralConversion.Compare(tuple, leftParameter, rightParameter, interner, lambdas),
+                UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
+                var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
+            };
 
             if(comparison > 0)
             {
@@ -687,6 +730,6 @@ internal static class OverloadResolution
         var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
         var target = ValuePack.ElementOf(parameter) is { } element && candidate.Form.Expanded ? element : parameter.Type;
 
-        return candidate.Substitution.Apply(target, interner);
+        return ClrInboundLifting.Parameter(parameter, candidate.Substitution.Apply(target, interner), arguments is null || index >= arguments.Count ? null : arguments[index].Type, interner);
     }
 }

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -12,7 +12,7 @@ public class Program
             {
                 break;
             }
-            System.Console.WriteLine(System.FormattableString.Invariant($"i = {i}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"i = {i}"));
         }
     }
 

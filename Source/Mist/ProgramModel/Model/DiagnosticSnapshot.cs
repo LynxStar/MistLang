@@ -12,9 +12,29 @@ internal static class DiagnosticSnapshot
         return Type(type, TypeDisplay.Mist(type));
     }
 
+    /// <summary>
+    /// A type that holds a <see cref="CapturedValue"/>, or that is or holds the type of a slot read
+    /// (<see cref="TypeDisplay.HoldsSlotRead"/>), is spelled by <see cref="TypeDisplay"/> whatever
+    /// spelling the caller chose: a structural name interpolates the capture's own, which carries a
+    /// position no reader wrote, and a slot read is a value whose type a program sees as the slot's domain.
+    /// </summary>
     public static TypeValue Type(IMistType type, string spelling)
     {
-        return new TypeValue(TypeIdentity(type), spelling);
+        return new TypeValue(TypeIdentity(type), HoldsCapture(type) || TypeDisplay.HoldsSlotRead(type) ? TypeDisplay.Mist(type) : spelling);
+    }
+
+    private static bool HoldsCapture(IMistType type)
+    {
+        return type switch
+        {
+            CapturedValue or ParameterValue => true,
+            ConstructedType constructed => constructed.TypeArguments.Any(HoldsCapture)
+                || (constructed.Enclosing is { } enclosing && HoldsCapture(enclosing)),
+            UnionType union => union.Constituents.Any(HoldsCapture),
+            ITupleType tuple => tuple.ElementTypes.Any(HoldsCapture),
+            FunctionType function => function.ParameterTypes.Any(HoldsCapture) || HoldsCapture(function.ReturnType),
+            _ => false,
+        };
     }
 
     public static SymbolValue Symbol(IOverload member, string spelling)

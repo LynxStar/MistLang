@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Func<int, string> classify = (int n) => 
+        global::System.Func<int, string> classify = (int n) =>
         {
             if (n > 0)
             {
@@ -19,9 +19,9 @@ public class Program
             return "zero";
         }
 ;
-        System.Console.WriteLine($"classify(5)={classify(5)}");
-        System.Console.WriteLine($"classify(-1)={classify(-1)}");
-        System.Console.WriteLine($"classify(0)={classify(0)}");
+        global::System.Console.WriteLine($"classify(5)={classify(5)}");
+        global::System.Console.WriteLine($"classify(-1)={classify(-1)}");
+        global::System.Console.WriteLine($"classify(0)={classify(0)}");
     }
 
     public Program()

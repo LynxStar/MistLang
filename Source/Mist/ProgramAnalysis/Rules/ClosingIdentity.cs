@@ -41,6 +41,7 @@ internal sealed class ClosingIdentity
             LiftedType { Value: TypePackValue pack } lifted => new Shape(typeof(TypePackValue),
                 [Of(lifted.Type), .. Arguments(pack.Elements)]),
             LiftedType lifted => new Shape(typeof(LiftedType), [Of(lifted.Type), lifted.Value]),
+            RefinementArgument refinement => new Shape(typeof(RefinementArgument), [Of(refinement.Domain), Of(refinement.Refinement)]),
             UnknownValueType unknown => new Shape(typeof(UnknownValueType), [Of(unknown.Domain)]),
             UnionType union => new Shape(typeof(UnionType), [.. union.Constituents.Select(Of).Order().Cast<object>()]),
             ITupleType tuple => new Shape(typeof(TupleType), [.. Arguments(tuple.ElementTypes)]),

@@ -83,15 +83,16 @@ internal static class ExtensionBlockEmitter
         var typeParameters = block.TypeParametersList.Concat(declared).ToList();
         var name = Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
             ? MonomorphSet.SpecializedName(method.Name, monomorph.Widths)
-            : IdentifierSpelling.Of(method.Name);
-        var parameters = DefaultConstraintWitness.Parameters(declared);
+            : OverloadNames.Spelled(method);
+        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters)).ToList();
+        parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
-        parameters.Add(ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
-
-        writer.WriteLine(
-            $"public static {asyncModifier}{returnType} {name}{TypeParameters(typeParameters)}"
-            + $"({Parameters(parameters, method.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(method))})");
+        var located = StructReceivers.ByLocation(method);
+        var target = name + TypeParameters(typeParameters);
+        var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
+        writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
@@ -130,10 +131,12 @@ internal static class ExtensionBlockEmitter
 
         Separate(writer, ref first);
 
+        var typeParameters = CarrierTypeParameters(method: null, block);
         writer.WriteLine(
             $"public static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
-            + $"{TypeParameters(CarrierTypeParameters(method: null, block))}"
-            + $"({Parameters([], property.Modifiers.IsStatic, block, receiver)})");
+            + $"{TypeParameters(typeParameters)}"
+            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver)})");
+        ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
         {
@@ -165,7 +168,8 @@ internal static class ExtensionBlockEmitter
 
         if(!isStatic)
         {
-            parts.Insert(0, $"this {(located ? "ref " : "")}{TypeNameEmitter.Emit(receiver)} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
+            parts.Insert(0, $"this {(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
         }
 
         return string.Join(", ", parts);
@@ -178,7 +182,9 @@ internal static class ExtensionBlockEmitter
 
     private static string TypeParameters(IReadOnlyList<TypeParameter> parameters)
     {
-        return parameters.Count == 0 ? "" : $"<{string.Join(", ", parameters.Select(DependentCarrierNames.Parameter))}>";
+        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).ToList();
+
+        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>";
     }
 
     /// <summary>

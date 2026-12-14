@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -25,8 +28,11 @@ internal static class ConditionalLowering
             CoalesceExpression coalesce => location
                 ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly)
                 : EmitCoalesce(coalesce, valued, writer, diagnostics),
+            AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression access } assignment =>
+                EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
-            InvocationExpression call => EmitConditionalCall(call, valued, writer, diagnostics),
+            InvocationExpression { Receiver: MemberAccessExpression access } call =>
+                EmitConditionalReceiver(call, access.Receiver, valued, writer, diagnostics),
             SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
@@ -113,12 +119,25 @@ internal static class ConditionalLowering
     private static string? EmitCoalescingAssignment(
         AssignmentExpression assignment, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(assignment.Target is MemberAccessExpression { IsConditional: true } access)
+        {
+            var payload = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Receiver.Type));
+            if(payload is not null && TypeNameEmitter.IsValueKind(payload))
+            {
+                // Preserve the original assignment target so the backend can reject a non-writable receiver.
+                return EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics);
+            }
+
+            EmitConditionalCoalescingAssignment(assignment, access, writer, diagnostics);
+            return null;
+        }
+
         var target = assignment.Target is LocalReferenceExpression local
-            ? LocalNames.Of(local.Local)
+            ? BodyEmitter.LocalSlot(local.Local)
             : BodyEmitter.Render(assignment.Target, diagnostics)
             ;
 
-        writer.WriteLine($"if ({target} is null)");
+        writer.WriteLine($"if ({TaggedOptional.AbsenceTest(assignment.Target.Type, target)})");
 
         using(writer.Block())
         {
@@ -128,22 +147,48 @@ internal static class ConditionalLowering
         return valued ? target : null;
     }
 
-    private static string? EmitConditionalCall(
-        InvocationExpression call, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitConditionalCoalescingAssignment(
+        AssignmentExpression assignment, MemberAccessExpression access, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
+        var receiver = BodyEmitter.TemporaryName();
+        writer.WriteLine($"if ({BodyEmitter.RenderAt(access.Receiver, BodyEmitter.RelationalPrecedence, diagnostics)} is {{ }} {receiver})");
+        using(writer.Block())
+        {
+            var local = new LocalVariable(receiver, access.BoundReceiverType ?? OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type);
+            var member = new MemberAccessExpression(access.Node, new LocalReferenceExpression(access.Receiver.Node, local),
+                access.MemberName, access.Type, access.TypeArguments, member: access.Member);
+            var target = BodyEmitter.Render(member, diagnostics);
+            var tested = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Type)) is { } inner && TypeNameEmitter.IsValueKind(inner)
+                ? $"({TypeNameEmitter.EmitInferable(access.Type)}){target}" : target;
+            writer.WriteLine($"if ({TaggedOptional.AbsenceTest(access.Type, tested)})");
+            using(writer.Block())
+            {
+                BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: access.Type);
+            }
+        }
+    }
+
+    private static string? EmitConditionalReceiver(
+        Expression expression, Expression receiver, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var result = valued ? BodyEmitter.TemporaryName() : null;
 
         if(result is not null)
         {
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(call.Type)} {result} = default;");
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = default;");
+        }
+
+        if(expression is InvocationExpression call && BodyEmitter.NeedsConditionalBranch(call))
+        {
+            BodyEmitter.EmitConditionalBranch(call, writer, diagnostics, Assigning(result), call.Type);
+            return result;
         }
 
         writer.WriteLine($"if ({BodyEmitter.RenderAt(receiver, BodyEmitter.RelationalPrecedence, diagnostics)} is not null)");
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequenced(call, Assigning(result), writer, diagnostics, branchTaken: true);
+            BodyEmitter.EmitSequenced(expression, Assigning(result), writer, diagnostics, branchTaken: true);
         }
 
         return result;
@@ -152,7 +197,6 @@ internal static class ConditionalLowering
     private static string? EmitSwitch(
         SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly)
     {
-        var narrowed = BodyEmitter.NarrowedUnion(switchExpression);
         string? result = null;
 
         if(location)
@@ -165,39 +209,7 @@ internal static class ConditionalLowering
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
         }
 
-        if(BodyEmitter.SwitchOwns(switchExpression))
-        {
-            BodyEmitter.EmitOwningSwitch(switchExpression, emitResult, writer, diagnostics);
-            return result;
-        }
-
-        writer.Write("switch (");
-        BodyEmitter.EmitScrutinee(switchExpression.Scrutinee, 0, writer, diagnostics);
-        writer.Append(")");
-        writer.AppendLine();
-
-        using(writer.Block())
-        {
-            foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
-            {
-                writer.Write("case ");
-                BodyEmitter.EmitArmHead(arm, narrowed, writer, diagnostics);
-                writer.Append(":");
-                writer.AppendLine();
-
-                using(writer.Block())
-                {
-                    emitResult(arm);
-                    writer.WriteLine("break;");
-                }
-            }
-
-            writer.WriteLine("default:");
-            writer.Indent();
-            writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
-            writer.Dedent();
-        }
-
+        EmitArms(switchExpression, emitResult, writer, diagnostics);
         return result;
 
         void emitResult(SwitchArm arm)
@@ -213,11 +225,48 @@ internal static class ConditionalLowering
         }
     }
 
+    private static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var patterns = LocalNames.EnterPatterns();
+        if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression))
+        {
+            BodyEmitter.EmitSequentialArms(switchExpression, emitResult, writer, diagnostics);
+            return;
+        }
+
+        writer.Write("switch (");
+        var storage = BodyEmitter.EmitSwitchSubject(switchExpression, 0, writer, diagnostics, out var live);
+        writer.Append(")");
+        writer.AppendLine();
+
+        using(writer.Block())
+        {
+            foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
+            {
+                writer.Write("case ");
+                BodyEmitter.EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
+                writer.Append(":");
+                writer.AppendLine();
+
+                using(writer.Block())
+                {
+                    emitResult(arm);
+                    writer.WriteLine("break;");
+                }
+            }
+
+            writer.WriteLine("default:");
+            writer.Indent();
+            writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
+            writer.Dedent();
+        }
+    }
+
     private static string DeclareLocation(Expression expression, CSharpWriter writer, bool readOnly)
     {
         var result = BodyEmitter.TemporaryName();
         var type = TypeNameEmitter.EmitInferable(expression.Type);
-        writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref System.Runtime.CompilerServices.Unsafe.NullRef<{type}>();");
+        writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
         return result;
     }
 

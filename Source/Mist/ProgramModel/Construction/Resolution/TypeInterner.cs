@@ -15,6 +15,7 @@ internal sealed class TypeInterner
     private readonly Dictionary<string, AnonymousType> anonymousTypes = [];
     private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> refinementArguments = [];
     private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> qualifiedTypes = [];
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
@@ -80,6 +81,21 @@ internal sealed class TypeInterner
         return GetOrCreateLifted(domain, value);
     }
 
+    /// <summary>
+    /// What reading a dependent slot closed by <paramref name="argument"/> yields: the value lifted in the
+    /// slot's own primitive, not the literal's. An integral literal lifts as an int whatever it closes, and a
+    /// long slot's read is still a long; the closing itself keeps the literal's lift, which is its identity.
+    /// </summary>
+    public IMistType ReadOf(TypeParameter slot, IMistType argument)
+    {
+        return slot is { IsDependent: true, IsPack: false, Domain: { } domain }
+            && argument is LiftedType lifted
+            && DependentDomains.Primitive(domain) is { } primitive
+            && DependentDomains.Holds(primitive, lifted.Value)
+                ? GetOrCreateLifted(primitive, lifted.Value)
+                : argument;
+    }
+
     private LiftedType GetOrCreateLifted(IMistType type, object value)
     {
         var key = new LiftedTypeKey(type, value);
@@ -113,6 +129,20 @@ internal sealed class TypeInterner
         var unknownValue = new UnknownValueType(domain);
         unknownValueTypes[domain] = unknownValue;
         return unknownValue;
+    }
+
+    public RefinementArgument GetOrCreateRefinement(IMistType domain, IMistType refinement, IMistType? contract, TypeParameter? slot = null)
+    {
+        var key = (domain, refinement, contract, slot);
+
+        if(refinementArguments.TryGetValue(key, out var existing))
+        {
+            return existing;
+        }
+
+        var argument = new RefinementArgument(domain, refinement, contract, slot);
+        refinementArguments[key] = argument;
+        return argument;
     }
 
     /// <summary>

@@ -303,7 +303,7 @@ internal sealed partial class Origins
         if(pattern?.Binding is { } binding)
         {
             var level = hops.Count == 0 ? scrutinee.Type : hops[^1].Field.Type;
-            bound[binding] = new Bound(scrutinee, hops, IsOwnCopy(binding.Type) && !OwnedTypes.IsValue(level), Narrows(level, binding.Type));
+            bound[binding] = new Bound(scrutinee, hops, IsOwnCopy(binding) && !OwnedTypes.IsValue(level), Narrows(level, binding.Type));
         }
 
         switch(pattern)

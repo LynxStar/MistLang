@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -30,7 +33,7 @@ internal static class StructAncestorFactory
     /// the struct's own members, so a plausible user signature can match them exactly, and a
     /// constructor cannot be renamed out of the way the way <see cref="Name"/> can.
     /// </summary>
-    public const string MarkerType = $"{ConstructorConstraintInterfaces.Namespace}.__StructInit";
+    public static string MarkerType => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, MarkerTypeName);
 
     public const string MarkerTypeName = "__StructInit";
 
@@ -72,7 +75,7 @@ internal static class StructAncestorFactory
     {
         var members = ImmutableArray.CreateBuilder<FactoryMember>();
 
-        foreach(var field in flattened.Fields)
+        foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
         {
             members.Add(new FactoryMember(field.Name, TypeNameEmitter.Emit(field.Type)));
         }
@@ -89,15 +92,35 @@ internal static class StructAncestorFactory
         return members.ToImmutable();
     }
 
+    public static ImmutableArray<IMistType> MemberTypes(FlattenedStruct flattened)
+    {
+        var types = ImmutableArray.CreateBuilder<IMistType>();
+
+        foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
+        {
+            types.Add(field.Type);
+        }
+
+        foreach(var property in flattened.Properties)
+        {
+            if(HoldsState(property))
+            {
+                types.Add(TypeSubstitution.ForPath(receiver: null, flattened.PropertyPaths.GetValueOrDefault(property) ?? [], interner: null).Apply(property.Type, interner: null));
+            }
+        }
+
+        return types.ToImmutable();
+    }
+
     /// <summary>
-    /// Whether a property has storage of its own for the factory to write. Only an auto-property
+    /// Whether a property has storage of its own for the factory to write. Only an instance auto-property
     /// does: a computed one derives its value from members already carried, so transporting it would
     /// mean assigning a property with no setter -- which C# refuses even inside a constructor, and
     /// which would also be duplicating state the factory already moves.
     /// </summary>
     private static bool HoldsState(Property property)
     {
-        return AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter);
+        return !property.Modifiers.IsStatic && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter);
     }
 
     public static string Parameters(ImmutableArray<FactoryMember> members)

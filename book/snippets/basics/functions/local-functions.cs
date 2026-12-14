@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,14 +6,14 @@ public class Program
 {
     public static void Main()
     {
-        System.Console.WriteLine(Describe(3));
+        global::System.Console.WriteLine(Describe(3));
         string Describe(int n)
         {
             if (IsEven(n))
             {
-                return System.FormattableString.Invariant($"{n} is even");
+                return global::System.FormattableString.Invariant($"{n} is even");
             }
-            return System.FormattableString.Invariant($"{n} is odd");
+            return global::System.FormattableString.Invariant($"{n} is odd");
         }
         bool IsEven(int n)
         {
@@ -26,12 +26,12 @@ public class Program
         }
         Count();
         Count();
-        System.Console.WriteLine(System.FormattableString.Invariant($"calls={calls}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"calls={calls}"));
         static int Square(int x)
         {
             return x * x;
         }
-        System.Console.WriteLine(Square(7).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        global::System.Console.WriteLine(Square(7).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

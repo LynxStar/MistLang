@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -22,23 +22,23 @@ public class Account
 
     public string Summary()
     {
-        return System.FormattableString.Invariant($"Account({this.Name}, balance={this.Balance})");
+        return global::System.FormattableString.Invariant($"Account({this.Name}, balance={this.Balance})");
     }
 }
 
 public class ThisTierInferenceDemo
 {
-    public static void Report(Snippet.Account a)
+    public static void Report(global::Snippet.Account a)
     {
-        System.Console.WriteLine($"frozen summary={a.Summary()}");
+        global::System.Console.WriteLine($"frozen summary={a.Summary()}");
     }
 
     public static void Main()
     {
-        Snippet.Account acct = new Snippet.Account("Alice", 100);
-        System.Console.WriteLine($"summary={acct.Summary()}");
+        global::Snippet.Account acct = new global::Snippet.Account("Alice", 100);
+        global::System.Console.WriteLine($"summary={acct.Summary()}");
         acct.Deposit(50);
-        System.Console.WriteLine($"after deposit={acct.Summary()}");
+        global::System.Console.WriteLine($"after deposit={acct.Summary()}");
         Report(acct);
     }
 

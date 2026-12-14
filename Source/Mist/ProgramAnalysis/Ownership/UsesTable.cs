@@ -29,6 +29,7 @@ internal static partial class UsesTable
         var calls = Marked(step.Kind switch
         {
             FlowStepKind.Assume => view.HasTrackedElementStores ? SlotFactsOnBranch(step, view) : [],
+            FlowStepKind.AssumePresence => [],
             FlowStepKind.End or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
         }, view);

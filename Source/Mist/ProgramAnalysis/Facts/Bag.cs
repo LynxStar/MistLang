@@ -161,6 +161,22 @@ internal sealed class Bag
         return [.. ordered.Select(position => Common[position]), .. others.Where((fact, i) => linked[i] || fact.Term.Variables.IsEmpty)];
     }
 
+    public IEnumerable<Value> EqualValues(Value value, Alternative alternative)
+    {
+        var copies = Relevant([value], alternative.Facts).Where(fact => fact is { Relation: Relation.Equal, Values: null } && fact.Term.Constant.IsZero
+            && fact.Term.Multipliers is [var first, var second] && first == -second).ToList();
+        var equal = new List<Value> { value };
+        for(var i = 0; i < equal.Count; i++)
+        {
+            foreach(var copy in copies.Where(copy => copy.Term.Variables.Contains(equal[i])))
+            {
+                equal.AddRange(copy.Term.Variables.Where(other => !equal.Contains(other)));
+            }
+        }
+
+        return equal;
+    }
+
     private bool Holds(Fact fact)
     {
         return (fact.Term.Variables.IsEmpty ? index.Constants : index.Of(fact.Term.Variables[0])).Any(position => Common[position].Equals(fact));

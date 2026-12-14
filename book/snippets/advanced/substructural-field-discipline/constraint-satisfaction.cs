@@ -42,11 +42,11 @@ public class Ticket
 
 public class Holder__Snippets_Ticket
 {
-    private Snippets.Ticket Value;
+    private Ticket Value;
 
-    public Holder__Snippets_Ticket(Snippets.Ticket value)
+    public Holder__Snippets_Ticket(Ticket value)
     {
-        this.Value = Snippets.Ticket.__CreateDefault();
+        this.Value = Ticket.__CreateDefault();
         this.Value = value;
     }
 
@@ -65,9 +65,9 @@ public class Holder__Snippets_Ticket
 
 public class Holder__Snippets_Connection
 {
-    private Snippets.Connection Value;
+    private Connection Value;
 
-    public Holder__Snippets_Connection(Snippets.Connection value)
+    public Holder__Snippets_Connection(Connection value)
     {
         this.Value = value;
     }
@@ -90,7 +90,7 @@ public class Program
     public static void Main()
     {
         {
-            Snippets.Holder__Snippets_Ticket ticket = new Snippets.Holder__Snippets_Ticket(new Snippets.Ticket());
+            Holder__Snippets_Ticket ticket = new Holder__Snippets_Ticket(new Ticket());
             try
             {
             }
@@ -100,7 +100,7 @@ public class Program
             }
         }
         {
-            Snippets.Holder__Snippets_Connection connection = new Snippets.Holder__Snippets_Connection(new Snippets.Connection(1));
+            Holder__Snippets_Connection connection = new Holder__Snippets_Connection(new Connection(1));
             try
             {
             }

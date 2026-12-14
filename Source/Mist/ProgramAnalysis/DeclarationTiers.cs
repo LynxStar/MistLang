@@ -58,7 +58,7 @@ internal static class DeclarationTiers
             return TierFault.LeaseField;
         }
 
-        if(site.Tier.WritesKeyword && !OwnedTypes.IsOwnedType(site.Type, clones))
+        if(site.Tier.WritesKeyword && !OwnedTypes.TakesTier(site.Type, clones))
         {
             return TierFault.TierOnOrdinaryType;
         }

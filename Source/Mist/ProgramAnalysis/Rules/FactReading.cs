@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -13,16 +14,49 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class FactReading(LiftedReturns lifted)
 {
+    private readonly HashSet<Value> learningSlotFacts = [];
+
     public Term Read(ref FactState state, Expression expression)
+    {
+        var term = ReadTerm(ref state, expression);
+        if(expression is MemberAccessExpression access && SlotReads.Parameter(access) is { } slot
+            && SlotReads.Argument(access, slot) is (CapturedValue or RefinementArgument) and var argument && SlotReads.IsStamped(slot))
+        {
+            state = SlotReads.LearnStamped(state, term, argument, slot);
+        }
+
+        return term;
+    }
+
+    private Term ReadTerm(ref FactState state, Expression expression)
     {
         if(state.Results.TryGetValue(expression, out var result) && expression is not LocalReferenceExpression and not FieldReferenceExpression and not MemberAccessExpression)
         {
             return result;
         }
 
+        if(expression is SwitchExpression && state.Bindings.Get(expression) is { } selected)
+        {
+            return new Term(selected);
+        }
+
         if(expression is CloneExpression clone)
         {
             return Read(ref state, clone.Source);
+        }
+
+        if(expression is ImplicitConversionExpression { Operator: null, AmbiguousOperators.Count: 0 } identity
+            && Requirement.Unrefined(identity.Type) is StructType structure
+            && ReferenceEquals(structure, Requirement.Unrefined(identity.Operand.Type)))
+        {
+            var prepared = state;
+            var operand = Evaluated(ref prepared, identity.Operand);
+            if(operand is { Constant.IsZero: true, Variables: [var held] } && operand.Multipliers[0].IsOne
+                && prepared.Details.GetValueOrDefault(held)?.StampedRefinements.IsEmpty == false)
+            {
+                state = prepared;
+                return operand;
+            }
         }
 
         if(expression is ImplicitConversionExpression { Operator: null } conversion && IntegralTypes.Range(conversion.Type) is { } range)
@@ -59,45 +93,28 @@ internal sealed class FactReading(LiftedReturns lifted)
             return constant;
         }
 
+        if(expression is MemberAccessExpression read && SlotReads.Parameter(read) is { } slot && SlotReads.Argument(read, slot) is { } argument
+            && (SlotReads.StandsForOneValue(argument) || slot.DeclaringType is not (ClassType or StructType or AbstractType))
+            && argument is not (UnknownType or UnknownValueType) && SlotReads.Value(ref state, this, argument, null, slot) is { } closed)
+        {
+            var receiver = Read(ref state, read.Receiver);
+            if(receiver is { Constant.IsZero: true, Variables: [var owner] } && closed is { Constant.IsZero: true, Variables: [var held] } && closed.Multipliers[0].IsOne
+                && slot.DeclaringType is ClassType or StructType)
+            {
+                state = state with { Bindings = state.Bindings.Set(new MemberHolder(owner, slot), held) };
+            }
+
+            return closed;
+        }
+
         if(Holder(ref state, expression) is { } holder)
         {
-            var stable = !state.Unseen.Contains(holder) && expression switch
-            {
-                MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
-                    || RangeKnowledge.IsLength(access) || (access.Member is { } member && StableMembers.IsStable(member)),
-                PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
-                _ => true,
-            };
-            if(stable && state.Bindings.Get(holder) is { } existing)
-            {
-                return new Term(existing);
-            }
+            return Held(ref state, expression, holder);
+        }
 
-            var parameter = (expression as LocalReferenceExpression)?.Local.Parameter;
-            var value = stable && parameter is not null && state.Bindings.Get(parameter) is { } supplied
-                ? supplied : Fresh(ref state, expression.Type, RefinementFindings.Display(expression), expression.Node);
-            if(parameter is not null && stable)
-            {
-                state = state with { Bindings = state.Bindings.Set(parameter, value) };
-            }
-
-            if(stable)
-            {
-                state = state with { Bindings = state.Bindings.Set(holder, value) };
-            }
-
-            if(expression is MemberAccessExpression access2 && RangeKnowledge.IsLength(access2))
-            {
-                state = state with { Bag = AddValues(state.Bag, value, FactFlow.Length(state, access2.Receiver, lifted) ?? Admitted.AtLeast(0)) };
-            }
-
-            if(lifted.Produced(expression) is { } heldLift)
-            {
-                state = state with { Bag = AddValues(state.Bag, value, heldLift) };
-            }
-
-            AddSymbols(ref state, value, expression.Type, (expression as MemberAccessExpression)?.Receiver);
-            return new Term(value);
+        if(expression is MemberAccessExpression && state.Results.TryGetValue(expression, out var evaluated))
+        {
+            return evaluated;
         }
 
         var fresh = Fresh(ref state, expression.Type, RefinementFindings.Display(expression), expression.Node, Declares(expression));
@@ -126,6 +143,148 @@ internal sealed class FactReading(LiftedReturns lifted)
         return new Term(fresh);
     }
 
+    public Term Own(ref FactState state, MemberAccessExpression read)
+    {
+        var slot = SlotReads.Parameter(read)!;
+        var pinned = SlotReads.Argument(read, slot) is not { } closed || !SlotReads.StandsForOneValue(closed);
+
+        return pinned && state.Results.TryGetValue(read.Receiver, out var evaluated) && evaluated is { Constant.IsZero: true, Variables: [var owner] } && evaluated.Multipliers[0].IsOne
+            ? HoldSlot(ref state, owner, read, slot)
+            : Read(ref state, read);
+    }
+
+    public Term HoldSlot(ref FactState state, Value owner, MemberAccessExpression read, TypeParameter slot)
+    {
+        return Held(ref state, read, new MemberHolder(owner, SlotReads.Member(read) ?? slot));
+    }
+
+    public Term FieldOf(ref FactState state, MemberAccessExpression access, Term receiver)
+    {
+        return receiver is { Constant.IsZero: true, Variables: [var owner] } && receiver.Multipliers[0].IsOne
+            && access.Member is FieldResult field
+            ? Held(ref state, access, new MemberHolder(owner, TupleStorage.PositionalField(access.Receiver.Type, field.Field)))
+            : Evaluated(ref state, access);
+    }
+
+    private Term Held(ref FactState state, Expression expression, object holder)
+    {
+        var stable = !state.Unseen.Contains(holder) && expression switch
+        {
+            MemberAccessExpression access => (access.Receiver is ThisExpression && access.Member is FieldResult)
+                || SlotReads.Member(access) is not null || StableTupleSlot(state, access) is not null
+                || (access.Member is { } member && StableMembers.IsStable(member)),
+            PropertyReferenceExpression property => StableMembers.IsStable(new PropertyResult(property.Property, property.Property.DeclaringType!, [])),
+            _ => true,
+        };
+        if(stable && state.Bindings.Get(holder) is { } existing)
+        {
+            if(state.Details.GetValueOrDefault(existing)?.NeedsSlotFactsOnRead == true
+                && expression is MemberAccessExpression slot && SlotReads.Contract(slot) is { } slotContract
+                && learningSlotFacts.Add(existing))
+            {
+                try
+                {
+                    LearnTypeFacts(ref state, existing, slotContract, declared: true);
+                    LearnReadFacts(ref state, existing, slot, slotContract);
+                }
+                finally
+                {
+                    _ = learningSlotFacts.Remove(existing);
+                }
+            }
+
+            return new Term(existing);
+        }
+
+        if(!stable && state.Results.TryGetValue(expression, out var evaluated))
+        {
+            return evaluated;
+        }
+
+        var parameter = (expression as LocalReferenceExpression)?.Local.Parameter;
+        if(stable && parameter is { Modifier: { IsReadonly: true, IsRef: false, Direction: ByRefDirection.None } }
+            && state.Bindings.Get(parameter) is { } readonlyValue)
+        {
+            state = state with { Bindings = state.Bindings.Set(holder, readonlyValue) };
+            return new Term(readonlyValue);
+        }
+
+        var contract = SlotReads.Contract(expression) ?? expression.Type;
+        var value = stable && parameter is not null && state.Bindings.Get(parameter) is { } supplied
+            ? supplied : Fresh(ref state, contract, RefinementFindings.Display(expression), expression.Node);
+        if(parameter is not null && stable)
+        {
+            state = state with { Bindings = state.Bindings.Set(parameter, value) };
+        }
+
+        if(stable)
+        {
+            state = state with { Bindings = state.Bindings.Set(holder, value) };
+        }
+
+        LearnReadFacts(ref state, value, expression, contract);
+        if(stable && holder is TypeParameter { IsDependent: true } dependent)
+        {
+            Relate(ref state, dependent);
+        }
+
+        return new Term(value);
+    }
+
+    private void LearnReadFacts(ref FactState state, Value value, Expression expression, IMistType contract)
+    {
+        if(expression is MemberAccessExpression access2 && SlotReads.IsLength(access2))
+        {
+            state = state with { Bag = AddValues(state.Bag, value, FactFlow.Length(state, access2.Receiver, lifted) ?? Admitted.AtLeast(0)) };
+        }
+
+        if(lifted.Produced(expression) is { } heldLift)
+        {
+            state = state with { Bag = AddValues(state.Bag, value, heldLift) };
+        }
+
+        if(expression is MemberAccessExpression slotRead && SlotReads.Parameter(slotRead) is { } held && SlotReads.Argument(slotRead, held) is { } closing
+            && SlotReads.Refinement(state, closing) is { } refinement)
+        {
+            state = state with { Bag = AddValues(state.Bag, value, refinement) };
+        }
+
+        AddSymbols(ref state, value, contract, (expression as MemberAccessExpression)?.Receiver);
+    }
+
+    private static Field? StableTupleSlot(FactState state, MemberAccessExpression access)
+    {
+        return TupleStorage.Projection(access) is { } field && !state.Unseen.Contains(field)
+            && (SlotReads.HasSlots(access.Type) || SlotReads.HasTupleSlots(access.Type))
+            && StableTupleReceiver(state, access.Receiver) ? field : null;
+    }
+
+    private static bool StableTupleReceiver(FactState state, Expression expression)
+    {
+        return expression switch
+        {
+            TupleLiteralExpression => true,
+            MemberAccessExpression nested => TupleStorage.Projection(nested) is { } field && !state.Unseen.Contains(field)
+                && StableTupleReceiver(state, nested.Receiver),
+            _ => TupleStorage.ByValueLocal(expression) is { } local && !state.Unseen.Contains(local),
+        };
+    }
+
+    // Every closing of the declaration proves all its wheres together, so a where on a sibling that names this
+    // slot holds wherever the slot is read (flow-sensitive-refinement-inference Requirement 1.1).
+    private void Relate(ref FactState state, TypeParameter dependent)
+    {
+        var siblings = ((IHasTypeParameters?)dependent.DeclaringMethod ?? dependent.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
+        foreach(var sibling in siblings)
+        {
+            if(!ReferenceEquals(sibling, dependent) && state.Bindings.Get(sibling) is null
+                && ClosingRelations.Of(sibling) is { } relation && relation.Bounds.Any(bound => ClosingRelations.Named(bound).Contains(dependent)))
+            {
+                _ = Symbol(ref state, new SymbolicBound(sibling.Name, ComparisonKind.Equal) { Named = sibling });
+            }
+        }
+    }
+
     public static void CarryLength(ref FactState state, Term source, IMistType sourceType, Value target, IMistType targetType)
     {
         if(source is { Constant.IsZero: true, Variables: [var from] } && source.Multipliers[0].IsOne
@@ -143,7 +302,8 @@ internal sealed class FactReading(LiftedReturns lifted)
         state = state with
         {
             Bindings = state.Bindings.Set(new MemberHolder(sequence, LengthMember(type)), length),
-            Bag = state.Bag.Add(new Fact(new Term(length).Subtract(size), Relation.Equal)).Add(new Fact(new Term(length).Scale(-1))),
+            Bag = state.Bag.Add(new Fact(new Term(length).Subtract(size), Relation.Equal)).Add(new Fact(new Term(length).Scale(-1)))
+                .Add(new Fact(new Term(length).Subtract(new Term(int.MaxValue)))),
         };
     }
 
@@ -193,9 +353,10 @@ internal sealed class FactReading(LiftedReturns lifted)
         if(expression is MemberAccessExpression { Receiver: not ThisExpression } access)
         {
             var receiver = Read(ref state, access.Receiver);
-            if(RangeKnowledge.IsLength(access) && receiver is { Constant.IsZero: true, Variables.Length: 1 })
+            if(receiver is { Constant.IsZero: true, Variables: [var owner] }
+                && (SlotReads.Member(access) ?? StableTupleSlot(state, access)) is { } member)
             {
-                return new MemberHolder(receiver.Variables[0], LengthMember(access.Receiver.Type));
+                return new MemberHolder(owner, member);
             }
         }
 
@@ -223,6 +384,12 @@ internal sealed class FactReading(LiftedReturns lifted)
     public static Value Fresh(ref FactState state, IMistType type, string name, SyntaxNode node, bool declared = true)
     {
         var value = new Value(type, name, node);
+        LearnTypeFacts(ref state, value, type, declared);
+        return value;
+    }
+
+    private static void LearnTypeFacts(ref FactState state, Value value, IMistType type, bool declared)
+    {
         var bag = state.Bag;
         if(IntegralTypes.Range(type) is { } range)
         {
@@ -241,7 +408,6 @@ internal sealed class FactReading(LiftedReturns lifted)
         }
 
         state = state with { Bag = bag };
-        return value;
     }
 
     public Term? Symbol(ref FactState state, SymbolicBound bound, Expression? instance = null)
@@ -261,7 +427,7 @@ internal sealed class FactReading(LiftedReturns lifted)
 
         if(bound.Named is LocalVariable local)
         {
-            return Read(ref state, new LocalReferenceExpression(local.Parameter?.DeclarationNode!, local));
+            return Read(ref state, new LocalReferenceExpression(local is SlotCapture capture ? capture.Initializer.Node : local.Parameter?.DeclarationNode!, local));
         }
 
         if(bound.Named is Parameter parameter)
@@ -313,6 +479,8 @@ internal sealed class FactReading(LiftedReturns lifted)
                         }
                     }
                 }
+
+                Relate(ref state, dependent);
             }
 
             return new Term(value);

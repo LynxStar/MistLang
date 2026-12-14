@@ -13,6 +13,35 @@ namespace Mist.Tests.Backend;
 
 public sealed class AsyncConstructionTests
 {
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AChainedFactoryForwardsAPrivateValueToTheBaseCell()
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var parent = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Derived", parent);
+        var parameter = LifetimeFragments.Owned("p", type, OwnershipKind.Borrowed);
+        var constructor = Constructor(owner, ConstructorChainKind.Base);
+        constructor.ParametersList[0] = parameter;
+        constructor.ChainedConstructor = Constructor(parent);
+        constructor.ChainedConstructor.ParametersList[0] = LifetimeFragments.Owned("item", type, OwnershipKind.Borrowed);
+        constructor.ChainArgumentsList.Add(LifetimeFragments.Ref(parameter));
+        var argument = LifetimeFragments.Ref(new LocalVariable("source", type));
+        var creation = new NewExpression(HandBuiltModel.Node(), owner, [argument], constructor, [], [type]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        ConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+        BodyEmitter.EmitExpression(creation, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Contains("__Create_Derived_0(Gauge p)", code);
+        Assert.Contains("__Initialize_Derived_0(Gauge p)", code);
+        Assert.Contains("await base.__Initialize_Base_0(new System.Runtime.CompilerServices.StrongBox<Gauge>(p))", code);
+        Assert.Contains("Derived.__Create_Derived_0(source)", code);
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData(false)]

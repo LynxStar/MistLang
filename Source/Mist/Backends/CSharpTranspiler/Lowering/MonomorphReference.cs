@@ -1,4 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -107,7 +107,10 @@ internal static class MonomorphReference
                 continue;
             }
 
-            written.Add(emitType(typeArguments[i]));
+            if(!SlotRoutes.IsValueRouted(parameters[i]))
+            {
+                written.Add(DependentCarrierNames.SlotCarrier(parameters[i], typeArguments[i]) is { } carrier ? TypeNames.Of("", carrier) : emitType(typeArguments[i]));
+            }
         }
 
         return written.Count == 0 ? "" : $"<{string.Join(", ", written)}>";
@@ -116,7 +119,10 @@ internal static class MonomorphReference
     /// <summary>
     /// The C# spelling, or null when this construction is not of a variadic family or one of its
     /// packs is still symbolic -- the latter being a reference from inside the family's own
-    /// declaration, which the specialization already answers with its own parameters.
+    /// declaration, which the specialization already answers with its own parameters. The arguments
+    /// are spelled only once the reference is known to be one: spelling a type can report a
+    /// refusal, which a construction answered elsewhere would then report twice. A value-routed
+    /// slot is left out, as the specialization leaves it out of its parameter list.
     /// </summary>
     public static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType)
     {
@@ -127,14 +133,12 @@ internal static class MonomorphReference
         }
 
         var parameters = generic.TypeParametersList;
-        var arguments = new List<string>();
-        var widths = new List<int>();
+        var expanded = new Dictionary<int, List<IMistType>>();
 
         for(var i = 0; i < parameters.Count && i < constructed.TypeArguments.Count; i++)
         {
             if(parameters[i].PackKind == TypePackKind.None)
             {
-                arguments.Add(emitType(constructed.TypeArguments[i]));
                 continue;
             }
 
@@ -152,19 +156,32 @@ internal static class MonomorphReference
                 return null;
             }
 
-            widths.Add(elements.Count);
-            arguments.AddRange(elements.Select(emitType));
+            expanded[i] = elements;
         }
 
-        if(widths.Count == 0)
+        if(expanded.Count == 0)
         {
             return null;
         }
 
+        var arguments = new List<string>();
+        var widths = new List<int>();
+
+        for(var i = 0; i < parameters.Count && i < constructed.TypeArguments.Count; i++)
+        {
+            if(expanded.TryGetValue(i, out var elements))
+            {
+                widths.Add(elements.Count);
+                arguments.AddRange(elements.Select(emitType));
+            }
+            else if(!SlotRoutes.IsValueRouted(parameters[i]))
+            {
+                arguments.Add(DependentCarrierNames.SlotCarrier(parameters[i], constructed.TypeArguments[i]) is { } carrier ? TypeNames.Of("", carrier) : emitType(constructed.TypeArguments[i]));
+            }
+        }
+
         var name = MonomorphSet.SpecializedName(definition.Name, widths);
-        var qualified = NamespaceOf(definition) is { Length: > 0 } namespaceName
-            ? $"{IdentifierSpelling.Qualified(namespaceName)}.{name}"
-            : name;
+        var qualified = TypeNames.Of(NamespaceOf(definition), name);
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }
 

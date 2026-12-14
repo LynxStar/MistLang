@@ -294,7 +294,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0581"),
         Title: "Location lent in async code",
         Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
-        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Other lender locations (including leases, fields, elements, parameters, ref aliases and computed selections) are not supported across an await. A read in a suspending expression, in a loop that awaits, or in a nested callable or async lift can still be refused, as can a use that cannot preserve readonly storage semantics. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
+        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Indirect lenders such as fields, elements, parameters, aliases and computed selections can require a reference across an await. So can reads in a suspending expression, a loop that awaits, a nested callable or an async lift. When the backend cannot preserve the location, a borrowed owned struct keeps a private copy unless it is linear or affine. A ref local must preserve its reference and any readonly restrictions. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -304,7 +304,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0626"),
         Title: "Location unavailable to an async member",
         Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
-        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed linear or affine struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A computed receiver can use a private cell only when copying it preserves ownership and cleanup. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed owned struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Without one, a borrowed struct that is neither linear nor affine uses a private copy. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A computed receiver can use a private cell only when copying it preserves ownership and cleanup. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -320,6 +320,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("position", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
+        DiagnosticNumber.Mint("MIST0628"),
+        Title: "Struct accessor local receiver unavailable",
+        Template: "Cannot carry the struct receiver into a local function here: {reason}. The limit is this backend's, not the language's.",
+        Description: "A struct accessor local function needs the receiver's own storage location, but C# cannot retain a reference to that location in a delegate or across a suspension. Call a synchronous local function directly from the accessor instead.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("reason", SlotKind.Text)]);
+
     public static readonly MistDiagnostic EmissionFallback = new(
         DiagnosticNumber.Mint("MIST0424"),
         Title: "Unhandled emission",
@@ -329,4 +339,44 @@ public static class BackendDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("kind", SlotKind.Enum), new Slot("detail", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic TypeValueOfValueRoutedClosing = new(
+        DiagnosticNumber.Mint("MIST0492"),
+        Title: "Type value of a value-routed closing",
+        Template: "'{type}' cannot be taken as a type value: its dependent parameter '{parameter}' is carried in each instance rather than in the C# type, so a CLR Type cannot hold the value.",
+        Description: "A closing of a type whose dependent parameter is closed somewhere with a runtime value was used as a value of type Type. The backend carries such a parameter in the instance and the C# type no longer names it, so the CLR Type of the closing would stand for every value of the slot at once. Take the type value of a closing whose parameters are all carried in the C# type, or compare instances through their slot reads instead; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ValueRoutedSlotOutOfReach = new(
+        DiagnosticNumber.Mint("MIST0499"),
+        Title: "Value-routed slot read out of reach",
+        Template: "'{parameter}' of '{owner}' cannot be read in {site}: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance and in a hidden parameter of the owner's own members, and neither reaches here.",
+        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type. Instances carry the value in a hidden field, and constructors, static members and generic methods receive their required values as hidden parameters. An attribute argument must be constant. A union-specialized copy can read the slots its own body names. A read introduced by substituting a type argument needs the value from the site that supplied the argument. One C# copy can serve many such values, so the read is refused if the value was not passed to that copy.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("owner", SlotKind.Name), new Slot("site", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic ValueRoutedParameterAsType = new(
+        DiagnosticNumber.Mint("MIST0500"),
+        Title: "Value-routed parameter spelled as a type",
+        Template: "'{parameter}' of '{owner}' cannot stand where a C# type is needed: it is closed somewhere with a value known only when the program runs, which the C# backend carries in each instance rather than in a C# type parameter, so no C# type names it.",
+        Description: "A dependent parameter closed somewhere with a runtime value leaves the C# type parameter list, and its value lives in a hidden field of each instance and in a hidden parameter of the owner's members. Its name written as a type, in a declared type, a type argument, a type test or switch pattern, a construction or a type value, names a C# type parameter the backend no longer declares. Write the parameter where its value is wanted and compare against that value, or close the type only with literals everywhere; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("owner", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic SlotSensitiveClosingArgument = new(
+        DiagnosticNumber.Mint("MIST0502"),
+        Title: "Value-routed closing fills slot-sensitive parameter",
+        Template: "'{argument}' cannot fill '{parameter}' of '{declaration}': it mentions '{type}', whose dependent parameter '{slot}' is closed somewhere with a value known only when the program runs, so every closing of '{type}' is one C# type, and '{declaration}' {reason}.",
+        Description: "A generic declaration's C# body is shared by every closing of its type parameters. A dependent parameter closed somewhere with a runtime value leaves the C# type, so every closing of its type is one C# type, and a body that tells closings apart is passed a description of its argument that carries the slot values. Three uses no description answers: the parameter read as a type value, since a CLR type cannot carry the slot's value; a test against a type that nests the parameter, or an argument that nests a closing, in a CLR container, which has nowhere to keep the value; and a CLR generic reached by a struct closing, whose body no description reaches and which may hand back a zeroed value. Fill the parameter with a type whose parameters are all carried in the C# type, or close the dependent type only with literals everywhere; the limit is the backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("argument", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("declaration", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 }

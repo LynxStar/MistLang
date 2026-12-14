@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -8,7 +9,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// Declare carries a LocalDeclarationStatement and assigns <see cref="Variable"/> only with an initializer;
 /// Introduce carries a construct that supplies its variable's value; Bind carries a pattern on its matched path.
 /// Leave carries the ending block or for-initializer scope on every exit path, so leases and drop obligations
-/// can end there. Assume carries a condition at each outgoing path's head; <see cref="Holds"/> gives its truth.
+/// can end there. Assume carries a condition and AssumePresence carries an optional operand at each outgoing
+/// path's head; <see cref="Holds"/> gives the condition's truth or the operand's presence.
 /// Run carries a node whose operation runs before steps that follow it: a construction between its arguments and
 /// its initializer entries, a pattern test or a switch arm after the scrutinee and before the pattern's steps, a list
 /// pattern before its elements, a property subpattern, a tuple element (as its <see cref="TupleElement"/>) or a list
@@ -19,10 +21,10 @@ namespace Mist.ProgramAnalysis.Flow;
 /// block, on every path that leaves it and innermost first among that exit's Leave steps: an expression statement,
 /// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or
 /// for, at its false exit and after each branch or round; a foreach, at its exit; a switch arm, after its result
-/// and where it is passed over.
+/// and where it is passed over (Holds is false on the latter path).
 /// </summary>
 internal readonly record struct FlowStep(
-    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false);
+    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false, SwitchExpression? SelectionTarget = null);
 
 internal enum FlowStepKind
 {
@@ -32,6 +34,7 @@ internal enum FlowStepKind
     Bind,
     Leave,
     Assume,
+    AssumePresence,
     Run,
     End,
 }

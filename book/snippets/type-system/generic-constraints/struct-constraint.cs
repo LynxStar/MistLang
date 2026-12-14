@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -14,6 +14,6 @@ internal class ValOnly<T>
 
     public string Show()
     {
-        return $"ValOnly: {MistInvariant.Text(this.Item)}";
+        return $"ValOnly: {(global::MistInvariant.Text(this.Item))}";
     }
 }

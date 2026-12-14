@@ -1,0 +1,30 @@
+using Standard;
+
+type Range = int > 10 and < 30;
+
+public class Ring<Capacity:ZeroOrPositiveInt>
+{
+    public int Size() { return Capacity; }
+}
+
+public class Program
+{
+    public static void Tests(Range n, unknown thing)
+    {
+        var isRing = thing is Ring<n>;
+        Console.WriteLine($"is a Ring<n>: {isRing}");
+        if (n == 15 && thing is Ring<n> found)
+        {
+            Console.WriteLine($"found a Ring<15>: {found.Capacity}");
+        }
+        var anyRing = thing is Ring<unknown>;
+        Console.WriteLine($"is any Ring: {anyRing}");
+    }
+
+    public static void Main()
+    {
+        Tests(15, new Ring<20>());
+        Tests(15, new Ring<15>());
+        Tests(15, "text");
+    }
+}

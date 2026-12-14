@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -17,34 +17,34 @@ public class Program
 {
     public static int Read()
     {
-        var count = (Snippet.Counter)MistContext.Peek<Snippet.Counter>();
+        var count = (global::Snippet.Counter)global::MistContext.Peek<global::Snippet.Counter>();
         return count.Value;
     }
 
     public static void Bump()
     {
-        var count = (Snippet.Counter)MistContext.Peek<Snippet.Counter>();
+        var count = (global::Snippet.Counter)global::MistContext.Peek<global::Snippet.Counter>();
         count.Value = count.Value + 1;
     }
 
     public static void Main()
     {
-        Snippet.Counter counter = new Snippet.Counter(1);
+        global::Snippet.Counter counter = new global::Snippet.Counter(1);
         {
-            var __e1309 = counter;
-            MistContext.Push<Snippet.Counter>(__e1309);
+            var __e1 = counter;
+            global::MistContext.Push<global::Snippet.Counter>(__e1);
             try
             {
-                System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                global::System.Console.WriteLine(Read().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
                 Bump();
-                System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
+                global::System.Console.WriteLine(Read().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
             }
             finally
             {
-                MistContext.Pop<Snippet.Counter>();
+                global::MistContext.Pop<global::Snippet.Counter>();
             }
         }
-        System.Console.WriteLine(counter.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        global::System.Console.WriteLine(counter.Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

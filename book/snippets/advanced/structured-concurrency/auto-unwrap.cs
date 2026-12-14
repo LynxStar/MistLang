@@ -1,16 +1,16 @@
-using Standard;
+using global::Standard;
 
-async System.Threading.Tasks.Task<int> FetchData()
+async global::System.Threading.Tasks.Task<int> FetchData()
 {
     return 100;
 }
-async System.Threading.Tasks.Task<string> FormatData(int value)
+async global::System.Threading.Tasks.Task<string> FormatData(int value)
 {
-    return "Value: " + value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    return "Value: " + value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
 }
-async System.Threading.Tasks.Task Main()
+async global::System.Threading.Tasks.Task Main()
 {
     int result = await FetchData();
     string formatted = await FormatData(result);
-    System.Console.WriteLine(formatted);
+    global::System.Console.WriteLine(formatted);
 }

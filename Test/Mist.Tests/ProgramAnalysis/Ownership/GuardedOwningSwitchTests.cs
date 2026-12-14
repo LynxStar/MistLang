@@ -116,6 +116,97 @@ public sealed class GuardedOwningSwitchTests
     }
 
     [Theory]
+    [InlineData("call", false)]
+    [InlineData("new", false)]
+    [InlineData("instance", false)]
+    [InlineData("call", true)]
+    public void APlainGuardedArmLeavesATemporaryForALaterTypeArm(string source, bool laterOwned)
+    {
+        var value = source switch
+        {
+            "new" => (Expression)UsesFragments.New(u.Gauge, null, []),
+            "instance" => UsesFragments.Call(u.Method(u.F.Engine, "Make", u.Gauge, ThisTier.Frozen), UsesFragments.Ref(u.Local("maker", u.F.Engine))),
+            _ => UsesFragments.Call(u.Static("Make", u.Gauge), null),
+        };
+        var held = new LocalVariable("held", u.Gauge);
+        var check = UsesFragments.Call(u.Static("Check", p.Boolean, UsesFragments.Taking("frozen", u.Gauge)), null, UsesFragments.Ref(held));
+        var later = new LocalVariable("later", u.Gauge);
+        var first = Arm(Test(u.Gauge, held), Number(), check);
+        var second = Arm(Test(u.Gauge, later, moves: laterOwned), Number());
+        var switched = Switch(value, u.F.Int32, first, second);
+
+        var found = Check(switched, "temporary");
+
+        Assert.Empty(found.Uses);
+        Assert.Empty(found.Rows);
+        Assert.Equal(Holder.Owner, found.Annotation.Tiers[held]);
+    }
+
+    [Fact]
+    public void SuccessivePlainGuardedArmsDoNotTaintTheNextArmOrDiscard()
+    {
+        var value = Make();
+        var first = First(owned: false, guarded: true);
+        var second = Arm(Test(u.Gauge, new LocalVariable("second", u.Gauge)), Number(), Guard());
+        var switched = Switch(value, u.F.Int32, first, second, Arm(Any(union), Number()));
+
+        var found = Check(switched, "temporary");
+
+        Assert.Empty(found.Uses);
+        Assert.Empty(found.Rows);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlainArmsStillLendNamedStorageRatherThanTakingIt(bool field)
+    {
+        var owner = new LocalVariable("owner", u.Gauge) { Ownership = OwnershipKind.Owned };
+        Expression value = field ? OwnedSlotFragments.Access(UsesFragments.Ref(owner), u.Inner) : UsesFragments.Ref(owner);
+        var first = new LocalVariable("first", value.Type);
+        var second = new LocalVariable("second", value.Type);
+        var guard = UsesFragments.Call(u.Static("Check", p.Boolean, UsesFragments.Taking("frozen", value.Type)), null, UsesFragments.Ref(first));
+        var switched = Switch(value, u.F.Int32, Arm(Test(value.Type, first), Number(), guard), Arm(Test(value.Type, second), Number()));
+
+        var found = Walk(HandBuiltModel.Block(Declare(owner, UsesFragments.New(u.Gauge, null, [])), Run(switched)));
+
+        Assert.Empty(found.Uses);
+        Assert.Empty(found.Rows);
+        Assert.Equal(Holder.Borrowed, found.Annotation.Tiers[first]);
+        Assert.Equal(Holder.Borrowed, found.Annotation.Tiers[second]);
+    }
+
+    [Fact]
+    public void AGuardThatActuallyConsumesThePlainBindingDoesNotRestoreItsScrutinee()
+    {
+        var value = Make();
+        var held = new LocalVariable("held", u.Gauge);
+        var consume = UsesFragments.Call(u.Static("Take", p.Boolean, UsesFragments.Taking("owned", u.Gauge)), null, UsesFragments.Ref(held));
+        var first = Arm(Test(u.Gauge, held), Number(), consume);
+        var switched = Switch(value, u.F.Int32, first, Later(u.Gauge, 20), Arm(Any(union), Number()));
+
+        var found = Check(switched, "temporary");
+
+        Assert.Empty(found.Rows);
+        Assert.NotEmpty(found.Uses);
+        Assert.All(found.Uses, refusal => Assert.Equal(new Place(value), refusal.Refusal.Moved));
+    }
+
+    [Fact]
+    public void AnExplicitGuardedMoveIsNotRestoredByInterveningPlainArms()
+    {
+        var value = Make();
+        var first = First(owned: true, guarded: true);
+        var second = First(owned: false, guarded: true);
+        var last = Later(u.Gauge, 20);
+        var switched = Switch(value, u.F.Int32, first, second, last, Arm(Any(union), Number()));
+
+        var found = Check(switched, "temporary");
+
+        Assert.Contains(found.Uses, refusal => ReferenceEquals(last, refusal.Step.Node) && ReferenceEquals(first, refusal.Refusal.MovedAt));
+    }
+
+    [Theory]
     [InlineData("local", "dynamic")]
     [InlineData("parameter", "dynamic")]
     [InlineData("temporary", "dynamic")]

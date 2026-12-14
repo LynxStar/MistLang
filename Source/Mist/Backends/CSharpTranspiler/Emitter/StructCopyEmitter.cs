@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -59,7 +60,7 @@ internal static class StructCopyEmitter
                 else
                 {
                     writer.WriteLine(storage.Field!.Modifiers.IsReadonly || type.IsReadonly
-                        ? $"System.Runtime.CompilerServices.Unsafe.AsRef(in {target}) = {copied};"
+                        ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {target}) = {copied};"
                         : $"{target} = {copied};");
                 }
             }
@@ -69,7 +70,7 @@ internal static class StructCopyEmitter
 
         foreach(var slot in slots.Where(slot => slot.Storage.Property is not null))
         {
-            writer.WriteLine($"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{slot.Storage.Name}(ref {DerivedCloneEmitter.SelfName(type)} target);");
         }
 
@@ -86,6 +87,11 @@ internal static class StructCopyEmitter
 
     public static string Copy(string read, OwnedCopy plan, CloneDerivation clones, ref int counter)
     {
+        return Copy(read, plan, clones.Judge, ref counter);
+    }
+
+    internal static string Copy(string read, OwnedCopy plan, Func<IMistType, CloneVerdict> judge, ref int counter)
+    {
         switch(plan.Kind)
         {
             case OwnedCopyKind.Share:
@@ -95,7 +101,7 @@ internal static class StructCopyEmitter
                 return $"__ConstructSlot({read})";
 
             case OwnedCopyKind.Clone:
-                return DerivedCloneEmitter.Copy(read, plan.Type, clones, ref counter) ?? read;
+                return DerivedCloneEmitter.Copy(read, plan.Type, judge, ref counter) ?? read;
 
             case OwnedCopyKind.Struct:
                 return plan.Required ? $"{read}.{MethodName}()" : read;
@@ -104,7 +110,7 @@ internal static class StructCopyEmitter
                 var elements = new List<string>();
                 for(var i = 0; i < plan.Elements.Count; i++)
                 {
-                    elements.Add(Copy($"{read}.Item{i + 1}", plan.Elements[i], clones, ref counter));
+                    elements.Add(Copy($"{read}.Item{i + 1}", plan.Elements[i], judge, ref counter));
                 }
 
                 return $"({string.Join(", ", elements)})";
@@ -113,16 +119,17 @@ internal static class StructCopyEmitter
                 var bound = $"__ownedPresent{counter++}";
                 var element = plan.Elements.First(element => !OptionalUnion.IsVoid(element.Type));
                 var spelled = TypeNameEmitter.Emit(plan.Type);
-                return $"({read} is {{ }} {bound} ? ({spelled})({Copy(bound, element, clones, ref counter)}) : default({spelled}))";
+                return $"({read} is {{ }} {bound} ? ({spelled})({Copy(bound, element, judge, ref counter)}) : default({spelled}))";
 
             case OwnedCopyKind.Union:
                 var carrier = TypeNameEmitter.Emit(plan.Type);
                 var union = (UnionType)plan.Type;
                 var arms = new List<string>();
-                foreach(var alternative in plan.Elements.Where(element => element.Required))
+                foreach(var alternative in plan.Elements.Where(element => element.Required)
+                    .DistinctBy(element => UnionTypeKey.Of(element.Type), StringComparer.Ordinal))
                 {
                     var name = UnionCarrierNames.ConstituentName(alternative.Type, union);
-                    var copied = Copy($"{read}.As{name}", alternative, clones, ref counter);
+                    var copied = Copy($"{read}.As{name}", alternative, judge, ref counter);
                     var entered = UnionEntry.Factory(alternative.Type, union) is { } factory ? $"{factory}({copied})" : $"({carrier})({copied})";
                     arms.Add($"{read}.Is{name} ? {entered} : ");
                 }

@@ -1,11 +1,11 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
 public class TypedBuffer<T, TSize>
     where TSize : IConstIntegral
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
+    [global::System.Diagnostics.CodeAnalysis.AllowNull]
     public T Value;
     public static int Size => ((int)TSize.Value);
 
@@ -16,6 +16,6 @@ public class TypedBuffer<T, TSize>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={MistInvariant.Text(this.Value)})");
+        return global::System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={(global::MistInvariant.Text(this.Value))})");
     }
 }

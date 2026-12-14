@@ -41,10 +41,16 @@ internal static class ExpressionBinder
             if(assignmentOp.Operator.Lexeme == "=" || isCoalescing)
             {
                 Expression target;
+                bool rejectedTypeArguments;
                 using(ctx.PushWriteTarget(
                     AssignmentTargets.AccessNodeOf(assignment.Target), isCoalescing ? StorageAccess.ReadWrite : StorageAccess.Write))
                 {
-                    target = OperatorBinder.BindVoidCoalescing(assignment.Target, ctx, context);
+                    target = OperatorBinder.BindVoidCoalescing(assignment.Target, ctx, context, out rejectedTypeArguments);
+                }
+
+                if(rejectedTypeArguments)
+                {
+                    return target;
                 }
 
                 // A target takes what the local was declared to hold, whatever a `??=` narrowed its
@@ -139,7 +145,7 @@ internal static class ExpressionBinder
             TargetTypedNewExpressionNoArgsPrimaryNode initializerOnly => BindTargetTypedNew(
                 initializerOnly, null, initializerOnly.Initializer, ctx, context),
             FieldKeywordExpressionPrimaryNode fieldKeyword => BindFieldKeyword(fieldKeyword, ctx, context),
-            DefaultExpressionPrimaryNode named => new DefaultExpression(named, context.Resolver.Resolve(named.Type, ctx.Scope)),
+            DefaultExpressionPrimaryNode named => BindDefault(named, ctx, context),
             DefaultLiteralExpressionPrimaryNode bare => BindBareDefault(bare, ctx, context),
 
             TypeLiteralExpressionPrimaryNode typeLiteral => BindTypeLiteral(typeLiteral, ctx, context),
@@ -189,6 +195,16 @@ internal static class ExpressionBinder
             node, referenced, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
     }
 
+    private static Expression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+    {
+        var values = new SlotValueBinder(ctx, context);
+        var type = context.Resolver.Resolve(node.Type, ctx.Scope, values);
+
+        return RefinementClosings.Refuse(type, null, node, context.Diagnostics)
+            ? new ErrorExpression(node)
+            : new DefaultExpression(node, type) { Captures = values.Captures };
+    }
+
     private static Expression BindBareDefault(
         DefaultLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
@@ -203,7 +219,7 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return new DefaultExpression(node, target);
+        return RefinementClosings.Refuse(target, null, node, context.Diagnostics) ? new ErrorExpression(node) : new DefaultExpression(node, target);
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -276,6 +292,7 @@ internal static class ExpressionBinder
         // reference, so the lookup here bypasses ScopeResolver.ResolveNamed and its alias
         // expansion; a constructible alias (`new IntBox(42)`) must therefore expand here.
         IMistType type;
+        var values = new SlotValueBinder(ctx, context);
         if(typeArgList is not null)
         {
             var arity = 1 + typeArgList.TypeArguments.Length;
@@ -286,7 +303,7 @@ internal static class ExpressionBinder
             }
 
             var typeArgs = context.Resolver.BindPack(
-                definition, context.Resolver.ResolveTypeArguments(typeArgList, ctx.Scope, definition), node);
+                definition, context.Resolver.ResolveTypeArguments(typeArgList, ctx.Scope, definition, values), node);
 
             if(definition is TypeAlias alias)
             {
@@ -329,7 +346,12 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return BindConstruction(node, type, argumentList, initializer, ctx, context);
+        if(RefinementClosings.RefuseCreation(type, node, context.Diagnostics))
+        {
+            return new ErrorExpression(node);
+        }
+
+        return BindConstruction(node, type, argumentList, initializer, ctx, context, values.Captures);
     }
 
     private static Expression BindTargetTypedNew(
@@ -357,6 +379,11 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
+        if(RefinementClosings.RefuseCreation(target, node, context.Diagnostics))
+        {
+            return new ErrorExpression(node);
+        }
+
         return BindConstruction(node, target, arguments, initializer, ctx, context);
     }
 
@@ -366,9 +393,10 @@ internal static class ExpressionBinder
         ArgumentListNode? argumentList,
         PropertyInitializerBlockNode? initializer,
         BindingContext ctx,
-        BuilderContext context)
+        BuilderContext context,
+        IReadOnlyList<SlotCapture>? captures = null)
     {
-        var (settled, choice) = BindConstructorCall(type, argumentList, node, ctx, context);
+        var (settled, writtenRef, choice) = BindConstructorCall(type, argumentList, node, ctx, context);
 
         if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
         {
@@ -390,7 +418,8 @@ internal static class ExpressionBinder
             parameterTypes)
         {
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
-            WrittenRef = ArgumentBinder.RefFlags(argumentList),
+            Captures = captures ?? [],
+            WrittenRef = writtenRef,
         };
 
         return choice.FailureExpression is { } failure
@@ -420,24 +449,24 @@ internal static class ExpressionBinder
         return definition;
     }
 
-    internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) BindConstructorCall(
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, OverloadChoice<Constructor> Choice) BindConstructorCall(
         IMistType type,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context)
     {
-        var arguments = ArgumentBinder.Bind(
+        var (arguments, writtenRef) = ArgumentBinder.Bind(
             argumentList, ConstructorsOf(type), ctx, context, type as ConstructedType);
 
         var choice = SelectConstructor(
-            type, arguments, ArgumentBinder.RefFlags(argumentList), node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
+            type, arguments, writtenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
 
         var settled = choice.FailureExpression is not null
             ? arguments
             : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
 
-        return (settled, choice);
+        return (settled, writtenRef, choice);
     }
 
     private static List<Constructor> ConstructorsOf(IMistType type)
@@ -519,11 +548,22 @@ internal static class ExpressionBinder
 
     private static Expression BindArrayCreation(ArrayCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var elementType = ResolveElementType(node.Type, ctx, context);
+        var values = new SlotValueBinder(ctx, context);
+        var elementType = context.Resolver.WithValues(values, () => ResolveElementType(node.Type, ctx, context));
         var size = SizeOf(node.Size, ctx, context);
-        var length = WrittenLength(size);
-        var arrayType = context.Resolver.ConstructArray(elementType, length);
-        return new ArrayCreationExpression(node, elementType, size, arrayType);
+        var (length, captures) = LengthOf(size, node.Size, WellKnownTypes.Array, context);
+        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
+        return new ArrayCreationExpression(node, elementType, size, arrayType) { Captures = [.. values.Captures, .. captures] };
+    }
+
+    private static (IMistType? Length, IReadOnlyList<SlotCapture> Captures) LengthOf(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)
+    {
+        if(WrittenLength(size) is { } stated)
+        {
+            return (context.Resolver.LiftInt(stated), []);
+        }
+
+        return SlotValueBinder.CaptureLength(size, written, definition, context) is { } capture ? (capture.Value, [capture]) : (null, []);
     }
 
     private static int? WrittenLength(Expression size)
@@ -547,9 +587,9 @@ internal static class ExpressionBinder
     private static Expression BindStackalloc(
         StackallocExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var elementType = ResolveElementType(node.Type, ctx, context);
+        var values = new SlotValueBinder(ctx, context);
+        var elementType = context.Resolver.WithValues(values, () => ResolveElementType(node.Type, ctx, context));
         var size = SizeOf(node.Size, ctx, context);
-        var length = WrittenLength(size);
 
         // Read off the DEFINITION rather than the target's own name, which carries its arguments and so
         // never equals the bare declaration's.
@@ -559,8 +599,11 @@ internal static class ExpressionBinder
                 : WellKnownTypes.Span
                 ;
 
+        var (length, captures) = LengthOf(size, node.Size, definition, context);
+
         return new StackallocExpression(
-            node, elementType, size, context.Resolver.ConstructLengthIndexed(definition, elementType, length));
+            node, elementType, size, context.Resolver.ConstructLengthIndexed(definition, elementType, length))
+        { Captures = [.. values.Captures, .. captures] };
     }
 
     private static IMistType ResolveElementType(ElementTypeRefNode elementTypeRef, BindingContext ctx, BuilderContext context)

@@ -16,8 +16,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// entered, each under the source root it was entered by: a body with a signature is a body checked, a nested
 /// body is found under the root that holds it, and a constructor's chain arguments and block are one body
 /// under its block. Purity is seeded over the whole program whatever scope asks first, since a narrower seed
-/// leaves most callees to be discovered one at a time. A Tier is held only for a name of an Owned_Value type: the
-/// walk gives every name it starts a holder, and a name of an Ordinary_Type has no Tier (Requirement 13.3). A
+/// leaves most callees to be discovered one at a time. The walk gives every name it starts a holder.
+/// <see cref="LocalTiers"/> decides which names retain a Tier for emission. A
 /// <c>with</c> scope over an Owned_Value, and its binding, answer whether the scope took the value or holds a Lease
 /// (Requirements 20.1 and 20.8).
 /// </summary>
@@ -27,6 +27,7 @@ internal sealed class OwnershipResults
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
 
     private OwnershipResults(SignaturePass pass, CloneDerivation derivation)
     {
@@ -43,7 +44,9 @@ internal sealed class OwnershipResults
 
             under.Add((body.Member, found));
 
-            foreach(var (local, tier) in found.Annotation.Tiers.Where(named => OwnedTypes.IsOwnedValue(named.Key.Type, derivation)))
+            bound.UnionWith(found.Annotation.Tiers.Keys.Where(local => UsesTable.BoundFromLease(local, found.View)));
+
+            foreach(var (local, tier) in found.Annotation.Tiers.Where(named => LocalTiers.Applies(named.Key, named.Value, derivation, bound.Contains)))
             {
                 tiers[local] = tier;
             }
@@ -64,7 +67,7 @@ internal sealed class OwnershipResults
             }
         }
 
-        Locals = new LocalTiers(TierOf, Takes, derivation);
+        Locals = new LocalTiers(TierOf, Takes, derivation, bound.Contains);
     }
 
     public Signatures Signatures { get; }

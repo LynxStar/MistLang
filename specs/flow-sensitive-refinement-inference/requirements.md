@@ -24,13 +24,15 @@ growth operation and its ownership contract. Those belong to the specs that own
 Array and ownership. This spec proves a contract once an operation declares one;
 it does not say which operations exist.
 
-Dependent type arguments remain compile-time constants, as
-[dependent-types](../dependent-types/requirements.md) Requirement 5 states. A
-dependent slot that takes a runtime value without a soundness hole is a stretch
-goal of this spec. It is revisited only after every other requirement here is
-settled and delivered, and nothing below depends on it.
+A dependent slot that takes a runtime value without a soundness hole is no
+longer a stretch goal of this spec. A dependent type argument may be a value
+known only when the program runs, closed with the refinement the facts this
+spec records prove for it, which revises
+[dependent-types](../dependent-types/requirements.md) Requirement 5. Nothing
+below depends on it. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 1.)*
 
-A second stretch goal, under the same rule: a refinement on a return type that
+A stretch goal remains, revisited only after every other requirement here is
+settled and delivered: a refinement on a return type that
 mentions the parameters, so that a method states `result == x * 2` in its
 signature. One spelling under consideration is a dependent type alias over an
 expression, `type Doubled<int:x> = x * 2;` with `Doubled<x> Double(int x)`. The
@@ -317,7 +319,7 @@ is in the bag, and the second follows from `i <= n - 1` and `n <= items.Length`.
    applies. This spec SHALL NOT read a callee's body for any fact. A relation
    between the result and the arguments reaches the caller only through a
    refinement the signature states, and no such refinement exists today; that is
-   the second stretch goal in Status and scope.
+   the stretch goal that remains in Status and scope.
 2. A callee's `where` clauses SHALL be proven at the call under Requirement 1,
    with each parameter name bound to the value passed for it. An argument that is
    an expression is a value with the facts Requirement 2 gives that expression,

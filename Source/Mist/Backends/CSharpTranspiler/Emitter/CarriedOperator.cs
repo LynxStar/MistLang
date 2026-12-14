@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,7 +30,7 @@ internal static class CarriedOperator
     private static bool Applies(Operator? op)
     {
         return op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op));
+            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || OperatorMethods.Applies(op) || BorrowsAtLocation(op));
     }
 
     public static bool BorrowsAtLocation(Operator op)
@@ -41,7 +42,7 @@ internal static class CarriedOperator
     {
         var prefix = op.DeclaringType is ConcreteType { IsIntrinsic: true } ? op.DeclaringType.Name + "_" : "";
         var instance = UnionSpecialization.CurrentMethod();
-        return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op.Name, instance.Arguments) : op.Name);
+        return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op, instance.Arguments) : op.Name);
     }
 
     public static string Call(BinaryExpression binary, DiagnosticBag diagnostics)
@@ -80,13 +81,23 @@ internal static class CarriedOperator
 
     private static string Call(Operator op, TypeSubstitution closing, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<string> operands)
     {
+        if(OperatorMethods.Applies(op))
+        {
+            return OperatorMethods.Call(op, OperatorMethods.Owner(op, converted: null, closing), operands, diagnostics: null);
+        }
+
         var arguments = op.TypeParametersList.Select(parameter => closing.Apply(parameter, null)).ToArray();
         arguments = arguments.Select(TypeNameEmitter.Closed).ToArray();
 
-        var name = arguments.Length > 0 ? UnionSpecialization.Name(op.Name, arguments) : op.Name;
+        var name = arguments.Length > 0 ? UnionSpecialization.Name(op, arguments) : op.Name;
         var declaring = op.DeclaringType!;
+        if(declaring is ConcreteType { IsIntrinsic: true })
+        {
+            CarriedOperatorUses.Record(op, arguments);
+        }
+
         var owner = declaring is ConcreteType { IsIntrinsic: true }
-            ? "MistIntrinsics." + declaring.Name + "_"
+            ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
         return $"{owner}{name}({string.Join(", ", operands)})";
     }
@@ -98,6 +109,7 @@ internal static class CarriedOperator
             return;
         }
 
+        using var reach = SlotReach.OfOperator(op);
         writer.WriteLine($"public static {MethodEmitter.EmitSignature(op, diagnostics, Name(op))}");
         using(writer.Block())
         {

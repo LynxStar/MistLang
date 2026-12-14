@@ -111,7 +111,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null || use.Action == UseAction.End)
             {
-                after = after.After(use);
+                after = after.After(use, handoff: call.Handoff);
             }
         }
 
@@ -163,7 +163,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
                 rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, required.At, required.Slot.RequiresVoid ? "the destination slot must be proven void at this call" : "the overwritten slot must be proven free of tracked obligations"));
             }
 
-            state = Run(state.Ending(call.Releases), call, refused, dropRead, rows);
+            state = Run(state.Continuing(call.Continues).Ending(call.Releases), call, refused, dropRead, rows);
         }
 
         return state;

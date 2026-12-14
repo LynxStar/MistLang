@@ -141,6 +141,10 @@ internal sealed class AsyncCallGraph
         {
             switch(node)
             {
+                case ExpressionStatement statement when AsyncPromotion.CanPromote(caller)
+                    && DropInsertion.CompletesConditionalTaskImmediately(statement.Expression):
+                    _ = Promoted.Add(caller is Method method ? AsyncPromotion.Declaration(method) : caller);
+                    break;
                 case NewExpression creation:
                     Register(creation.Constructor, caller);
                     break;

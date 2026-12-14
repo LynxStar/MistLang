@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     public static void Board(string code)
     {
-        System.Console.WriteLine($"Boarding for {code}");
+        global::System.Console.WriteLine($"Boarding for {code}");
     }
 
     public static void Route(string text, string known)
@@ -20,7 +20,7 @@ public class Program
             Board(text);
         }
         string code = "DEF";
-        if ((text is var __e1309 && System.Text.RegularExpressions.Regex.IsMatch(__e1309, "\\A(?:" + "^[A-Z]{3}$" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+        if ((text is var __e1 && global::System.Text.RegularExpressions.Regex.IsMatch(__e1, "\\A(?:" + "^[A-Z]{3}$" + "(?#\n(?#))\\z", global::System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
         {
             code = text;
         }

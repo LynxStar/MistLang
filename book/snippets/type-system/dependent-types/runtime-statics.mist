@@ -1,0 +1,26 @@
+using Standard;
+
+public class Counter<N:ZeroOrPositiveInt>
+{
+    public static int hits;
+    public static int[N] slots = new int[N];
+    public static int Twice(int x) { return x * 2; }
+}
+
+public class Program
+{
+    public static void Statics(ZeroOrPositiveInt n)
+    {
+        Counter<1>.hits = 5;
+        Console.WriteLine($"Counter<2>.hits = {Counter<2>.hits}");
+        Console.WriteLine($"Counter<n>.hits = {Counter<n>.hits}");
+        var a = Counter<n>.slots;
+        Console.WriteLine($"Counter<n>.slots: length {a.Length}");
+        Console.WriteLine($"Twice(3) = {Counter<ZeroOrPositiveInt>.Twice(3)}");
+    }
+
+    public static void Main()
+    {
+        Statics(1);
+    }
+}

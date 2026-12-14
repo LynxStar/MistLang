@@ -32,9 +32,9 @@ public sealed class ReadonlyHolderWriteTests
     }
 
     [Theory]
-    [InlineData("assigned through a readonly ref local", "MIST0208")]
-    [InlineData("compound-assigned through a readonly ref local", "MIST0208")]
-    [InlineData("swapped through a readonly ref local", "MIST0208")]
+    [InlineData("assigned through a readonly ref local", "MIST0207")]
+    [InlineData("compound-assigned through a readonly ref local", "MIST0207")]
+    [InlineData("swapped through a readonly ref local", "MIST0207")]
     [InlineData("assigned through a readonly local", "MIST0207")]
     [InlineData("assigned through a readonly tuple element", "MIST0207")]
     [InlineData("assigned through a readonly field", "MIST0262")]
@@ -67,6 +67,22 @@ public sealed class ReadonlyHolderWriteTests
         var findings = f.Model.Analyze(new PositionAnalyzer(), Run(write), member: member);
 
         Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Unrestricted, false)]
+    public void AReadonlyFieldOfATupleIsLentByLocationOnlyToALocalThatWritesBorrowed(OwnershipKind written, bool refused)
+    {
+        var tuple = Tuple(HandBuiltModel.OwnedStruct("Gauge"), f.Int32);
+        var pair = new Field("Pair", tuple, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = holder };
+        holder.FieldsList.Add(pair);
+        var lease = new LocalVariable("lease", tuple) { Ownership = written };
+        var member = new Method("M", f.Void, [], DeclarationFragments.Public) { DeclaringType = holder };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(lease, Access(new ThisExpression(HandBuiltModel.Node(), holder), pair))), member: member);
+
+        Assert.Equal(refused ? ["MIST0262"] : [], findings.Select(finding => finding.Number.Value));
     }
 
     [Theory]

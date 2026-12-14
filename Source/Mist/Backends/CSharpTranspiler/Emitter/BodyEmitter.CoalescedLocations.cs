@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
@@ -12,13 +13,13 @@ internal static partial class BodyEmitter
 {
     internal static string EmitPresentLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
     {
-        if(ReachedField(coalesce) is { } reached)
+        if(ReachedField(coalesce, readOnly) is { } reached)
         {
             var holder = TemporaryName();
             if(HoldsValuePayload(reached.Receiver))
             {
                 LifetimeLowering.RequireRuntime();
-                writer.Append(readOnly ? "MistOwnership.PresentReadonlyPayload(in " : "MistOwnership.PresentPayload(ref ");
+                writer.Append(readOnly ? $"{TypeNames.Of("MistOwnership")}.PresentReadonlyPayload(in " : $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref ");
                 EmitLocation(reached.Receiver, writer, diagnostics, readOnly);
                 writer.Append($") is {{ IsEmpty: false }} {holder}");
                 return $"{holder}[0].{IdentifierSpelling.Of(reached.MemberName)}";
@@ -42,13 +43,13 @@ internal static partial class BodyEmitter
             (false, true) => "PresentReadonlyLocation(in ",
             (false, false) => "PresentLocation(ref ",
         };
-        writer.Append($"MistOwnership.{helper}");
+        writer.Append($"{TypeNames.Of("MistOwnership")}.{helper}");
         EmitLocation(coalesce.Left, writer, diagnostics, readOnly);
         writer.Append($") is {{ IsEmpty: false }} {present}");
         return $"{present}[0]";
     }
 
-    private static MemberAccessExpression? ReachedField(CoalesceExpression coalesce)
+    private static MemberAccessExpression? ReachedField(CoalesceExpression coalesce, bool readOnly)
     {
         var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
         return UnitHoisting.Substitution(coalesce.Left) is null
@@ -56,6 +57,7 @@ internal static partial class BodyEmitter
             {
                 IsConditional: true, Member: FieldResult { Field: { Modifiers.IsStatic: false } field }, Receiver: var receiver,
             } access
+            && (readOnly || WritableField(field, access, receiver))
             && !OptionalUnion.IsOptional(result)
             && OptionalUnion.InnerType(Requirement.Unrefined(TypeNameEmitter.Closed(access.Type))) is { } payload
             && SameLocationType(payload, result)

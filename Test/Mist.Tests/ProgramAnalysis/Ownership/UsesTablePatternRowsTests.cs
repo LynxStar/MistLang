@@ -25,6 +25,21 @@ public sealed class UsesTablePatternRowsTests
     }
 
     [Fact]
+    public void AConcreteStructPatternBorrowsTheOpenParameterUntilItsNameEnds()
+    {
+        var open = u.Local("p", LendingConventionTests.Type("owned type parameter"), Holder.Borrowed);
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var name = u.Local("e", plain, Holder.Borrowed);
+        var pattern = Test(plain, name);
+        var test = p.Is(UsesFragments.Ref(open), pattern);
+
+        var call = Assert.Single(u.At(pattern, test, FlowStepKind.Bind));
+
+        Assert.Equal(["p:Borrow"], UsesFragments.Uses(call));
+        Assert.Same(name, Assert.Single(call.Uses).Until);
+    }
+
+    [Fact]
     public void TheTestReadsItsScrutineeAtItsRunAndNothingWhenItYieldsItsResult()
     {
         var test = p.Is(UsesFragments.Ref(g), Test(u.Gauge));

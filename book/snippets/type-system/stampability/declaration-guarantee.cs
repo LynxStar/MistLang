@@ -1,22 +1,22 @@
-using Standard;
+using global::Standard;
 
 namespace StampableGuarantee;
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Point
 {
     public int X;
     public int Y;
 
-    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
+    private Point(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.X = p0;
         this.Y = p1;
     }
 
-    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
+    internal static Point __FromParts(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
+        return new Point(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
     }
 
     public Point()
@@ -31,7 +31,7 @@ public struct Point
     }
 }
 
-[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Box<T>
     where T : unmanaged
 {
@@ -43,14 +43,14 @@ public struct Box<T>
         this.Item = item;
     }
 
-    private Box(T p0, Mist.Emission.CSharp.__StructInit marker)
+    private Box(T p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
         this.Item = p0;
     }
 
-    internal static Box<T> __FromParts(T p0, Mist.Emission.CSharp.__StructInit marker)
+    internal static Box<T> __FromParts(T p0, global::Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Box<T>(p0, default(Mist.Emission.CSharp.__StructInit));
+        return new Box<T>(p0, default(global::Mist.Emission.CSharp.__StructInit));
     }
 }
 
@@ -58,10 +58,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        StampableGuarantee.Point[] points = new StampableGuarantee.Point[2];
-        StampableGuarantee.Box<StampableGuarantee.Point>[] boxes = new StampableGuarantee.Box<StampableGuarantee.Point>[2];
-        System.Console.WriteLine(System.FormattableString.Invariant($"points[0].X={points[0].X}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"boxes[0].Item.Y={boxes[0].Item.Y}"));
+        global::StampableGuarantee.Point[] points = new global::StampableGuarantee.Point[2];
+        global::StampableGuarantee.Box<global::StampableGuarantee.Point>[] boxes = new global::StampableGuarantee.Box<global::StampableGuarantee.Point>[2];
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"points[0].X={points[0].X}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"boxes[0].Item.Y={boxes[0].Item.Y}"));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,5 +9,5 @@ internal interface ITransform<TIn, TOut>
 
 internal interface IMapper<TIn>
 {
-    Snippet.ITransform<TIn, TOut> GetMapper<TOut>();
+    global::Snippet.ITransform<TIn, TOut> GetMapper<TOut>();
 }

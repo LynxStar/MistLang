@@ -1,8 +1,8 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
-public class Badge : Standard.IClonable<Snippet.Badge>
+public class Badge : global::Standard.IClonable<global::Snippet.Badge>
 {
     public string Font;
     public int Size;
@@ -15,14 +15,14 @@ public class Badge : Standard.IClonable<Snippet.Badge>
         this.Size = size;
     }
 
-    public Snippet.Badge Clone()
+    public global::Snippet.Badge Clone()
     {
-        var copy = (Snippet.Badge)MemberwiseClone();
+        var copy = (global::Snippet.Badge)MemberwiseClone();
         return copy;
     }
 }
 
-public class Style : Standard.IClonable<Snippet.Style>
+public class Style : global::Standard.IClonable<global::Snippet.Style>
 {
     public string Font;
     public int Size;
@@ -35,23 +35,23 @@ public class Style : Standard.IClonable<Snippet.Style>
         this.Size = size;
     }
 
-    public Snippet.Style Clone()
+    public global::Snippet.Style Clone()
     {
-        var copy = (Snippet.Style)MemberwiseClone();
+        var copy = (global::Snippet.Style)MemberwiseClone();
         return copy;
     }
 }
 
-public class Heading : Standard.IClonable<Snippet.Heading>
+public class Heading : global::Standard.IClonable<global::Snippet.Heading>
 {
     public string Text;
-    public Snippet.Style Look;
+    public global::Snippet.Style Look;
 
     public Heading(string text, int size)
     {
         this.Text = "";
         this.Text = text;
-        this.Look = new Snippet.Style("serif", size);
+        this.Look = new global::Snippet.Style("serif", size);
     }
 
     public void Resize(int size)
@@ -61,12 +61,12 @@ public class Heading : Standard.IClonable<Snippet.Heading>
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"{this.Text} at {this.Look.Size}");
+        return global::System.FormattableString.Invariant($"{this.Text} at {this.Look.Size}");
     }
 
-    public Snippet.Heading Clone()
+    public global::Snippet.Heading Clone()
     {
-        var copy = (Snippet.Heading)MemberwiseClone();
+        var copy = (global::Snippet.Heading)MemberwiseClone();
         copy.__CloneSlots_Heading();
         return copy;
     }
@@ -81,14 +81,14 @@ public class AutoCloneDemo
 {
     public static void Main()
     {
-        Snippet.Badge shared = new Snippet.Badge("sans", 10);
-        Snippet.Badge mine = shared.Clone();
+        global::Snippet.Badge shared = new global::Snippet.Badge("sans", 10);
+        global::Snippet.Badge mine = shared.Clone();
         shared.Size = 11;
-        System.Console.WriteLine(System.FormattableString.Invariant($"shared={shared.Size}, mine={mine.Size}"));
-        Snippet.Heading original = new Snippet.Heading("Intro", 12);
-        Snippet.Heading copy = original.Clone();
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"shared={shared.Size}, mine={mine.Size}"));
+        global::Snippet.Heading original = new global::Snippet.Heading("Intro", 12);
+        global::Snippet.Heading copy = original.Clone();
         copy.Resize(20);
-        System.Console.WriteLine($"original={original.Describe()}, copy={copy.Describe()}");
+        global::System.Console.WriteLine($"original={original.Describe()}, copy={copy.Describe()}");
     }
 
     public AutoCloneDemo()

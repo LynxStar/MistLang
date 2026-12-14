@@ -1,12 +1,15 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -25,14 +28,72 @@ internal static partial class UsesTable
 
     private static Stands Held(object node, LocalVariable local, BodyView view)
     {
-        return view.IsOwnedValue(local.Type) || TaskResult.Awaits(local.Type) ? Stands.Of(Named(node, new Place(local), view)) : Stands.Copy;
+        if(view.IsOwnedValue(local.Type) || TaskResult.Awaits(local.Type))
+        {
+            return Stands.Of(Named(node, new Place(local), view));
+        }
+
+        return TrackedCopy(node, local.Type, local, view);
+    }
+
+    private static Stands TrackedCopy(object node, IMistType type, object root, BodyView view)
+    {
+        return TracksStorage(type) || (LendingConvention.Located(type) && HoldsLease(root, view))
+            ? CopyAt(node, new Place(root), view)
+            : Stands.Copy;
+    }
+
+    private static bool TracksStorage(IMistType type)
+    {
+        return LendingConvention.LocatedStruct(type) || (type is UnionType union && union.Constituents.Any(LendingConvention.LocatedStruct));
+    }
+
+    private static bool HoldsLease(object root, BodyView view)
+    {
+        return root is LocalVariable local && Lends(view.TierOf(local)) is not null && LocalTiers.LendsComposite(local, name => BoundFromLease(name, view));
+    }
+
+    internal static bool BoundFromLease(LocalVariable name, BodyView view)
+    {
+        return name is { Parameter: null, IsRef: false } && BodyTiers.Written(name) is null && LocalTiers.Composite(name.Type)
+            && view.DeclarationOf(name) is Pattern pattern
+            && Scrutinee(pattern, view).Stands.Places.Any(place => HoldsLease(place.Root, view));
+    }
+
+    private static bool Located(LocalVariable local, BodyView view)
+    {
+        return LocalTiers.Located(local, name => BoundFromLease(name, view));
+    }
+
+    private static Stands CopyAt(object node, Place place, BodyView view)
+    {
+        return Stands.Copy with { Places = [Named(node, place, view)] };
+    }
+
+    private static Stands StoredCopy(Expression node, BodyView view, Stands fallback)
+    {
+        return TracksStorage(node.Type) ? LentStorage(node, view, fallback) : fallback;
+    }
+
+    private static Stands LentStorage(Expression node, BodyView view, Stands fallback)
+    {
+        return LenderStorage.Of(node) is { Place: var place } ? CopyAt(node, place, view) : fallback;
+    }
+
+    private static Stands ReceiverStorage(object node, IMistType type, BodyView view)
+    {
+        return view.IsOwnedValue(type) ? Stands.Of(Named(node, BodyView.ThisPlace, view))
+            : TrackedCopy(node, type, BodyView.ThisRoot, view);
     }
 
     private static Stands OfThis(Expression node, object slot, bool isStatic, IMistType? holder, BodyView view)
     {
-        return isStatic || holder is null || !view.IsOwnedValue(holder)
-            ? Stands.Copy
-            : Field(node, Stands.Of(Named(node, BodyView.ThisPlace, view)), slot is Field field ? LocalStoragePath.Keys(holder, field) : [slot], node.Type, view);
+        if(isStatic || holder is null || (!view.IsOwnedValue(holder) && !LendingConvention.LocatedStruct(holder)))
+        {
+            return StoredCopy(node, view, Stands.Copy);
+        }
+
+        return Field(node, Stands.Of(Named(node, BodyView.ThisPlace, view)), slot is Field field ? LocalStoragePath.Keys(holder, field) : [slot], node.Type, view);
     }
 
     private static Stands Field(object node, Stands holder, IReadOnlyList<object> keys, IMistType type, BodyView view)
@@ -49,10 +110,11 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
+            FieldResult { Field.Modifiers.IsStatic: true } => StoredCopy(node, view, Stands.Copy),
             FieldResult { Field: var field } when Operand(node.Receiver, view) is var holder
-                => holder.As == StandsAs.Copy && !HeldInPlace(node.Receiver.Type)
-                    ? Stands.Copy
-                    : Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
+                && (holder.As != StandsAs.Copy || (!holder.Places.IsEmpty && HeldInPlace(node.Receiver.Type)))
+                => Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
+            FieldResult => StoredCopy(node, view, Stands.Copy),
             PropertyResult => Yielded(node, view),
             _ => Stands.Nothing,
         };
@@ -124,6 +186,12 @@ internal static partial class UsesTable
 
     private static CallReceiver? ThisOf(bool isStatic, IMistType? declaring, object at, BodyView view)
     {
-        return isStatic || declaring is null || !view.IsOwnedValue(declaring) ? null : new CallReceiver(Stands.Of(Named(at, BodyView.ThisPlace, view)), at, declaring);
+        if(isStatic || declaring is null)
+        {
+            return null;
+        }
+
+        var storage = ReceiverStorage(at, declaring, view);
+        return storage.Places.IsEmpty ? null : new CallReceiver(storage, at, declaring);
     }
 }

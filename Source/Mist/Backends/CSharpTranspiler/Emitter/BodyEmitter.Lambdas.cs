@@ -20,6 +20,7 @@ internal static partial class BodyEmitter
     private static void EmitLambda(
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
         blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;
 
@@ -66,11 +67,11 @@ internal static partial class BodyEmitter
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var parameters = lambda.Parameters.Select(
-            parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Of(parameter)}");
+            parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Identifier(parameter)}");
 
         writer.Append(lambda.IsAsync ? "async " : "");
-        writer.Append(lambda.IsStatic ? "static (" : "(");
-        writer.Append($"{string.Join(", ", parameters)}) => ");
+        writer.Append(lambda.IsStatic && !ReadsHiddenValues(lambda) ? "static (" : "(");
+        writer.Append($"{string.Join(", ", parameters)}) =>");
 
         if(lambda.Result is { } result)
         {
@@ -82,8 +83,12 @@ internal static partial class BodyEmitter
 
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
-            if(!NeedsStatements(result, discarded) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
+            var keeps = KeepsWithin(result);
+
+            if(!lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
+                writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);
                 return;
             }
@@ -92,6 +97,8 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
+                EmitLambdaBindings(lambda, writer);
+                DeclareKeptLocals(result, writer);
                 List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
                 EmitWrapped(held, 0, () => EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot), writer), writer);
                 if(ending && unit)
@@ -107,10 +114,19 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
+            EmitLambdaBindings(lambda, writer);
             if(lambda.Body is { } body)
             {
                 EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
             }
+        }
+    }
+
+    private static void EmitLambdaBindings(LambdaExpression lambda, CSharpWriter writer)
+    {
+        foreach(var parameter in lambda.Parameters)
+        {
+            CapturedReceivers.EmitBinding(parameter, LocalNames.Identifier(parameter), writer);
         }
     }
 }

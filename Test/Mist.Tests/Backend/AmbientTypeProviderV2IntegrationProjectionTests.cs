@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.InteropFixtures;
 using Mist.Tests.InteropFixtures.ConstraintProjection;
@@ -66,6 +67,26 @@ public sealed class AmbientTypeProviderV2IntegrationProjectionTests(AmbientTypeP
         Assert.Same(text, fixture.Provider.ProjectionOf(typeof(string)));
         Assert.Same(text, name.Type);
         Assert.Equal(MistAssemblyKind.Standard, text.Assembly.Kind);
+    }
+
+    [Fact]
+    public void AProjectedRangeIndexerClosesTheInheritedSliceAndKeepsItsBackingMembers()
+    {
+        var owner = fixture.Type(nameof(ClrStringSlice));
+        var source = fixture.Type("ClrSliceSource<>");
+
+        var slot = Assert.IsType<Indexer>(Assert.Single(((IMemberType)owner).Indexers));
+        Assert.Same(fixture.Model.TypesByFQN["Standard.Range"], Assert.Single(slot.ParametersList).Type);
+        Assert.Same(fixture.Model.TypesByFQN["Standard.String"], slot.Type);
+        Assert.Same(owner, slot.DeclaringType);
+        Assert.NotNull(slot.Getter);
+        Assert.Null(slot.Setter);
+        var projected = Assert.IsType<CountedSlice>(slot.ProjectedSlice);
+        Assert.Same(owner.PropertiesList.Single(property => property.Name == "Length"), projected.Count);
+        Assert.Same(source.MethodsList.Single(method => method.Name == "Slice"), projected.Method);
+        Assert.Empty(((IMemberType)fixture.Type("ClrSliceWithoutCount<>")).Indexers);
+        var declared = Assert.IsType<Indexer>(Assert.Single(((IMemberType)fixture.Type(nameof(ClrDeclaredRangeSlice))).Indexers));
+        Assert.Null(declared.ProjectedSlice);
     }
 
     [Fact]

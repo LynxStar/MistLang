@@ -21,6 +21,7 @@ internal static class StructReceivers
         return !declaration.Modifiers.IsStatic
             && declaration.DeclaringBlock?.Receiver is { Type: var type }
             && OwnedTypes.IsValue(Requirement.Unrefined(type))
+            && SlotBases.Answered(type) is null
             && OwnedTypes.IsOwnedType(type, FlowGraphs.Shared.Clones)
             && Level(declaration) == ThisTier.Borrowed;
     }
@@ -40,6 +41,11 @@ internal static class StructReceivers
         if(ReceiverSpelling.HasCell || function is null || !AsyncPromotion.TakesReceiver(function, enclosing))
         {
             return null;
+        }
+
+        if(BodyEmitter.AccessorReceiverPassing is { } accessorPassing)
+        {
+            return accessorPassing;
         }
 
         var signature = Signature(function);

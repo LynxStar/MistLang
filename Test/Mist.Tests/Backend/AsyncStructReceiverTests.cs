@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -134,6 +135,71 @@ public sealed class AsyncStructReceiverTests
         Assert.Contains("Meter.Update(m, m)", emitted, StringComparison.Ordinal);
         Assert.Contains("other.Value = new Meter()", emitted, StringComparison.Ordinal);
         Assert.Contains("return @this.Value.Count;", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAsyncStructCallBindsInferredOperandsInOrderAndPassesTheReceiverCell(bool temporaryReceiver)
+    {
+        var slots = new HandBuiltSlots();
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
+        TypeParameterDomainResolver.ProjectValues(box);
+        var node = HandBuiltModel.Node();
+        var meter = HandBuiltModel.Struct("Meter");
+        var hits = new Field("Hits", slots.Int, OwnershipKind.Unrestricted, default) { DeclaringType = meter };
+        meter.FieldsList.Add(hits);
+        var n = slots.Dependent("N");
+        var read = new Method("Read", slots.Int, [new Parameter("tag", slots.Int), new Parameter("b", slots.Closed(box, n))], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = meter,
+            Scope = meter.Scope,
+            Body = HandBuiltModel.Block(Run(Store(hits, HandBuiltModel.Literal(slots.Int, 1L)))),
+        };
+        read.TypeParametersList.Add(n);
+        n.DeclaringMethod = read;
+
+        var pick = new Method("Pick", meter, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var mark = new Method("Mark", slots.Int, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var make = new Method("Make", slots.Closed(box, UnknownType.Instance), [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var argument = callStatic(make);
+        var slotRead = new MemberAccessExpression(node, argument, "N", slots.Int, member: new TypeResult(box.TypeParametersList[0]));
+        var inferred = new SlotCapture("Make().N", slots.Int, slots.Int, slotRead, 9);
+        var local = new LocalVariable("m", meter);
+        Expression receiver = temporaryReceiver ? callStatic(pick) : Ref(local);
+        var callee = new MemberAccessExpression(node, receiver, read.Name, read.ReturnType, [inferred.Value]);
+        var call = new InvocationExpression(node, callee, [callStatic(mark), argument], read.ReturnType, read, [slots.Int, slots.Closed(box, inferred.Value)]);
+        using var routes = SlotRoutes.Enter([n, box.TypeParametersList[0]]);
+
+        var result = Return(call);
+        var body = temporaryReceiver ? HandBuiltModel.Block(result) : HandBuiltModel.Block(Declare(local, callStatic(pick)), result);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim());
+        if(temporaryReceiver)
+        {
+            Assert.Equal(
+                ["return (Pick() switch { var __e1 => (((int)(Mark())) switch { var __e2 => (((Probe.Box)(Make())) switch { var __e3 => "
+                    + "Meter.Read(new System.Runtime.CompilerServices.StrongBox<Meter>(__e1), __e3.__N, __e2, __e3) }) }) });"],
+                emitted);
+            return;
+        }
+
+        Assert.Equal(
+            ["var m = new System.Runtime.CompilerServices.StrongBox<Meter>();", "m.Value = Pick();",
+                "return (((int)(Mark())) switch { var __e1 => (((Probe.Box)(Make())) switch { var __e2 => Meter.Read(m, __e2.__N, __e1, __e2) }) });"],
+            emitted);
+
+        InvocationExpression callStatic(Method method)
+        {
+            return new InvocationExpression(node, new MethodReferenceExpression(node, method), [], method.ReturnType, method, []);
+        }
     }
 
     [Theory]

@@ -21,10 +21,16 @@ internal static class CompoundAssignmentBinder
         SyntaxNode node, VoidCoalescingNode targetNode, string lexeme, ExpressionNode valueNode, BindingContext ctx, BuilderContext context)
     {
         Expression target;
+        bool rejectedTypeArguments;
         using(ctx.PushWriteTarget(AssignmentTargets.AccessNodeOf(targetNode), StorageAccess.ReadWrite))
         using(ctx.PushTargetType(null))
         {
-            target = OperatorBinder.BindVoidCoalescing(targetNode, ctx, context);
+            target = OperatorBinder.BindVoidCoalescing(targetNode, ctx, context, out rejectedTypeArguments);
+        }
+
+        if(rejectedTypeArguments)
+        {
+            return target;
         }
 
         Expression value;
@@ -80,6 +86,7 @@ internal static class CompoundAssignmentBinder
         {
             BinaryExpression binary => new CompoundAssignmentExpression(node, target, op, binary.Right, target.Type, binary.Operator, form)
             {
+                TargetRead = read,
                 ResultType = binary.Type,
                 OperatorClosing = binary.OperatorClosing,
                 ParameterTypes = binary.ParameterTypes,
@@ -87,11 +94,13 @@ internal static class CompoundAssignmentBinder
             },
             InvocationExpression { Arguments: [_, var divisor] } helper => new CompoundAssignmentExpression(node, target, op, divisor, target.Type, null, form)
             {
+                TargetRead = read,
                 ResultType = helper.Type,
                 GuardsRemainder = verdict == ArithmeticProof.Verdict.SafeGuardedRemainder,
             },
             _ => new CompoundAssignmentExpression(node, target, op, value, target.Type, null, form)
             {
+                TargetRead = read,
                 ResultType = operation.Type,
             },
         };

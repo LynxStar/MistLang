@@ -3,7 +3,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class ProgramModelDiagnostics
 {
     public static readonly MistDiagnostic InvalidStorageCondition = new(
-        DiagnosticNumber.Mint("MIST0637"),
+        DiagnosticNumber.Mint("MIST0649"),
         Title: "Invalid storage precondition",
         Template: "An indexed void precondition requires an instance array field with optional elements and a by-value integer index parameter.",
         Description: "The method's caller must establish the declared storage state at entry.",
@@ -13,7 +13,7 @@ public static partial class ProgramModelDiagnostics
         Slots: []);
 
     public static readonly MistDiagnostic InvalidDisciplineProjection = new(
-        DiagnosticNumber.Mint("MIST0636"),
+        DiagnosticNumber.Mint("MIST0648"),
         Title: "Invalid discipline projection",
         Template: "Cannot project @discipline here: {reason}.",
         Description: "A projected class takes its discipline from one class-constrained affine or linear element slot. Its capture follows that slot's ownership.",
@@ -23,7 +23,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic InvalidReceiverCapture = new(
-        DiagnosticNumber.Mint("MIST0635"),
+        DiagnosticNumber.Mint("MIST0647"),
         Title: "Invalid receiver capture",
         Template: "Declare a supported lease capture for '{parameter}' once on a synchronous instance method. The parameter must grant the access the capture requires.",
         Description: "A receiver capture declares the parameter and the mode of the lease that may remain in the receiver after the call.",
@@ -33,7 +33,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic BorrowedElementPosition = new(
-        DiagnosticNumber.Mint("MIST0633"),
+        DiagnosticNumber.Mint("MIST0645"),
         Title: "Unsupported lease-qualified type argument",
         Template: "Write a borrowed, frozen or readonly ref argument in an Array element position or a declared @discipline slot.",
         Description: "Borrowed, frozen and readonly ref element storage require a holder that tracks the lease.",
@@ -361,6 +361,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("source", SlotKind.Name), new Slot("conformer", SlotKind.Type), new Slot("target", SlotKind.Name), new Slot("abstractType", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic QualifiedMemberModifier = new(
+        DiagnosticNumber.Mint("MIST0636"),
+        Title: "Modifier on a qualified member",
+        Template: "'{modifier}' is not valid on '{member}', which implements one closing of an abstract.",
+        Description: "A member whose name is qualified by a closing, such as 'int IA<1>.Size()', is reached only through that closing, so it takes no access modifier; it implements an instance slot, so it is not static; nothing reaches it by name, so 'sealed' closes nothing; and it has a Mist body, so it is not intrinsic. Remove the modifier.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("modifier", SlotKind.Enum), new Slot("member", SlotKind.Name)]);
+
     public static readonly MistDiagnostic AsConversionNoRelationship = new(
         DiagnosticNumber.Mint("MIST0403"),
         Title: "As conversion has no relationship",
@@ -406,8 +416,8 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic DisallowedDependentDomain = new(
         DiagnosticNumber.Mint("MIST0407"),
         Title: "Disallowed dependent domain",
-        Template: "Type '{type}' cannot be used as a dependent type parameter. Only primitive integral types, bool, and char are allowed.",
-        Description: "A dependent type parameter is declared over a type whose values cannot carry type identity. A construction is identified by its argument, so the domain's equality must be total and exact, which excludes the floating-point types however convenient they look; use a primitive integral type, bool or char.",
+        Template: "Type '{type}' cannot be the domain of a dependent type parameter. A domain must be readonly and stampable, so that its value is its identity: an integral type, bool, char or a readonly stampable struct, or a refinement or alias of one.",
+        Description: "A dependent type parameter is declared over a type whose value is not its identity. An object's type never changes, so a type is closed only with an immutable value: the domain must be readonly and stampable. The integral types, bool, char and a readonly stampable struct qualify, and so does a refinement or alias of one. A class, a mutable struct, a struct that is not stampable, an enum and a newtype do not, and neither do float, double and decimal, whose equality is not identity.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -531,4 +541,64 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic SlotValueOutsideBody = new(
+        DiagnosticNumber.Mint("MIST0487"),
+        Title: "Slot value outside a body",
+        Template: "A type written here cannot name the value '{name}'. Declare a dependent parameter and pass '{name}' between angle brackets.",
+        Description: "A dependent slot takes a value's name only where a type is written in a body, which is where the value is read. A field type, a signature, a base clause, an alias target and a constraint take a literal or a dependent parameter in scope. The one exception is the length of an array a method returns, which may name one of that method's readonly value parameters. Declare a dependent parameter on the enclosing declaration and close the type with it.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic SlotNotInferable = new(
+        DiagnosticNumber.Mint("MIST0490"),
+        Title: "Slot not inferable",
+        Template: "'{parameter}' cannot be inferred from an argument of type '{type}'. State it between angle brackets.",
+        Description: "A method's dependent parameter is inferred from the value an argument carries in its slot, but the argument's type has no single value there: a slot under 'unknown' or a refinement nested inside another type's argument, such as the element type of a list, whose elements may differ. Pass the value between angle brackets at the call, or pass a value whose type names the slot.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ReturnLengthNotReadonly = new(
+        DiagnosticNumber.Mint("MIST0504"),
+        Title: "Return length not readonly",
+        Template: "'{parameter}' is named in the return type, so it must be declared as a readonly value parameter.",
+        Description: "The length of an array a method returns may name one of the method's parameters, which must then be declared 'readonly' and passed by value, so that in the body it is the value the caller passed. A plain parameter can be written, and a 'readonly ref' one can change through another alias of the caller's storage while the method runs. Declare the parameter 'readonly', or state the length as a dependent parameter between angle brackets.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ClosingHasNoValue = new(
+        DiagnosticNumber.Mint("MIST0629"),
+        Title: "Closing has no value",
+        Template: "'{type}' names no single value of '{parameter}', so it cannot be created, defaulted or have its static field or auto-property{member} reached. Name a value instead.",
+        Description: "A dependent slot written with a refinement type, as in 'Cell<Range>', stands for every value the refinement admits and names none of them. An object is created with exactly one value, and each value has its own static storage, so 'new', 'default' and a static field or auto-property need the value itself. Write a literal, or the name of a variable that holds the value, in the slot.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AbstractClosingAmbiguous = new(
+        DiagnosticNumber.Mint("MIST0631"),
+        Title: "Abstract closing ambiguous",
+        Template: "'{source}' converts to '{target}' through more than one of its closings: {closings}.",
+        Description: "A value held as a closing of an abstract holds exactly one of its object's closings of that abstract, and every read and member reached through it uses that closing. The value's class implements the abstract at several closings, and more than one of them fits the type it meets, so the value would not know which one it holds. Convert to a closing only one of them fits, such as one whose slots are literals, or write the method over the slot with a dependent parameter.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("closings", SlotKind.Sequence, SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractClosingNeedsExactClass = new(
+        DiagnosticNumber.Mint("MIST0632"),
+        Title: "Abstract closing needs exact class",
+        Template: "'{source}' may be a subclass with closings of '{abstract}' its type does not show, so it converts only to a closing whose slots are literals.",
+        Description: "A value converts to a closing of an abstract written with a refinement or 'unknown' only where its exact class is known: a 'new' expression, a struct or a sealed class. Any other class may have a subclass that implements the abstract at more closings than its type shows, and more than one of them could fit. Convert to a closing whose slots are literals, test the value against the closing with 'is', or seal the class.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("abstract", SlotKind.Type)]);
 }

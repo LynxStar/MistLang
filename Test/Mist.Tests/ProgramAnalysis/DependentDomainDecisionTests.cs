@@ -3,6 +3,8 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -86,6 +88,31 @@ public sealed class DependentDomainDecisionTests
     public void ABoolOrACharFillsASlotOfItsOwnKind(string domain, object value)
     {
         Assert.Null(RefinementAnalyzer.DomainFinding(Dependent(domain), Lifted(value)));
+    }
+
+    [Theory]
+    [InlineData("Int32", null)]
+    [InlineData("Int16", null)]
+    [InlineData("String", NotAssignable)]
+    [InlineData("Int64", NotAssignable)]
+    public void AParameterThatSizesALengthFillsTheSlotByItsOwnType(string type, string? expected)
+    {
+        var held = new ParameterValue(new Parameter("n", built.Type(type)), built.Type("Int32"), HandBuiltModel.Node());
+
+        Assert.Equal(expected, RefinementAnalyzer.DomainFinding(Dependent("Int32"), held)?.Number.Value);
+    }
+
+    [Fact]
+    public void ACaptureThatReadsASlotFillsTheSlotByTheTypeOfItsRead()
+    {
+        var slots = new HandBuiltSlots();
+        var domain = Dependent("Int32");
+        var receiver = HandBuiltRefinements.Local(slots.ArrayOf(new UnknownValueType(slots.Int)), "a");
+        var typed = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Length", slots.Int, member: new TypeResult(slots.Array.TypeParametersList[1]));
+        var untyped = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Length", UnknownType.Instance, member: new TypeResult(slots.Array.TypeParametersList[1]));
+
+        Assert.Null(RefinementAnalyzer.DomainFinding(domain, new SlotCapture("a.Length", slots.Int, slots.Int, typed, 1).Value));
+        Assert.Equal(NotAssignable, RefinementAnalyzer.DomainFinding(domain, new SlotCapture("a.Length", slots.Int, slots.Int, untyped, 2).Value)?.Number.Value);
     }
 
     [Fact]
@@ -251,6 +278,32 @@ public sealed class DependentDomainDecisionTests
         };
 
         Assert.Equal(expected, RefinementAnalyzer.DependentFinding(slot, forwarded)?.Number.Value);
+    }
+
+    [Fact]
+    public void AParameterForwardedWithoutADomain_IsNotJudgedForConversion()
+    {
+        var domainless = new TypeParameter("M", 0, new Scope(null), null) { IsDependent = true };
+
+        Assert.Null(RefinementAnalyzer.DomainFinding(Dependent("Int32"), domainless));
+    }
+
+    [Theory]
+    [InlineData(0L, "MIST0278")]
+    [InlineData(1L, null)]
+    [InlineData(10L, null)]
+    [InlineData(11L, "MIST0278")]
+    public void ARefinedDomainAndTheSlotsWhereAreBothDemanded(long value, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var slot = new TypeParameter("N", 0, new Scope(null), null)
+        {
+            IsDependent = true,
+            Domain = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 1L, "PositiveInt"),
+            Refinement = h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 10L),
+        };
+
+        Assert.Equal(expected, RefinementAnalyzer.DependentFinding(slot, new LiftedType(h.Int, value))?.Number.Value);
     }
 
     [Theory]

@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -33,7 +35,7 @@ internal static class ConstraintEmitter
         writer.Dedent();
     }
 
-    public static List<string> Lines(IReadOnlyList<TypeParameter> typeParameters, bool liftSlots, bool overriding = false)
+    public static List<string> Lines(IReadOnlyList<TypeParameter> typeParameters, bool liftSlots, bool overriding = false, ISet<TypeParameter>? released = null)
     {
         var lines = new List<string>();
         var constrained = liftSlots
@@ -42,11 +44,22 @@ internal static class ConstraintEmitter
 
         foreach(var parameter in constrained)
         {
+            if(SlotRoutes.IsAnchored(parameter) && parameter.Domain is { } anchored && DependentCarrierNames.Witness(anchored) is { } anchor)
+            {
+                lines.Add($"where {DependentCarrierNames.Parameter(parameter)} : {TypeNames.Of("", anchor)}");
+                continue;
+            }
+
+            if(SlotRoutes.IsValueRouted(parameter))
+            {
+                continue;
+            }
+
             // An override inherits its constraints and C# refuses any restated but class or struct (CS0460);
             // that a fill promises no more than its slot is NativeSlotFills' to decide.
             var parts = overriding
                 ? [.. Parts(parameter, liftSlots).Where(part => part is "class" or "struct")]
-                : Parts(parameter, liftSlots);
+                : Parts(parameter, liftSlots, released);
 
             // The witness is what makes a dependent parameter carry a value at all, so it is added
             // here rather than declared in Mist -- there is no Mist constraint that spells it.
@@ -56,7 +69,7 @@ internal static class ConstraintEmitter
                 && !parameter.IsPack
                 && DependentCarrierNames.Witness(domain) is { } witness)
             {
-                parts.Add(witness);
+                parts.Add(TypeNames.Of("", witness));
             }
 
             if(parts.Count > 0)
@@ -68,7 +81,7 @@ internal static class ConstraintEmitter
         return lines;
     }
 
-    public static List<string> Parts(TypeParameter parameter, bool liftSlots)
+    public static List<string> Parts(TypeParameter parameter, bool liftSlots, ISet<TypeParameter>? released = null)
     {
         var kinds = new List<string>();
         var types = new List<string>();
@@ -96,9 +109,17 @@ internal static class ConstraintEmitter
 
                     break;
 
+                case TypeConstraint typeConstraint when released is not null && Refused(typeConstraint.ConstraintType, TypeNameEmitter.Closed(typeConstraint.ConstraintType)):
+                    _ = released.Add(parameter);
+                    types.AddRange(Bounding(typeConstraint.ConstraintType, liftSlots, []));
+                    break;
+
                 case TypeConstraint typeConstraint:
                     types.Add(TypeNameEmitter.Emit(
                         liftSlots ? SlotLift.Constraint(typeConstraint.ConstraintType) : typeConstraint.ConstraintType));
+                    break;
+
+                case ConstructorConstraint when ClosingWitnesses.IsFactored(parameter):
                     break;
 
                 case ConstructorConstraint { ParameterTypes.Count: 0 }:
@@ -113,7 +134,7 @@ internal static class ConstraintEmitter
         }
 
         var parts = new List<string>(kinds);
-        parts.AddRange(types);
+        parts.AddRange(types.Distinct(StringComparer.Ordinal));
 
         if(parameterless && !stampable)
         {
@@ -121,5 +142,38 @@ internal static class ConstraintEmitter
         }
 
         return parts;
+    }
+
+    private static IEnumerable<string> Bounding(IMistType refused, bool liftSlots, HashSet<TypeParameter> seen)
+    {
+        if(refused is not TypeParameter bound || !seen.Add(bound))
+        {
+            yield break;
+        }
+
+        foreach(var constraint in bound.ConstraintsList.OfType<TypeConstraint>())
+        {
+            var type = liftSlots ? SlotLift.Constraint(constraint.ConstraintType) : constraint.ConstraintType;
+            var bounding = Refused(constraint.ConstraintType, TypeNameEmitter.Closed(constraint.ConstraintType))
+                ? Bounding(constraint.ConstraintType, liftSlots, seen)
+                : [TypeNameEmitter.Emit(type)];
+
+            foreach(var each in bounding)
+            {
+                yield return each;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A constraint that names the abstract's own type parameter, closed where C# takes no constraint (a struct, a
+    /// sealed or intrinsic class, a union or a tuple, see <see cref="AbstractDispatch.Constrains"/>). A restated default
+    /// cannot state it, so its copy states what that parameter is itself constrained to instead, which is all else the
+    /// body can rely on: the explicit implementation that forwards to the copy inherits the constraint from its slot,
+    /// and the body reaches the closed type through <c>object</c>.
+    /// </summary>
+    public static bool Refused(IMistType declared, IMistType closed)
+    {
+        return closed.FullyQualifiedName != declared.FullyQualifiedName && !AbstractDispatch.Constrains(closed);
     }
 }

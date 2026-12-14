@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,22 +13,26 @@ internal static class UnionCarrierEmitter
     public static void Emit(
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} readonly struct {name}");
+        var inline = StoredLocations.StoresInline(union);
+        var modifier = inline ? "" : "readonly ";
+        var entries = UnionStorage.Members(union);
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} {modifier}struct {name}");
 
         using(writer.Block())
         {
-            writer.WriteLine("private readonly byte _tag;");
-            writer.WriteLine("private readonly object _value;");
-            writer.WriteBlankLine();
-            writer.WriteLine("public object Payload => _value;");
-            writer.WriteBlankLine();
-            writer.WriteLine($"private {name}(byte tag, object value)");
+            EmitStorage(name, union, inline, writer);
 
-            using(writer.Block())
+            if(union.Constituents.Any(StoredLocations.InCarrier))
             {
-                writer.WriteLine("_tag = tag;");
-                writer.WriteLine("_value = value;");
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal static {name} {UnionCarrierNames.SharedEntry}(byte tag, object value) => new {name}(tag, value);");
+            }
+
+            if(UnionCarrierNames.DefaultCarrierName(union) is var displayName && displayName != name)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"public override string ToString() => \"{displayName}\";");
             }
 
             ResultDropEmitter.Emit(union, writer);
@@ -38,56 +45,217 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"public {name} Clone() => {DerivedCloneEmitter.Copy("this", union, clones, ref counter) ?? "this"};");
             }
 
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in entries)
             {
-                EmitAccessors(union, union.Constituents[i], i + 1, writer);
+                EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
             }
 
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in entries)
             {
-                EmitEntry(name, union, union.Constituents[i], i + 1, writer);
+                EmitEntry(name, union, entry.Member, entry.Tag, writer);
             }
 
             // A union widens into any union holding every constituent of it, as the binder already
             // admits; the carrier is where C# can be told so once, rather than at each use site.
             foreach(var (narrowName, narrow) in carriers)
             {
-                if(narrowName == name || !IsNarrower(narrow, union))
+                if(narrowName == name || WideningArms(name, narrow, union, entries) is not { } arms)
                 {
                     continue;
                 }
 
-                var arms = narrow.Constituents.Select((constituent, i) =>
-                {
-                    var constituentName = UnionCarrierNames.ConstituentName(constituent, narrow);
-                    var rewrapped = $"new {name}({TagOf(union, constituent)}, value.As{constituentName})";
-                    return i == narrow.Constituents.Count - 1 ? rewrapped : $"value.Is{constituentName} ? {rewrapped}";
-                });
-
                 writer.WriteBlankLine();
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
                 writer.WriteLine($"    => {string.Join(" : ", arms)};");
+
+                if(narrow.Constituents.Count == union.Constituents.Count - 1
+                    && OptionalUnion.ContainsVoid(union) && !OptionalUnion.ContainsVoid(narrow))
+                {
+                    EmitWithoutVoid(union, narrow, narrowName, writer);
+                }
             }
         }
     }
 
-    private static void EmitAccessors(UnionType union, IMistType constituent, int tag, CSharpWriter writer)
+    private static void EmitStorage(string name, UnionType union, bool inline, CSharpWriter writer)
     {
-        var constituentName = UnionCarrierNames.ConstituentName(constituent, union);
-        var typeName = TypeNameEmitter.Emit(constituent);
+        writer.WriteLine("private readonly byte _tag;");
+        var slots = UnionStorage.Members(union).Where(slot => inline && StoredLocations.InCarrier(slot.Member)).ToList();
+        if(inline)
+        {
+            writer.WriteLine("private readonly object _other;");
+            foreach(var (type, tag, _) in slots)
+            {
+                writer.WriteLine($"private {TypeNameEmitter.EmitErased(type)} _slot{tag};");
+            }
+
+            var cases = string.Join(", ", slots.Select(slot => $"{slot.Tag} => _slot{slot.Tag}"));
+            writer.WriteLine($"private object _value => _tag switch {{ {cases}, _ => _other }};");
+        }
+        else
+        {
+            writer.WriteLine("private readonly object _value;");
+        }
 
         writer.WriteBlankLine();
-        writer.WriteLine($"public bool Is{constituentName} => _tag == {tag};");
+        writer.WriteLine("public object Payload => _value;");
+        writer.WriteBlankLine();
+        writer.WriteLine($"private {name}(byte tag, object value)");
+
+        using(writer.Block())
+        {
+            writer.WriteLine("_tag = tag;");
+            if(inline)
+            {
+                var tags = string.Join(" or ", slots.Select(slot => slot.Tag));
+                writer.WriteLine($"_other = tag is {tags} ? null! : value;");
+                foreach(var (type, tag, _) in slots)
+                {
+                    writer.WriteLine($"_slot{tag} = tag == {tag} ? ({TypeNameEmitter.EmitErased(type)})value : default;");
+                }
+            }
+            else
+            {
+                writer.WriteLine("_value = value;");
+            }
+        }
+    }
+
+    private static void EmitWithoutVoid(UnionType wide, UnionType narrow, string name, CSharpWriter writer)
+    {
+        var present = wide.Constituents.Where(part => !OptionalUnion.IsVoid(part))
+            .Select(part => UnionTypeKey.Of(part, keepsRoutedSlots: true)).ToHashSet(StringComparer.Ordinal);
+        if(!present.SetEquals(narrow.Constituents.Select(part => UnionTypeKey.Of(part, keepsRoutedSlots: true))))
+        {
+            return;
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"internal {name} WithoutVoid()");
+        using(writer.Block())
+        {
+            writer.WriteLine("switch (_tag)");
+            using var cases = writer.Block();
+            var wideEntries = UnionStorage.Members(wide);
+            foreach(var destination in UnionStorage.Members(narrow))
+            {
+                var part = destination.Member;
+                var key = UnionTypeKey.Of(part);
+                var source = wideEntries.First(entry => UnionTypeKey.Of(entry.Member) == key);
+                var held = $"As{UnionCarrierNames.ConstituentName(source.Member, wide)}";
+                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({destination.Tag}, _value)"
+                    : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
+                    : $"({name}){held}";
+                writer.WriteLine($"case {source.Tag}: return {entry};");
+            }
+
+            writer.WriteLine($"default: throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union holds no present value\");");
+        }
+    }
+
+    private static void EmitAccessors(UnionType union, IMistType constituent, int tag, bool inline, CSharpWriter writer)
+    {
+        var constituentName = UnionCarrierNames.ConstituentName(constituent, union);
+        var typeName = TypeNameEmitter.EmitErased(constituent);
+        var located = StoredLocations.InCarrier(constituent);
+        var read = inline && located ? $"_slot{tag}" : $"({typeName})_value";
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"public bool {UnionCarrierNames.TagTest(constituent, union)} => _tag == {tag};");
         writer.WriteBlankLine();
         writer.WriteLine($"public {typeName} As{constituentName} => _tag == {tag}");
-        writer.WriteLine($"    ? ({typeName})_value");
+        writer.WriteLine($"    ? {read}");
         writer.WriteLine(
-            $"    : throw new System.InvalidOperationException(\"Union does not hold {constituentName}\");");
+            $"    : throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union does not hold {constituentName}\");");
         writer.WriteBlankLine();
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
-            + $"=> _tag == {tag} ? ({typeName})_value : null;");
+            + $"=> {NarrowingValue(union, constituent, tag)};");
+
+        var siblings = UnionStorage.SiblingClosings(union, constituent);
+        var admitted = siblings.Count > 0 ? siblings : UnionStorage.AdmittedPurityVariants(union, constituent);
+        if(admitted.Count > 0)
+        {
+            var tags = string.Join(" or ", admitted.Select(entry => entry.Tag).Prepend(tag));
+            var payload = siblings.Count > 0 ? $"_value as {typeName}" : $"({typeName})_value";
+            writer.WriteBlankLine();
+            writer.WriteLine(
+                $"public {Optional(constituent, typeName)} {UnionCarrierNames.TestAccessor(constituent, union)} "
+                + $"=> _tag is {tags} ? {ReadForPattern(constituent, payload)} : null;");
+        }
+
+        if(located)
+        {
+            writer.WriteBlankLine();
+            if(inline)
+            {
+                writer.WriteLine($"[{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.UnscopedRef")}]");
+            }
+
+            writer.WriteLine($"public ref {typeName} {UnionCarrierNames.StoredAccessor(constituent, union)}");
+            using(writer.Block())
+            {
+                writer.WriteLine("get");
+                using(writer.Block())
+                {
+                    var unavailable = TestsPayload(union, constituent)
+                        ? $"_value is not {PayloadPattern(union, constituent)}"
+                        : $"_tag != {tag}";
+                    writer.WriteLine($"if ({unavailable})");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union does not hold {constituentName}\");");
+                    }
+
+                    writer.WriteLine(inline ? $"return ref _slot{tag};" : $"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Unbox<{typeName}>(_value);");
+                }
+            }
+        }
+    }
+
+    internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
+    {
+        var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
+        return TestsPayload(union, constituent)
+            ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : null"
+            : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : null";
+    }
+
+    private static string ReadForPattern(IMistType constituent, string payload)
+    {
+        return SlotBases.Answered(constituent) is { } based && SlotBases.IsCopied(based)
+            ? $"({payload})?.{SlotBases.Copy}"
+            : payload;
+    }
+
+    private static string PayloadPattern(UnionType union, IMistType constituent)
+    {
+        if(!UnionStorage.Shared(union, constituent))
+        {
+            return ErasedShape.Tested(constituent);
+        }
+
+        using var erased = TypeNameEmitter.Erasing();
+        return TypeNameEmitter.EmitAsPatternType(constituent);
+    }
+
+    private static bool TestsPayload(UnionType union, IMistType constituent)
+    {
+        if(Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is IFunctionType { IsPure: true }
+            || ErasedShape.UnstatedElements(constituent) is not null)
+        {
+            return false;
+        }
+
+        if(!UnionEntry.SharesSpelling(union, constituent, ignoreRefinements: true))
+        {
+            return true;
+        }
+
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spelling = TypeNameEmitter.EmitErased(constituent);
+        return union.Constituents.Any(other => ErasedShape.Members(other).Count > 0 && TypeNameEmitter.Emit(other) == spelling);
     }
 
     /// <summary>
@@ -96,12 +264,12 @@ internal static class UnionCarrierEmitter
     /// </summary>
     private static string Optional(IMistType constituent, string typeName)
     {
-        return TaskResult.IsValueTask(TypeNameEmitter.Closed(constituent)) ? $"{typeName}?" : TypeNameEmitter.EmitOptional(constituent);
+        return TaskResult.IsValueTask(TypeNameEmitter.Closed(constituent)) ? $"{typeName}?" : TypeNameEmitter.EmitOptionalErased(constituent);
     }
 
     private static void EmitEntry(string name, UnionType union, IMistType constituent, int tag, CSharpWriter writer)
     {
-        var typeName = TypeNameEmitter.Emit(constituent);
+        var typeName = TypeNameEmitter.EmitErased(constituent);
 
         writer.WriteBlankLine();
         writer.WriteLine(UnionEntry.NeedsFactory(union, constituent)
@@ -110,25 +278,106 @@ internal static class UnionCarrierEmitter
         writer.WriteLine($"    => new {name}({tag}, value);");
     }
 
-    private static bool IsNarrower(UnionType narrow, UnionType wide)
+    private static List<string>? WideningArms(
+        string name, UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination)
     {
-        return narrow.Constituents.Count < wide.Constituents.Count
-            && narrow.Constituents.All(constituent => TagOf(wide, constituent) > 0);
-    }
+        var source = UnionStorage.Members(narrow);
+        var sharesEntry = source.Count < narrow.Constituents.Count || destination.Count < wide.Constituents.Count;
+        var grows = narrow.Constituents.Count < wide.Constituents.Count;
 
-    private static int TagOf(UnionType union, IMistType constituent)
-    {
-        var name = UnionCarrierNames.ConstituentName(constituent, union);
-
-        for(var i = 0; i < union.Constituents.Count; i++)
+        var arms = new List<string>(source.Count);
+        foreach(var entry in source)
         {
-            if(union.Constituents[i].FullyQualifiedName == constituent.FullyQualifiedName
-                && UnionCarrierNames.ConstituentName(union.Constituents[i], union) == name)
+            var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
+            var payload = $"value.As{constituentName}";
+            if(WidenEntry(name, entry, destination, sharesEntry, grows, payload) is not { } rewrapped)
             {
-                return i + 1;
+                return null;
             }
+
+            arms.Add(entry.Tag == source.Count ? rewrapped : $"value.Is{constituentName} ? {rewrapped}");
         }
 
-        return 0;
+        return arms;
+    }
+
+    private static string? WidenEntry(
+        string name, UnionStorage.Entry source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows, string value)
+    {
+        var destinations = source.Constituents.Select(member => (Member: member, Destination: Destination(member, destination, sharesEntry, grows))).ToList();
+        if(destinations.Any(choice => choice.Destination.Entry is null))
+        {
+            return null;
+        }
+
+        var groups = destinations.OrderByDescending(choice => choice.Destination.Exact).GroupBy(choice => choice.Destination.Entry!).ToList();
+        var arms = new List<string>(groups.Count);
+        foreach(var group in groups)
+        {
+            var payload = StoredLocations.InCarrier(source.Member) && BodyEmitter.SameLocationType(source.Member, group.Key.Member)
+                ? "value.Payload" : WidenPayload(value, group.First().Member, group.Key.Member);
+            var rewrapped = $"new {name}({group.Key.Tag}, {payload})";
+            if(ReferenceEquals(group, groups[^1]))
+            {
+                arms.Add(rewrapped);
+                break;
+            }
+
+            var tests = group.Select(choice => BodyEmitter.SharedEntryComparisons(choice.Member, value)).ToList();
+            if(tests.Any(test => test.Count == 0))
+            {
+                return null;
+            }
+
+            var matched = string.Join(" || ", tests.Select(test => $"({string.Join(" && ", test)})"));
+            arms.Add($"{matched} ? {rewrapped}");
+        }
+
+        return string.Join(" : ", arms);
+    }
+
+    private static (UnionStorage.Entry? Entry, bool Exact) Destination(
+        IMistType source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows)
+    {
+        var key = UnionTypeKey.Of(source, keepsRoutedSlots: true);
+        var exact = destination.FirstOrDefault(entry =>
+            entry.Constituents.Any(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key));
+        if(exact is not null)
+        {
+            return (exact, true);
+        }
+
+        var covered = destination.Where(entry => entry.Constituents.Any(target =>
+            sharesEntry ? Covers(source, target) : UnionStorage.CanForgetPurity(source, target))).ToList();
+        if(covered is [var unique])
+        {
+            return (unique, false);
+        }
+
+        // A source carrier can serve several Mist unions that agree on layout, so its representative may name a different closing.
+        var storage = UnionTypeKey.Of(source);
+        var shared = sharesEntry && grows ? destination.FirstOrDefault(entry => entry.Constituents.Count > 1 && UnionTypeKey.Of(entry.Member) == storage) : null;
+        return (shared, false);
+    }
+
+    private static bool Covers(IMistType member, IMistType target)
+    {
+        var from = ConversionClassifier.Normalized(member, interner: null);
+        var to = ConversionClassifier.Normalized(target, interner: null);
+        return ConversionRelation.IsWithinAsItself(from, to) || ConversionClassifier.AgreesUpToUnknownValues(from, to);
+    }
+
+    private static string WidenPayload(string value, IMistType source, IMistType target)
+    {
+        var spelled = TypeNameEmitter.EmitErased(target);
+        if(TypeNameEmitter.EmitErased(source) == spelled)
+        {
+            return value;
+        }
+
+        using var erasing = TypeNameEmitter.Erasing();
+        return BodyEmitter.EnteringBase(source, target) is var (opening, closing)
+            ? $"{opening}{value}{closing}"
+            : $"({spelled}){value}";
     }
 }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -49,7 +50,7 @@ internal static class DefaultConstraintWitness
 
     public static string Parameter(TypeParameter parameter)
     {
-        return $"System.Func<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
+        return $"{TypeNames.Of("System.Func")}<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
     }
 
     /// <summary>

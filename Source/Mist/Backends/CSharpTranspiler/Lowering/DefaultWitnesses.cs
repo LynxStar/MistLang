@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
@@ -51,8 +52,11 @@ internal static class DefaultWitnesses
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
         arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
-        arguments.AddRange(closed is not null && method.Modifiers.IsStatic && method.DeclaringType is ConcreteType declaring
-            ? ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaring), closed) : []);
+        if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
+        {
+            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
+        }
+
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(method.TypeParametersList, typeArguments));
@@ -81,14 +85,14 @@ internal static class DefaultWitnesses
     public static List<string>? FactoryArguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(declaration, type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
     }
 
     public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(ConstructionOf(declaration), type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
     }
 
@@ -105,7 +109,7 @@ internal static class DefaultWitnesses
         var value = $"default({DependentCarrierNames.Parameter(parameter)})";
         return TypeNameEmitter.IsValueKind(parameter)
             ? $"() => {value}"
-            : $"() => {value} ?? throw new System.InvalidOperationException(\"A semantic default witness is required when the CLR default is null.\")";
+            : $"() => {value} ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"A semantic default witness is required when the CLR default is null.\")";
     }
 
     public static List<string> Parameters(ConcreteType declaration)
@@ -148,12 +152,22 @@ internal static class DefaultWitnesses
         return arguments;
     }
 
+    /// <summary>
+    /// Every instance initializer of a value-routed or witnessed type, whatever it reads: C# refuses an initializer
+    /// that names an instance member, and the hidden slot or witness field is one, so they run in the constructors
+    /// after it is set (<see cref="EmitInitializers"/>). An ordinary type keeps its initializers where they stand.
+    /// </summary>
+    public static bool Deferred(Expression expression, MemberType? declaring)
+    {
+        return SlotRoutes.Carried(declaring).Count > 0 || Deferred(expression)
+            || (declaring is ConcreteType owner && BodyEmitter.ReadsStoredFactories(expression, owner));
+    }
+
     public static bool Deferred(Expression expression)
     {
         return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => node switch
         {
             DefaultExpression { Type: TypeParameter parameter } => IsWitnessed(parameter),
-            NewExpression { Type: TypeParameter parameter } allocation => ConstructorWitnesses.For(parameter, allocation.Arguments.Select(argument => argument.Type).ToList()) is not null,
             NewExpression allocation when Defaultability.DeclarationOf(TypeNameEmitter.Closed(allocation.Type)) is { } declaration
                 => ConstructionOf(declaration).Count > 0 && TypeParameterReach.Collect(TypeNameEmitter.Closed(allocation.Type)).Any(IsWitnessed),
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
@@ -166,13 +180,15 @@ internal static class DefaultWitnesses
 
     public static void EmitInitializers(ConcreteType declaration, CSharpWriter writer, Common.Diagnostics.DiagnosticBag diagnostics)
     {
+        using var within = BodyEmitter.Within(declaration);
+
         foreach(var assignment in DefaultSynthesis.FlattenedAssignments(declaration))
         {
             using var through = TypeEmitter.Substituting(assignment.Path);
 
             var slot = BackingStorage.Slot(assignment.Storage);
 
-            if(assignment.Storage.Initializer is { } initializer && Deferred(initializer))
+            if(assignment.Storage.Initializer is { } initializer && Deferred(initializer, Declaring(assignment.Storage)))
             {
                 BodyEmitter.EmitSequenced(initializer, $"this.{slot} = ", writer, diagnostics);
             }
@@ -191,6 +207,11 @@ internal static class DefaultWitnesses
                 writer.WriteLine($"this.{slot} = default({TypeEmitter.EmitTypeName(declaration)}).{slot}!;");
             }
         }
+    }
+
+    public static MemberType? Declaring(InstanceStorage storage)
+    {
+        return storage.Field?.DeclaringType ?? storage.Property?.DeclaringType;
     }
 
     public static void EmitStorage(ConcreteType declaration, CSharpWriter writer)

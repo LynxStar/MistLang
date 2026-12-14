@@ -89,6 +89,17 @@ public sealed class ExchangeEmissionTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void ExchangesCanUseTheCapturedReceiverWritePath()
+    {
+        ExchangeLowering.Reset();
+
+        Assert.Equal("Storage.Replace(Value(), ref Slot())", ExchangeLowering.Replace("Slot()", "Value()", "S", "Storage"));
+        Assert.Equal("Storage.Swap(ref Left(), ref Right())", ExchangeLowering.Swap("Left()", "Right()", "Storage"));
+        Assert.False(ExchangeLowering.Used());
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void AReplaceWhoseResultIsUnusedIsAStatementAsItIsWithoutADiscard()
     {

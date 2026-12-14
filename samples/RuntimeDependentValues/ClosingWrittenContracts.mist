@@ -1,0 +1,93 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public struct BoundedOffset<Limit:int, Offset:int> where Offset >= 0 and <= Limit
+{
+    public int Remaining() { return Limit - Offset; }
+}
+
+public class ForwardedBounds<Lower:int, Middle:int, Upper:int> where Lower <= Middle where Middle <= Upper
+{
+    public int Guarded()
+    {
+        if (Lower >= 2)
+        {
+            var offset = new BoundedOffset<Upper, 2>();
+            Ring<Upper> ring = Make();
+            func<int> read = () => new Ring<Upper>().Size();
+            return offset.Remaining() + Measure(ring) + read();
+
+            Ring<Upper> Make() { return new Ring<Upper>(); }
+            int Measure(Ring<Upper> value) { return value.Size(); }
+        }
+
+        return -1;
+    }
+
+    public Ring<Upper> FromArgument(readonly int minimum) where minimum >= 0 and <= Upper
+    {
+        return Make();
+
+        Ring<Upper> Make() { return new Ring<Upper>(); }
+    }
+
+    public int FromMethod<M:int>() where M >= 0 and <= Upper
+    {
+        return new Ring<Upper>().Size();
+    }
+}
+
+public class ForwardedField<Minimum:int, Size:int> where Minimum >= 0 and <= Size
+{
+    public GridRing<Size> Held = new GridRing<Size> { count = 7 };
+
+    public void Write()
+    {
+        Held = new GridRing<Size> { count = Held.count + 1 };
+        var old = Held =: new GridRing<Size> { count = Held.count + 2 };
+        Console.WriteLine($"enclosing where at member writes: {old.count}, {Held.count}, {Held.Size()}");
+    }
+}
+
+public class PositivePointSlot<P:PointAboveZero>
+{
+    public int Read() { return P.X; }
+}
+
+public class ForwardedPoint<P:SlotPoint>
+{
+    public int Read()
+    {
+        if (P is PointAboveZero) { return new PositivePointSlot<P>().Read(); }
+        return -1;
+    }
+}
+
+public class DeclaredPositivePoint<P:PointAboveZero>
+{
+    public int Read() { return new PositivePointSlot<P>().Read(); }
+}
+
+public class ClosingWrittenContracts
+{
+    public static void Show(Range n, SlotPoint point, SlotPoint other)
+    {
+        var passing = new ForwardedBounds<2, 3, n>();
+        var skipped = new ForwardedBounds<1, 3, n>();
+        Console.WriteLine($"guard and enclosing relations at written closings: {passing.Guarded()}, {skipped.Guarded()}");
+        Console.WriteLine($"enclosing argument and method bounds: {passing.FromArgument(2).Size()}, {passing.FromMethod<3>()}");
+
+        var initialized = new ForwardedField<2, n>() { Held = new GridRing<n> { count = 9 } };
+        initialized.Write();
+
+        var positive = new ForwardedPoint<point>();
+        var negative = new ForwardedPoint<other>();
+        if (point is PointAboveZero)
+        {
+            var declared = new DeclaredPositivePoint<point>();
+            Console.WriteLine($"forwarded named refinement: {positive.Read()}, {negative.Read()}, {declared.Read()}");
+        }
+    }
+}

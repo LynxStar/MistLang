@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -19,7 +19,7 @@ public class Program
 {
     private static string DescribeAge(int age)
     {
-        return System.FormattableString.Invariant($"Adult age is {age}");
+        return global::System.FormattableString.Invariant($"Adult age is {age}");
     }
 
     private static int GetDefaultAge()
@@ -30,9 +30,9 @@ public class Program
     public static void Main(string[] args)
     {
         int score = 85;
-        Snippet.Person person = new Snippet.Person("Alice");
-        int defaultAge = Snippet.Program.GetDefaultAge();
-        string desc = Snippet.Program.DescribeAge(defaultAge);
+        global::Snippet.Person person = new global::Snippet.Person("Alice");
+        int defaultAge = global::Snippet.Program.GetDefaultAge();
+        string desc = global::Snippet.Program.DescribeAge(defaultAge);
     }
 
     public Program()

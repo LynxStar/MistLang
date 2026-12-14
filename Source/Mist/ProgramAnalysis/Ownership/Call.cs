@@ -10,6 +10,10 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal sealed record Call
 {
+    public ArmHandoff? Handoff { get; init; }
+
+    public object? Continues { get; init; }
+
     public ImmutableArray<object> Releases { get; init; } = [];
 
     public SlotFact? ProvenSlot { get; init; }
@@ -37,3 +41,5 @@ internal sealed record Call
         return new Call { Uses = [.. uses] };
     }
 }
+
+internal sealed record ArmHandoff(object Selection, Place Binding);

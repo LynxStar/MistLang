@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 int[] numbers = new int[] { 1, 2, 3 };
 string[] names = new string[] { "Alice", "Bob", "Charlie" };

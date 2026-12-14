@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Program
 
     public static void NeedsTen(int value)
     {
-        System.Console.WriteLine(System.FormattableString.Invariant($"Still ten: {value}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Still ten: {value}"));
     }
 
     public static void Main(string[] args)
@@ -20,7 +20,7 @@ public class Program
         int y = x * 2;
         x = Replacement();
         NeedsTen(y);
-        System.Console.WriteLine(System.FormattableString.Invariant($"x is now {x}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"x is now {x}"));
     }
 
     public Program()

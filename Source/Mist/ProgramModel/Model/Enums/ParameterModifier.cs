@@ -26,4 +26,7 @@ public readonly record struct ParameterModifier(
             ? new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)
             : new ParameterModifier(false, false, mode);
     }
+
+    internal bool RequiresStorageIdentity =>
+        Ownership != OwnershipKind.Borrowed && Direction is ByRefDirection.Ref or ByRefDirection.Out or ByRefDirection.In;
 }

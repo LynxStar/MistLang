@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace PurityCulture;
 
@@ -11,19 +11,19 @@ public class Program
 
     public static string Price(double amount)
     {
-        return System.FormattableString.Invariant($"{amount} EUR");
+        return global::System.FormattableString.Invariant($"{amount} EUR");
     }
 
     public static int Parsed(string digits)
     {
-        return System.Convert.ToInt32(digits, System.Globalization.CultureInfo.InvariantCulture) + 1;
+        return global::System.Convert.ToInt32(digits, global::System.Globalization.CultureInfo.InvariantCulture) + 1;
     }
 
     public static void Main(string[] args)
     {
-        System.Console.WriteLine($"Shout(istanbul)={Shout("istanbul")}");
-        System.Console.WriteLine($"Price(1.5)={Price(1.5)}");
-        System.Console.WriteLine(System.FormattableString.Invariant($"Parsed(41)={Parsed("41")}"));
+        global::System.Console.WriteLine($"Shout(istanbul)={Shout("istanbul")}");
+        global::System.Console.WriteLine($"Price(1.5)={Price(1.5)}");
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Parsed(41)={Parsed("41")}"));
     }
 
     public Program()

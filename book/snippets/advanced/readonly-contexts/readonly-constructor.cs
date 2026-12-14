@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -20,6 +20,6 @@ public class PrivilegeRemovalDemo
 
     public string Describe()
     {
-        return System.FormattableString.Invariant($"PrivilegeRemovalDemo(X={this.X}, Y={this.Y})");
+        return global::System.FormattableString.Invariant($"PrivilegeRemovalDemo(X={this.X}, Y={this.Y})");
     }
 }

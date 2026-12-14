@@ -38,10 +38,23 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                     new OptionalValue(SlotKind.Name, new NameValue($"Type[{closing.Parameter.PackLength}]")), new NameValue(closing.Parameter.Name));
             }
 
+            HashSet<IMistType>? refusedProducts = null;
+
             foreach(var constraint in closing.Parameter.ConstraintsList)
             {
                 foreach(var argument in Arguments(closing, constraint))
                 {
+                    if(constraint is ConstructorConstraint && RefinementClosings.NoCreationValue(argument) is { } slot)
+                    {
+                        if((refusedProducts ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).Add(argument))
+                        {
+                            context.Report(ProgramModelDiagnostics.ClosingHasNoValue, closing.Node, [], DiagnosticSnapshot.Type(argument),
+                                new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
+                        }
+
+                        continue;
+                    }
+
                     var judged = closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
                     Judge(context, judged, constraint);
                 }

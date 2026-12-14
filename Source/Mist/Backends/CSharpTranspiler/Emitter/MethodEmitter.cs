@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -42,17 +43,32 @@ internal static class MethodEmitter
             EmitSlotReceiver(method, receiver, writer, diagnostics);
         }
 
-        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? method.Modifiers with { IsStatic = true } : method.Modifiers, receiver is null && emitReadonly, fills)
-            + (!fills && HidesObjectToString(method) ? "new " : "")
-            + (drop is not null ? DropInsertion.DropModifier(drop) : "")
+        var closing = method.ImplementedClosing;
+        var hidden = closing is null ? null : QualifiedCall.HiddenName(method);
+        var declared = StaticCopyReach.Modifiers(method, owner);
+        if(closing is not null)
+        {
+            declared = declared with { Accessibility = Accessibility.Public };
+        }
+
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
+            + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
+            + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
+        var absorbing = StaticHolders.AbsorbingHolder(method, owner);
+        var signature = EmitSignature(method, diagnostics, hidden, absorbing: absorbing, receiver: receiver);
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{EmitSignature(method, diagnostics, receiver: receiver)}");
-        ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true, overriding: fills);
+        writer.WriteLine(modifiers + signature);
+        ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
+
+        using var mutability = ReceiverSpelling.WithReadonly(receiver is null && (emitReadonly || self is StructType { IsReadonly: true }));
         using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
         using(writer.Block())
         {
+            using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
+            StaticHolderEmitter.Touch(StaticHolders.MethodEntryHolder(method, owner, absorbing), writer, absorbing);
+
             if(method.Body is not null && drop is not null && DropInsertion.ChainsBaseDrop(method))
             {
                 writer.WriteLine("try");
@@ -72,6 +88,15 @@ internal static class MethodEmitter
                 BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
             }
         }
+
+        if(closing is not null)
+        {
+            var (slot, substitution) = Contract(method, closing);
+            var name = ExplicitName(closing, method.Name)!;
+            var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
+            writer.WriteBlankLine();
+            writer.WriteLine($"{bridge} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
+        }
     }
 
     private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -82,8 +107,13 @@ internal static class MethodEmitter
         var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
         var arguments = ForwardingArguments(method);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
-        writer.WriteLine($"    => {TypeNameEmitter.StaticOwner(receiver)}.{name}({cell}{tail});");
+        writer.WriteLine($"    => {TypeNameEmitter.Emit(receiver)}.{name}({cell}{tail});");
         writer.WriteBlankLine();
+    }
+
+    internal static string? ExplicitName(IMistType? closing, string name)
+    {
+        return closing is null ? null : $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(name)}";
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)
@@ -123,20 +153,24 @@ internal static class MethodEmitter
     /// interface member path in <see cref="TypeEmitter"/> so the two cannot disagree about
     /// what a method's signature contains.
     /// </summary>
-    internal static string EmitSignature(Method method, DiagnosticBag diagnostics, string? qualifiedName = null, IMistType? receiver = null)
+    internal static string EmitSignature(
+        Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, receiver);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver);
     }
 
-    private static string EmitSignature(Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, IMistType? receiver = null)
+    private static string EmitSignature(
+        Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
         // A specialization declares the pack's expansion in the pack's place and carries the width
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
-        var declared = Declared(method);
-        var name = IdentifierSpelling.Of(method.ConstraintOverloadName ?? method.Name);
+        var declared = Kept(method);
+        var name = OverloadNames.Spelled(method);
 
         if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
         {
@@ -144,18 +178,29 @@ internal static class MethodEmitter
         }
         else if(UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method))
         {
-            name = UnionSpecialization.Name(method.Name, instance.Arguments);
+            name = UnionSpecialization.Name(method, instance.Arguments);
         }
         else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
         {
             name = renamed;
         }
+        else if(AbstractDispatch.DistinctName(method) is { } distinct)
+        {
+            name = distinct;
+        }
 
-        var spelled = declared.Select(DependentCarrierNames.Parameter)
+        var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
             .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
-        var parts = DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter).ToList();
+        var ownerSlots = absorbing is not null
+            ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
+                .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
+            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
+        var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
+            .Concat(ownerSlots)
+            .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
+            .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
         parts.AddRange(DefaultConstraintWitness.Parameters(declared));
         parts.AddRange(method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }
             ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
@@ -173,13 +218,37 @@ internal static class MethodEmitter
             parts.Add(parameters);
         }
 
-        callName = name + typeParams;
-        return $"{returnType} {qualifiedName ?? name}{typeParams}({string.Join(", ", parts)})";
+        if(forwardingReceiver)
+        {
+            parts.Insert(0, "ref ǀSelf ǀreceiver");
+            typeParams = "<ǀSelf>";
+        }
+        else if(leadingParameter is not null)
+        {
+            parts.Insert(0, leadingParameter);
+        }
+
+        callName = (qualifiedName ?? name) + typeParams;
+        return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
-    internal static List<string> ConstraintLines(Method method)
+    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
     {
-        return ConstraintEmitter.Lines(Declared(method), liftSlots: true);
+        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, released: released);
+    }
+
+    internal static IEnumerable<IMistType> SignatureTypes(Method method)
+    {
+        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
+            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+    }
+
+    internal static Accessibility ClosedSignatureAccessibility(Method method)
+    {
+        return SignatureTypes(method).Select(TypeNameEmitter.Closed).Select(Declarations.Effective)
+            .Aggregate(Accessibility.Public, Declarations.Narrowest);
     }
 
     private static List<TypeParameter> Declared(Method method)
@@ -192,10 +261,53 @@ internal static class MethodEmitter
         return ReferenceEquals(UnionSpecialization.CurrentMethod()?.Method, method) ? [] : method.TypeParametersList;
     }
 
+    private static bool IsCopy(Method method)
+    {
+        return !(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+            && UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method);
+    }
+
+    // The copy is closed over every carried parameter; a value-routed one stays its hidden parameter.
+    private static List<TypeParameter> Kept(Method method)
+    {
+        return IsCopy(method) ? [.. Declared(method).Where(SlotRoutes.IsValueRouted)] : Declared(method);
+    }
+
+    internal static (Method Slot, TypeSubstitution? Substitution) Contract(Method member, IMistType declarer)
+    {
+        if(declarer is ConstructedType { Definition: AbstractType contract } closing)
+        {
+            var substitution = TypeSubstitution.ForReceiver(closing);
+            var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
+                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+            if(slot is not null)
+            {
+                return (slot, substitution);
+            }
+        }
+
+        return (member, null);
+    }
+
+    internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)
+    {
+        var (slot, substitution) = Contract(mapping.Target, mapping.Declarer);
+        return Forwarder(slot, mapping.Source, name, diagnostics, substitution);
+    }
+
+    internal static (string Signature, string Arguments) Forwarder(
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
+    {
+        var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
+    }
+
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
         var declared = Declared(slot);
-        var parameters = declared.Select(DependentCarrierNames.Parameter)
+        var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
             .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(slot => slot.Name)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
@@ -209,12 +321,12 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null)
+    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
         closing ??= TypeSubstitution.ForParameters(declared, [.. answering]);
-        var arguments = new List<string>();
+        var arguments = SlotRoutes.HiddenNames(SlotRoutes.Carried(declared)).ToList();
 
         for(var i = 0; i < declared.Count && i < answering.Count; i++)
         {
@@ -248,8 +360,31 @@ internal static class MethodEmitter
             }
         }
 
-        arguments.AddRange(slot.ParametersList.Select(parameter => $"{ArgumentKeywords.For(parameter, slot)}{IdentifierSpelling.Of(parameter.Name)}"));
+        for(var i = 0; i < slot.ParametersList.Count; i++)
+        {
+            var parameter = slot.ParametersList[i];
+            arguments.Add(spell?.Invoke(parameter) ?? ForwardArgument(slot, parameter, answer, i));
+        }
+
         return string.Join(", ", arguments);
+    }
+
+    internal static string ForwardArgument(Method slot, Parameter parameter, Method? answer, int index)
+    {
+        var name = IdentifierSpelling.Of(parameter.Name);
+        if(answer is null || index >= answer.ParametersList.Count)
+        {
+            return ArgumentKeywords.Prefix(parameter, slot) + name;
+        }
+
+        var target = answer.ParametersList[index];
+        var incomingCell = AsyncLentLocations.TakesCell(slot, parameter);
+        if(AsyncLentLocations.TakesCell(answer, target))
+        {
+            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+        }
+
+        return ArgumentKeywords.Prefix(target, answer) + name + (incomingCell ? ".Value" : "");
     }
 
     private static string Spelled(IReadOnlyList<IMistType> signature, TypeSubstitution substitution)

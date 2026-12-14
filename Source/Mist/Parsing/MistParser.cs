@@ -46,12 +46,7 @@ public sealed class MistParser : IParser
 
         if(root is not null)
         {
-            AssignOrigin(root, new ParsedOrigin(tokens.Source));
-            ValidateAccessModifierCombinations(root, diagnostics);
-        }
-
-        if(root is not null)
-        {
+            var recovery = new TypeArgumentRecovery(stormTokenStream, tokens.Source, diagnostics);
             // The CompilationUnit rule leaves the EOF sentinel unconsumed, so it is not counted.
             var lastPos = Generated.MistParser.LastPosition;
             var defaultTokens = tokens.DefaultChannelTokens;
@@ -62,12 +57,16 @@ public sealed class MistParser : IParser
 
             if(lastPos < contentTokenCount)
             {
-                var unconsumedToken = defaultTokens[Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1)];
-
-                var described = unconsumedToken.Kind == (int)Generated.TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
-
-                diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
+                var farthest = Math.Min(Generated.MistParser.FarthestPosition, defaultTokens.Length - 1);
+                if(!recovery.ReportIncomplete(farthest))
+                {
+                    var unconsumedToken = defaultTokens[farthest];
+                    var described = unconsumedToken.Kind == (int)Generated.TokenKind.EndOfFile ? "end of file" : $"'{unconsumedToken.Lexeme}'";
+                    diagnostics.ReportTyped(ParserDiagnostics.ParseIncomplete, TokenLocation(tokens.Source, unconsumedToken, point: true), new TextValue(described), new QuantityValue(unconsumedToken.Start.Line));
+                }
             }
+
+            ValidateSyntax(root, new ParsedOrigin(tokens.Source), diagnostics, recovery);
         }
 
         return new ParseResult(
@@ -77,20 +76,51 @@ public sealed class MistParser : IParser
             Diagnostics: ImmutableArray<Diagnostic>.Empty);
     }
 
-    private static void ValidateAccessModifierCombinations(
+    private static void ValidateSyntax(
         Storm.Runtime.SyntaxNode root,
-        DiagnosticBag diagnostics)
+        ParsedOrigin origin,
+        DiagnosticBag diagnostics,
+        TypeArgumentRecovery recovery,
+        Generated.ExpressionNode? assignmentValue = null)
     {
+        root.Origin ??= origin;
         if(root is Generated.IHasModifiersNode hasModifiers)
         {
             CheckModifiers(hasModifiers, diagnostics);
+        }
+
+        if(root is Generated.VoidCoalescingNode expression)
+        {
+            foreach(var (operand, arguments) in recovery.FindAmbiguousTypeArguments(expression, assignmentValue))
+            {
+                operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments };
+            }
         }
 
         foreach(var child in root.Children())
         {
             if(child is not null)
             {
-                ValidateAccessModifierCombinations(child, diagnostics);
+                var value = root is Generated.AssignmentNode assignment && ReferenceEquals(child, assignment.Target)
+                    ? assignment.Group0?.Value
+                    : null;
+                ValidateSyntax(child, origin, diagnostics, recovery, value);
+            }
+        }
+
+        var expressions = root switch
+        {
+            Generated.ArgumentListNode { Arguments.Length: > 0 } arguments => Generated.ArgumentListNodeExtensions.GetAllExpressions(arguments),
+            Generated.ArrayElementListNode { Expressions.Length: > 0 } array => array.Expressions.Prepend(array.First),
+            Generated.TupleLiteralExpressionPrimaryNode tuple => tuple.Children()
+                .SelectMany(element => element.Children().OfType<Generated.ExpressionNode>()),
+            _ => null,
+        };
+        if(expressions is not null)
+        {
+            foreach(var (operand, arguments, end) in recovery.FindSplitCallTypeArguments(expressions))
+            {
+                operand.Origin = origin with { AmbiguousTypeArgumentSpans = arguments, SplitTypeArgumentListEnd = end };
             }
         }
     }
@@ -488,18 +518,6 @@ public sealed class MistParser : IParser
         or ((int)Generated.TokenKind.CHAR)
         or ((int)Generated.TokenKind.STRING)
         or ((int)Generated.TokenKind.REGEX);
-    }
-
-    private static void AssignOrigin(Storm.Runtime.SyntaxNode node, ParsedOrigin origin)
-    {
-        node.Origin = origin;
-        foreach(var child in node.Children())
-        {
-            if(child is not null)
-            {
-                AssignOrigin(child, origin);
-            }
-        }
     }
 
     /// <summary>

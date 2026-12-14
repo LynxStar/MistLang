@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 string escaped = "Line1\nLine2\tTabbed";
-System.Console.WriteLine(escaped);
+global::System.Console.WriteLine(escaped);

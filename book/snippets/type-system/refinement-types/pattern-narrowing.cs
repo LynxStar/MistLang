@@ -1,4 +1,4 @@
-using Standard;
+using global::Standard;
 
 namespace Snippet;
 
@@ -9,7 +9,7 @@ public class Program
         if (x >= 18)
         {
             int narrowed = x;
-            System.Console.WriteLine(System.FormattableString.Invariant($"Narrowed to AdultAge: {narrowed}"));
+            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Narrowed to AdultAge: {narrowed}"));
         }
     }
 
@@ -18,7 +18,7 @@ public class Program
         {
             if (userInput is int and >= 21 and var validAge)
             {
-                System.Console.WriteLine(System.FormattableString.Invariant($"Valid drinking age: {validAge}"));
+                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Valid drinking age: {validAge}"));
             }
         }
     }
@@ -29,7 +29,7 @@ public class Program
         Validate(21);
         int age = 30;
         int baseValue = age;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Widened to int: {baseValue}"));
+        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Widened to int: {baseValue}"));
     }
 
     public Program()

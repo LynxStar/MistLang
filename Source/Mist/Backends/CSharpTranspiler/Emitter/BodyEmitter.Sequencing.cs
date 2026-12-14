@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -9,31 +11,38 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static void EmitImmediateConditionalTask(Expression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var name = TemporaryName();
+        EmitSequenced(call, $"var {name} = ", writer, diagnostics);
+        writer.WriteLine(DropInsertion.EndChain(name, call.Type, blockingAwaits || !awaitsCleanup));
+    }
+
     private static void EmitReturn(ReturnStatement returnStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(returnStmt.Value is { } value && OptionalUnion.IsVoid(value.Type))
         {
-            using(var hoisted = EmitHoisted(value, writer, diagnostics, discarded: true))
+            if(value is InvocationExpression)
             {
-                if(value is InvocationExpression && !hoisted.Consumes(value))
-                {
-                    writer.Write("");
-                    EmitExpression(value, writer, diagnostics);
-                    writer.Append(";");
-                    writer.AppendLine();
-                }
+                EmitSequenced(value, null, writer, diagnostics);
+            }
+            else
+            {
+                using var evaluating = AtStatement(value, writer, diagnostics);
+                using var hoisted = EmitHoisted(value, writer, diagnostics, discarded: true);
             }
 
             writer.WriteLine(BareReturn());
         }
         else if(returnStmt is { IsExitCode: true, Value: { } exitCode })
         {
-            EmitSequenced(exitCode, "System.Environment.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
+            EmitSequenced(exitCode, $"{TypeNames.Of("System.Environment")}.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
         else if(returnStmt.Value is not null)
         {
-            EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics, slot: returnStmt.TargetType);
+            EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
+                slot: returnStmt.TargetType, lendsResult: returnStmt.IsRef);
         }
         else
         {
@@ -47,8 +56,16 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics,
         bool branchTaken = false,
-        IMistType? slot = null)
+        IMistType? slot = null,
+        bool lendsResult = false)
     {
+        if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        {
+            EmitConditionalBranch(conditional, writer, diagnostics);
+            return;
+        }
+
+        using var evaluating = AtStatement(value, writer, diagnostics);
         using var hoisted = EmitHoisted(value, writer, diagnostics, discarded: lead is null, branchTaken);
 
         if(hoisted.Consumes(value))
@@ -56,10 +73,19 @@ internal static partial class BodyEmitter
             return;
         }
 
-        writer.Write(lead ?? StatementLead(value));
-        EmitEntering(value, slot, writer, diagnostics);
-        writer.Append(";");
-        writer.AppendLine();
+        using var bound = lead is null ? BindAtStatement(value, writer, diagnostics) : null;
+        EmitStatementCall(value, () =>
+        {
+            writer.Write(lead ?? StatementLead(value));
+            if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
+                || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
+            {
+                EmitEntering(value, slot, writer, diagnostics);
+            }
+
+            writer.Append(";");
+            writer.AppendLine();
+        }, writer);
     }
 
     internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -73,7 +99,9 @@ internal static partial class BodyEmitter
 
     internal static bool NeedsStatements(Expression value, bool discarded)
     {
-        return !UnitHoisting.Plan(value, discarded).IsEmpty;
+        return !UnitHoisting.Plan(value, discarded).IsEmpty
+            || (discarded && (EvaluatesCaptures(value)
+                || (value is InvocationExpression call && (NeedsConditionalBranch(call) || BindsCallOperands(call)))));
     }
 
     internal static UnitHoisting.Hoisting EmitHoisted(
@@ -97,27 +125,54 @@ internal static partial class BodyEmitter
         {
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                continue;
+            }
+
+            if(step.Kind == UnitHoisting.StepKind.Defer)
+            {
+                var name = TemporaryName();
+                var type = TypeNameEmitter.Emit(step.Expression.Type);
+                var signature = blockingAwaits ? type : $"async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}>";
+                writer.WriteLine($"{signature} {name}()");
+                using(writer.Block())
+                {
+                    EmitSequenced(step.Expression, "return ", writer, diagnostics);
+                }
+
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                continue;
+            }
+
+            if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
+            {
+                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
                 continue;
             }
 
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
+                if(step.ResumableLocation is { } root)
+                {
+                    hoisting.Bind(step.Expression, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics), isLocation: true);
+                    continue;
+                }
+
                 var location = TemporaryName();
                 writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();
-                hoisting.Bind(step, location);
+                hoisting.Bind(step.Expression, location, isLocation: true);
                 continue;
             }
 
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics,
-                    location: step.Kind == UnitHoisting.StepKind.LowerLocation, readOnly: step.ReadOnly) is { } result)
+                var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly) is { } result)
                 {
-                    hoisting.Bind(step, result);
+                    hoisting.Bind(step.Expression, result, isLocation: location);
                 }
 
                 continue;
@@ -125,26 +180,70 @@ internal static partial class BodyEmitter
 
             if(step.Kind is UnitHoisting.StepKind.Hoist)
             {
-                if(step.Expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional
-                    && CompletesPromoted(conditional))
+                using var evaluating = AtStatement(step.Expression, writer, diagnostics);
+
+                if(step.Expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
                 {
-                    ConditionalAsyncCalls.Emit(conditional, blockingAwaits, statement: true, writer, diagnostics, EmitDirect);
+                    EmitConditionalBranch(conditional, writer, diagnostics);
                 }
-                else
+                else if(!EmitStaticUnitCall(step.Expression, writer, diagnostics))
                 {
-                    writer.WriteLine($"{Render(step.Expression, diagnostics)};");
+                    using var bound = BindAtStatement(step.Expression, writer, diagnostics);
+                    EmitStatementCall(step.Expression, () => writer.WriteLine($"{Render(step.Expression, diagnostics)};"), writer);
                 }
 
-                hoisting.Bind(step, "Standard.Void.Instance");
+                hoisting.Bind(step.Expression, $"{TypeNames.Of("Standard.Void")}.Instance");
                 continue;
             }
 
             var temporary = TemporaryName();
-            var text = Render(step.Expression, diagnostics);
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(step.Expression.Type)} {temporary} = {text};");
-            hoisting.Bind(step, temporary);
+            if(step.Argument is { } argument)
+            {
+                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(parameter.Type, function)
+                    ? UnitResultSlots.Function(function)
+                    : TypeNameEmitter.EmitInferable(argument.Type);
+                writer.Write($"{type} {temporary} = ");
+                EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
+                writer.Append(";");
+                writer.AppendLine();
+            }
+            else
+            {
+                var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
+                var text = CloneDemand.PrivateCopy(step.Expression) is { } copy
+                    ? RenderPrivateCopy(step.Expression, copy, diagnostics)
+                    : Render(step.Expression, diagnostics);
+                writer.WriteLine($"{type} {temporary} = {text};");
+            }
+
+            hoisting.Bind(step.Expression, temporary, isLocation: true, entered: step.Argument is not null);
         }
 
         return hoisting;
+    }
+
+    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var patterns = LocalNames.EnterPatterns();
+        var source = LocationOperand(argument);
+        if(LifetimeLowering.LentAt(source) is { } held)
+        {
+            EmitSequenced(source, "_ = ", writer, diagnostics);
+            return held.Temp;
+        }
+
+        var name = TemporaryName();
+        var lead = $"{TypeNameEmitter.EmitInferable(source.Type)} {name} = ";
+        if(CloneDemand.PrivateCopy(source) is { } copy)
+        {
+            using var nested = EmitHoisted(source, writer, diagnostics);
+            writer.WriteLine($"{lead}{RenderPrivateCopy(source, copy, diagnostics)};");
+        }
+        else
+        {
+            EmitSequenced(source, lead, writer, diagnostics);
+        }
+
+        return name;
     }
 }

@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
             else
             {
                 writer.Append(named ? ArgumentKeywords.For(parameter, callee) : ArgumentKeywords.Prefix(parameter, callee));
-                EmitArgument(arguments, start, parameter, target, writer, diagnostics, callee);
+                EmitFilledArgument(arguments, start, parameter, target, writer, diagnostics, callee);
             }
         }
 

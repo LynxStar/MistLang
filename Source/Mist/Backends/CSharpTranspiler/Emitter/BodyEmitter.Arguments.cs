@@ -64,13 +64,7 @@ internal static partial class BodyEmitter
             }
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
-            if(closedTarget is null)
-            {
-                EmitArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
-                continue;
-            }
-
-            EmitFilling(argument, closedTarget, () => EmitArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee), writer, diagnostics);
+            EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
         }
     }
 
@@ -93,11 +87,22 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    private static void EmitArgument(
+    private static void EmitFilledArgument(
         IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
-        EmitArgument(arguments[index], parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+        if(closedTarget is null)
+        {
+            emit();
+            return;
+        }
+
+        EmitFilling(arguments[index], closedTarget, emit, writer, diagnostics);
+
+        void emit()
+        {
+            EmitArgument(arguments[index], parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+        }
     }
 
     internal static void EmitArgument(

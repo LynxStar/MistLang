@@ -5,12 +5,14 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -145,6 +147,91 @@ public sealed class SlotCallSuspendedLocationTests
 
         Assert.Contains("WorkerExtensions.Change(worker,", emitted);
         Assert.DoesNotContain("MistOwnership.PresentPayload", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACarrierExtensionClosedWithALiteralKeepsTheOptionalConversionTemporary(bool blockSlot)
+    {
+        var slots = new HandBuiltSlots();
+        var node = HandBuiltModel.Node();
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var target = BorrowedOptional(slots, gauge);
+        var worker = HandBuiltModel.Class("Worker<>");
+        _ = HandBuiltSlots.Generic(worker, "Size", slots.Int);
+        var length = slots.Literal(3);
+        var receiver = Ref(new LocalVariable("worker", slots.Closed(worker, length)));
+        var block = new ExtensionBlock("self", "", worker.Scope, new ExtensionBlockDeclarationNode())
+        {
+            ResolvedReceiverType = receiver.Type,
+            CarrierName = "WorkerExtensions",
+        };
+        var slot = slots.Dependent("N");
+        var change = new Method("Change", slots.Int, [target, new Parameter("delta", slots.Int)], default)
+        {
+            DeclaringBlock = block,
+            ClosedBlock = blockSlot ? block : null,
+            BlockClosing = blockSlot ? TypeSubstitution.ForParameters([slot], [length]) : TypeSubstitution.Empty,
+        };
+        (blockSlot ? block.TypeParametersList : change.TypeParametersList).Add(slot);
+        var callee = new MemberAccessExpression(node, receiver, change.Name, slots.Int, blockSlot ? [] : [length]);
+        var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
+        var call = new InvocationExpression(node, callee, [lender, HandBuiltModel.Literal(slots.Int, 3)], slots.Int,
+            change, [target.Type, slots.Int]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        var emitted = EmitSequencedCall(call, "int result = ");
+
+        Assert.Contains("WorkerExtensions.Change(worker,", emitted);
+        Assert.DoesNotContain("MistOwnership.PresentPayload", emitted);
+    }
+
+    [Fact]
+    public void ADeferredOptionalLoanFillsAndRestoresTheConvertedLender()
+    {
+        var slots = new HandBuiltSlots();
+        var tasks = new LifetimeFragments();
+        var node = HandBuiltModel.Node();
+        var unit = slots.Refinements.Built.Type("Void");
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var target = BorrowedOptional(slots, gauge);
+        var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
+        var payload = HandBuiltModel.Struct("Payload");
+        var optional = slots.Refinements.Built.Interner.GetOrCreateUnionType([payload, unit]);
+        var storage = new LocalVariable("storage", optional);
+        var alias = new LocalVariable("alias", optional) { IsRef = true };
+        var set = new Method("Set", unit, [new Parameter("value", slots.Int)], default);
+        var member = new MemberAccessExpression(node, new LocalReferenceExpression(node, storage, payload), set.Name, unit);
+        var update = new InvocationExpression(node, member,
+            [DropOf(Ref(new LocalVariable("update", tasks.ValueTaskOf(slots.Int))))], unit, set, [slots.Int]);
+        var slot = slots.Dependent("N");
+        var length = slots.Capture(new LocalVariable("n", slots.Int)).Value;
+        var array = slots.ArrayOf(length);
+        var pending = Ref(new LocalVariable("pending", tasks.ValueTaskOf(array)));
+        var change = new Method("Change", unit,
+            [target, new Parameter("other", optional, new ParameterModifier(false, true, default, ByRefDirection.Ref)),
+                new Parameter("data", slots.ArrayOf(slot))], new MemberModifiers { IsStatic = true });
+        change.TypeParametersList.Add(slot);
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, change, [length]),
+            [Ref(lender), Ref(storage), DropOf(pending)], unit, change, [target.Type, optional, array]);
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(storage, new VoidLiteralExpression(node, VoidReading.Absence, optional)),
+            new LocalDeclarationStatement(lender, new DefaultExpression(node, gauge)),
+            new ExpressionStatement(update),
+            new LocalDeclarationStatement(alias, Ref(storage)),
+            new ExpressionStatement(call));
+
+        using var routes = SlotRoutes.Enter([slot]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+        var emitted = writer.ToString();
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
+        Assert.Matches(@"(?s)(?<data>\w+) = [^\r\n]*await pending.*Change\(\(\k<data>\)\.Length, ref MistOwnership\.Held.*data: MistOwnership\.Filled<[^>]*>\(\k<data>,.*other: ref storage\.Native\);\s*gauge = MistOwnership\.PresentPayload", emitted);
     }
 
     private static string EmitCarrierExtension(bool sibling, bool valued, bool routed)

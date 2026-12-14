@@ -22,7 +22,10 @@ internal static partial class BodyEmitter
         InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
         (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments = null)
     {
-        if(HasDependentCallSlot(call) && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0))
+        var usesRuntimeSlots = ReadsSlotsFromOperands(call)
+            || (CallTypeArguments(call) is var (arguments, parameters, _)
+                && RoutedCallSlots(arguments, parameters).Any(slot => slot.Argument is not LiftedType));
+        if(usesRuntimeSlots && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0))
         {
             EmitCallWithBindings(call, () => WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments), writer, diagnostics);
             return;

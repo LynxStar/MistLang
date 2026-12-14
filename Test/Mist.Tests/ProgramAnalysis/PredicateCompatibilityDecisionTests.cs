@@ -1,5 +1,6 @@
 // Tier 1: whether a constant can be compared with a value of a type, asked of a declared predicate exactly as a body pattern asks it.
 
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,6 +34,24 @@ public sealed class PredicateCompatibilityDecisionTests
 
         Assert.Equal(mismatched, ReferenceEquals(comparison, Comparability.Mismatched(predicate)));
         Assert.Equal(mismatched, Comparability.IsRefused(HandBuiltRefinements.RefinePattern(input, predicate)));
+    }
+
+    [Theory]
+    [InlineData("Int32", true)]
+    [InlineData("String", false)]
+    public void ADependentBoundUsesTheOrderingOfItsAliasedDomain(string name, bool ordered)
+    {
+        var h = new HandBuiltRefinements();
+        var domain = h.Built.Type(name);
+        var minimum = h.Compare(domain, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(h.Int, 0L));
+        var alias = new TypeAlias("Domain", "Probe", new Scope(null), null, new TypeAliasDeclarationNode())
+        {
+            AliasedType = HandBuiltRefinements.RefinePattern(domain, minimum),
+        };
+        var bound = new Field("Capacity", h.Int, default, new MemberModifiers { IsReadonly = true });
+        var predicate = h.Compare(alias, ComparisonKind.LessThanOrEqual, new FieldReferenceExpression(HandBuiltModel.Node(), bound));
+
+        Assert.Equal(ordered, Comparability.Misordered(predicate) is null);
     }
 
     [Fact]

@@ -115,13 +115,18 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
             }
         }
 
-        var facts = call.InvalidatesStorage ? entering.EmptyElements.Clear() : entering.EmptyElements;
-        if(call.ProvenEmpty is { } proven)
+        if(call.ForwardLoan is { } forwarded && allowed.Any(use => use.Place == forwarded.Source && use.Action == UseAction.Borrow))
         {
-            facts = facts.Add(proven);
+            after = after.ForwardLoan(forwarded.Source, forwarded.Destination, forwarded.At);
         }
 
-        return after.Starting(call.Starts).WithEmpty(facts);
+        var facts = call.InvalidatesStorage ? entering.SlotFacts.Clear() : entering.SlotFacts;
+        if(call.ProvenSlot is { } proven)
+        {
+            facts = facts.Add(proven).Add(proven with { RequiresVoid = false });
+        }
+
+        return after.Starting(call.Starts).WithSlotFacts(facts);
     }
 
     private static Refusal? Beside(OwnershipState entering, List<Use> earlier, Use use)
@@ -141,9 +146,21 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
     {
         foreach(var call in made)
         {
-            if(call.RequiresEmpty is { } required && !state.EmptyElements.Contains(required.Slot))
+            if(call.ReturnToField is { } returned && !state.TryReturnField(returned.Origin, returned.Alias, returned.At, out state))
             {
-                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, required.At, "the destination slot must be proven void before this store"));
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, returned.At, "the assignment must return the field's own exclusive lease on every path, with no outstanding dependents"));
+                continue;
+            }
+
+            if(call.RequiredLoan is { } promised && !state.Carried.Any(pair => pair.Lender == promised.Lender
+                && (pair.Holder == promised.Holder || promised.Holder.IsAncestorOf(pair.Holder))))
+            {
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, promised.At, "the returned holder must carry the declared parameter loan on every path"));
+            }
+
+            if(call.RequiredSlot is { } required && !state.SlotFacts.Contains(required.Slot))
+            {
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, required.At, required.Slot.RequiresVoid ? "the destination slot must be proven void at this call" : "the overwritten slot must be proven free of tracked obligations"));
             }
 
             state = Run(state.Ending(call.Releases), call, refused, dropRead, rows);

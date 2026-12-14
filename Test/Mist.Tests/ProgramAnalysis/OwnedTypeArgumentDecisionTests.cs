@@ -226,13 +226,12 @@ public sealed class OwnedTypeArgumentDecisionTests
 
     [Theory]
     [MemberData(nameof(ArrayElementCases))]
-    public void AnArrayProjectsTheDisciplineOfAnOwnedElement(string shape, SubstructuralDiscipline discipline)
+    public void AnArrayCarriesItsElementDisciplineAndOnlyOwnsOwningElements(string shape, SubstructuralDiscipline discipline)
     {
         var element = shape == "type-parameter" ? Constrained(discipline) : new LifetimeFragments().DisciplinedValue(shape, discipline);
         var array = s.ArrayOf(element);
-        var projected = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine ? discipline : SubstructuralDiscipline.None;
 
-        Assert.Equal(projected, OwnedTypes.DisciplineOf(array));
+        Assert.Equal(discipline, OwnedTypes.DisciplineOf(array));
         Assert.Equal(OwnedTypes.IsOwnedValue(element, s.Clones), OwnedTypes.IsOwnedType(array, s.Clones));
     }
 

@@ -12,9 +12,15 @@ internal sealed record Call
 {
     public ImmutableArray<object> Releases { get; init; } = [];
 
-    public EmptyElement? ProvenEmpty { get; init; }
+    public SlotFact? ProvenSlot { get; init; }
 
-    public (EmptyElement Slot, object At)? RequiresEmpty { get; init; }
+    public (SlotFact Slot, object At)? RequiredSlot { get; init; }
+
+    public (Place Holder, Place Lender, object At)? RequiredLoan { get; init; }
+
+    public (Place Source, Place Destination, object At)? ForwardLoan { get; init; }
+
+    public (Place Origin, Place Alias, object At)? ReturnToField { get; init; }
 
     public RetainedDestination? Destination { get; init; }
 

@@ -184,18 +184,31 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Storing(Expression target, Stands value, Expression from, object at, bool again, BodyView view)
     {
-        if(target is IndexExpression borrowed && BorrowedElements.In(borrowed.Receiver.Type))
+        if(BorrowedElements.StoredField(target) is { } field && BorrowedElements.Lease(field.Type) is { } stored)
+        {
+            if(!view.InConstructor || target is not (FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
+                || at is not AssignmentExpression { IsCoalescing: false } assignment || ResultIsUsed(assignment, view))
+            {
+                return [RetainedRefusal(target, "a captured field requires a constructor assignment on this receiver")];
+            }
+
+            return RetainIn(BodyView.ThisPlace, from, stored.Ownership, view, out var reason) is { } capture
+                ? [new Call { Uses = [capture, .. Takes.Location(Operand(target, view), UseAction.Write, target, view)] }]
+                : [RetainedRefusal(from, reason)];
+        }
+
+        if(target is IndexExpression retained && BorrowedElements.InArray(retained.Receiver.Type) is { } lease)
         {
             return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)
-                ? CaptureElement(borrowed, from, view)
+                ? CaptureElement(retained, from, lease.Ownership, view)
                 : [RetainedRefusal(target, "a retained store must be a simple assignment statement")];
         }
 
-        if(target is IndexExpression index && OwningElement(index, view))
+        if(target is IndexExpression { Indexer: null } index && OwnedTypes.DroppableArrayElement(index.Receiver.Type, view.Clones) is not null)
         {
             return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)
-                && OptionalUnion.InnerType(index.Type) is not null
-                ? FillOwnedElement(index, from, value, view)
+                && index.Type is UnionType
+                ? FillTrackedElement(index, from, value, view)
                 : [RefusedAt(RowReason.ArrayElementAccess, index, index.Receiver.Type)];
         }
 
@@ -225,6 +238,13 @@ internal static partial class UsesTable
         if(Shares(value, from, target.Type, view))
         {
             return [RefusedAt(SharingStorage(from, target, view))];
+        }
+
+        if(at is AssignmentExpression { IsCoalescing: false } assignmentToField && !ResultIsUsed(assignmentToField, view)
+            && slot.Places is [{ IsField: true } origin] && from is LocalReferenceExpression { Local: var alias }
+            && alias.Parameter is null && view.TierOf(alias) == Holder.Borrowed && OwnedTypes.IsReferenceStorage(target.Type) && view.IsOwnedValue(target.Type))
+        {
+            return [new Call { ReturnToField = (origin, new Place(alias), at), Uses = Takes.Location(slot, UseAction.Write, target, view) }];
         }
 
         var stores = slot.As == StandsAs.Copy
@@ -322,9 +342,9 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Swapping(SwapExpression node, BodyView view)
     {
-        if((RetainedSlot(node.Left) || RetainedSlot(node.Right)) && !SameArray(node.Left, node.Right))
+        if((RetainedSlot(node.Left) || RetainedSlot(node.Right)) && !SameStorageHolder(node.Left, node.Right, view))
         {
-            return [RetainedRefusal(node, "the slots must belong to the same array to keep their retained leases")];
+            return [RetainedRefusal(node, "the slots must have the same responsible holder to keep their retained leases")];
         }
 
         var uses = new List<Use>();
@@ -347,9 +367,28 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
     {
-        if(RetainedSlot(node.Slot))
+        if(node.Slot is IndexExpression index && BorrowedElements.InArray(index.Receiver.Type) is { } lease)
         {
-            return [RetainedRefusal(node, "the displaced element lease cannot leave its array")];
+            if(node.IsTake || ResultIsUsed(node, view) || StoragePlace(index.Receiver, view) is not { } holder)
+            {
+                return [RetainedRefusal(node, "the displaced element lease cannot leave its array")];
+            }
+
+            if(index.Type is UnionType union && union.Constituents.Any(part => part is not IQualifiedType
+                && (view.IsOwnedValue(part) || LocalLifetimes.IsRelevant(part) || TaskResult.Awaits(part))))
+            {
+                return [RetainedRefusal(node, "the displaced alternative may carry an owning obligation")];
+            }
+
+            var write = Takes.Location(Operand(index, view), UseAction.Write, index, view);
+            if(UntrackedEntry(index.Type, node.Value, view))
+            {
+                return Made(write);
+            }
+
+            return RetainIn(holder, node.Value, lease.Ownership, view, out var reason) is { } capture
+                ? [new Call { Uses = [.. write, capture] }]
+                : [RetainedRefusal(node.Value, reason)];
         }
 
         var value = Operand(node.Value, view);

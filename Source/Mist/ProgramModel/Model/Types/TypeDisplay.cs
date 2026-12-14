@@ -55,7 +55,7 @@ internal static class TypeDisplay
 
         return type switch
         {
-            IQualifiedType qualified => $"{(qualified.IsReadonlyRef ? "readonly ref" : qualified.Ownership.ToString().ToLowerInvariant())} {mist(qualified.ReferentType)}",
+            IQualifiedType qualified => $"{QualifiedType.Spelling(qualified.Ownership)} {mist(qualified.ReferentType)}",
             // Before the general constructed case: an array is spelled with a rank suffix, not as
             // the Standard.Array<,> it is represented by, and its second argument is a length
             // rather than a type -- so the general case would render `int[]` as `Array<int, int>`.
@@ -136,9 +136,9 @@ internal static class TypeDisplay
     {
         if(constructed.Definition is ClassType { ProjectionSource: { } source } variant)
         {
-            var args = constructed.TypeArguments.Select((arg, index) => index < variant.TypeParametersList.Count
-                && variant.TypeParametersList[index].ProjectedOwnership == OwnershipKind.Borrowed
-                ? $"borrowed {mist(arg)}" : mist(arg));
+            var args = constructed.TypeArguments.Select((arg, index) => variant.ProjectionMode != OwnershipKind.Unrestricted && index < variant.TypeParametersList.Count
+                && variant.TypeParametersList[index].ProjectedOwnership == variant.ProjectionMode
+                ? $"{QualifiedType.Spelling(variant.ProjectionMode)} {mist(arg)}" : mist(arg));
             return $"{MistType.StripArity(source.Name)}<{string.Join(", ", args)}>";
         }
 

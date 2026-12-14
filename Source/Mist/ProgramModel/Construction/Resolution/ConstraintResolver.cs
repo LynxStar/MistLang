@@ -33,7 +33,7 @@ internal sealed class ConstraintResolver
         ImmutableArray<WhereClauseNode> whereClauses,
         IReadOnlyList<TypeParameter> typeParameters,
         IReadOnlyList<Parameter>? parameters,
-        Scope scope)
+        Scope scope, bool allowsStorage = false)
     {
         if(whereClauses.IsDefaultOrEmpty)
         {
@@ -44,6 +44,10 @@ internal sealed class ConstraintResolver
         {
             switch(clause)
             {
+                case EmptyStorageClauseWhereClauseNode storage when !allowsStorage:
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidStorageCondition, storage, null);
+                    break;
+
                 case GenericConstraintClauseWhereClauseNode generic:
                     ResolveGenericConstraintClause(generic, typeParameters, scope);
                     break;

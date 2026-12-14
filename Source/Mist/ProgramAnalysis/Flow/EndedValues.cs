@@ -82,7 +82,7 @@ internal static class EndedValues
     public static bool IsTemporary(Expression value)
     {
         return value is NewExpression or CloneExpression or ReplaceExpression { IsTake: false } or ResultPropagationExpression
-            or InvocationExpression { Signature.Modifiers.IsRef: not true } or VoidLiteralExpression
+            or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } or VoidLiteralExpression
             || LentValues.IsConversionCall(value);
     }
 

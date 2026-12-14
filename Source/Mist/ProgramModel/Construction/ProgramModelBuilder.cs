@@ -85,6 +85,11 @@ public sealed class ProgramModelBuilder
             .ToList()
             ;
 
+        foreach(var concrete in sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.DeclarationNode is not null && concrete.CloneSource is null))
+        {
+            concreteTypeBuilder.SetModifiers(concrete);
+        }
+
         // Aliases resolve ahead of every other kind because alias expansion happens at
         // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
         // needs the alias's target already in place when the signature is resolved.
@@ -126,7 +131,7 @@ public sealed class ProgramModelBuilder
                 case ConcreteType { CloneSource: not null }:
                     break;
                 case ConcreteType concrete when concrete.DeclarationNode is not null:
-                    concreteTypeBuilder.Build(concrete);
+                    concreteTypeBuilder.BuildWithModifiers(concrete);
                     break;
                 case AbstractType abstractDef:
                     abstractTypeBuilder.Build(abstractDef);

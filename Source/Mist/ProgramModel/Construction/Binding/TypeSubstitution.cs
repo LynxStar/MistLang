@@ -251,13 +251,14 @@ internal sealed class TypeSubstitution
         {
             var referent = Apply(qualified.ReferentType, interner);
             return ReferenceEquals(referent, qualified.ReferentType) ? qualified
-                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership, qualified.IsReadonlyRef)
-                    ?? QualifiedType.Create(referent, qualified.Ownership, qualified.IsReadonlyRef);
+                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership)
+                    ?? QualifiedType.Create(referent, qualified.Ownership);
         }
 
         if(type is TypeParameter parameter)
         {
-            if(!bindings.TryGetValue(parameter, out var argument))
+            if(!bindings.TryGetValue(parameter, out var argument)
+                && (parameter.EnclosingParameter is not { } original || !bindings.TryGetValue(original, out argument)))
             {
                 return type;
             }

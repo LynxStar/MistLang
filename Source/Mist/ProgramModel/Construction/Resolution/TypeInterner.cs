@@ -15,21 +15,21 @@ internal sealed class TypeInterner
     private readonly Dictionary<string, AnonymousType> anonymousTypes = [];
     private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership, bool ReadonlyRef), QualifiedType> qualifiedTypes = [];
+    private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> qualifiedTypes = [];
 
-    public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership, bool isReadonlyRef = false)
+    public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
     {
-        if(type is ErrorType || (ownership == OwnershipKind.Unrestricted && !isReadonlyRef))
+        if(type is ErrorType || ownership == OwnershipKind.Unrestricted)
         {
             return type;
         }
 
         var referent = type is QualifiedType qualified ? qualified.ReferentType : type;
-        var key = (referent, ownership, isReadonlyRef);
+        var key = (referent, ownership);
 
         if(!qualifiedTypes.TryGetValue(key, out var result))
         {
-            result = new QualifiedType(referent, ownership, isReadonlyRef);
+            result = new QualifiedType(referent, ownership);
             qualifiedTypes[key] = result;
         }
 

@@ -18,4 +18,12 @@ public readonly record struct ParameterModifier(
     bool IsReadonly,
     bool IsRef,
     OwnershipKind Ownership,
-    ByRefDirection Direction = ByRefDirection.None);
+    ByRefDirection Direction = ByRefDirection.None)
+{
+    internal static ParameterModifier ForQualification(OwnershipKind mode)
+    {
+        return mode == OwnershipKind.ReadonlyRef
+            ? new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)
+            : new ParameterModifier(false, false, mode);
+    }
+}

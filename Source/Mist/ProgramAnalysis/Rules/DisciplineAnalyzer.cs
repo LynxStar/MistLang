@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -15,6 +16,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        var refused = new HashSet<(ConcreteType Declaration, string? Slot)>();
         foreach(var type in context.Types)
         {
             switch(type)
@@ -30,13 +32,13 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
 
             if(type is ConcreteType concrete)
             {
-                JudgeContainer(context, concrete);
+                JudgeContainer(context, concrete, refused);
                 JudgeStaticOwned(context, concrete);
             }
 
             if(type is ClassType derived)
             {
-                JudgeBase(context, derived);
+                JudgeBase(context, derived, refused);
             }
         }
 
@@ -69,15 +71,57 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static ClassType? ObligationDiffers(ClassType derived, IMistType? parent)
+    internal static (ClassType Parent, string Reason)? BaseRefusal(ClassType derived, Func<Method, ThisTier> receiverLevel)
     {
-        return ((parent as ConstructedType)?.Definition ?? parent) is ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } definition
-            && Obliged(derived) != Obliged(definition) ? definition : null;
+        if(((derived.BaseType as ConstructedType)?.Definition ?? derived.BaseType) is not ClassType { IsIntrinsic: false, Modifiers.IsClrProjected: false } parent)
+        {
+            return null;
+        }
+
+        var baseType = derived.BaseType!;
+        var derivedSlot = OwnedTypes.ProjectionOrigin(derived);
+        var parentSlot = OwnedTypes.ProjectionOrigin(baseType);
+        var derivedSometimesRequiresDrop = derivedSlot is not null && !requiresDrop(derived, false) && requiresDrop(derived, true);
+        var parentSometimesRequiresDrop = parentSlot is not null && !requiresDrop(baseType, false) && requiresDrop(baseType, true);
+        if(derivedSometimesRequiresDrop && parentSometimesRequiresDrop && !ReferenceEquals(derivedSlot, parentSlot))
+        {
+            return (parent, "the class and its base could have different drop obligations for independent type arguments");
+        }
+
+        bool? conflict(bool admitLinear)
+        {
+            var owes = requiresDrop(derived, admitLinear);
+            return owes == requiresDrop(baseType, admitLinear) ? null : owes;
+        }
+
+        if((conflict(false) ?? conflict(true)) is { } derivedOwes)
+        {
+            return (parent, derivedOwes
+                ? "a value held as its base is not dropped at the end of its scope, so the drop it owes would never run"
+                : "a value of it is not dropped at the end of its scope, so the fields its base must drop would never be released");
+        }
+
+        if(derived.Discipline == SubstructuralDiscipline.Affine && OwnedTypes.DisciplineOf(baseType) == SubstructuralDiscipline.None
+            && OwnedDeclarations.IsOwned(parent) && OwnedTypes.Declarations(parent).Select(OwnedTypes.DeclaredDrop).OfType<Method>().Any(drop => receiverLevel(drop) != ThisTier.Owned))
+        {
+            return (parent, "the base permits repeated calls to Drop() on the same value, but an affine value may be dropped at most once");
+        }
+
+        return null;
+
+        static bool requiresDrop(IMistType type, bool admitLinear)
+        {
+            var discipline = ClassType.DisciplineArgument(type) is { } slot
+                ? OwnedTypes.DisciplineOf(slot, admitLinear) : OwnedTypes.Substructural(type);
+            return discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        }
     }
 
-    private static void JudgeBase(AnalysisContext context, ClassType derived)
+    private static void JudgeBase(AnalysisContext context, ClassType derived, HashSet<(ConcreteType Declaration, string? Slot)> refused)
     {
-        if(ObligationDiffers(derived, derived.BaseType) is not { } parent || Declarations.NodeOf(derived) is not { } node)
+        var declaration = derived.ProjectionSource ?? derived;
+        if(Declarations.NodeOf(derived) is not { } node || BaseRefusal(derived, drop => OwnershipResults.Of(context).Signatures.Of(drop).Level) is not { } refusal
+            || !refused.Add((declaration, null)))
         {
             return;
         }
@@ -86,24 +130,19 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         var kind = Kind(derived, clones);
         context.Report(
             ProgramAnalysisDiagnostics.BaseDropObligation, node, [],
-            new EnumValue(char.ToUpperInvariant(kind[0]) + kind[1..]), DiagnosticSnapshot.Type(derived, derived.Name), new EnumValue(Kind(parent, clones)), DiagnosticSnapshot.Type(parent, parent.Name),
-            new NameValue(Obliged(derived)
-                ? "a value held as its base is not dropped at the end of its scope, so the drop it owes would never run"
-                : "a value of it is not dropped at the end of its scope, so the fields its base must drop would never be released"));
+            new EnumValue(char.ToUpperInvariant(kind[0]) + kind[1..]), DiagnosticSnapshot.Type(declaration, declaration.Name), new EnumValue(Kind(derived.BaseType!, clones)), DiagnosticSnapshot.Type(derived.BaseType!),
+            new NameValue(refusal.Reason));
     }
 
-    private static bool Obliged(ConcreteType type)
+    private static string Kind(IMistType type, CloneDerivation clones)
     {
-        return type.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant;
+        var discipline = OwnedTypes.Substructural(type);
+        return discipline != SubstructuralDiscipline.None ? Display(discipline) : OwnedTypes.IsOwnedType(type, clones) ? "owned" : "ordinary";
     }
 
-    private static string Kind(ConcreteType type, CloneDerivation clones)
+    private static void JudgeContainer(AnalysisContext context, ConcreteType container, HashSet<(ConcreteType Declaration, string? Slot)> refused)
     {
-        return type.Discipline != SubstructuralDiscipline.None ? Display(type.Discipline) : OwnedTypes.IsOwnedType(type, clones) ? "owned" : "ordinary";
-    }
-
-    private static void JudgeContainer(AnalysisContext context, ConcreteType container)
-    {
+        var declaration = (container as ClassType)?.ProjectionSource ?? container;
         var node = Declarations.NodeOf(container);
         var discipline = container.Discipline;
 
@@ -121,17 +160,17 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(discipline != SubstructuralDiscipline.None && UnconstrainedStorage(slot.Type) is { } parameter)
+            if(discipline != SubstructuralDiscipline.None && UnconstrainedStorage(slot.Type) is { } parameter && refused.Add((declaration, slot.Name)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldTypeParameterUnconstrained, at, [],
-                    new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(container, container.Name), new NameValue(slot.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
+                    new EnumValue(Capitalised(discipline)), DiagnosticSnapshot.Type(declaration, declaration.Name), new NameValue(slot.Name), new NameValue(parameter.Name), new EnumValue(Display(discipline)));
             }
-            else if(FieldRefusal(discipline, slot.Type) is { } refusal)
+            else if(FieldRefusal(discipline, slot.Type, OwnedTypes.ProjectionOrigin(container)) is { } refusal && refused.Add((declaration, slot.Name)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldDisciplineContainment, at, [],
-                    new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(container, container.Name), new EnumValue(Display(refusal.Held)), new NameValue(slot.Name), new NameValue(refusal.Reason));
+                    new EnumValue(Display(discipline)), DiagnosticSnapshot.Type(declaration, declaration.Name), new EnumValue(Display(refusal.Held)), new NameValue(slot.Name), new NameValue(refusal.Reason));
             }
         }
     }
@@ -168,16 +207,22 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         };
     }
 
-    internal static (SubstructuralDiscipline Held, string Reason)? FieldRefusal(SubstructuralDiscipline container, IMistType type)
+    internal static (SubstructuralDiscipline Held, string Reason)? FieldRefusal(SubstructuralDiscipline container, IMistType type, TypeParameter? projection = null)
     {
-        // A broad discipline bound can only strengthen to linear. Across a union, tuple or owning array,
-        // any such strengthening either leaves the aggregate unchanged or makes it linear.
-        return refusal(admitLinearArgument: false) ?? refusal(admitLinearArgument: true);
-
-        (SubstructuralDiscipline, string)? refusal(bool admitLinearArgument)
+        var refusal = check(container, false);
+        if(refusal is null && projection is not null && container == SubstructuralDiscipline.Affine)
         {
-            var held = OwnedTypes.DisciplineOf(type, admitLinearArgument);
-            return Reason(container, held, OwnedTypes.UndroppedTuple(type, admitLinearArgument)) is { } reason ? (held, reason) : null;
+            // Other parameters may strengthen to linear even when the projected slot stays affine.
+            refusal = check(container, true, projection);
+            container = SubstructuralDiscipline.Linear;
+        }
+
+        return refusal ?? check(container, true);
+
+        (SubstructuralDiscipline, string)? check(SubstructuralDiscipline shell, bool admitLinear, TypeParameter? fixedSlot = null)
+        {
+            var held = OwnedTypes.DisciplineOf(type, admitLinear, fixedSlot);
+            return Reason(shell, held, OwnedTypes.UndroppedTuple(type, admitLinear, fixedSlot)) is { } reason ? (held, reason) : null;
         }
     }
 

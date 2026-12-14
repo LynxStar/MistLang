@@ -85,6 +85,7 @@ token LOCAL = "local";
 token OWNED    = "owned";
 token FROZEN   = "frozen";
 token REF      = "ref";
+token BORROW = "borrow";
 token BORROWED = "borrowed";
 token DISCIPLINE_SLOT = "@discipline";
 

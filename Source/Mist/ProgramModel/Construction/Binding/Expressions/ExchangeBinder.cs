@@ -28,7 +28,10 @@ internal static class ExchangeBinder
         }
 
         Widen(ctx, slot);
-        return new ReplaceExpression(node, slot, Stored(value, slot, ctx.Scope, context), slot.Type);
+        var target = BorrowedElements.ReplacementType(slot, value);
+        var interner = context.ProgramModel.TypeInterner;
+        value = ImplicitConversions.At(NewtypeLiterals.Admit(value, target, interner)!, target, interner, (ctx.Scope, context));
+        return new ReplaceExpression(node, slot, value, slot.Type);
     }
 
     public static Statement BindStatement(ExchangeStatementNode node, BindingContext ctx, BuilderContext context)

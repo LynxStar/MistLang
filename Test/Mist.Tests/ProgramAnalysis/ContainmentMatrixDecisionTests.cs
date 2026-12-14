@@ -81,6 +81,36 @@ public sealed class ContainmentMatrixDecisionTests
         Assert.Equal(refused, DisciplineAnalyzer.FieldRefusal(SubstructuralDiscipline.Affine, field)?.Held);
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, SubstructuralDiscipline.Linear)]
+    public void OnlyTheProjectedSlotCanStrengthenTogetherWithItsOwner(bool sameSlot, SubstructuralDiscipline? expected)
+    {
+        var built = new HandBuiltModel();
+        var projected = Parameter([TypeParameterConstraintKind.Affine]);
+        var element = sameSlot ? projected : Parameter([TypeParameterConstraintKind.Affine]);
+        var optional = new UnionType([element, built.Type("Void")]);
+        var backing = new ConstructedType(built.Type("Array<,>"), [optional, new LiftedType(built.Type("Int32"), 2L)]);
+
+        Assert.Equal(expected, DisciplineAnalyzer.FieldRefusal(SubstructuralDiscipline.Affine, backing, projected)?.Held);
+    }
+
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Affine, true)]
+    [InlineData(SubstructuralDiscipline.Linear, false)]
+    public void AnAffineOwnerCanStoreAProjectedListOnlyWhenItsActualElementFits(SubstructuralDiscipline element, bool allowed)
+    {
+        var list = HandBuiltModel.Class("List<>");
+        list.Modifiers = DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Affine };
+        var slot = DeclarationFragments.Parameter(list, list.Scope, "T");
+        slot.ProjectedOwnership = OwnershipKind.Owned;
+        slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        var page = HandBuiltModel.Class("Page");
+        page.Modifiers = DeclarationFragments.Public with { Discipline = element };
+
+        Assert.Equal(allowed, DisciplineAnalyzer.FieldRefusal(SubstructuralDiscipline.Affine, new ConstructedType(list, [page])) is null);
+    }
+
     [Fact]
     public void OptionalOwningArrayRequiresABoundForItsElement()
     {

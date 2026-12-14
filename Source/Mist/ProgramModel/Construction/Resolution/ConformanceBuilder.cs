@@ -220,11 +220,15 @@ internal sealed class ConformanceBuilder
             Scope = method.Scope,
             SequenceLengthOperation = method.SequenceLengthOperation,
             ReturnOwnership = method.ReturnOwnership,
+            ReturnedLoanParameter = method.ReturnedLoanParameter,
+            ConstraintOverloadName = method.ConstraintOverloadName,
             DeclaredThisTier = method.DeclaredThisTier,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
         };
 
+        closed.EnclosingConditions.AddRange(method.EnclosingConditions);
+        closed.EmptyStorageConditions.AddRange(method.EmptyStorageConditions);
         closed.TypeParametersList.AddRange(method.TypeParametersList);
         closed.ContextBindingsList.AddRange(method.ContextBindingsList);
         closed.AttributesList.AddRange(method.AttributesList);
@@ -244,7 +248,7 @@ internal sealed class ConformanceBuilder
         var closed = new Parameter(parameter.Name, type, parameter.Modifier)
         {
             IsFlattened = parameter.IsFlattened,
-            IsRetainedByReceiver = parameter.IsRetainedByReceiver,
+            RetainedOwnership = parameter.RetainedOwnership,
             IsFailed = parameter.IsFailed,
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,

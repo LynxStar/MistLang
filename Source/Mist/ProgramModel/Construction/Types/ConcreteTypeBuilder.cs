@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -29,21 +30,28 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
 
     public void Build(ConcreteType typeDef)
     {
+        SetModifiers(typeDef);
+        BuildWithModifiers(typeDef);
+    }
+
+    internal void BuildWithModifiers(ConcreteType typeDef)
+    {
         BuildDeclaration(typeDef);
         BuildMembers(typeDef);
+        foreach(var method in typeDef.MethodsList)
+        {
+            StorageConditionBinder.Bind(method, Context.Diagnostics);
+        }
 
         // After the members, because what a spread reserves can only be compared against names that
         // exist -- and a spread declared last reserves just as much as one declared first.
         SpreadMember.ValidateStems(typeDef, typeDef.DeclarationNode!, Context.Diagnostics);
     }
 
-    private void BuildDeclaration(ConcreteType typeDef)
+    internal void SetModifiers(ConcreteType typeDef)
     {
-        BaseTypeResolver.Resolve(typeDef.DeclarationNode!, typeDef);
-
         var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
         var modifiers = ModifierBuilder.Build(body.TypeBody, Context.Diagnostics, typeDef.DeclaringType);
-        Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         if(typeDef.NewtypeDeclaration is { } newtypeDeclaration)
         {
@@ -54,7 +62,15 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
             };
         }
 
-        typeDef.Modifiers = body.TypeBody.Projection is null ? modifiers : modifiers with { Discipline = SubstructuralDiscipline.Linear };
+        typeDef.Modifiers = modifiers;
+    }
+
+    private void BuildDeclaration(ConcreteType typeDef)
+    {
+        BaseTypeResolver.Resolve(typeDef.DeclarationNode!, typeDef);
+        var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
+        var modifiers = typeDef.Modifiers;
+        Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         // Refused here rather than left to emission, which drops an intrinsic type and everything it
         // declares, so a call to one of its ordinary members fails against generated C#. The
@@ -72,19 +88,50 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
                 .ToDictionary(parameter => parameter.Name, parameter => (TypeParameter)arguments[parameter.Ordinal]);
 
             ConstraintResolver.ResolveRenamed(body.TypeBody.Constraints, targets, typeDef.Scope);
+            if(typeDef is ClassType clone && cloneScope.Source is ClassType { DisciplineSlot: { } sourceSlot }
+                && arguments.ElementAtOrDefault(sourceSlot.Ordinal) is { } argument)
+            {
+                BindCloneDiscipline(clone, argument);
+            }
+
             return;
         }
 
         ConstraintResolver.Resolve(body.TypeBody.Constraints, typeDef.TypeParametersList, typeDef.Scope);
-        if(body.TypeBody.Projection is not null && typeDef is ClassType { BorrowedProjection: not null }
-            && typeDef.TypeParametersList.Find(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) is { } slot
-            && (!slot.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Linear })
-                || !slot.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class })
-                || modifiers.Discipline != SubstructuralDiscipline.None))
+        if(typeDef is ClassType { DisciplineSlot: { } slot } projected)
         {
-            Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
-                new TextValue("the projected slot must be constrained to class and linear, and supplies the class discipline"));
+            var bound = OwnedTypes.DeclaredDiscipline(slot);
+            if(projected.ProjectionSource is null && modifiers.Discipline != SubstructuralDiscipline.None)
+            {
+                Context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
+                    new TextValue("the projected slot supplies the class discipline"));
+            }
+
+            if(projected.ProjectionMode == OwnershipKind.ReadonlyRef && !slot.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Class))
+            {
+                slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+            }
+
+            var ordinary = projected.IsUndisciplinedProjection && projected.ProjectionMode == OwnershipKind.Unrestricted;
+            if(!ordinary && bound is null or SubstructuralDiscipline.Relevant)
+            {
+                var reading = projected.IsUndisciplinedProjection ? TypeParameterConstraintKind.Owned
+                    : projected.ProjectionMode == OwnershipKind.Unrestricted ? TypeParameterConstraintKind.Relevant
+                    : bound == SubstructuralDiscipline.Relevant ? TypeParameterConstraintKind.Linear : TypeParameterConstraintKind.Affine;
+                _ = slot.ConstraintsList.RemoveAll(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Relevant });
+                slot.ConstraintsList.Add(new KeywordConstraint(reading));
+            }
+
+            typeDef.Modifiers = modifiers with { Discipline = OwnedTypes.DeclaredDiscipline(slot) ?? SubstructuralDiscipline.None, IsOwned = modifiers.IsOwned || (projected.IsUndisciplinedProjection && !ordinary) };
         }
+    }
+
+    internal static void BindCloneDiscipline(ClassType clone, IMistType argument)
+    {
+        var element = OwnedTypes.Unwrapped(argument);
+        var slot = element as TypeParameter ?? OwnedTypes.ProjectionOrigin(element);
+        clone.ClonedDisciplineSlot = slot is not null && clone.TypeParametersList.Contains(slot) ? slot : null;
+        clone.Modifiers = clone.Modifiers with { Discipline = OwnedTypes.DisciplineOf(element) };
     }
 
     private void BuildMembers(ConcreteType typeDef)

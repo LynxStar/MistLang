@@ -34,7 +34,7 @@ internal static class ValueTargets
                 break;
 
             case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:
-                yield return ValueTarget.Of(replace.Value, replace.Slot.Type, replace.Slot);
+                yield return ValueTarget.Of(replace.Value, BorrowedElements.ReplacementType(replace.Slot, replace.Value), replace.Slot);
                 break;
 
             case AssignmentExpression assignment when StorageLocations.NotAssignable(assignment.Target) is null:

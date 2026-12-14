@@ -435,7 +435,7 @@ internal static class TypeArgumentInference
 
         if(declared is IQualifiedType qualified)
         {
-            if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership && qualified.IsReadonlyRef == supplied.IsReadonlyRef)
+            if(actual is IQualifiedType supplied && qualified.Ownership == supplied.Ownership)
             {
                 Match(qualified.ReferentType, supplied.ReferentType, parameters, bounds);
             }

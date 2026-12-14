@@ -307,12 +307,43 @@ internal sealed class TypeBuilder
             return;
         }
 
+        var bounds = body.TypeBody.Constraints.IsDefaultOrEmpty ? [] : body.TypeBody.Constraints.OfType<GenericConstraintClauseWhereClauseNode>()
+            .Where(clause => clause.Name.Lexeme == source.DisciplineSlot!.Name)
+            .SelectMany(clause => clause.Constraints.Constraints.Prepend(clause.Constraints.Constraint));
+        List<OwnershipKind> modes = [OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.ReadonlyRef];
+        if(!bounds.Any(bound => bound is AffineConstraintConstraintNode or LinearConstraintConstraintNode or OwnedConstraintConstraintNode))
+        {
+            modes.Add(OwnershipKind.Unrestricted);
+        }
+
+        if(!bounds.Any(bound => bound is AffineConstraintConstraintNode or LinearConstraintConstraintNode or OwnedConstraintConstraintNode or RelevantConstraintConstraintNode))
+        {
+            foreach(var mode in modes.Prepend(OwnershipKind.Owned))
+            {
+                register(mode, undisciplined: true);
+            }
+        }
+
         // U+02B9 is legal in a CLR identifier and cannot appear in a Mist source identifier.
-        var name = source.Name.Insert(source.Name.IndexOf('<', StringComparison.Ordinal), "ʹBorrowed");
-        var borrowed = new ClassType(name, source.NamespaceName, parent, null, syntax) { ProjectionSource = source };
-        source.BorrowedProjection = borrowed;
-        PopulateTypeParameters(borrowed, body.TypeBody.TypeParams);
-        FinalizeRegistration(borrowed, declaringType: null);
+        foreach(var mode in modes)
+        {
+            register(mode, undisciplined: false);
+        }
+
+        void register(OwnershipKind mode, bool undisciplined)
+        {
+            var suffix = undisciplined ? $"ʹOwnedʹ{mode}" : $"ʹ{mode}";
+            var name = source.Name.Insert(source.Name.IndexOf('<', StringComparison.Ordinal), suffix);
+            var variant = new ClassType(name, source.NamespaceName, parent, null, syntax)
+            {
+                ProjectionSource = source,
+                ProjectionMode = mode,
+                IsUndisciplinedProjection = undisciplined,
+            };
+            (undisciplined ? source.UndisciplinedProjections : source.StorageProjections).Add(mode, variant);
+            PopulateTypeParameters(variant, body.TypeBody.TypeParams);
+            FinalizeRegistration(variant, declaringType: null);
+        }
     }
 
     private void RegisterNestedEnum(Scope parentScope, EnumDeclarationNode enumDecl, DeclaredType declaringType)

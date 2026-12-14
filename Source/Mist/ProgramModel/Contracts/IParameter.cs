@@ -11,5 +11,7 @@ public interface IParameter
 
     ParameterModifier Modifier { get; }
 
+    OwnershipKind RetainedOwnership { get; }
+
     bool IsRetainedByReceiver { get; }
 }

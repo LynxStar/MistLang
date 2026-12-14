@@ -2763,10 +2763,55 @@ array holds page
 owner resumed 7
 drop 7
 owning list added page True
-list dropped with page
+owning list added second page True
+list dropped with item
+drop 10
 drop 8
 owning list scope ended
 list added page True
-list dropped with page
+list added second page True
+list dropped with item
 list owner resumed 9
+list owner resumed 11
 drop 9
+drop 11
+frozen list added page True
+owner reads frozen page 12
+list dropped with item
+owner changed page to 13
+drop 13
+live list added page True
+owner changed retained page to 15
+list dropped with item
+owner drops page 15
+drop 15
+affine list added page True
+list dropped with item
+drop affine 16
+affine list added second page True
+affine list scope ended
+ticket added True
+alias updated ticket to 1
+list dropped with item
+ticket drop at revision 1
+list scope ended at revision 2
+ticket drop at revision 2
+caller still holds ticket at revision 3
+ticket drop at revision 3
+removed page 20
+drop 20
+removed page 21
+drop 21
+removed page 22
+drop 22
+removed from empty list True
+list dropped empty
+list dropped with item
+caller resumed 30
+drop 30
+drop 52
+caller resumed 51
+drop 51
+stored integer True
+restored page 43
+drop 43

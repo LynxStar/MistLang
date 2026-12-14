@@ -16,7 +16,9 @@ internal sealed class Parameter(
 
     public ParameterModifier Modifier { get; } = modifier;
 
-    public bool IsRetainedByReceiver { get; internal set; }
+    public OwnershipKind RetainedOwnership { get; internal set; }
+
+    public bool IsRetainedByReceiver => RetainedOwnership != OwnershipKind.Unrestricted;
 
     internal bool IsFailed { get; set; }
 

@@ -63,14 +63,45 @@ internal static partial class UsesTable
             take(Receive(called, member, signature, pending, view));
         }
 
-        foreach(var argument in arguments)
+        (Place Source, Place Destination, object At)? forward = null;
+        var returnedLoan = member is Method method ? (method.SourceDeclaration ?? method).ReturnedLoanParameter : null;
+        for(var i = 0; i < arguments.Count; i++)
         {
+            var argument = arguments[i];
             var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
             var passed = Pass(argument, stands, member, view);
             if(argument.Parameter.IsRetainedByReceiver && passed.Refused is null)
             {
-                passed = RetainedArgument(receiver, argument, passed.Uses, signature.Level, view);
+                if(member is Constructor && result is { } constructed && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is not null)
+                {
+                    var grant = Levels.OfArgument(ParameterModifier.ForQualification(argument.Parameter.RetainedOwnership))!.Value;
+                    passed = ([use with { Until = new RetainedBy(new Place(constructed.Root), OwnershipTable.Granted(grant)!.Value) }], null);
+                }
+                else
+                {
+                    passed = RetainedArgument(receiver, argument, passed.Uses, signature.Level, view);
+                }
+            }
+
+            if(i == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
+            {
+                if(passed.Uses is [{ Action: UseAction.Borrow } lending] && result?.Root is Expression expression
+                    && view.Taker(expression) is LocalDeclarationStatement { Local: var binding }
+                    && view.TierOf(binding) == Holder.Borrowed)
+                {
+                    forward = (lending.Place, new Place(binding), at);
+                }
+                else
+                {
+                    passed = Refuse(RowReason.RetainedArrayLease, argument.Value, "a returned whole-value loan requires a borrowed binding");
+                }
+            }
+            else if(i == returnedLoan && passed.Refused is null)
+            {
+                passed = result is { } produced && passed.Uses is [{ Action: UseAction.Borrow } use]
+                    ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), Holder.Borrowed) }], null)
+                    : Refuse(RowReason.RetainedArrayLease, argument.Value, "the result requires a trackable exclusive loan");
             }
 
             take(passed);
@@ -83,7 +114,7 @@ internal static partial class UsesTable
             refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(source, view)));
         }
 
-        var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
+        var yielded = member is not Method { ReturnsWholeLoan: true } && result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
 
         if(yielded is { } owned && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method) && !ClrBoundary.OwnsResult(member, owned.Type, view.Clones))
         {
@@ -95,6 +126,7 @@ internal static partial class UsesTable
             Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
             Starts = yielded is { Root: var root } ? [new Place(root)] : [],
+            ForwardLoan = forward,
             Refused = [.. refused],
         });
     }

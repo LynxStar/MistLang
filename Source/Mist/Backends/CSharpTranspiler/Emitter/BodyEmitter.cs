@@ -2682,6 +2682,11 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType)
     {
+        if(method?.ConstraintOverloadName is { } constrained)
+        {
+            return constrained;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()

@@ -7,52 +7,54 @@ namespace Mist.ProgramModel.Model.Types;
 // Qualification belongs to type identity; particular lenders and loan identities belong to value flow.
 internal sealed class QualifiedType : MistType, IQualifiedType
 {
-    public QualifiedType(IMistType referentType, OwnershipKind ownership, bool isReadonlyRef)
-        : base(NameOf(referentType.Name, ownership, isReadonlyRef),
-            NameOf(referentType.FullyQualifiedName, ownership, isReadonlyRef), new Scope(null), declaringType: null)
+    public QualifiedType(IMistType referentType, OwnershipKind ownership)
+        : base(NameOf(referentType.Name, ownership),
+            NameOf(referentType.FullyQualifiedName, ownership), new Scope(null), declaringType: null)
     {
         if(!Enum.IsDefined(ownership))
         {
             throw new ArgumentOutOfRangeException(nameof(ownership));
         }
 
-        if((isReadonlyRef && ownership != OwnershipKind.Unrestricted)
-            || (!isReadonlyRef && ownership == OwnershipKind.Unrestricted))
+        if(ownership == OwnershipKind.Unrestricted)
         {
             throw new ArgumentException("A qualified type requires one ownership qualification.", nameof(ownership));
         }
 
         ReferentType = referentType;
         Ownership = ownership;
-        IsReadonlyRef = isReadonlyRef;
     }
 
     public IMistType ReferentType { get; }
 
     public OwnershipKind Ownership { get; }
 
-    public bool IsReadonlyRef { get; }
+    public bool IsReadonlyRef => Ownership == OwnershipKind.ReadonlyRef;
 
-    public static IMistType Create(IMistType type, OwnershipKind ownership, bool isReadonlyRef = false)
+    public static IMistType Create(IMistType type, OwnershipKind ownership)
     {
-        if(type is ErrorType || (ownership == OwnershipKind.Unrestricted && !isReadonlyRef))
+        if(type is ErrorType || ownership == OwnershipKind.Unrestricted)
         {
             return type;
         }
 
         if(type is QualifiedType qualified)
         {
-            return qualified.Ownership == ownership && qualified.IsReadonlyRef == isReadonlyRef
+            return qualified.Ownership == ownership
                 ? qualified
-                : new QualifiedType(qualified.ReferentType, ownership, isReadonlyRef);
+                : new QualifiedType(qualified.ReferentType, ownership);
         }
 
-        return new QualifiedType(type, ownership, isReadonlyRef);
+        return new QualifiedType(type, ownership);
     }
 
-    private static string NameOf(string referent, OwnershipKind ownership, bool isReadonlyRef)
+    internal static string Spelling(OwnershipKind mode)
     {
-        var prefix = isReadonlyRef ? "readonly ref" : ownership.ToString().ToLowerInvariant();
-        return $"{prefix} ({referent})";
+        return mode == OwnershipKind.ReadonlyRef ? "readonly ref" : mode.ToString().ToLowerInvariant();
+    }
+
+    private static string NameOf(string referent, OwnershipKind ownership)
+    {
+        return $"{Spelling(ownership)} ({referent})";
     }
 }

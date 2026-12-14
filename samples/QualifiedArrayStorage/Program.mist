@@ -17,6 +17,50 @@ public linear class Page
     }
 }
 
+public affine class AffinePage
+{
+    public int Id;
+
+    public AffinePage(int id)
+    {
+        this.Id = id;
+    }
+
+    public void Drop()
+    {
+        Console.WriteLine($"drop affine {this.Id}");
+    }
+}
+
+public relevant class Ticket
+{
+    public int Revision;
+
+    public Ticket() { }
+
+    public void Drop()
+    {
+        Console.WriteLine($"ticket drop at revision {this.Revision}");
+    }
+}
+
+public linear class PageHolder
+{
+    private Page page;
+
+    public PageHolder(int id) { this.page = new Page(id); }
+
+    private static borrow(source) Page Forward(borrowed Page source) { return source; }
+
+    public void Restore() with borrowed
+    {
+        borrowed var alias = this.page;
+        borrowed var forwarded = Forward(alias);
+        this.page = forwarded;
+        Console.WriteLine($"restored page {this.page.Id}");
+    }
+}
+
 public class Program
 {
     public static void Main()
@@ -30,6 +74,37 @@ public class Program
         RetainBorrowedPage();
         OwnPageInList();
         RetainPageInList();
+        FreezePageInList();
+        RetainLivePageInList();
+        OwnAffinePageInList();
+        ShareTicketInList();
+        ExtractOwnedPages();
+        ReturnBorrowingList();
+        StoreMixedPages();
+        var numbers = new UserList<int>();
+        Console.WriteLine($"stored integer {numbers.Add(7)}");
+        owned var holder = new PageHolder(43);
+        holder.Restore();
+    }
+
+    private static void StoreMixedPages()
+    {
+        owned var page = new Page(51);
+        owned var holder = new PageHolder(52);
+        {
+            owned var slots = new Array<borrowed Page | PageHolder | int, 2>(i => 0);
+            if (slots[0] is int)
+            {
+                slots[0] = page;
+            }
+
+            if (slots[1] is int)
+            {
+                slots[1] = holder;
+            }
+        }
+
+        Console.WriteLine($"caller resumed {page.Id}");
     }
 
     private static void ExchangeOwnedPages()
@@ -70,6 +145,8 @@ public class Program
         {
             owned var list = new UserList<owned Page>();
             Console.WriteLine($"owning list added page {list.Add(page)}");
+            Console.WriteLine($"owning list added second page {list.Add(new Page(10))}");
+            list.Reverse();
         }
 
         Console.WriteLine("owning list scope ended");
@@ -78,12 +155,133 @@ public class Program
     private static void RetainPageInList()
     {
         owned var page = new Page(9);
+        owned var second = new Page(11);
         {
             owned var list = new UserList<borrowed Page>();
             Console.WriteLine($"list added page {list.Add(page)}");
+            Console.WriteLine($"list added second page {list.Add(second)}");
+            list.Reverse();
         }
 
         Console.WriteLine($"list owner resumed {page.Id}");
+        Console.WriteLine($"list owner resumed {second.Id}");
+        page.Drop();
+        second.Drop();
+    }
+
+    private static void FreezePageInList()
+    {
+        owned var page = new Page(12);
+        {
+            owned var list = new UserList<frozen Page>();
+            Console.WriteLine($"frozen list added page {list.Add(page)}");
+            Console.WriteLine($"owner reads frozen page {page.Id}");
+        }
+
+        page.Id = 13;
+        Console.WriteLine($"owner changed page to {page.Id}");
+        page.Drop();
+    }
+
+    private static void OwnAffinePageInList()
+    {
+        owned var page = new AffinePage(16);
+        owned var list = new UserList<owned AffinePage>();
+        Console.WriteLine($"affine list added page {list.Add(page)}");
+        list.Drop();
+
+        {
+            owned var other = new UserList<owned AffinePage>();
+            Console.WriteLine($"affine list added second page {other.Add(new AffinePage(17))}");
+        }
+
+        Console.WriteLine("affine list scope ended");
+    }
+
+    public static borrow(input) UserList<borrowed Page> Collect(borrowed Page input)
+    {
+        owned var list = new UserList<borrowed Page>();
+        list.Add(input);
+        return list;
+    }
+
+    private static void ReturnBorrowingList()
+    {
+        owned var page = new Page(30);
+        {
+            owned var result = Collect(page);
+            owned var moved = result;
+        }
+
+        Console.WriteLine($"caller resumed {page.Id}");
+        page.Drop();
+    }
+
+    private static void ExtractOwnedPages()
+    {
+        owned var list = new UserList<owned Page>();
+        list.Add(new Page(20));
+        list.Add(new Page(21));
+        {
+            owned var first = list.RemoveFirst();
+            if (first is Page page)
+            {
+                Console.WriteLine($"removed page {page.Id}");
+            }
+        }
+
+        list.Add(new Page(22));
+        {
+            owned var second = list.RemoveFirst();
+            if (second is Page page)
+            {
+                Console.WriteLine($"removed page {page.Id}");
+            }
+        }
+
+        {
+            owned var third = list.RemoveFirst();
+            if (third is Page page)
+            {
+                Console.WriteLine($"removed page {page.Id}");
+            }
+        }
+
+        owned var empty = list.RemoveFirst();
+        Console.WriteLine($"removed from empty list {empty is void}");
+    }
+
+    private static void ShareTicketInList()
+    {
+        var ticket = new Ticket();
+        {
+            var alias = ticket;
+            {
+                var list = new UserList<Ticket>();
+                Console.WriteLine($"ticket added {list.Add(ticket)}");
+                alias.Revision += 1;
+                Console.WriteLine($"alias updated ticket to {ticket.Revision}");
+            }
+
+            alias.Revision += 1;
+            Console.WriteLine($"list scope ended at revision {alias.Revision}");
+        }
+
+        ticket.Revision += 1;
+        Console.WriteLine($"caller still holds ticket at revision {ticket.Revision}");
+    }
+
+    private static void RetainLivePageInList()
+    {
+        owned var page = new Page(14);
+        {
+            owned var list = new UserList<readonly ref Page>();
+            Console.WriteLine($"live list added page {list.Add(page)}");
+            page.Id = 15;
+            Console.WriteLine($"owner changed retained page to {page.Id}");
+        }
+
+        Console.WriteLine($"owner drops page {page.Id}");
         page.Drop();
     }
 }

@@ -2,11 +2,21 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic InvalidStorageCondition = new(
+        DiagnosticNumber.Mint("MIST0637"),
+        Title: "Invalid storage precondition",
+        Template: "An indexed void precondition requires an instance array field with optional elements and a by-value integer index parameter.",
+        Description: "The method's caller must establish the declared storage state at entry.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: []);
+
     public static readonly MistDiagnostic InvalidDisciplineProjection = new(
         DiagnosticNumber.Mint("MIST0636"),
         Title: "Invalid discipline projection",
         Template: "Cannot project @discipline here: {reason}.",
-        Description: "A projected linear class binds one class-constrained linear element slot. Its capture follows that slot's ownership.",
+        Description: "A projected class takes its discipline from one class-constrained affine or linear element slot. Its capture follows that slot's ownership.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -15,8 +25,8 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic InvalidReceiverCapture = new(
         DiagnosticNumber.Mint("MIST0635"),
         Title: "Invalid receiver capture",
-        Template: "Write 'with borrow({parameter})' once for a borrowed value parameter of a synchronous instance method.",
-        Description: "A receiver capture names the parameter whose exclusive loan can remain in the receiver after the call.",
+        Template: "Declare a supported lease capture for '{parameter}' once on a synchronous instance method. The parameter must grant the access the capture requires.",
+        Description: "A receiver capture declares the parameter and the mode of the lease that may remain in the receiver after the call.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -24,9 +34,9 @@ public static partial class ProgramModelDiagnostics
 
     public static readonly MistDiagnostic BorrowedElementPosition = new(
         DiagnosticNumber.Mint("MIST0633"),
-        Title: "Unsupported borrowed type argument",
-        Template: "Write a borrowed argument in an Array element position or a declared @discipline slot.",
-        Description: "Borrowed element storage requires a holder that tracks the lease.",
+        Title: "Unsupported lease-qualified type argument",
+        Template: "Write a borrowed, frozen or readonly ref argument in an Array element position or a declared @discipline slot.",
+        Description: "Borrowed, frozen and readonly ref element storage require a holder that tracks the lease.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

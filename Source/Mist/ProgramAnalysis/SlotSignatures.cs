@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -36,7 +37,10 @@ internal static class SlotSignatures
     public static bool Answers(
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
     {
-        if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers))
+        if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers)
+            || !AdmitsSlotConditions(slot, filler, slotSubstitution, fillerSubstitution, interner)
+            || filler.ReturnedLoanParameter != slot.ReturnedLoanParameter
+            || filler.EmptyStorageConditions.Except(slot.EmptyStorageConditions).Any())
         {
             return false;
         }
@@ -46,6 +50,26 @@ internal static class SlotSignatures
         return Agree(closing.Apply(slot.ReturnType, interner), fillerSubstitution.Apply(filler.ReturnType, interner))
             && ParametersAgree(
                 ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner);
+    }
+
+    private static bool AdmitsSlotConditions(Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
+    {
+        if(filler.EnclosingConditions.Count == 0)
+        {
+            return true;
+        }
+
+        var types = interner ?? new();
+        var evidence = fillerSubstitution;
+        foreach(var condition in slot.EnclosingConditions)
+        {
+            if(slotSubstitution.Apply(condition.EnclosingParameter!, types) is TypeParameter offered)
+            {
+                evidence = evidence.With(offered, condition);
+            }
+        }
+
+        return filler.EnclosingConditions.All(condition => OverloadResolution.AdmitsCondition(filler, condition, evidence, types));
     }
 
     public static bool Answers(
@@ -186,7 +210,7 @@ internal static class SlotSignatures
 
         for(var i = 0; i < slot.Count; i++)
         {
-            if((filler[i].IsRetainedByReceiver && !slot[i].IsRetainedByReceiver)
+            if(!LeaseAgrees(slot[i], filler[i])
                 || slot[i].Modifier.Direction != filler[i].Modifier.Direction
                 || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner)))
             {
@@ -195,6 +219,17 @@ internal static class SlotSignatures
         }
 
         return true;
+    }
+
+    private static bool LeaseAgrees(Parameter slot, Parameter filler)
+    {
+        if(filler.IsRetainedByReceiver && filler.RetainedOwnership != slot.RetainedOwnership)
+        {
+            return false;
+        }
+
+        return Levels.OfArgument(slot.Modifier) is not { } offered || OwnershipTable.Granted(offered) is not { } holder
+            || (Levels.OfArgument(filler.Modifier) is { } required && OwnershipTable.HolderAllows(holder, required, 0));
     }
 
     internal static bool SameReturnPassing(MemberModifiers slot, MemberModifiers filler)
@@ -251,6 +286,7 @@ internal static class SlotSignatures
     {
         return type switch
         {
+            TypeParameter { EnclosingParameter: { } origin } => origin,
             INamedTupleType named => named.Underlying,
             RefinedType refined => Structural(refined.BaseType),
             TypeAlias { AliasedType: RefinedType refined } => Structural(refined),

@@ -25,6 +25,15 @@ public sealed class OwnedCompositeDecisionTests
     private readonly StructType nothing = new("Void", "Standard", new Scope(null), null, null);
     private readonly ClassType engine = Owned("Engine");
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AQualifiedLoanInAnOwnedUnionKeepsItsSeparateRelease()
+    {
+        var loan = QualifiedType.Create(engine, OwnershipKind.Borrowed);
+        Assert.Null(OwnedFieldTypes.CompositeRefusal(CompositeKind.Union, [Owned("Receipt"), loan, int32], Clones));
+        Assert.NotNull(OwnedFieldTypes.CompositeRefusal(CompositeKind.Tuple, [Owned("Receipt"), loan], Clones));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("ordinary-class", "StringBuilder")]

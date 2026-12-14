@@ -51,7 +51,7 @@ internal static class TypeParameterPopulator
             {
                 if(declaration is ClassType { DeclarationNode: BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } } holder)
                 {
-                    typeParam.ProjectedOwnership = holder.ProjectionSource is null ? OwnershipKind.Owned : OwnershipKind.Borrowed;
+                    typeParam.ProjectedOwnership = holder.ProjectionMode;
                 }
                 else
                 {

@@ -1,6 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -111,6 +114,16 @@ internal static class OverloadResolution
             }
         }
 
+        var inapplicable = closed.Where(candidate => candidate.Method is Method method && !AdmitsConstraintOverload(method, candidate.Substitution, interner)).ToList();
+        if(inapplicable.Count > 0)
+        {
+            closed = [.. closed.Except(inapplicable)];
+            if(closed.Count == 0)
+            {
+                return new OverloadChoice<T> { Selected = null, Unresolvable = Methods(inapplicable) };
+            }
+        }
+
         closed = WithoutHidden(closed, interner);
 
         if(closed.Count == 0)
@@ -149,6 +162,30 @@ internal static class OverloadResolution
         }
 
         return new OverloadChoice<T> { Selected = null, Ambiguous = Methods(maximal) };
+    }
+
+    internal static bool AdmitsConstraintOverload(Method method, TypeSubstitution substitution, TypeInterner interner)
+    {
+        if((method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || method.DeclarationNode is null)
+        {
+            return true;
+        }
+
+        return method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner));
+    }
+
+    internal static bool AdmitsCondition(Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner)
+    {
+        if(parameter is { EnclosingParameter.ProjectedOwnership: OwnershipKind.Owned, ConstraintsList: [{ Kind: TypeParameterConstraintKind.Owned }] })
+        {
+            return true;
+        }
+
+        var argument = substitution.Apply(parameter.EnclosingParameter ?? parameter, interner);
+        var closing = new TypeArgumentClosing(parameter, argument, method.DeclarationNode!, substitution);
+        return parameter.ConstraintsList.All(constraint => (argument is TypeParameter
+            ? ConstraintEntailment.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)
+            : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
     }
 
     private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default)

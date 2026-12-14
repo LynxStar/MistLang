@@ -67,8 +67,7 @@ internal static class TypeIdentity
             (_, TypeAlias { AliasedType: { } target }) => Same(left, target),
             (ConstructedType { Definition: TypeAlias { AliasedType: not null } } alias, _) => Same(AliasTransparency.Expand(alias, interner: null), right),
             (_, ConstructedType { Definition: TypeAlias { AliasedType: not null } } alias) => Same(left, AliasTransparency.Expand(alias, interner: null)),
-            (IQualifiedType first, IQualifiedType second) => first.Ownership == second.Ownership
-                && first.IsReadonlyRef == second.IsReadonlyRef && Same(first.ReferentType, second.ReferentType),
+            (IQualifiedType first, IQualifiedType second) => first.Ownership == second.Ownership && Same(first.ReferentType, second.ReferentType),
             (IQualifiedType, _) or (_, IQualifiedType) => false,
             (INamedTupleType named, _) => Same(named.Underlying, right),
             (_, INamedTupleType named) => Same(left, named.Underlying),

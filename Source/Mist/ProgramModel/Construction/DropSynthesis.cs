@@ -90,7 +90,7 @@ internal static class DropSynthesis
 
     private static bool Releases(IMistType type)
     {
-        if(OwnedTypes.OwnedArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
         {
             return Droppable(element);
         }

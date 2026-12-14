@@ -84,7 +84,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return OwnedTypes.CanBeLinear(parameter);
         }
 
-        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear }
+        return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
+                ? OwnedTypes.CanCarryLinear(argument) : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear })
             && !TaskResult.IsTask(type)
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
@@ -93,8 +94,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
             ? payloads.Any(IsRelevant)
-            : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-                && PurityJudge.Drops(type, awaitable: false).Any());
+            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? IsRelevant(element)
+            : (type is TypeParameter parameter && ClassType.IsSharedRelevant(parameter))
+                || (PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
+                    && PurityJudge.Drops(type, awaitable: false).Any()));
     }
 
     public static bool IsScoped(IMistType type)
@@ -109,7 +112,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             return IsScoped(element);
         }
 
-        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine }
+        return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
+                ? !OwnedTypes.CanCarryLinear(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.Affine
+                : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Affine })
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
@@ -268,7 +273,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             var target = owners.TargetOf(assignment.Target);
             var holding = target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
-            if(target is null || !ReferenceEquals(Source(assignment.Value, state), target))
+            var returnedField = assignment.Target is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+                && assignment.Value is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
+                && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones);
+            if(!returnedField && (target is null || !ReferenceEquals(Source(assignment.Value, state), target)))
             {
                 plan.Replace(assignment, target, holding);
             }
@@ -410,7 +418,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                     yield return (target, true, assignment);
                 }
-                else if(Keeps(assignment.Target) && Source(assignment.Value, state) is { } stored)
+                else if(Keeps(assignment.Target, assignment.Value) && Source(assignment.Value, state) is { } stored)
                 {
                     yield return (stored, false, assignment.Value);
                 }
@@ -440,7 +448,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace } when Source(replace.Value, state) is { } replaced:
+            case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace } when BorrowedElements.CaptureTarget(replace.Slot) is null && Source(replace.Value, state) is { } replaced:
                 yield return (replaced, false, replace.Value);
                 break;
 
@@ -473,8 +481,13 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         }
     }
 
-    private static bool Keeps(Expression target)
+    private static bool Keeps(Expression target, Expression value)
     {
+        if(target is IndexExpression retained && BorrowedElements.In(retained.Receiver.Type))
+        {
+            return BorrowedElements.OtherAlternative(retained.Type, value) is { } stored && OwnedTypes.IsOwnedValue(stored, FlowGraphs.Shared.Clones);
+        }
+
         return OwnedSlots.OwnedSlot(target) is not null || target switch
         {
             IndexExpression { Indexer: null } index => OwnedTypes.OwnedArrayElement(index.Receiver.Type, FlowGraphs.Shared.Clones) is not null,
@@ -513,8 +526,8 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         {
             LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [(initializer, null)],
             ReturnStatement { Value: { } returned } => [(returned, null)],
-            ReplaceExpression { IsTake: false } replace => [(replace.Value, null)],
-            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [(assignment.Value, null)],
+            ReplaceExpression { IsTake: false } replace when BorrowedElements.CaptureTarget(replace.Slot) is null => [(replace.Value, null)],
+            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target, assignment.Value) => [(assignment.Value, null)],
             ArrayLiteralExpression literal when !BorrowedElements.In(literal.Type) => literal.Elements.Select(value => (value, (InvocationExpression?)null)),
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => (element, (InvocationExpression?)null)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [(dropped, null)],

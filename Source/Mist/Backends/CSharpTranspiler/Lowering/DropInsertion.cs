@@ -65,7 +65,7 @@ internal static partial class DropInsertion
 
     private static IMistType? ArrayPayload(IMistType type)
     {
-        return OwnedTypes.OwnedArrayElement(type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
+        return OwnedTypes.DroppableArrayElement(type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
     }
 
     public static bool ReleasesInstalled(IMistType type)

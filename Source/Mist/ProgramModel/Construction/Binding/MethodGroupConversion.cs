@@ -103,6 +103,7 @@ internal static class MethodGroupConversion
         var closed = group.Candidates
             .Select(candidate => Closing(candidate, group.StatedTypeArguments, parameterTypes, returnType, substitutionOf(candidate), interner, constructTask))
             .OfType<Match>()
+            .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
             .ToDictionary(match => match.Method);
 
         var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner);

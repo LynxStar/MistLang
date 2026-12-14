@@ -28,12 +28,12 @@ internal static partial class UsesTable
     {
         var calls = Marked(step.Kind switch
         {
-            FlowStepKind.Assume => view.HasRetainedStores ? EmptyOnBranch(step, view) : [],
+            FlowStepKind.Assume => view.HasTrackedElementStores ? SlotFactsOnBranch(step, view) : [],
             FlowStepKind.End or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
         }, view);
 
-        return view.HasRetainedStores && InvalidatesEmpty(step) ? [.. calls, ForgetEmpty] : calls;
+        return view.HasTrackedElementStores && InvalidatesSlotFacts(step, view) ? [.. calls, ForgetSlotFacts] : calls;
     }
 
     private static ImmutableArray<Call> Marked(ImmutableArray<Call> calls, BodyView view)

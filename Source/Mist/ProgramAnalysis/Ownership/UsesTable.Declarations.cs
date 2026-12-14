@@ -100,6 +100,11 @@ internal static partial class UsesTable
                 : [new Call { Starts = [place] }];
         }
 
+        if(initializer is InvocationExpression { Method.ReturnsWholeLoan: true })
+        {
+            return [new Call { Starts = [place] }];
+        }
+
         var value = Operand(initializer, view);
         var bound = local.IsRef && Aliasing(local, place, value, initializer, view) is { } alias
             ? Takes.After([value], alias)
@@ -213,12 +218,33 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Returned(Expression returned, BodyResult result, BodyView view)
     {
+        if(view.ReturnsWholeLoan && view.ReturnedLoan is { } input)
+        {
+            return returned is LocalReferenceExpression reference && ReferenceEquals(reference.Local, input)
+                ? Made(Takes.By(Operand(returned, view), UseAction.Borrow, returned, view))
+                : [RetainedRefusal(returned, "the returned loan must identify the declared input")];
+        }
+
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
         var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(Sharing(returned, target, target, view))
             : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };
+
+        if(view.ReturnedLoan is { } promised)
+        {
+            if(value.Places is not [var holder])
+            {
+                return [RetainedRefusal(returned, "the returned holder must carry the declared loan")];
+            }
+
+            call = call with
+            {
+                RequiredLoan = (holder, new Place(promised), returned),
+                Destination = new RetainedDestination(returned, origin => ReferenceEquals(origin, promised)),
+            };
+        }
 
         return Takes.After([value], call);
     }

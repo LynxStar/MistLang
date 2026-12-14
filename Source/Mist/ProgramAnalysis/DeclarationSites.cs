@@ -67,7 +67,7 @@ internal static class DeclarationSites
             CastOperator cast => new DeclarationSite(SiteKind.CastResult, Display(method), cast.TargetType, WrittenTiers.OfResult(cast.Modifiers), method.DeclarationNode),
             _ => new DeclarationSite(
                 SiteKind.Return, method.Name, ResultType(method.ReturnType, method.Modifiers.IsAsync), WrittenTiers.OfResult(method), method.DeclarationNode,
-                IsAsync: method.Modifiers.IsAsync),
+                IsAsync: method.Modifiers.IsAsync, ReturnsWholeLoan: method.ReturnsWholeLoan),
         };
     }
 

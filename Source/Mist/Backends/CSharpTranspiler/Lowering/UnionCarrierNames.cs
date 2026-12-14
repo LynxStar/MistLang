@@ -62,6 +62,7 @@ internal static class UnionCarrierNames
 
         return type switch
         {
+            IQualifiedType qualified => $"{qualified.Ownership}_{spelled(qualified.ReferentType)}",
             RefinedType refined when keepsRefinements => $"{spelled(refined.BaseType)}_{RefinedConstituentNames.Of(refined)}",
             RefinedType refined => spelled(refined.BaseType),
             ConstructedType constructed when IsArray(constructed)

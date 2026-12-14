@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -44,6 +45,11 @@ internal static class ResultTransfers
 
     public static SubstructuralDiscipline Discipline(IMistType type)
     {
+        if(ClassType.DisciplineArgument(type) is { } argument)
+        {
+            return OwnedTypes.DisciplineOf(argument);
+        }
+
         var payloads = Payloads(type);
         if(payloads.Count > 0)
         {

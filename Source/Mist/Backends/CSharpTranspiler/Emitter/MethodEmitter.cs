@@ -136,7 +136,7 @@ internal static class MethodEmitter
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
         var declared = Declared(method);
-        var name = IdentifierSpelling.Of(method.Name);
+        var name = IdentifierSpelling.Of(method.ConstraintOverloadName ?? method.Name);
 
         if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
         {
@@ -144,7 +144,6 @@ internal static class MethodEmitter
         }
         else if(UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method))
         {
-            declared = [];
             name = UnionSpecialization.Name(method.Name, instance.Arguments);
         }
         else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
@@ -185,9 +184,12 @@ internal static class MethodEmitter
 
     private static List<TypeParameter> Declared(Method method)
     {
-        return Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
-            ? [.. monomorph.Parameters(method.TypeParametersList)]
-            : method.TypeParametersList;
+        if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+        {
+            return [.. monomorph.Parameters(method.TypeParametersList)];
+        }
+
+        return ReferenceEquals(UnionSpecialization.CurrentMethod()?.Method, method) ? [] : method.TypeParametersList;
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)

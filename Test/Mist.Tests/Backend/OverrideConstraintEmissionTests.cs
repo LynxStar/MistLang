@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,6 +40,20 @@ public sealed class OverrideConstraintEmissionTests
         parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
 
         Assert.Equal(["where T : struct"], ConstraintEmitter.Lines([parameter], liftSlots: true, overriding: true));
+    }
+
+    [Fact]
+    public void AMethodSpecializedForItsArgumentDeclaresNoTypeParameterConstraints()
+    {
+        var parameter = Parameter();
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        var method = new Method("Forward", parameter, [], default);
+        method.TypeParametersList.Add(parameter);
+        var page = new ClassType("Page", "Samples", new Scope(null), null, null);
+
+        Assert.Equal(["where T : class"], MethodEmitter.ConstraintLines(method));
+        using var specialization = UnionSpecialization.For(method, [page]);
+        Assert.Empty(MethodEmitter.ConstraintLines(method));
     }
 
     private static TypeParameter Parameter()

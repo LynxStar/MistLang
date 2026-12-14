@@ -36,13 +36,25 @@ internal static class OverloadSignature
         return $"{own.Count}({string.Join(", ", parameters)})";
     }
 
+    internal static IEnumerable<string> Conditions(IOverload method)
+    {
+        var slots = method is Method declared ? method.TypeParametersList.Concat(declared.EnclosingConditions) : method.TypeParametersList;
+        return slots.SelectMany(parameter => parameter.ConstraintsList.Select(constraint => (parameter.EnclosingParameter is null ? "" : "outer:") + constraint switch
+        {
+            TypeConstraint bound => $"{parameter.Ordinal}:type:{Render(bound.ConstraintType, method.TypeParametersList)}",
+            ConstructorConstraint constructor => $"{parameter.Ordinal}:new:{string.Join(",", constructor.ParameterTypes.Select(type => Render(type, method.TypeParametersList)))}",
+            _ => $"{parameter.Ordinal}:{constraint.Kind}",
+        })).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+    }
+
     public static bool Repeats(
         IOverload later, IOverload earlier, TypeSubstitution? inherited = null, TypeInterner? interner = null)
     {
         return later.DeclarationNode is not null
             && earlier.DeclarationNode is not null
             && Of(later, TypeSubstitution.Empty, null) is { } signature
-            && signature == Of(earlier, inherited ?? TypeSubstitution.Empty, interner);
+            && signature == Of(earlier, inherited ?? TypeSubstitution.Empty, interner)
+            && (later is not Method || earlier is not Method || Conditions(later).SequenceEqual(Conditions(earlier)));
     }
 
     /// <summary>

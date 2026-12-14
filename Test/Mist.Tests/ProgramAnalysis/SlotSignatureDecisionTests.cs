@@ -32,16 +32,62 @@ public sealed class SlotSignatureDecisionTests
     }
 
     [Theory]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, true)]
-    public void AnImplementationCanRetainOnlyWhatTheSlotDeclares(bool declared, bool implemented, bool answers)
+    [InlineData(OwnershipKind.Unrestricted, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Unrestricted, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    public void AnImplementationCanRetainOnlyWhatTheSlotDeclares(OwnershipKind declared, OwnershipKind implemented, bool answers)
     {
         var borrowed = LendFragments.Tier("borrowed");
-        var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { IsRetainedByReceiver = declared }], default);
-        var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { IsRetainedByReceiver = implemented }], default);
+        var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = declared }], default);
+        var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = implemented }], default);
 
         Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Owned, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Unrestricted, true, false)]
+    public void ALeaseParameterAllowsOnlyTheArgumentAccessOfferedByTheSlot(
+        OwnershipKind promised, OwnershipKind required, OwnershipKind retained, bool answers, bool slotCaptures = true)
+    {
+        var input = new Parameter("value", thing, new ParameterModifier(false, false, promised))
+        {
+            RetainedOwnership = slotCaptures ? OwnershipKind.Frozen : OwnershipKind.Unrestricted,
+        };
+        var implementation = new Parameter("value", thing, new ParameterModifier(false, false, required)) { RetainedOwnership = retained };
+        var slot = new Method("Add", Int, [input], default);
+        var filler = new Method("Add", Int, [implementation], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConditionalFillerRequiresEvidenceFromThePublicSlot(bool promised)
+    {
+        var declared = Owned("E", shape);
+        var implementing = Owned("T", thing);
+        var condition = new TypeParameter("T", 0, thing.Scope, thing) { EnclosingParameter = implementing };
+        condition.ConstraintsList.Add(new TypeConstraint(show));
+        var slot = Declare(shape, "Use", Int, [], Passed("x", declared, ByRefDirection.None));
+        if(promised)
+        {
+            var exposed = new TypeParameter("E", 0, shape.Scope, shape) { EnclosingParameter = declared };
+            exposed.ConstraintsList.Add(new TypeConstraint(show));
+            slot.EnclosingConditions.Add(exposed);
+        }
+
+        var filler = Declare(thing, "Use", Int, [], Passed("x", condition, ByRefDirection.None));
+        filler.EnclosingConditions.Add(condition);
+
+        Assert.Equal(promised, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty.With(declared, implementing), TypeSubstitution.Empty, built.Interner));
     }
 
     private IMistType Int => built.Type("Int32");

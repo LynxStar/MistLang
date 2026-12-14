@@ -190,9 +190,9 @@ internal sealed partial class ScopeResolver
             _ => ReportUnsupported(singleRef),
         };
 
-        if(inner is TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed } projected)
+        if(inner is TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } projected)
         {
-            inner = Interner.GetOrCreateQualifiedType(projected, OwnershipKind.Borrowed);
+            inner = Interner.GetOrCreateQualifiedType(projected, projected.ProjectedOwnership.Value);
         }
 
         // A sized rank is left to pass: `TArgs[1]` indexes the pack, where `TArgs[]` is an array of it.
@@ -686,16 +686,22 @@ internal sealed partial class ScopeResolver
         return args;
     }
 
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsBorrow = false, bool projects = false)
+    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsLease = false, bool projects = false)
     {
         switch(arg)
         {
-            case BorrowedTypeArgumentTypeArgumentNode borrowed:
-                args.Add(ResolveBorrowedElement(borrowed, scope, allowsBorrow));
+            case RetainedTypeArgumentTypeArgumentNode retained:
+                var mode = retained.Qualifier.Lexeme == "frozen" ? OwnershipKind.Frozen : OwnershipKind.Borrowed;
+                args.Add(ResolveRetainedElement(retained, retained.Referent, retained.SingleTypeRefs, mode, scope, allowsLease));
+                break;
+
+            case LiveTypeArgumentTypeArgumentNode live:
+                args.Add(ResolveRetainedElement(live, live.Referent, live.SingleTypeRefs, OwnershipKind.ReadonlyRef, scope, allowsLease));
                 break;
 
             case OwnedTypeArgumentTypeArgumentNode owned:
-                if(projects && Resolve(owned.Referent, scope) is { } referent && referent is not IQualifiedType)
+                if(projects && Resolve(owned.Referent, scope) is { } referent && referent is not IQualifiedType
+                    && (referent is TypeParameter ? !ClassType.IsSharedRelevant(referent) : OwnedDeclarations.IsOwned(referent)))
                 {
                     args.Add(referent);
                 }
@@ -710,7 +716,7 @@ internal sealed partial class ScopeResolver
 
             case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:
                 var argument = Resolve(typeRefArg.Type, scope);
-                if(!allowsBorrow && (OptionalUnion.InnerType(argument) ?? argument) is IQualifiedType)
+                if(!allowsLease && (OptionalUnion.InnerType(argument) ?? argument) is IQualifiedType)
                 {
                     ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, typeRefArg, null);
                     argument = ErrorType.Instance;

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -77,17 +78,29 @@ internal static class BodyCheck
         {
             Body = body.Body,
             Parameters = body.Parameters,
+            InConstructor = body.Member is Constructor,
+            ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },
+            ReturnedLoan = body.Member is Method { ReturnedLoanParameter: { } source } ? body.Parameters[source] : null,
             Returns = body.Returns,
             Initializes = body.Initializes,
         };
 
         var entry = OwnershipState.Empty;
+        if(body.Member is Method method && method.EmptyStorageConditions.Count > 0)
+        {
+            entry = entry.WithSlotFacts([.. method.EmptyStorageConditions.Select(condition =>
+                new SlotFact(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter])).SelectMany(slot => new[] { slot, slot with { RequiresVoid = false } })]);
+        }
+
         if(body.This == Holder.Dropping && body.Member is Method { DeclaringType: { } owner } drop)
         {
             foreach(var field in OwnedTypes.RetainedBackingFields(owner, clones))
             {
                 var storage = BodyView.ThisPlace.Field(field);
-                entry = entry.After(new Use(new Place(field), Holder.Borrowed, UseAction.Borrow, drop, new RetainedBy(storage)));
+                var mode = (BorrowedElements.InArray(field.Type) ?? BorrowedElements.Lease(field.Type))!.Ownership;
+                var action = Levels.OfArgument(ParameterModifier.ForQualification(mode))!.Value;
+                var tier = OwnershipTable.Granted(action)!.Value;
+                entry = entry.After(new Use(new Place(field), tier, action, drop, new RetainedBy(storage, tier)));
             }
         }
 

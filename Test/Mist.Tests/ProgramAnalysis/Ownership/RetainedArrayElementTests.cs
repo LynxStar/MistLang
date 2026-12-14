@@ -36,11 +36,18 @@ public sealed class RetainedArrayElementTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void FillingAnOwnedOptionalSlotRequiresAbsenceAndMovesTheInput(bool guarded)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void FillingATrackedOptionalSlotRequiresAbsenceAndOnlyMovesAnOwnedInput(bool guarded, bool owned)
     {
         var u = body.U;
+        if(!owned)
+        {
+            u.F.Ticket.Modifiers = u.F.Ticket.Modifiers with { Discipline = SubstructuralDiscipline.Relevant, IsOwned = false };
+        }
+
         var optional = u.F.Model.Interner.GetOrCreateUnionType([owner.Type, u.F.Void]);
         var storage = u.Local("storage", new ConstructedType(u.F.Model.Type("Array<,>"), [optional, new LiftedType(u.F.Int32, 2)]));
         IndexExpression slot()
@@ -57,7 +64,14 @@ public sealed class RetainedArrayElementTests
         if(guarded)
         {
             Assert.Empty(result.Rows);
-            Assert.Equal(new Place(owner), Assert.Single(result.Uses).Moved);
+            if(owned)
+            {
+                Assert.Equal(new Place(owner), Assert.Single(result.Uses).Moved);
+            }
+            else
+            {
+                Assert.Empty(result.Uses);
+            }
         }
         else
         {
@@ -100,6 +114,26 @@ public sealed class RetainedArrayElementTests
     {
         var result = body.Walk(Block(Declare(pages), Block(Declare(owner), Guard(0, Store(0)))));
         Assert.Equal(RowReason.RetainedArrayLease, Assert.Single(result.Rows).Reason);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyTheKnownUntrackedAlternativePermitsOrdinaryOverwrite(bool guarded)
+    {
+        var u = body.U;
+        var elementType = u.F.Model.Interner.GetOrCreateUnionType([owner.Type, u.F.Int32]);
+        var storage = u.Local("storage", new ConstructedType(u.F.Model.Type("Array<,>"), [elementType, new LiftedType(u.F.Int32, 1)]));
+        IndexExpression slot()
+        {
+            return new IndexExpression(Node(), Ref(storage), Literal(u.F.Int32, 0), elementType);
+        }
+
+        var store = Run(StoreFragments.Assign(slot(), Ref(owner)));
+        var matches = new IsPatternExpression(Node(), slot(), new TypeTestPattern(Node(), u.F.Int32, null, u.F.Int32), u.F.Model.Type("Boolean"));
+        var result = body.Walk(Block(Declare(owner), Declare(storage), guarded ? new IfStatement(matches, Block(store), null) : store));
+
+        Assert.Equal(guarded, result.Rows.Count == 0);
     }
 
     [Fact]

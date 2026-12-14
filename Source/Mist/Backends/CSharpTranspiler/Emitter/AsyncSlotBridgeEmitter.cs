@@ -15,7 +15,7 @@ internal static class AsyncSlotBridgeEmitter
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
             .Select(mapping => MethodEmitter.EmitSignature(mapping.Target, diagnostics,
-                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}"))
+                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.ConstraintOverloadName ?? mapping.Target.Name)}"))
             .ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
@@ -29,12 +29,19 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                var source = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                    && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method;
+                var source = ConformanceAnswers.Method(slot, substitution, fillers, null, null)?.Member;
 
                 if(source is null || AsyncLentLocations.RefusesSlot(slot, source, diagnostics)
-                    || slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source)
                     || SlotLift.Erased(slot.ReturnType) is not null || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
+                {
+                    continue;
+                }
+
+                var sourceName = source.ConstraintOverloadName ?? source.Name;
+                var slotName = slot.ConstraintOverloadName ?? slot.Name;
+                var synchronous = !slot.Modifiers.IsAsync && AsyncPromotion.IsPromoted(source);
+                if((!synchronous && sourceName == slotName) || (slot.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is not null
+                    && !OverloadResolution.AdmitsConstraintOverload(slot, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(reached) as ConstructedType), new())))
                 {
                     continue;
                 }
@@ -43,7 +50,7 @@ internal static class AsyncSlotBridgeEmitter
 
                 using(TypeNameEmitter.Substituting(substitution))
                 {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
+                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slotName)}");
                 }
 
                 if(!bridged.Add(signature))
@@ -55,7 +62,9 @@ internal static class AsyncSlotBridgeEmitter
                 var arguments = MethodEmitter.ForwardingArguments(slot, source, SlotSignatures.Closing(slot, source, substitution));
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine($"{signature} => this.{IdentifierSpelling.Of(source.Name)}{typeParameters}({arguments}).GetAwaiter().GetResult();");
+                var completion = synchronous ? ".GetAwaiter().GetResult()" : "";
+                var reference = slot.Modifiers.IsRef ? "ref " : "";
+                writer.WriteLine($"{signature} => {reference}this.{IdentifierSpelling.Of(sourceName)}{typeParameters}({arguments}){completion};");
             }
         }
     }

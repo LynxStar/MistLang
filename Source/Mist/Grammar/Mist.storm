@@ -80,7 +80,8 @@ rule TypeArgument
     | literal:CHAR_LITERAL            as CharLiteralTypeArgument
     | LEFT_BRACKET packElements:BracketedPackList? RIGHT_BRACKET as BracketedPackTypeArgument
     | OWNED referent:SingleTypeRef as OwnedTypeArgument
-    | BORROWED referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as BorrowedTypeArgument
+    | READONLY REF referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as LiveTypeArgument
+    | qualifier:(BORROWED | FROZEN) referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as RetainedTypeArgument
     | type:TypeReference              as TypeReferenceTypeArgument
     ;
 
@@ -89,7 +90,8 @@ rule BracketedPackList = TypeReference (COMMA TypeReference)*;
 // ─── Parser Rules — Constraint Clauses ───────────────────────────────────────
 
 rule WhereClause
-    = WHERE name:IDENTIFIER COLON constraints:ConstraintList  as GenericConstraintClause
+    = WHERE field:IDENTIFIER LEFT_BRACKET index:IDENTIFIER RIGHT_BRACKET IS VOID as EmptyStorageClause
+    | WHERE name:IDENTIFIER COLON constraints:ConstraintList  as GenericConstraintClause
     | WHERE name:IDENTIFIER predicate:AndPattern              as AdhocRefinementConstraint
     ;
 
@@ -322,7 +324,9 @@ rule ConstructorChain
     | COLON BASE LEFT_PARENTHESIS arguments:ArgumentList? RIGHT_PARENTHESIS  as BaseChain
     ;
 
-rule MethodDeclaration : FullDelegate = attributes:AttributeList* modifiers:Modifier* returnOwnership:OwnershipSpecifier? returnType:TypeReference name:IDENTIFIER
+rule ReturnLoan = BORROW LEFT_PARENTHESIS source:(IDENTIFIER | THIS) RIGHT_PARENTHESIS;
+
+rule MethodDeclaration : FullDelegate = attributes:AttributeList* modifiers:Modifier* loan:ReturnLoan? returnOwnership:OwnershipSpecifier? returnType:TypeReference name:IDENTIFIER
                          typeParams:TypeParameterList?
                          LEFT_PARENTHESIS parameters:ParameterList? RIGHT_PARENTHESIS
                          withClauses:WithClause*
@@ -555,7 +559,8 @@ rule WithVarBlockStatement = WITH LEFT_PARENTHESIS VAR name:IDENTIFIER EQUAL ini
 
 rule WithClause
     = WITH DISCIPLINE_SLOT LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ProjectedCaptureClause
-    | WITH captureKind:IDENTIFIER LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ReceiverCaptureClause
+    | WITH READONLY REF LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as LiveCaptureClause
+    | WITH captureKind:(IDENTIFIER | FROZEN) LEFT_PARENTHESIS parameter:IDENTIFIER RIGHT_PARENTHESIS as ReceiverCaptureClause
     | WITH tier:OwnershipSpecifier  as ThisTierWithClause
     | WITH type:TypeReference name:IDENTIFIER as ContextWithClause
     ;

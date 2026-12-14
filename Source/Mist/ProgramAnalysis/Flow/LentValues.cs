@@ -133,6 +133,7 @@ internal static class LentValues
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && (leaf switch
             {
+                InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression => true,
                 ReplaceExpression => true,

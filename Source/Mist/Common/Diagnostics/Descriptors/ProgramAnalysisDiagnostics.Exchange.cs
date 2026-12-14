@@ -91,7 +91,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0632"),
         Title: "Lease cannot be retained here",
         Template: "Cannot retain or transfer this lease: {reason}.",
-        Description: "A retained exclusive lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty.",
+        Description: "A retained lease stays within the lifetime of its lender and ends with its holder. A guarded store must establish that the destination is empty.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

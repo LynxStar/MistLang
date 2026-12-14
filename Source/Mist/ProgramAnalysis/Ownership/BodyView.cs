@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -39,7 +40,13 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
 
-    public bool HasRetainedStores { get; init; }
+    public bool InConstructor { get; init; }
+
+    public bool ReturnsWholeLoan { get; init; }
+
+    public LocalVariable? ReturnedLoan { get; init; }
+
+    public bool HasTrackedElementStores { get; init; }
 
     public object? Body { get; init; }
 
@@ -58,14 +65,15 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
 
-        var retainedStores = false;
+        var trackedElementStores = false;
 
         foreach(var node in roots.SelectMany(Within))
         {
             _ = order.TryAdd(node, order.Count);
-            retainedStores |= node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
-                && (BorrowedElements.In(index.Receiver.Type) || (OptionalUnion.InnerType(index.Type) is not null
-                    && OwnedTypes.OwnedArrayElement(index.Receiver.Type, clones) is not null));
+            trackedElementStores |= (node is InvocationExpression call && (call.Method?.SourceDeclaration ?? call.Method) is { EmptyStorageConditions.Count: > 0 })
+                || (node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
+                && (BorrowedElements.In(index.Receiver.Type) || (index.Type is UnionType
+                    && OwnedTypes.DroppableArrayElement(index.Receiver.Type, clones) is not null)));
 
             foreach(var local in Declared(node))
             {
@@ -75,7 +83,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
         return new BodyView(tierOf, self, TakersOf(roots), signatures, clones)
         {
-            HasRetainedStores = retainedStores,
+            HasTrackedElementStores = trackedElementStores,
             Order = node => order.GetValueOrDefault(node is TupleElement element ? element.Tuple : node, int.MaxValue),
             DeclarationOf = local => declarations.GetValueOrDefault(local),
         };

@@ -1,6 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -8,66 +11,133 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
-internal readonly record struct EmptyElement(Place Array, object Index);
+internal readonly record struct SlotFact(Place Array, object Index, bool RequiresVoid = true);
 
 internal static partial class UsesTable
 {
-    private static readonly Call ForgetEmpty = new() { InvalidatesStorage = true };
+    private static readonly Call ForgetSlotFacts = new() { InvalidatesStorage = true };
 
     private static Call RetainedRefusal(object at, string reason)
     {
         return RefusedAt(RowReason.RetainedArrayLease, at, reason);
     }
 
-    private static EmptyElement? ElementLocation(IndexExpression index, BodyView view)
+    private static SlotFact? ElementLocation(IndexExpression index, BodyView view)
     {
-        if(index.FromEnd is not null || index.Slice is not null || Operand(index.Receiver, view).Places is not [var storage])
+        if(index.FromEnd is not null || index.Slice is not null)
         {
             return null;
         }
 
-        object? key = index.Index switch
+        var storage = StoragePlace(index.Receiver, view);
+        var key = IndexKey(index.Index);
+        return storage is { } array && key is not null ? new SlotFact(array, key) : null;
+    }
+
+    private static object? IndexKey(Expression expression)
+    {
+        while(expression is ImplicitConversionExpression { Operator: null } conversion
+            && ReferenceEquals(Requirement.Unrefined(conversion.Operand.Type), Requirement.Unrefined(conversion.Type)))
+        {
+            expression = conversion.Operand;
+        }
+
+        return expression switch
         {
             LiteralExpression literal => IntegralConstant.Of(literal.Value),
             LocalReferenceExpression { Local.IsRef: false } variable => variable.Local,
             _ => null,
         };
-
-        return key is null ? null : new EmptyElement(storage, key);
     }
 
-    private static ImmutableArray<Call> EmptyOnBranch(FlowStep step, BodyView view)
+    private static Place? StoragePlace(Expression expression, BodyView view)
     {
-        return step is { Holds: true, Node: IsPatternExpression { Scrutinee: IndexExpression index, Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } } }
+        return Operand(expression, view).Places is [var place] ? place : expression switch
+        {
+            ThisExpression => BodyView.ThisPlace,
+            LocalReferenceExpression { Local.IsRef: false } local => new Place(local.Local),
+            FieldReferenceExpression { Field.Modifiers.IsStatic: false } field => BodyView.ThisPlace.Field(field.Field),
+            MemberAccessExpression { Member: FieldResult field, IsConditional: false } access => StoragePlace(access.Receiver, view)?.Field(field.Field.StorageSource ?? field.Field),
+            _ => null,
+        };
+    }
+
+    private static IEnumerable<Call> RequireStorage(InvocationExpression invocation, BodyView view)
+    {
+        var declaration = invocation.Method?.SourceDeclaration ?? invocation.Method;
+        if(declaration is not { EmptyStorageConditions.Count: > 0 })
+        {
+            yield break;
+        }
+
+        var receiver = Operands.ReceiverOf(invocation) is { } written ? StoragePlace(written, view) : BodyView.ThisPlace;
+        foreach(var condition in declaration.EmptyStorageConditions)
+        {
+            yield return receiver is { } holder && invocation.Arguments.ElementAtOrDefault(condition.IndexParameter) is { } argument && IndexKey(argument) is { } key
+                ? new Call { RequiredSlot = (new SlotFact(holder.Field(condition.Field), key), invocation) }
+                : RetainedRefusal(invocation, "the call must identify the storage and index in its precondition");
+        }
+    }
+
+    private static ImmutableArray<Call> SlotFactsOnBranch(FlowStep step, BodyView view)
+    {
+        return step is { Holds: true, Node: IsPatternExpression { Scrutinee: IndexExpression index, Pattern: TypeTestPattern pattern } }
+            && PermitsOverwrite(pattern, view)
             && ElementLocation(index, view) is { } empty
-            ? [new Call { ProvenEmpty = empty }] : [];
+            ? [new Call { ProvenSlot = empty with { RequiresVoid = pattern.TestsAbsence } }] : [];
     }
 
-    private static bool InvalidatesEmpty(FlowStep step)
+    private static bool PermitsOverwrite(TypeTestPattern pattern, BodyView view)
     {
+        return pattern is { Binding: null, Refinement: null } && (pattern.TestsAbsence
+            || (pattern.Constituent is { } active && UntrackedConstituent(active, view)));
+    }
+
+    private static bool UntrackedConstituent(IMistType active, BodyView view)
+    {
+        return (OwnedTypes.IsCopyable(active, view.Clones) || OwnedTypes.Unwrapped(active) is ConcreteType)
+            && BorrowedElements.Lease(active) is null && !view.IsOwnedValue(active) && !TaskResult.Awaits(active) && !LocalLifetimes.IsTracked(active)
+            && !LocalLifetimes.IsRelevant(active) && !LocalLifetimes.IsScoped(active) && !PurityJudge.Drops(active, awaitable: false).Any();
+    }
+
+    private static bool InvalidatesSlotFacts(FlowStep step, BodyView view)
+    {
+        if(step.Node is MemberAccessExpression access && view.Taker(access) is InvocationExpression { Method: not null } invocation
+            && ReferenceEquals(invocation.Receiver, access))
+        {
+            return false;
+        }
+
         return step.Kind switch
         {
             FlowStepKind.Evaluate => step.Node is not (LocalReferenceExpression or LiteralExpression or VoidLiteralExpression
                 or IndexExpression { Indexer: null, FromEnd: null, Slice: null } or IsPatternExpression or Block or IfStatement
-                or ExpressionStatement or ThisExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+                or ImplicitConversionExpression { Operator: null } or ExpressionStatement or ThisExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+                or FunctionReferenceExpression or MethodGroupExpression or MemberAccessExpression { Member: MethodGroupResult }
                 or BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }),
-            FlowStepKind.Run => step.Node is not (IsPatternExpression or TypeTestPattern { TestsAbsence: true }),
+            FlowStepKind.Run => step.Node is not (IsPatternExpression or TypeTestPattern { Binding: null, Refinement: null }),
             FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind or FlowStepKind.Leave => true,
             _ => false,
         };
     }
 
-    private static ImmutableArray<Call> CaptureElement(IndexExpression index, Expression source, BodyView view)
+    private static ImmutableArray<Call> CaptureElement(IndexExpression index, Expression source, OwnershipKind mode, BodyView view)
     {
         if(ElementLocation(index, view) is not { } slot)
         {
             return [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
         }
 
-        if(RetainIn(slot.Array, source, view, out var refusal) is not { } borrow)
+        if(BorrowedElements.IsOtherAlternative(index.Type, source) || UntrackedEntry(index.Type, source, view))
+        {
+            return FillTrackedElement(index, source, Operand(source, view), view);
+        }
+
+        if(RetainIn(slot.Array, source, mode, view, out var refusal) is not { } borrow)
         {
             return [RetainedRefusal(source, refusal)];
         }
@@ -75,24 +145,34 @@ internal static partial class UsesTable
         return [new Call
         {
             Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), borrow],
-            RequiresEmpty = (slot, index),
+            RequiredSlot = (slot with { RequiresVoid = false }, index),
         }];
     }
 
-    private static ImmutableArray<Call> FillOwnedElement(IndexExpression index, Expression source, Stands value, BodyView view)
+    private static bool UntrackedEntry(IMistType element, Expression source, BodyView view)
+    {
+        while(source is ImplicitConversionExpression { Operator: null } conversion && TypeIdentity.Same(element, conversion.Type))
+        {
+            source = conversion.Operand;
+        }
+
+        return source is VoidLiteralExpression { Reading: VoidReading.Absence } || (BorrowedElements.IsOtherAlternative(element, source) && OwnedTypes.IsCopyable(source.Type, view.Clones));
+    }
+
+    private static ImmutableArray<Call> FillTrackedElement(IndexExpression index, Expression source, Stands value, BodyView view)
     {
         return ElementLocation(index, view) is { } slot
             ? Takes.After([value], new Call
             {
                 Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), .. MoveTo(value, source, view, "store", "in the array")],
-                RequiresEmpty = (slot, index),
+                RequiredSlot = (slot with { RequiresVoid = false }, index),
             })
             : [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
     }
 
     private static ImmutableArray<Call> ArrayEntries(ArrayLiteralExpression literal, BodyView view)
     {
-        if(!BorrowedElements.In(literal.Type))
+        if(BorrowedElements.InArray(literal.Type) is not { } lease)
         {
             return Gathering(literal.Elements, _ => view.IsOwnedValue(literal.Type) ? null : (RowReason.Shared, literal.Type),
                 UseAction.Move, YieldedBy(literal, view), view, "in an array");
@@ -111,7 +191,7 @@ internal static partial class UsesTable
                 continue;
             }
 
-            if(RetainIn(new Place(holder.Local), entry, view, out var refusal) is not { } borrow)
+            if(RetainIn(new Place(holder.Local), entry, lease.Ownership, view, out var refusal) is not { } borrow)
             {
                 return [RetainedRefusal(entry, refusal)];
             }
@@ -126,29 +206,33 @@ internal static partial class UsesTable
         CallReceiver? receiver, CallArgument argument, ImmutableArray<Use> passed, ThisTier receiverTier, BodyView view)
     {
         if(receiver?.Stands.Places is not [{ IsField: false } destination]
-            || passed is not [{ Action: UseAction.Borrow } borrow]
+            || passed is not [{ Action: UseAction.Borrow or UseAction.Freeze or UseAction.LiveView } input]
             || receiverTier == ThisTier.Owned)
         {
             return Refuse(RowReason.RetainedArrayLease, argument.Value, "the call needs a stable receiver with a known lifetime");
         }
 
-        return RetainIn(destination, argument.Value, view, out var refusal) is { } retained
-            ? ([borrow with { Until = retained.Until }], null)
+        return RetainIn(destination, argument.Value, argument.Parameter.RetainedOwnership, view, out var refusal) is { } retained
+            ? ([input with { Until = retained.Until }], null)
             : Refuse(RowReason.RetainedArrayLease, argument.Value, refusal);
     }
 
-    private static Use? RetainIn(Place destination, Expression source, BodyView view, out string refusal)
+    private static Use? RetainIn(Place destination, Expression source, OwnershipKind mode, BodyView view, out string refusal)
     {
         refusal = "the lender must be a named value that outlives the receiver";
         if(source is not LocalReferenceExpression { Local: var lender } || !view.IsOwnedValue(source.Type)
-            || lender.IsRef || Operand(source, view).Places is not [var place])
+            || (lender.IsRef && view.TierOf(lender) != Holder.ReadonlyRef) || Operand(source, view).Places is not [var place])
         {
             return null;
         }
 
-        if(destination.IsField && (!BodyView.IsReceiver(destination.Root)
-            || destination.Path is not [Field { Modifiers: { IsStatic: false, IsReadonly: true } } field]
-            || !OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones) || !BorrowedElements.In(field.Type)))
+        if(mode == OwnershipKind.ReadonlyRef && !OwnedTypes.IsReferenceStorage(source.Type))
+        {
+            refusal = "retaining a live view requires a reference-type referent";
+            return null;
+        }
+
+        if(destination.IsField && !IsRetainedBacking(destination, view))
         {
             refusal = "the backing storage must stay owned by the receiver for its lifetime";
             return null;
@@ -157,9 +241,9 @@ internal static partial class UsesTable
         object holder;
         if(BodyView.IsReceiver(destination.Root))
         {
-            if(lender.Parameter is not { IsRetainedByReceiver: true } || !view.Parameters.Contains(lender))
+            if(lender.Parameter?.RetainedOwnership != mode || !view.Parameters.Contains(lender))
             {
-                refusal = "retention in this receiver requires a declared capture of this parameter";
+                refusal = "the parameter must declare a capture with the lease mode stored in this receiver";
                 return null;
             }
 
@@ -175,7 +259,8 @@ internal static partial class UsesTable
             return null;
         }
 
-        return new Use(place, view.HolderOf(place), UseAction.Borrow, source, new RetainedBy(new Place(holder)));
+        var grant = Levels.OfArgument(ParameterModifier.ForQualification(mode))!.Value;
+        return new Use(place, view.HolderOf(place), grant, source, new RetainedBy(new Place(holder), OwnershipTable.Granted(grant)!.Value));
     }
 
     private static bool Outlives(LocalVariable lender, LocalDeclarationStatement holder, BodyView view)
@@ -203,7 +288,7 @@ internal static partial class UsesTable
 
     private static RetainedDestination? Destination(LocalDeclarationStatement declaration, BodyView view)
     {
-        return declaration.Initializer is LocalReferenceExpression source && view.IsOwnedValue(source.Type)
+        return declaration.Initializer is { } source && view.IsOwnedValue(source.Type)
             && view.TierOf(declaration.Local) == Holder.Owner
             ? new RetainedDestination(declaration.Local, lender => lender is LocalVariable local && Outlives(local, declaration, view))
             : null;
@@ -214,10 +299,31 @@ internal static partial class UsesTable
         return side is IndexExpression index && BorrowedElements.In(index.Receiver.Type);
     }
 
-    private static bool SameArray(Expression left, Expression right)
+    private static bool IsRetainedBacking(Place storage, BodyView view)
     {
-        return left is IndexExpression { Receiver: LocalReferenceExpression first }
-            && right is IndexExpression { Receiver: LocalReferenceExpression second }
-            && ReferenceEquals(first.Local, second.Local);
+        return BodyView.IsReceiver(storage.Root) && storage.Path is [Field { Modifiers.IsReadonly: true } field]
+            && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones) && BorrowedElements.In(field.Type);
+    }
+
+    private static bool SameStorageHolder(Expression left, Expression right, BodyView view)
+    {
+        return ArrayPlace(left, view) is { } first && ArrayPlace(right, view) is { } second
+            && (first == second || (IsRetainedBacking(first, view) && IsRetainedBacking(second, view)));
+    }
+
+    private static Place? ArrayPlace(Expression side, BodyView view)
+    {
+        if(side is not IndexExpression { Indexer: null, Slice: null } index)
+        {
+            return null;
+        }
+
+        return index.Receiver switch
+        {
+            LocalReferenceExpression local => new Place(local.Local),
+            FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult, IsConditional: false }
+                when Operand(index.Receiver, view).Places is [var storage] && IsRetainedBacking(storage, view) => storage,
+            _ => null,
+        };
     }
 }

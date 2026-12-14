@@ -28,12 +28,36 @@ public sealed class ReceiverCaptureTests
         page = u.Local("page", u.F.Ticket);
         list = u.Local("list", u.F.Rig);
         var value = Taking("borrowed", page.Type);
-        value.IsRetainedByReceiver = true;
+        value.RetainedOwnership = OwnershipKind.Borrowed;
         add = u.Method(u.F.Rig, "Add", u.F.Void, ThisTier.Borrowed, default, value);
         u.F.Rig.MethodsList.Add(add);
         var loan = u.F.Model.Interner.GetOrCreateQualifiedType(page.Type, OwnershipKind.Borrowed);
         var element = u.F.Model.Interner.GetOrCreateUnionType([loan, u.F.Void]);
         array = new ConstructedType(u.F.Model.Type("Array<,>"), [element, new LiftedType(u.F.Int32, 2)]);
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(true, true, 1)]
+    public void ACallConsumesTheGuardForItsDeclaredReceiverSlot(bool guard, bool repeat, int refusals)
+    {
+        var u = body.U;
+        var field = Backing(true);
+        var store = u.Method(u.F.Rig, "Store", u.F.Void, ThisTier.Borrowed, default, new Parameter("index", u.F.Int32));
+        store.EmptyStorageConditions.Add(new EmptyStorageCondition(field, 0));
+        var index = Literal(u.F.Int32, 0);
+        var location = new IndexExpression(Node(), new FieldReferenceExpression(Node(), field), index, array.TypeArguments[0]);
+        var absent = new IsPatternExpression(Node(), location, new TypeTestPattern(Node(), u.F.Void, null) { TestsAbsence = true }, u.F.Model.Type("Boolean"));
+        ExpressionStatement invoke()
+        {
+            return Run(Call(store, new ThisExpression(Node(), u.F.Rig), index));
+        }
+
+        var calls = repeat ? Block(invoke(), invoke()) : Block(invoke());
+        var result = body.Walk(guard ? Block(new IfStatement(absent, calls, null)) : calls);
+        Assert.Equal(refusals, result.Rows.Count);
+        Assert.All(result.Rows, row => Assert.Equal(RowReason.RetainedArrayLease, row.Reason));
     }
 
     [Theory]
@@ -57,6 +81,62 @@ public sealed class ReceiverCaptureTests
         Assert.Empty(result.Exit.Grants);
     }
 
+    [Theory]
+    [InlineData("frozen")]
+    [InlineData("borrowed")]
+    public void TheOwnerCanReadButCannotWriteUntilTheLastFrozenHolderEnds(string inputTier)
+    {
+        var u = body.U;
+        var value = Taking(inputTier, page.Type);
+        value.RetainedOwnership = OwnershipKind.Frozen;
+        var freeze = u.Method(u.F.Rig, "Freeze", u.F.Void, ThisTier.Borrowed, default, value);
+        var other = u.Local("other", list.Type);
+
+        AssignmentExpression write()
+        {
+            return StoreFragments.Assign(OwnedSlotFragments.Access(Ref(page), u.F.Id), Literal(u.F.Int32, 7));
+        }
+
+        var early = write();
+        var earlyMove = Ref(page);
+        var result = body.Walk(Block(Declare(page), Block(Declare(list),
+            Run(Call(freeze, Ref(list), Ref(page))),
+            Block(Declare(other), Run(Call(freeze, Ref(other), Ref(page)))),
+            Run(OwnedSlotFragments.Access(Ref(page), u.F.Id)), Run(early), Run(Call(body.Sink(type: page.Type), null, earlyMove))),
+            Run(write())));
+
+        Assert.Empty(result.Rows);
+        Assert.Equal(inputTier == "frozen" ? 2 : 3, result.Uses.Count);
+        Assert.All(result.Uses, refusal => Assert.Equal(Holder.Frozen, refusal.Lent?.Tier));
+        Assert.Contains(result.Uses, refusal => refusal.Use.Action == UseAction.Write && ReferenceEquals(early.Target, refusal.Use.At));
+        Assert.Contains(result.Uses, refusal => ReferenceEquals(refusal.Use.At, earlyMove));
+        Assert.Empty(result.Exit.Grants);
+    }
+
+    [Theory]
+    [InlineData("readonly ref")]
+    [InlineData("frozen")]
+    [InlineData("borrowed")]
+    public void ARetainedLiveViewPermitsOwnerWritesButDelaysTheMoveUntilRelease(string inputTier)
+    {
+        var u = body.U;
+        var value = Taking(inputTier, page.Type);
+        value.RetainedOwnership = OwnershipKind.ReadonlyRef;
+        var keep = u.Method(u.F.Rig, "Keep", u.F.Void, ThisTier.Borrowed, default, value);
+        var consume = body.Sink(type: page.Type);
+        var early = Ref(page);
+        var write = StoreFragments.Assign(OwnedSlotFragments.Access(Ref(page), u.F.Id), Literal(u.F.Int32, 15));
+        var result = body.Walk(Block(Declare(page),
+            Block(Declare(list), Run(Call(keep, Ref(list), Ref(page))), Run(write), Run(Call(consume, null, early))),
+            Run(Call(consume, null, Ref(page)))));
+
+        Assert.Empty(result.Rows);
+        var refusal = Assert.Single(result.Uses);
+        Assert.Same(early, refusal.Use.At);
+        Assert.Equal(Holder.ReadonlyRef, refusal.Lent?.Tier);
+        Assert.Empty(result.Exit.Grants);
+    }
+
     [Fact]
     public void ACaptureCannotOutliveALocalLender()
     {
@@ -75,7 +155,7 @@ public sealed class ReceiverCaptureTests
     {
         var u = body.U;
         var parameter = Taking("borrowed", page.Type);
-        parameter.IsRetainedByReceiver = captured;
+        parameter.RetainedOwnership = captured ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted;
         var value = new LocalVariable("value", page.Type) { Parameter = parameter };
         var field = Backing(stable);
 
@@ -96,6 +176,35 @@ public sealed class ReceiverCaptureTests
         else
         {
             Assert.Equal(RowReason.RetainedArrayLease, Assert.Single(result.Rows).Reason);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void SwappingRetainedElementsRequiresTheSameStableHolder(bool stable, bool otherField)
+    {
+        var u = body.U;
+        var first = Backing(stable);
+        var second = otherField ? Backing(stable) : first;
+        var implicitField = new FieldReferenceExpression(Node(), first);
+        var explicitField = OwnedSlotFragments.Access(new ThisExpression(Node(), u.F.Rig), second);
+        var left = new IndexExpression(Node(), implicitField, Literal(u.F.Int32, 0), array.TypeArguments[0]);
+        var right = new IndexExpression(Node(), explicitField, Literal(u.F.Int32, 1), array.TypeArguments[0]);
+        var swap = new SwapExpression(Node(), left, right, u.F.Void);
+        var result = body.Walk(Block(Run(swap)));
+
+        if(stable)
+        {
+            Assert.Empty(result.Rows);
+            Assert.Empty(result.Uses);
+        }
+        else
+        {
+            var refused = Assert.Single(result.Rows);
+            Assert.Equal(RowReason.RetainedArrayLease, refused.Reason);
+            Assert.Same(swap, refused.At);
         }
     }
 

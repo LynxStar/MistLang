@@ -2,24 +2,83 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel;
 
 internal static class BorrowedElements
 {
+    public static IQualifiedType? Lease(IMistType element)
+    {
+        if(element is UnionType union)
+        {
+            return union.Constituents.OfType<IQualifiedType>().FirstOrDefault(part => part.Ownership != OwnershipKind.Owned);
+        }
+
+        return element is IQualifiedType { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } lease ? lease : null;
+    }
+
     public static IMistType? Referent(IMistType element)
     {
-        return (OptionalUnion.InnerType(element) ?? element) is IQualifiedType { Ownership: OwnershipKind.Borrowed } qualified
-            ? qualified.ReferentType : null;
+        return Lease(element)?.ReferentType;
     }
 
     public static bool In(IMistType array)
     {
-        return Indexability.ArrayElement(array) is { } element && Referent(element) is not null;
+        return InArray(array) is not null;
+    }
+
+    public static IQualifiedType? InArray(IMistType array)
+    {
+        return Indexability.ArrayElement(array) is { } element ? Lease(element) : null;
     }
 
     public static IMistType? CaptureTarget(Expression target)
     {
-        return target is IndexExpression { Indexer: null } index && In(index.Receiver.Type) ? Referent(index.Type) : null;
+        return target switch
+        {
+            IndexExpression { Indexer: null } index when In(index.Receiver.Type) => Referent(index.Type),
+            _ when StoredField(target) is { } field => Referent(field.Type),
+            _ => null,
+        };
+    }
+
+    public static bool IsOtherAlternative(IMistType element, Expression value)
+    {
+        return OtherAlternative(element, value) is not null;
+    }
+
+    public static IMistType? OtherAlternative(IMistType element, Expression value)
+    {
+        if(element is not UnionType union || Lease(element) is null)
+        {
+            return null;
+        }
+
+        while(value is ImplicitConversionExpression { Operator: null } conversion && TypeIdentity.Same(element, conversion.Type))
+        {
+            value = conversion.Operand;
+        }
+
+        return union.Constituents.FirstOrDefault(part => part is not IQualifiedType && TypeIdentity.Same(part, value.Type));
+    }
+
+    public static IMistType ReplacementType(Expression target, Expression value)
+    {
+        return target is IndexExpression && value is not VoidLiteralExpression && !IsOtherAlternative(target.Type, value) ? CaptureTarget(target) ?? target.Type : target.Type;
+    }
+
+    public static Field? StoredField(Expression expression)
+    {
+        var field = expression switch
+        {
+            FieldReferenceExpression reference => reference.Field,
+            MemberAccessExpression { Member: FieldResult found } => found.Field.StorageSource ?? found.Field,
+            _ => null,
+        };
+
+        return field is not null && Lease(field.Type) is not null ? field : null;
     }
 }

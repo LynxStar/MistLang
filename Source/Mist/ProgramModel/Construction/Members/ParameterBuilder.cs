@@ -83,18 +83,20 @@ internal sealed class ParameterBuilder
         var isSlotBorrow = param.OwnershipSpecifier is SlotBorrowSpecifierParameterOwnershipSpecifierNode;
         var written = (param.OwnershipSpecifier as WrittenOwnershipSpecifierParameterOwnershipSpecifierNode)?.Specifier;
         var ownership = isSlotBorrow ? OwnershipKind.Borrowed : MemberTypeBuilder.ResolveOwnership(written);
+        var isRef = param.RefModifier is not null || isSlotBorrow;
         var type = resolution.Type;
-        if(ownership == OwnershipKind.Unrestricted && type is QualifiedType { ReferentType: TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed } referent })
+        if(ownership == OwnershipKind.Unrestricted && type is QualifiedType { ReferentType: TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } referent })
         {
             type = referent;
-            ownership = OwnershipKind.Borrowed;
+            var projected = ParameterModifier.ForQualification(referent.ProjectedOwnership.Value);
+            ownership = projected.Ownership;
+            isRef |= projected.IsRef;
+            isReadonly |= projected.IsReadonly;
         }
         else if(ownership == OwnershipKind.Unrestricted && type is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
         {
             ownership = OwnershipKind.Owned;
         }
-
-        var isRef = param.RefModifier is not null || isSlotBorrow;
 
         // For a Mist parameter the direction follows from what was written, since the language has
         // one by-ref spelling and `readonly ref` is the only readonly one. It is recorded anyway so

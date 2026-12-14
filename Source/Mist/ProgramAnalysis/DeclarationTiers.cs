@@ -40,7 +40,7 @@ internal enum TierFault
 }
 
 internal sealed record DeclarationSite(
-    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null);
+    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null, bool ReturnsWholeLoan = false);
 
 internal static class DeclarationTiers
 {
@@ -74,7 +74,7 @@ internal static class DeclarationTiers
             return TierFault.RefReturnOfOwnedValue;
         }
 
-        if(site is { Kind: SiteKind.Return, IsAsync: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
+        if(site is { Kind: SiteKind.Return, IsAsync: false, ReturnsWholeLoan: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {
             return TierFault.ResultNotOwned;

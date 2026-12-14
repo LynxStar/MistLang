@@ -269,6 +269,11 @@ internal static class TypeEmitter
             foreach(var method in methods)
             {
                 using var inherited = Substituting(flattened?.MethodPaths.GetValueOrDefault(method));
+                if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
+                    && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
+                {
+                    continue;
+                }
 
                 if(UnionSpecialization.Specializes(method))
                 {

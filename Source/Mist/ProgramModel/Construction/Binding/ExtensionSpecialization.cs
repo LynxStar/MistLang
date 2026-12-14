@@ -32,7 +32,7 @@ internal static class ExtensionSpecialization
             var closedParameter = new Parameter(parameter.Name, substitution.Apply(parameter.Type, interner), parameter.Modifier)
             {
                 IsFlattened = parameter.IsFlattened,
-                IsRetainedByReceiver = parameter.IsRetainedByReceiver,
+                RetainedOwnership = parameter.RetainedOwnership,
                 IsFailed = parameter.IsFailed,
                 HasNativeDefault = parameter.HasNativeDefault,
             };
@@ -56,9 +56,13 @@ internal static class ExtensionSpecialization
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
             ReturnOwnership = method.ReturnOwnership,
+            ReturnedLoanParameter = method.ReturnedLoanParameter,
+            ConstraintOverloadName = method.ConstraintOverloadName,
             DeclaredThisTier = method.DeclaredThisTier,
         };
 
+        closed.EnclosingConditions.AddRange(method.EnclosingConditions);
+        closed.EmptyStorageConditions.AddRange(method.EmptyStorageConditions);
         closed.TypeParametersList.AddRange(method.TypeParametersList);
         closed.ContextBindingsList.AddRange(method.ContextBindingsList.Select(binding =>
             new ContextBinding(substitution.Apply(binding.ContextType, interner), binding.Identifier) { Node = binding.Node }));

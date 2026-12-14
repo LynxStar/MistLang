@@ -2,7 +2,7 @@ using Standard;
 
 namespace QualifiedArrayStorage;
 
-public @discipline class UserList<@discipline T> where T : class, linear
+public @discipline class UserList<@discipline T>
 {
     private readonly Array<T | void, 2> backing;
     private int count;
@@ -12,17 +12,50 @@ public @discipline class UserList<@discipline T> where T : class, linear
         this.backing = new Array<T | void, 2>(i => void);
     }
 
-    public bool Add(T value) with borrowed with @discipline(value)
+    public bool Add(T value) with @discipline(value)
     {
         var index = this.count;
         if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
         {
-            this.backing[index] = value;
+            this.StoreAt(index, value);
             this.count = index + 1;
             return true;
         }
 
         return false;
+    }
+
+    private void StoreAt(int index, T value) with @discipline(value)
+        where index >= 0 and < 2
+        where backing[index] is void
+    {
+        this.backing[index] = value;
+    }
+
+    public T? RemoveFirst() with borrowed
+        where T : owned
+    {
+        if (this.count == 0)
+        {
+            return void;
+        }
+
+        owned var first = this.backing[0] =: void;
+        if (this.count == 2)
+        {
+            this.backing[0] :=: this.backing[1];
+        }
+
+        this.count -= 1;
+        return first;
+    }
+
+    public void Reverse()
+    {
+        if (this.count == 2)
+        {
+            this.backing[0] :=: this.backing[1];
+        }
     }
 
     public void Drop()
@@ -33,7 +66,7 @@ public @discipline class UserList<@discipline T> where T : class, linear
         }
         else
         {
-            Console.WriteLine("list dropped with page");
+            Console.WriteLine("list dropped with item");
         }
     }
 }

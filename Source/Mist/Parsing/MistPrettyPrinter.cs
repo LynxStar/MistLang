@@ -351,7 +351,8 @@ public sealed class MistPrettyPrinter
     private void EmitMethodDeclaration(MethodDeclarationNode methodDecl)
     {
         var modifiers = EmitModifiers(methodDecl.Modifiers);
-        var returnOwnership = EmitOwnershipSpecifier(methodDecl.ReturnOwnership);
+        var claim = methodDecl.Loan is { } loan ? $"borrow({loan.Source.Lexeme}) " : "";
+        var returnOwnership = claim + EmitOwnershipSpecifier(methodDecl.ReturnOwnership);
         var returnType = EmitTypeReference(methodDecl.ReturnType);
         var name = methodDecl.Name.Lexeme;
         var typeParams = EmitTypeParameterList(methodDecl.TypeParams);
@@ -1242,6 +1243,9 @@ public sealed class MistPrettyPrinter
             {
                 case ProjectedCaptureClauseWithClauseNode projected:
                     _ = sb.Append($" with @discipline({projected.Parameter.Lexeme})");
+                    break;
+                case LiveCaptureClauseWithClauseNode live:
+                    _ = sb.Append($" with readonly ref({live.Parameter.Lexeme})");
                     break;
                 case ReceiverCaptureClauseWithClauseNode capture:
                     _ = sb.Append($" with {capture.CaptureKind.Lexeme}({capture.Parameter.Lexeme})");
@@ -2439,7 +2443,8 @@ public sealed class MistPrettyPrinter
             CharLiteralTypeArgumentTypeArgumentNode charLit => charLit.Literal.Lexeme,
             BracketedPackTypeArgumentTypeArgumentNode bracketed => EmitBracketedPackTypeArgument(bracketed),
             OwnedTypeArgumentTypeArgumentNode owned => $"owned {EmitSingleTypeRef(owned.Referent)}",
-            BorrowedTypeArgumentTypeArgumentNode borrowed => $"borrowed {string.Join(" | ", borrowed.SingleTypeRefs.Prepend(borrowed.Referent).Select(EmitSingleTypeRef))}",
+            LiveTypeArgumentTypeArgumentNode live => $"readonly ref {string.Join(" | ", live.SingleTypeRefs.Prepend(live.Referent).Select(EmitSingleTypeRef))}",
+            RetainedTypeArgumentTypeArgumentNode retained => $"{retained.Qualifier.Lexeme} {string.Join(" | ", retained.SingleTypeRefs.Prepend(retained.Referent).Select(EmitSingleTypeRef))}",
             TypeReferenceTypeArgumentTypeArgumentNode typeRef => EmitTypeReference(typeRef.Type),
             _ => "",
         };
@@ -2517,6 +2522,9 @@ public sealed class MistPrettyPrinter
                     _ = sb.Append(generic.Name.Lexeme);
                     _ = sb.Append(" : ");
                     _ = sb.Append(EmitConstraintList(generic.Constraints));
+                    break;
+                case EmptyStorageClauseWhereClauseNode storage:
+                    _ = sb.Append($" where {storage.Field.Lexeme}[{storage.Index.Lexeme}] is void");
                     break;
                 case AdhocRefinementConstraintWhereClauseNode refinement:
                     _ = sb.Append(" where ");

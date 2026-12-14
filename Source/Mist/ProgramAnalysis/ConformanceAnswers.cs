@@ -28,6 +28,20 @@ internal static class ConformanceAnswers
             if(filler.Method is { } method && method.Name == slot.Name
                 && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))
             {
+                if(method.ConstraintOverloadName is not null)
+                {
+                    var family = fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == method.Name
+                        && ReferenceEquals(candidate.DeclaringType, method.DeclaringType)
+                        && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
+                        && (candidate.DeclarationNode is not { } at || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any())).ToList();
+                    if(family is not [{ Method: { } selected } winner])
+                    {
+                        return null;
+                    }
+
+                    return new MethodAnswer(selected, winner.Substitution, SlotSignatures.Closing(slot, selected, substitution));
+                }
+
                 return new MethodAnswer(method, filler.Substitution, SlotSignatures.Closing(slot, method, substitution));
             }
         }

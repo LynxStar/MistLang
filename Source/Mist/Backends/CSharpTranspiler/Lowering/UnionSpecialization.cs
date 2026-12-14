@@ -311,9 +311,14 @@ internal sealed class UnionSpecialization
             }
         }
 
-        foreach(var parameter in typeOwners.Keys.Concat(methodOwners.Keys).Where(OwnedTypes.CanBeLinear))
+        foreach(var parameter in typeOwners.Keys.Concat(methodOwners.Keys).Where(parameter => OwnedTypes.CanBeLinear(parameter) || parameter.ProjectedOwnership == OwnershipKind.Unrestricted || parameter.DeclaringType is ClassType { IsUndisciplinedProjection: true }))
         {
             require(parameter);
+        }
+
+        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>().Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
+        {
+            _ = requiredTypes.Add(type);
         }
 
         var before = -1;

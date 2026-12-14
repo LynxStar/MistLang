@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -45,7 +46,7 @@ internal static partial class UsesTable
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
             Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
-            Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
+            Row.For<InvocationExpression>((call, view) => call.Method is { ReturnsWholeLoan: true } ? Stands.Nothing : Yielded(call, view), (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
                 Yielded,
                 (node, step, view) => step.Kind == Ran(node).Kind ? Constructing(node, view) : []),
@@ -138,7 +139,7 @@ internal static partial class UsesTable
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
         var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, declared: node.Signature?.SourceDeclaration?.ParametersList);
 
-        return CallOf(method, signature, receiver, arguments, node, view, Result(node));
+        return [.. RequireStorage(node, view), .. CallOf(method, signature, receiver, arguments, node, view, Result(node))];
     }
 
     private static Stands Indexed(IndexExpression node, BodyView view)
@@ -158,8 +159,9 @@ internal static partial class UsesTable
         if(BorrowedElements.In(node.Receiver.Type))
         {
             var taker = view.Taker(node);
-            return (taker is IsPatternExpression { Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } }
-                    || (taker is AssignmentExpression assignment && ReferenceEquals(assignment.Target, node)))
+            return ((taker is IsPatternExpression { Pattern: TypeTestPattern pattern } && PermitsOverwrite(pattern, view))
+                    || (taker is AssignmentExpression assignment && ReferenceEquals(assignment.Target, node))
+                    || (taker is ReplaceExpression replace && ReferenceEquals(replace.Slot, node)) || taker is SwapExpression)
                 && !Lengths.IsRangeSlice(node)
                 ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
                 : [RetainedRefusal(node, "this access would expose or replace an element lease")];
@@ -172,7 +174,7 @@ internal static partial class UsesTable
                 AssignmentExpression assignment => ReferenceEquals(assignment.Target, node),
                 SwapExpression => true,
                 ReplaceExpression replace => ReferenceEquals(replace.Slot, node),
-                IsPatternExpression { Pattern: TypeTestPattern { TestsAbsence: true, Binding: null } } => true,
+                IsPatternExpression { Pattern: TypeTestPattern pattern } => PermitsOverwrite(pattern, view),
                 _ => false,
             };
 
@@ -194,9 +196,10 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
     {
-        if(BorrowedElements.In(node.Type) && node.Arguments is not [LambdaExpression { Result: VoidLiteralExpression { Reading: VoidReading.Absence } }])
+        if(BorrowedElements.In(node.Type) && Indexability.ArrayElement(node.Type) is { } element
+            && (node.Arguments is not [LambdaExpression { Result: { } result }] || !UntrackedEntry(element, result, view)))
         {
-            return [RetainedRefusal(node, "a borrowed array initializer may only supply empty slots")];
+            return [RetainedRefusal(node, "an array initializer cannot supply a retained loan")];
         }
 
         var made = (object?)node.Constructor ?? Definition(node.Type);

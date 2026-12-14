@@ -68,6 +68,11 @@ internal static class ExpressionBinder
 
                 if(!isCoalescing)
                 {
+                    if(target is IndexExpression && BorrowedElements.IsOtherAlternative(target.Type, value))
+                    {
+                        valueTarget = target.Type;
+                    }
+
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
                 }
 

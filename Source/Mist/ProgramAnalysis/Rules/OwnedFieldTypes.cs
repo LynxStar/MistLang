@@ -13,6 +13,11 @@ internal static class OwnedFieldTypes
     {
         foreach(var slot in InstanceStorage.Of(owned))
         {
+            if(slot.Field is { Initializer: null } && BorrowedElements.Lease(slot.Type) is not null)
+            {
+                continue;
+            }
+
             if(WhyRefused(slot.Type, clones) is { } reason)
             {
                 yield return new Violation(slot, slot.Type, reason);
@@ -41,6 +46,11 @@ internal static class OwnedFieldTypes
 
         foreach(var part in parts.Where(part => !ReferenceEquals(part, owned)))
         {
+            if(kind == CompositeKind.Union && part is IQualifiedType && BorrowedElements.Lease(part) is not null)
+            {
+                continue;
+            }
+
             if(Refusal(part, clones) is var (member, predicate))
             {
                 return new CompositeMember(kind, owned, member, predicate);

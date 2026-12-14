@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.ProgramModel.Model;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -7,7 +8,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// folded into one state, because a place moved on one path and lent on another has to pass both rows
 /// (ownership-v3 Requirement 21.1).
 /// </summary>
-internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, ImmutableHashSet<Grant> grants, ImmutableHashSet<Place>? definitelyMoved = null, ImmutableHashSet<EmptyElement>? emptyElements = null)
+internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, ImmutableHashSet<Grant> grants, ImmutableHashSet<Place>? definitelyMoved = null, ImmutableHashSet<SlotFact>? slotFacts = null, ImmutableHashSet<(Place Holder, Place Lender)>? carried = null)
 {
     public static OwnershipState Empty { get; } = new(ImmutableDictionary<Place, object>.Empty, []);
 
@@ -17,11 +18,13 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
 
     private ImmutableHashSet<Place> DefinitelyMoved { get; } = definitelyMoved ?? moved.Keys.ToImmutableHashSet();
 
-    public ImmutableHashSet<EmptyElement> EmptyElements { get; } = emptyElements ?? [];
+    public ImmutableHashSet<SlotFact> SlotFacts { get; } = slotFacts ?? [];
 
-    public OwnershipState WithEmpty(ImmutableHashSet<EmptyElement> empty)
+    public ImmutableHashSet<(Place Holder, Place Lender)> Carried { get; } = carried ?? [];
+
+    public OwnershipState WithSlotFacts(ImmutableHashSet<SlotFact> empty)
     {
-        return ReferenceEquals(empty, EmptyElements) ? this : new OwnershipState(Moved, Grants, DefinitelyMoved, empty);
+        return ReferenceEquals(empty, SlotFacts) ? this : new OwnershipState(Moved, Grants, DefinitelyMoved, empty, Carried);
     }
 
     public bool HoldsNoValue(Place place)
@@ -41,18 +44,51 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
             }
         }
 
-        return new OwnershipState(joined, Grants.Union(other.Grants), DefinitelyMoved.Intersect(other.DefinitelyMoved), EmptyElements.Intersect(other.EmptyElements));
+        return new OwnershipState(joined, Grants.Union(other.Grants), DefinitelyMoved.Intersect(other.DefinitelyMoved), SlotFacts.Intersect(other.SlotFacts), Carried.Intersect(other.Carried));
     }
 
     public bool Same(OwnershipState other)
     {
         return Moved.Count == other.Moved.Count && Moved.Keys.All(other.Moved.ContainsKey) && Grants.SetEquals(other.Grants)
-            && DefinitelyMoved.SetEquals(other.DefinitelyMoved) && EmptyElements.SetEquals(other.EmptyElements);
+            && DefinitelyMoved.SetEquals(other.DefinitelyMoved) && SlotFacts.SetEquals(other.SlotFacts) && Carried.SetEquals(other.Carried);
     }
 
     public OwnershipState Ending(ImmutableArray<object> ends)
     {
-        return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until is RetainedBy retained ? retained.Holder.Root : grant.Until)).ToImmutableHashSet(), DefinitelyMoved, EmptyElements);
+        return ends.IsDefaultOrEmpty ? this : new OwnershipState(Moved, Grants.Where(grant => !ends.Contains(grant.Until is RetainedBy retained ? retained.Holder.Root : grant.Until)).ToImmutableHashSet(), DefinitelyMoved, SlotFacts, Carried.Except(Carried.Where(pair => ends.Contains(pair.Holder.Root))));
+    }
+
+    public OwnershipState ForwardLoan(Place source, Place destination, object at)
+    {
+        var upstream = Grants.Where(grant => Equals(grant.Until, source.Root) && grant.Tier == Holder.Borrowed).ToList();
+        if(source.IsField || upstream.Count == 0)
+        {
+            return After(new Use(source, Holder.Borrowed, UseAction.Borrow, at, destination.Root));
+        }
+
+        var carried = Carried.Where(pair => pair.Holder == source).ToList();
+        return new OwnershipState(Moved.SetItem(source, at), Grants.Except(upstream).Union(upstream.Select(grant => grant with { Until = destination.Root })),
+            DefinitelyMoved.Add(source), SlotFacts, Carried.Except(carried).Union(carried.Select(pair => (destination, pair.Lender))));
+    }
+
+    public bool TryReturnField(Place origin, Place alias, object at, out OwnershipState state)
+    {
+        state = this;
+        var matching = Grants.Where(grant => Equals(grant.Until, alias.Root) && grant.Lender == origin && grant.Tier == Holder.Borrowed).ToList();
+        if(alias.IsField || !origin.IsField || !Carried.Contains((alias, origin)) || matching.Count == 0)
+        {
+            return false;
+        }
+
+        var released = new OwnershipState(Moved, Grants.Except(matching), DefinitelyMoved, SlotFacts, Carried.Remove((alias, origin)));
+        if(OwnershipWalk.Judge(released, new Use(alias, Holder.Owner, UseAction.Move, at)) is not null
+            || OwnershipWalk.Judge(released, new Use(origin, Holder.Owner, UseAction.Replace, at)) is not null)
+        {
+            return false;
+        }
+
+        state = released.After(new Use(alias, Holder.Owner, UseAction.Move, at));
+        return true;
     }
 
     public bool TryTransferRetained(Use use, RetainedDestination? destination, out OwnershipState state)
@@ -70,6 +106,8 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
         }
 
         var remaining = Grants.Except(held);
+        var carriedBySource = Carried.Where(pair => Holds(use.Place, pair.Holder)).ToList();
+        var next = Carried.Except(carriedBySource);
         if(use.Action != UseAction.Replace && !use.EndsRetention)
         {
             if(use.Action != UseAction.Move || destination is null || !held.All(grant => destination.Outlives(grant.Lender.Root)))
@@ -77,14 +115,15 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
                 return false;
             }
 
+            next = next.Union(carriedBySource.Select(pair => (new Place(destination.Holder, pair.Holder.Path[use.Place.Path.Length..]), pair.Lender)));
             remaining = remaining.Union(held.Select(grant =>
             {
-                var heldPlace = ((RetainedBy)grant.Until).Holder;
-                return grant with { Until = new RetainedBy(new Place(destination.Holder, heldPlace.Path[use.Place.Path.Length..])) };
+                var retained = (RetainedBy)grant.Until;
+                return grant with { Until = retained with { Holder = new Place(destination.Holder, retained.Holder.Path[use.Place.Path.Length..]) } };
             }));
         }
 
-        state = new OwnershipState(Moved, remaining, DefinitelyMoved, EmptyElements);
+        state = new OwnershipState(Moved, remaining, DefinitelyMoved, SlotFacts, next);
         return true;
     }
 
@@ -98,20 +137,20 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
         return new OwnershipState(
             Moved.RemoveRange(Moved.Keys.Where(moved => places.Any(place => Holds(place, moved)))),
             Grants.Where(grant => !places.Any(place => Holds(place, grant.Lender))).ToImmutableHashSet(),
-            DefinitelyMoved.Except(DefinitelyMoved.Where(moved => places.Any(place => Holds(place, moved)))), EmptyElements);
+            DefinitelyMoved.Except(DefinitelyMoved.Where(moved => places.Any(place => Holds(place, moved)))), SlotFacts, Carried.Except(Carried.Where(pair => places.Any(place => Holds(place, pair.Lender)))));
     }
 
     public OwnershipState After(Use use, object? callMarker = null)
     {
         if(use.Action == UseAction.Move)
         {
-            return new OwnershipState(Moved.SetItem(use.Place, use.At), Grants, DefinitelyMoved.Add(use.Place), EmptyElements);
+            return new OwnershipState(Moved.SetItem(use.Place, use.At), Grants, DefinitelyMoved.Add(use.Place), SlotFacts, Carried);
         }
 
         if(use.Action is UseAction.Replace or UseAction.Exchange)
         {
             return new OwnershipState(Moved.RemoveRange(Moved.Keys.Where(moved => Holds(use.Place, moved))), Grants,
-                DefinitelyMoved.Except(DefinitelyMoved.Where(moved => Holds(use.Place, moved))), EmptyElements);
+                DefinitelyMoved.Except(DefinitelyMoved.Where(moved => Holds(use.Place, moved))), SlotFacts, Carried);
         }
 
         if(use.Action == UseAction.End)
@@ -119,9 +158,17 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
             return Starting([use.Place]);
         }
 
-        if(OwnershipTable.Granted(use.Action) is { } tier && (use.Until ?? callMarker) is { } until)
+        if(OwnershipTable.Granted(use.Action) is { } tier && (callMarker ?? use.Until) is { } until)
         {
-            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, tier, until, use.At, use.For as ReadThrough?)), DefinitelyMoved, EmptyElements);
+            // Simultaneous operands see the input tier. Only the grant that outlives the call takes the capture's tier.
+            var lastingTier = until is RetainedBy retained ? retained.Tier : tier;
+            var next = until switch
+            {
+                RetainedBy holder => Carried.Add((holder.Holder, use.Place)),
+                LocalVariable alias when use.Action == UseAction.Borrow && use.Place.IsField => Carried.Add((new Place(alias), use.Place)),
+                _ => Carried,
+            };
+            return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, lastingTier, until, use.At, use.For as ReadThrough?)), DefinitelyMoved, SlotFacts, next);
         }
 
         return this;
@@ -133,6 +180,6 @@ internal sealed class OwnershipState(ImmutableDictionary<Place, object> moved, I
     }
 }
 
-internal sealed record RetainedBy(Place Holder);
+internal sealed record RetainedBy(Place Holder, Holder Tier);
 
 internal sealed record RetainedDestination(object Holder, Func<object, bool> Outlives);

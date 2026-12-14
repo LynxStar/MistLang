@@ -17,9 +17,9 @@ internal sealed partial class ScopeResolver
         var arguments = new List<IMistType>(nodes.Count);
         for(var i = 0; i < nodes.Count; i++)
         {
-            var projects = slots is not null && i < slots.Count && slots[i].ProjectedOwnership != OwnershipKind.Unrestricted;
+            var projects = slots is not null && i < slots.Count && slots[i].ProjectedOwnership is not null;
             var arrayElement = i == 0 && definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
-            ResolveTypeArgument(nodes[i], scope, arguments, allowsBorrow: arrayElement || projects, projects: projects);
+            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: arrayElement || projects, projects: projects);
         }
 
         if(definition is not IHasTypeParameters generic)
@@ -48,17 +48,16 @@ internal sealed partial class ScopeResolver
         return arguments;
     }
 
-    private IMistType ResolveBorrowedElement(BorrowedTypeArgumentTypeArgumentNode argument, Scope scope, bool allowsBorrow)
+    private IMistType ResolveRetainedElement(TypeArgumentNode argument, SingleTypeRefNode referent, IReadOnlyList<SingleTypeRefNode> rest,
+        OwnershipKind mode, Scope scope, bool allowsLease)
     {
-        if(!allowsBorrow || argument.SingleTypeRefs is not ([] or [VoidSingleTypeRefSingleTypeRefNode]))
+        if(!allowsLease)
         {
             ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, argument, null);
             return ErrorType.Instance;
         }
 
-        var qualified = Interner.GetOrCreateQualifiedType(Resolve(argument.Referent, scope), OwnershipKind.Borrowed);
-        return argument.SingleTypeRefs is [var absence]
-            ? Interner.GetOrCreateUnionType([qualified, Resolve(absence, scope)])
-            : qualified;
+        var qualified = Interner.GetOrCreateQualifiedType(Resolve(referent, scope), mode);
+        return rest.Count == 0 ? qualified : Interner.GetOrCreateUnionType([qualified, .. rest.Select(alternative => Resolve(alternative, scope))]);
     }
 }

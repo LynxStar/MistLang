@@ -23,8 +23,8 @@ internal static class AliasTransparency
         {
             var referent = Expand(qualified.ReferentType, interner);
             return ReferenceEquals(referent, qualified.ReferentType) ? qualified
-                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership, qualified.IsReadonlyRef)
-                    ?? QualifiedType.Create(referent, qualified.Ownership, qualified.IsReadonlyRef);
+                : interner?.GetOrCreateQualifiedType(referent, qualified.Ownership)
+                    ?? QualifiedType.Create(referent, qualified.Ownership);
         }
 
         if(type is not ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } alias } constructed)

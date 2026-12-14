@@ -154,6 +154,11 @@ internal sealed class CandidateSet
             foreach(var method in group.Methods)
             {
                 var key = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+                if(method.ConstraintOverloadName is not null)
+                {
+                    key += string.Join("|", OverloadSignature.Conditions(method));
+                }
+
                 var path = group.Paths?.GetValueOrDefault(method);
 
                 if(!standing.TryGetValue(key, out var kept))

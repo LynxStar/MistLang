@@ -8,6 +8,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
+internal sealed record EmptyStorageCondition(Field Field, int IndexParameter);
+
 internal class Method(
     string name,
     IMistType returnType,
@@ -40,6 +42,14 @@ internal class Method(
 
     public List<TypeParameter> TypeParametersList { get; } = [];
 
+    public List<TypeParameter> EnclosingConditions { get; } = [];
+
+    public string? ConstraintOverloadName { get; internal set; }
+
+    public int? ReturnedLoanParameter { get; internal set; }
+
+    public List<EmptyStorageCondition> EmptyStorageConditions { get; } = [];
+
     public List<ContextBinding> ContextBindingsList { get; } = [];
 
     public ThisTier? DeclaredThisTier { get; internal set; }
@@ -62,6 +72,8 @@ internal class Method(
     public bool HasNativeBody { get; init; }
 
     public NativeSlotKind SlotKind { get; init; }
+
+    public bool ReturnsWholeLoan => ReturnedLoanParameter is not null && ReturnOwnership == OwnershipKind.Borrowed;
 
     public OwnershipKind ReturnOwnership { get; init; }
 
@@ -92,6 +104,9 @@ internal class Method(
 
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
     IReadOnlyList<IContextBinding> IMethod.ContextBindings => ContextBindingsList;
+    IReadOnlyList<(IField Field, int IndexParameter)> IMethod.EmptyStorageConditions =>
+        EmptyStorageConditions.ConvertAll(condition => ((IField)condition.Field, condition.IndexParameter));
+
     IReadOnlyList<IParameter> IMethod.Parameters => ParametersList;
     ThisTier? IMethod.DeclaredThisTier => DeclaredThisTier;
     IReadOnlyList<AttributeData> IHasAttributes.Attributes => AttributesList;

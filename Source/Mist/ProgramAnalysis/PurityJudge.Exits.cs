@@ -318,7 +318,7 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable, HashSet<ConcreteType> visited)
     {
-        if(OwnedTypes.OwnedArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
         {
             foreach(var member in UnionMembers.Of(element) ?? [element])
             {
@@ -331,7 +331,7 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        if(type is TypeParameter parameter && OwnedTypes.CanBeLinear(parameter))
+        if(type is TypeParameter parameter && (OwnedTypes.CanBeLinear(parameter) || ClassType.IsSharedRelevant(parameter)))
         {
             yield return (UnknownDrop, false);
             yield break;

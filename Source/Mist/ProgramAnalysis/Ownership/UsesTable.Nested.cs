@@ -135,6 +135,11 @@ internal static partial class UsesTable
             return [];
         }
 
+        if(candidates.Any(method => (method.SourceDeclaration ?? method) is { EmptyStorageConditions.Count: > 0 } or { ReturnedLoanParameter: not null } || method.ParametersList.Any(parameter => parameter.IsRetainedByReceiver)))
+        {
+            return [RetainedRefusal(node, "a function value cannot carry this storage or returned-loan contract")];
+        }
+
         var written = receiver is null ? default : Operand(receiver, view);
         var refused = new List<RowRefusal>();
 

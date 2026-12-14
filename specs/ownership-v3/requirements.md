@@ -141,6 +141,11 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
    - a subclass of an Owned_Type is an Owned_Type, with or without the `owned` modifier;
    - IF an Owned_Type names an ordinary base class, THEN THE Compiler SHALL report a compile error.
      Inside the base's members `this` would be a Shared_Reference.
+   - An affine class SHALL be refused at its declaration if an unrestricted owned base
+     permits repeated calls to an instance `Drop()` on the same receiver. This includes
+     a Drop declared further up the base chain. A base with no such method is compatible
+     with this rule, as is a base whose Drop consumes its receiver. The derived class may
+     declare its own consuming Drop in either compatible case.
 3. THE Compiler SHALL treat every value of an Owned_Type as owned from its creation. That covers:
    - a construction;
    - `default`;
@@ -306,26 +311,52 @@ the owner.
    loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once.
    An array of ordinary or copyable elements remains ordinary.
 6. An owned array with elements of type `borrowed T` retains an exclusive lease on each
-   supplied lender. A typed array literal can capture named lenders directly. For
-   `borrowed T | void`, a write requires a current proof of absence at that index. A
-   lender must outlive the holder. Dropping the array releases these grants. Each original
+   supplied lender. An array of `frozen T` retains a freeze. Each lender may read the
+   value and grant further freezes. Writing, borrowing exclusively, moving and consuming
+   Drop are refused until every retained freeze ends. An array of `readonly ref T`
+   can retain a live view of an owned class instance. The owner may write to the
+   instance while a live view is held. Moving, replacing or dropping the instance
+   requires all live views to have ended. A typed array literal can capture named
+   lenders directly. A write to an optional lease-qualified element requires a current
+   proof of absence at that index. A lender must outlive the holder. Dropping the array releases these grants. Each original
    owner retains its cleanup obligation. A transfer must preserve every retained grant
    and its lifetime bound.
+   A swap between elements of one local array or one readonly array field owned by
+   `this` preserves the holder of both leases. Both slots must be writable through the
+   receiver. Each lender remains leased until its holder ends.
 7. A synchronous instance method may declare `with borrow(value)` on a by-value
-   `borrowed` parameter. The caller must prove that its lender outlives the receiver
-   and must account for an exclusive grant until that receiver ends, on every normal
+   `borrowed` parameter, or `with frozen(value)` on a by-value `frozen` or `borrowed`
+   parameter. `with readonly ref(value)` retains a live view from a `readonly ref`,
+   `frozen` or `borrowed` input. The parameter determines the access required during the call. The capture
+   determines the lease retained afterwards. The caller must prove that its lender outlives
+   the receiver and must account for that grant until the receiver ends, on every normal
    return path. Receiver access follows its own `with` clause. Inside the method,
    the parameter may be stored in a proven-empty slot of the receiver's readonly,
-   owned array field. Once stored, that parameter is unavailable. Omitting the capture
-   clause forbids this store. A consuming drop may dispose of the backing storage but
-   cannot export it with its outstanding leases.
-8. For a projected class with one `@discipline T` constrained to `class, linear`,
+   owned array field holding that mode. A retained exclusive borrow suspends the parameter.
+   A retained freeze permits reads. Omitting the capture clause forbids
+   this store. A consuming drop may dispose of the backing storage but cannot export it
+   with its outstanding leases. An implementation of an abstract method may use a
+   lease parameter only with the access its public slot grants. This applies whether or not
+   the method captures the parameter. Any lease it retains must have the mode declared
+   by that slot.
+8. For a projected class with one class-constrained `@discipline T`,
    `with @discipline(value)` on a by-value parameter of that slot applies its
-   closed qualification. Both the owned and borrowed readings of the declaration
+   closed qualification. An affine bound admits both affine and linear arguments. The
+   shell has the actual argument's discipline in each closing. Every field must fit
+   that shell for every admitted assignment, keeping the projected slot correlated
+   with itself and other parameters independent. A fixed affine shell cannot own a
+   linear element. The owned, borrowed, frozen and readonly ref readings of the declaration
    must pass the ordinary ownership checks even when only one is instantiated.
    In `Array<T | void, N>` the same guarded assignment moves an owned input or
-   retains a borrowed input. Each path through the owning method accounts for
-   the input, including dropping it if the method exits without storing it.
+   retains the declared lease on a borrowed, frozen or readonly ref input. Each path through the owning
+   method accounts for the input, including dropping an owned linear input if the method exits without storing it. An owned affine input may be left undropped.
+   A plain relevant class argument selects shared storage when the slot's written constraints admit it.
+   A successful store adds a reference to the backing array. Existing aliases can still read and mutate
+   the value. Each occupied relevant element receives its idempotent `Drop()` when the list drops.
+   The caller's relevant locals retain their ordinary scope-exit drops. `with @discipline(value)`
+   introduces no lease for this reading. A method shared with owning readings can omit its receiver
+   clause and use the existing receiver inference. Explicit affine and linear bounds keep their
+   existing admission rules.
 
 #### Example
 

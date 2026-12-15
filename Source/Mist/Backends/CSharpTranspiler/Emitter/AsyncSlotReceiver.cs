@@ -66,6 +66,10 @@ internal static class AsyncSlotReceiver
                 }
 
                 using var closed = TypeNameEmitter.Substituting(substitution);
+                // The slot's method parameters must leave the receiver's enclosing type parameters in scope.
+                using var names = slot.TypeParametersList.Count > 0
+                    ? DependentCarrierNames.RenamingParameters(slot.TypeParametersList.ToDictionary(parameter => parameter, parameter => $"ǀMethodType{parameter.Ordinal}"))
+                    : null;
                 var signature = Signature(slot, $"{interfaceName}.{Name(slot)}", diagnostics);
                 if(!written.Add(signature))
                 {
@@ -79,7 +83,8 @@ internal static class AsyncSlotReceiver
                 var tail = arguments.Length == 0 ? "" : ", " + arguments;
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.
-                writer.WriteLine($"static {signature} => {receiver}.{name}{types}(({AsyncLentLocations.CellType(receiver)})(object){Cell}{tail});");
+                TypeEmitter.WriteHeader($"static {signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
+                writer.WriteLine($"    => {receiver}.{name}{types}(({AsyncLentLocations.CellType(receiver)})(object){Cell}{tail});");
             }
         }
     }

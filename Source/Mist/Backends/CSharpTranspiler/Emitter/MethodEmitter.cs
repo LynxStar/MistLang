@@ -237,9 +237,9 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
-    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
+    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null, bool overriding = false)
     {
-        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, released: released);
+        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, overriding: overriding, released: released);
     }
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method)

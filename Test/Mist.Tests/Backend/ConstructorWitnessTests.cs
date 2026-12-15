@@ -187,7 +187,7 @@ public sealed class ConstructorWitnessTests
             Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", item), creation),
                 new ReturnStatement(HandBuiltModel.Literal(shapes.String, "made"), shapes.String)),
         });
-        var conformer = structure ? (ConcreteType)HandBuiltModel.Struct("Conformer") : shapes.Type("Conformer");
+        var conformer = shapes.Type("Conformer", isStruct: structure);
         conformer.BaseAbstractTypes.Add(Construct(owner, Construct(shapes.Box(), shapes.String)));
         if(competing)
         {

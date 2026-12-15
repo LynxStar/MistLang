@@ -140,7 +140,7 @@ public sealed class ValueRouteNestedEmissionTests
         {
             Body = HandBuiltModel.Block(new ReturnStatement(ValueRouteProbes.Through(closed, marker, [], [], []), slots.Int)),
         };
-        var result = methodGroup ? (IMistType)function : slots.Int;
+        var result = methodGroup ? function : slots.Int;
         var method = new Method("Read", result, [], new MemberModifiers { Accessibility = Accessibility.Public })
         {
             DeclaringType = pair,

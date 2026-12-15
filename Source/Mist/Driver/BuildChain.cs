@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Mist.Driver;
 
@@ -17,14 +19,32 @@ public static class BuildChain
 
     public static ImmutableArray<string> Parse(string? value)
     {
-        return string.IsNullOrEmpty(value)
-            ? []
-            : [.. value.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)];
+        if(string.IsNullOrEmpty(value))
+        {
+            return [];
+        }
+
+        // Canonical paths are rooted, so '[' distinguishes an encoded array from a path list.
+        if(value[0] != '[')
+        {
+            return [.. value.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize(value, BuildChainJsonContext.Default.ImmutableArrayString);
+        }
+        catch(JsonException)
+        {
+            return [];
+        }
     }
 
     public static string Format(ImmutableArray<string> chain)
     {
-        return string.Join(Path.PathSeparator, chain);
+        return chain.Any(path => path.Contains(Path.PathSeparator))
+            ? JsonSerializer.Serialize(chain, BuildChainJsonContext.Default.ImmutableArrayString)
+            : string.Join(Path.PathSeparator, chain);
     }
 
     public static ImmutableArray<string> Extend(ImmutableArray<string> chain, string manifestPath)
@@ -42,3 +62,6 @@ public static class BuildChain
         return Contains(chain, manifestPath) ? string.Join(" -> ", Extend(chain, manifestPath)) : null;
     }
 }
+
+[JsonSerializable(typeof(ImmutableArray<string>))]
+internal sealed partial class BuildChainJsonContext : JsonSerializerContext;

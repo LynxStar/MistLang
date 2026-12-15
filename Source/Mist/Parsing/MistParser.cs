@@ -136,9 +136,8 @@ public sealed class MistParser : IParser
     }
 
     /// <summary>
-    /// An <c>ElementTypeRef</c> never contains a <c>[</c>, so the first bracket after the element type
-    /// is the size bracket: none is a missing size (Requirement 3.4) and <c>[]</c> an empty one
-    /// (Requirement 3.5).
+    /// The size bracket follows the complete <c>ElementTypeRef</c>, including any type arguments.
+    /// A missing bracket or <c>[]</c> requires recovery under Requirements 3.4 and 3.5.
     /// </summary>
     private static void DetectStackallocSizeErrors(TokenStream tokens, DiagnosticBag diagnostics)
     {
@@ -435,22 +434,30 @@ public sealed class MistParser : IParser
         ImmutableArray<Storm.Runtime.Token> tokens,
         int start)
     {
-        if(start >= tokens.Length)
+        var hasPurePrefix = start < tokens.Length && tokens[start].Kind == (int)Generated.TokenKind.PURE;
+        var typeStart = hasPurePrefix ? start + 1 : start;
+        if(typeStart >= tokens.Length)
         {
             return null;
         }
 
-        var kind = tokens[start].Kind;
+        var kind = tokens[typeStart].Kind;
+        var pos = typeStart + 1;
 
-        if(IsPrimitiveTypeKind(kind) || kind == (int)Generated.TokenKind.UNKNOWN)
+        if(IsPrimitiveTypeKind(kind) || (!hasPurePrefix && kind == (int)Generated.TokenKind.UNKNOWN))
         {
-            return start + 1;
+            return pos;
+        }
+
+        if(kind == (int)Generated.TokenKind.FUNC)
+        {
+            return pos < tokens.Length && tokens[pos].Kind == (int)Generated.TokenKind.LESS_THAN
+                ? SkipBalancedAngles(tokens, pos)
+                : null;
         }
 
         if(kind == (int)Generated.TokenKind.IDENTIFIER)
         {
-            var pos = start + 1;
-
             while(pos + 1 < tokens.Length
                 && tokens[pos].Kind == (int)Generated.TokenKind.DOT
                 && tokens[pos + 1].Kind == (int)Generated.TokenKind.IDENTIFIER)

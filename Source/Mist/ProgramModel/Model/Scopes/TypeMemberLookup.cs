@@ -349,10 +349,7 @@ internal static class TypeMemberLookup
     {
         if(declared is not TupleType { ElementTypes: [SpreadType spread] }
             || spread.Operand is not TypeParameter { PackLength: { } length } pack
-            || requested.Length <= stem.Length
-            || !requested.StartsWith(stem, StringComparison.Ordinal)
-            || !int.TryParse(requested.AsSpan(stem.Length), out var index)
-            || index < 1
+            || !SpreadProjectionName.TryGetIndex(stem, requested, out var index)
             || index > length)
         {
             return null;

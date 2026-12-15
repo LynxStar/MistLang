@@ -1,6 +1,8 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -47,6 +49,44 @@ internal static class CloneCalls
     {
         return call.Method is { } method && IsSlot(method)
             && Operands.ReceiverOf(call)?.Type is TypeParameter parameter && OwnedTypes.ConstrainedOwned(parameter);
+    }
+
+    public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(CloneExpression clone, CloneDerivation clones)
+    {
+        if(FlowGraphs.Shared.Check()?.RunsClone(clone) == false)
+        {
+            return [];
+        }
+
+        return CopiedTypes(OwnedStructCopies.Of(clone.Type, clones)).Select(type => (type, FieldCloneOf(type)));
+    }
+
+    private static IEnumerable<IMistType> CopiedTypes(OwnedCopy copy)
+    {
+        return copy.Kind switch
+        {
+            OwnedCopyKind.Clone when copy.Refusal is null => [copy.Type],
+            OwnedCopyKind.Struct => copy.Slots.SelectMany(slot => CopiedTypes(slot.Copy)),
+            OwnedCopyKind.Tuple or OwnedCopyKind.Union => copy.Elements.SelectMany(CopiedTypes),
+            _ => [],
+        };
+    }
+
+    private static Method? FieldCloneOf(IMistType type)
+    {
+        var target = type is TypeParameter parameter
+            ? CloneDerivation.ClonableBound(parameter) ?? OwnedTypes.ClassBound(parameter)
+            : type;
+
+        for(var current = target; current is not null; current = (PurityJudge.DefinitionOf(current) as ConcreteType)?.BaseType)
+        {
+            if(PurityJudge.CloneOf(current) is { } method)
+            {
+                return method;
+            }
+        }
+
+        return null;
     }
 
     public static bool IsClone(Method method)

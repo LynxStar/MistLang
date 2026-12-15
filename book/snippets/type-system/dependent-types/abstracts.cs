@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -12,7 +12,7 @@ public interface IFixedCollection<TSize>
     string GetInfo();
 }
 
-public class TinyCollection : global::Snippet.IFixedCollection<Const_8>
+public class TinyCollection : IFixedCollection<Const_8>
 {
     public int GetSize()
     {
@@ -21,7 +21,7 @@ public class TinyCollection : global::Snippet.IFixedCollection<Const_8>
 
     public string GetInfo()
     {
-        return global::System.FormattableString.Invariant($"TinyCollection(size={this.GetSize()})");
+        return System.FormattableString.Invariant($"TinyCollection(size={this.GetSize()})");
     }
 
     public TinyCollection()

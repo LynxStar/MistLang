@@ -51,6 +51,41 @@ public sealed class LoopKnowledgeWideningTests
         Assert.True(counting.Steps < 128, $"The solver took {counting.Steps} steps.");
     }
 
+    [Theory]
+    [InlineData(1, 1L)]
+    [InlineData(5, long.MaxValue)]
+    public void SwappingSequenceHoldersSettlesWithSoundLengths(int relayLength, long expectedHigh)
+    {
+        var h = new HandBuiltRefinements();
+        var flag = Local(h.Bool, "flag");
+        var choose = Local(h.Bool, "choose");
+        var sequence = h.Sequence();
+        var first = Local(sequence, "first");
+        var second = Local(sequence, "second");
+        var temporary = Local(sequence, "temporary");
+        var relay = Local(sequence, "relay");
+        var incoming = Local(sequence, "incoming");
+        var body = Block(
+            Give(first, h.Array(1, erased: true)), Give(second, h.Array(1, erased: true)),
+            Give(temporary, h.Array(1, erased: true)), Give(relay, h.Array(1, erased: true)), Give(incoming, h.Array(1, erased: true)),
+            new WhileStatement(flag, Block(
+                Evaluate(Assign(relay, incoming)), Evaluate(Assign(incoming, h.Array(relayLength, erased: true))),
+                Evaluate(Assign(temporary, first)), Evaluate(Assign(first, second)), Evaluate(Assign(second, temporary)),
+                If(choose, Evaluate(Assign(first, relay))))));
+        var graph = FlowGraphBuilder.Build(body);
+        var counting = new Counting(new FactFlow(BodyHolders.None, new LiftedReturns(), graph: graph));
+
+        var solution = FlowSolution<FactState>.Solve(graph, counting, FactFlow.Nothing);
+
+        var head = solution.At(Assert.Single(graph.Loops).Header);
+        var expected = Admitted.Between(1, expectedHigh);
+        Assert.True(head.TryGetValue(first.Local, out var firstKnown));
+        Assert.Equal(expected, firstKnown.Length);
+        Assert.True(head.TryGetValue(second.Local, out var secondKnown));
+        Assert.Equal(expected, secondKnown.Length);
+        Assert.True(counting.Steps < 256, $"The solver took {counting.Steps} steps.");
+    }
+
     private sealed class Counting(FactFlow inner) : IFlowLattice<FactState>
     {
         public int Steps { get; private set; }

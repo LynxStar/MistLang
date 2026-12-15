@@ -57,6 +57,20 @@ public sealed class ReadonlyGetterAndTriggerRefusalTests
         Assert.Equal([expected], Reported(Peek(isReadonly: true, new ExpressionStatement(used))));
     }
 
+    [Fact]
+    public void AReadOfASetOnlyPropertyHasNoGetterToJudgeForReadonly()
+    {
+        var setOnly = new Property("Depth", integer, default)
+        {
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = gauge,
+        };
+        gauge.PropertiesList.Add(setOnly);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(37), Gauge(), setOnly.Name, integer, member: new PropertyResult(setOnly, gauge, []));
+
+        Assert.Empty(Reported(Peek(isReadonly: true, new ReturnStatement(read, integer))));
+    }
+
     [Theory]
     [InlineData("property-reference")]
     [InlineData("member-access")]

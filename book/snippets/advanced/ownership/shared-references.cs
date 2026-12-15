@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -19,7 +19,7 @@ public class Counter
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Counter({this.Value})");
+        return System.FormattableString.Invariant($"Counter({this.Value})");
     }
 }
 
@@ -27,10 +27,10 @@ public class SharedReferenceDemo
 {
     public static void Main()
     {
-        global::Snippet.Counter c1 = new global::Snippet.Counter(10);
-        global::Snippet.Counter c2 = c1;
+        Counter c1 = new Counter(10);
+        Counter c2 = c1;
         c2.Increment();
-        global::System.Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
+        System.Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
     }
 
     public SharedReferenceDemo()

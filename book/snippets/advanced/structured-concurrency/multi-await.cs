@@ -1,18 +1,18 @@
-using global::Standard;
+using Standard;
 
-async global::System.Threading.Tasks.Task<int> ExpensiveComputation()
+async System.Threading.Tasks.Task<int> ExpensiveComputation()
 {
-    global::System.Console.WriteLine("Computing...");
+    System.Console.WriteLine("Computing...");
     return 42;
 }
-async global::System.Threading.Tasks.Task Main()
+async System.Threading.Tasks.Task Main()
 {
-    global::System.Threading.Tasks.Task<int> task = ExpensiveComputation();
+    System.Threading.Tasks.Task<int> task = ExpensiveComputation();
     try
     {
         int first = await task;
         int second = await task;
-        global::System.Console.WriteLine(first == second);
+        System.Console.WriteLine(first == second);
     }
     finally
     {

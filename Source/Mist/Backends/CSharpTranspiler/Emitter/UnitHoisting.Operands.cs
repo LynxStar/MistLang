@@ -95,6 +95,11 @@ internal static partial class UnitHoisting
 
     private static IEnumerable<Operand> Callee(InvocationExpression call)
     {
+        if(LocalReceiverLambdas.Callee(call) is not null)
+        {
+            return [];
+        }
+
         return call.Receiver switch
         {
             MethodReferenceExpression => [],

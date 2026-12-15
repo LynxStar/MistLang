@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -15,7 +15,7 @@ public class Config
         this.MaxRetries = 3;
     }
 
-    protected Config(global::Mist.Emission.CSharp.__DefaultInit marker)
+    protected Config(Mist.Emission.CSharp.__DefaultInit marker)
     {
         this.Environment = "development";
         this.MaxRetries = 1;
@@ -23,7 +23,7 @@ public class Config
 
     public static Config __CreateDefault()
     {
-        return new Config(default(global::Mist.Emission.CSharp.__DefaultInit));
+        return new Config(default(Mist.Emission.CSharp.__DefaultInit));
     }
 }
 
@@ -31,10 +31,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Config prod = new global::Snippet.Config("production");
-        global::Snippet.Config dev = global::Snippet.Config.__CreateDefault();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"new: env={prod.Environment} retries={prod.MaxRetries}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"default: env={dev.Environment} retries={dev.MaxRetries}"));
+        Config prod = new Config("production");
+        Config dev = Config.__CreateDefault();
+        System.Console.WriteLine(System.FormattableString.Invariant($"new: env={prod.Environment} retries={prod.MaxRetries}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"default: env={dev.Environment} retries={dev.MaxRetries}"));
     }
 
     public Program()

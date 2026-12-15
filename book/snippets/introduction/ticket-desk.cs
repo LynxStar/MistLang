@@ -1,29 +1,29 @@
-using global::Standard;
-using global::System.Collections.Generic;
+using Standard;
+using System.Collections.Generic;
 
-using global::Snippet;
+using Snippet;
 
 {
     var __e1 = "Mist Meetup";
-    global::MistContext.Push<string>(__e1);
+    MistContext.Push<string>(__e1);
     try
     {
-        global::Snippet.TicketDesk<Const_1, Const_2> desk = new global::Snippet.TicketDesk<Const_1, Const_2>();
+        TicketDesk<Const_1, Const_2> desk = new TicketDesk<Const_1, Const_2>();
         try
         {
-            global::Snippet.UserId ada = ((global::Snippet.UserId)(42));
-            global::Snippet.UserId grace = ((global::Snippet.UserId)(7));
-            global::Snippet.UserId linus = ((global::Snippet.UserId)(11));
-            global::System.Collections.Generic.Dictionary<global::Snippet.UserId, string> requests = new global::System.Collections.Generic.Dictionary<global::Snippet.UserId, string>();
+            UserId ada = ((UserId)(42));
+            UserId grace = ((UserId)(7));
+            UserId linus = ((UserId)(11));
+            Dictionary<UserId, string> requests = new Dictionary<UserId, string>();
             requests.Add(ada, "A1");
             requests.Add(grace, "A2");
             requests.Add(linus, "A1");
-            foreach (global::System.Collections.Generic.KeyValuePair<global::Snippet.UserId, string> request in requests)
+            foreach (KeyValuePair<UserId, string> request in requests)
             {
                 {
-                    if ((request.Value is string and var __e2 and var seat && global::System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "[A-Z][1-9]" + "(?#\n(?#))\\z", global::System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
+                    if ((request.Value is string and var __e2 and var seat && System.Text.RegularExpressions.Regex.IsMatch(__e2, "\\A(?:" + "[A-Z][1-9]" + "(?#\n(?#))\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
                     {
-                        global::System.Console.WriteLine(desk.Reserve(request.Key, seat));
+                        System.Console.WriteLine(desk.Reserve(request.Key, seat));
                     }
                 }
             }
@@ -35,15 +35,15 @@ using global::Snippet;
     }
     finally
     {
-        global::MistContext.Pop<string>();
+        MistContext.Pop<string>();
     }
 }
 
 namespace Snippet
 {
     #pragma warning disable CS0660, CS0661
-    [global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
-    internal readonly struct UserId : global::Standard.IClonable<global::Snippet.UserId>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    internal readonly struct UserId : IClonable<UserId>
     {
         public readonly int Value;
 
@@ -52,93 +52,93 @@ namespace Snippet
             Value = value;
         }
 
-        public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
+        public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        private UserId(int p0, global::Mist.Emission.CSharp.__StructInit marker)
+        private UserId(int p0, Mist.Emission.CSharp.__StructInit marker)
         {
             this.Value = p0;
         }
 
-        internal static UserId __FromParts(int p0, global::Mist.Emission.CSharp.__StructInit marker)
+        internal static UserId __FromParts(int p0, Mist.Emission.CSharp.__StructInit marker)
         {
-            return new UserId(p0, default(global::Mist.Emission.CSharp.__StructInit));
+            return new UserId(p0, default(Mist.Emission.CSharp.__StructInit));
         }
 
-        public global::Snippet.UserId Clone()
-            => new global::Snippet.UserId(Value);
+        public UserId Clone()
+            => new UserId(Value);
 
         public bool IsEven()
         {
             return this % 2 == 0;
         }
 
-        public static implicit operator long(global::Snippet.UserId value)
+        public static implicit operator long(UserId value)
             => (long)(value.Value);
 
-        public static implicit operator float(global::Snippet.UserId value)
+        public static implicit operator float(UserId value)
             => (float)(value.Value);
 
-        public static implicit operator double(global::Snippet.UserId value)
+        public static implicit operator double(UserId value)
             => (double)(value.Value);
 
-        public static implicit operator decimal(global::Snippet.UserId value)
+        public static implicit operator decimal(UserId value)
             => (decimal)(value.Value);
 
-        public static implicit operator int(global::Snippet.UserId value)
+        public static implicit operator int(UserId value)
             => value.Value;
 
-        public static explicit operator global::Snippet.UserId(int value)
-            => new global::Snippet.UserId(value);
+        public static explicit operator UserId(int value)
+            => new UserId(value);
 
-        public static global::Snippet.UserId operator +(global::Snippet.UserId a, global::Snippet.UserId b)
-            => new global::Snippet.UserId((a.Value + b.Value));
+        public static UserId operator +(UserId a, UserId b)
+            => new UserId((a.Value + b.Value));
 
-        public static global::Snippet.UserId operator -(global::Snippet.UserId a, global::Snippet.UserId b)
-            => new global::Snippet.UserId((a.Value - b.Value));
+        public static UserId operator -(UserId a, UserId b)
+            => new UserId((a.Value - b.Value));
 
-        public static global::Snippet.UserId operator *(global::Snippet.UserId a, global::Snippet.UserId b)
-            => new global::Snippet.UserId((a.Value * b.Value));
+        public static UserId operator *(UserId a, UserId b)
+            => new UserId((a.Value * b.Value));
 
-        public static global::Standard.Result__Snippet_UserId__Standard_DivisionError operator /(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static Result__Snippet_UserId__Standard_DivisionError operator /(UserId a, UserId b)
         {
-            var inspected = global::Standard.ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
+            var inspected = ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
             if (inspected.IsTuple_2_Boolean_DivisionError)
             {
-                return global::Standard.Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+                return Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
             }
-            return global::Standard.Result__Snippet_UserId__Standard_DivisionError.Success(new global::Snippet.UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
+            return Result__Snippet_UserId__Standard_DivisionError.Success(new UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
         }
 
-        public static global::Standard.Result__Snippet_UserId__Standard_DivisionError operator %(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static Result__Snippet_UserId__Standard_DivisionError operator %(UserId a, UserId b)
         {
-            var inspected = global::Standard.ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
+            var inspected = ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
             if (inspected.IsTuple_2_Boolean_DivisionError)
             {
-                return global::Standard.Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+                return Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
             }
-            return global::Standard.Result__Snippet_UserId__Standard_DivisionError.Success(new global::Snippet.UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
+            return Result__Snippet_UserId__Standard_DivisionError.Success(new UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
         }
 
-        public static bool operator <(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator <(UserId a, UserId b)
             => (a.Value < b.Value);
 
-        public static bool operator >(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator >(UserId a, UserId b)
             => (a.Value > b.Value);
 
-        public static bool operator <=(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator <=(UserId a, UserId b)
             => (a.Value <= b.Value);
 
-        public static bool operator >=(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator >=(UserId a, UserId b)
             => (a.Value >= b.Value);
 
-        public static bool operator ==(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator ==(UserId a, UserId b)
             => (a.Value == b.Value);
 
-        public static bool operator !=(global::Snippet.UserId a, global::Snippet.UserId b)
+        public static bool operator !=(UserId a, UserId b)
             => (a.Value != b.Value);
 
-        public static global::Snippet.UserId operator -(global::Snippet.UserId a)
-            => new global::Snippet.UserId((-a.Value));
+        public static UserId operator -(UserId a)
+            => new UserId((-a.Value));
     }
     #pragma warning restore CS0660, CS0661
 
@@ -151,9 +151,9 @@ namespace Snippet
         public static int Rows => ((int)TRows.Value);
         public static int Depth => ((int)TDepth.Value);
 
-        public string Reserve(global::Snippet.UserId guest, string seat)
+        public string Reserve(UserId guest, string seat)
         {
-            var eventName = (string)global::MistContext.Peek<string>();
+            var eventName = (string)MistContext.Peek<string>();
             string label = seat;
             if (label[0] - 'A' >= ((int)TRows.Value) || label[1] - '1' >= ((int)TDepth.Value))
             {
@@ -174,7 +174,7 @@ namespace Snippet
 
         public void Drop()
         {
-            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Desk closed with {this.count} reservations"));
+            System.Console.WriteLine(System.FormattableString.Invariant($"Desk closed with {this.count} reservations"));
         }
 
         public TicketDesk()

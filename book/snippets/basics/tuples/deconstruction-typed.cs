@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 (int u, int v) = (100, 200);
-global::System.Console.WriteLine(global::System.FormattableString.Invariant($"u={u} v={v}"));
+System.Console.WriteLine(System.FormattableString.Invariant($"u={u} v={v}"));

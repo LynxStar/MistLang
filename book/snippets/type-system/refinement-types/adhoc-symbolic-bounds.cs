@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -63,9 +63,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(new global::Snippet.Buffer<Const_4>().At(3).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(global::Snippet.TallyExtensions_adhocsymbolicbounds_0.Pick(new global::Snippet.Tally(), 2).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(global::Snippet.Ranges.Width(2, 5).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(new Buffer<Const_4>().At(3).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(TallyExtensions_adhocsymbolicbounds_0.Pick(new Tally(), 2).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Ranges.Width(2, 5).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()
@@ -80,7 +80,7 @@ public class Program
 
 public static class TallyExtensions_adhocsymbolicbounds_0
 {
-    public static int Pick(this global::Snippet.Tally self, int n)
+    public static int Pick(this Tally self, int n)
     {
         return n;
     }

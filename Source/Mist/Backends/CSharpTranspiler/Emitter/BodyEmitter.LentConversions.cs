@@ -47,10 +47,7 @@ internal static partial class BodyEmitter
         return LentConversions(invocation, ReferenceEquals(statementCall, invocation));
     }
 
-    // A member value lent to a union or optional parameter is converted into a carrier C# cannot alias, so the carrier is
-    // named and its member is stored back into the lender when the call returns (ownership-v3 Requirement 7.1). The carrier
-    // is filled from the lender by the last argument passed by value, so that it sees what the arguments before it write
-    // to the lender, as a location lent by ref would. A `params` slot never fills: expanded, its argument is one element.
+    // For conversions requiring a native carrier, fill it after later value arguments so their writes reach the loan.
     private static List<LentConversion> LentConversions(InvocationExpression invocation, bool statement)
     {
         var method = invocation.Method;
@@ -70,6 +67,8 @@ internal static partial class BodyEmitter
             var operand = argument is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : argument;
             if(ArgumentKeywords.BorrowsByRef(parameters[parameter], method) && !AsyncLentLocations.TakesCell(method, parameters[parameter])
                 && TypeNameEmitter.Closed(targets[parameter]) is var carrier && !SameLocationType(operand.Type, carrier)
+                && (!BorrowedCarrier.PassesLoan(parameters[parameter], method) || (BorrowedCarrier.Member(carrier, operand.Type) is null
+                    && (ForwardedBorrow(operand) is null || !BorrowedCarrier.WidenedMembers(operand.Type, carrier).Any())))
                 && LentMember(LocationOperand(operand), carrier) is { } lender
                 && FillingArgument(slots, parameters, method, index) is var filling
                 && !arguments.Skip((filling ?? index) + 1).Any(ContainsAwait))

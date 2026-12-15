@@ -184,7 +184,61 @@ public sealed class CloneRenamingRepeatedBindingTests
             scope, scope.Source, unionFirst ? [union, tuple] : [tuple, union], new TypeInterner()));
 
         Assert.Same(scope.Clone, renamed.Definition);
-        Assert.Same(unionFirst ? union : tuple, Assert.Single(renamed.TypeArguments));
+        Assert.Same(tuple, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void TwoUnionsOfTheSameTupleShapeBindTheSingleTuple()
+    {
+        var scope = RepeatedPair();
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var first = new UnionType([
+            new NamedTupleType(tuple, ["count", "label"]), new NamedTupleType(tuple, ["number", "text"])]);
+        var second = new UnionType([
+            new NamedTupleType(tuple, ["index", "name"]), new NamedTupleType(tuple, ["offset", "description"])]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(tuple, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnionOfTheSameTupleShapeInsideGenericArgumentsBindsTheSingleTuple(bool unionFirst)
+    {
+        var scope = RepeatedPair();
+        var box = Generic("Box<>", "U");
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var union = new UnionType([
+            new NamedTupleType(tuple, ["count", "label"]), new NamedTupleType(tuple, ["number", "text"])]);
+        var interner = new TypeInterner();
+        var withUnion = interner.GetOrCreateConstructedType(box, [union]);
+        var withTuple = interner.GetOrCreateConstructedType(box, [tuple]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(
+            scope, scope.Source, unionFirst ? [withUnion, withTuple] : [withTuple, withUnion], interner));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(withTuple, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void RepeatedTupleShapeIsDeduplicatedWhenTheUnionKeepsAnotherMember()
+    {
+        var scope = RepeatedPair();
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var boolean = Plain("Boolean");
+        var union = new UnionType([
+            new NamedTupleType(tuple, ["count", "label"]), new NamedTupleType(tuple, ["number", "text"]), boolean]);
+        var interner = new TypeInterner();
+        var control = interner.GetOrCreateUnionType([tuple, boolean]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [union, control], interner));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(control, Assert.Single(renamed.TypeArguments));
     }
 
     [Theory]

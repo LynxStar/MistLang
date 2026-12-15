@@ -29,6 +29,42 @@ public sealed class GrammarAlternativePrettyPrinterTests
     }
 
     [Theory]
+    [InlineData("=")]
+    [InlineData("=:")]
+    [InlineData("??=")]
+    [InlineData("+=")]
+    [InlineData("-=")]
+    [InlineData("*=")]
+    [InlineData("/=")]
+    [InlineData("%=")]
+    public void NestedLambdaAssignmentPreservesItsOperator(string op)
+    {
+        var assignment = (AssignmentFormExpressionNode)MistAstGenerator.MakeIdentifierExpr("n");
+        assignment.Assignment.Group0 = new AssignmentNodeGroup0
+        {
+            Operator = BindingFragments.Token(op),
+            Value = MistAstGenerator.MakeIdentifierExpr("value"),
+        };
+        var branch = MistAstGenerator.MakeIfStatement(
+            MistAstGenerator.MakeIdentifierExpr("ready"),
+            [MistAstGenerator.MakeExpressionStatement(assignment)]);
+        var lambda = new BlockLambdaLambdaExpressionNode
+        {
+            Params = new ParenthesizedLambdaParamsLambdaParameterListNode(),
+            Body = new BlockNode { Statements = [branch] },
+        };
+        var declaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+        {
+            Name = BindingFragments.Token("work"),
+            Initializer = new LambdaFormExpressionNode { Lambda = lambda },
+        };
+
+        AssertPrinted(
+            $"var work = () => {{ if (ready) {{ n {op} value; }} }};",
+            StatementProgram(new VariableDeclarationStatementStatementNode { VariableDeclaration = declaration }));
+    }
+
+    [Theory]
     [InlineData("get")]
     [InlineData("set")]
     [InlineData("init")]

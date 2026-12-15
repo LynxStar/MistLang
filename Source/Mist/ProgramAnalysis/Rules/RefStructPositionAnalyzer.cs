@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -57,8 +58,18 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     Report(context, CompositeKind.Tuple, held.Type, tuple.Node, [tuple]);
                     break;
 
+                case TupleDeconstructionStatement { Initializer: TupleLiteralExpression { IsTargetTyped: true } literal } deconstruction
+                    when deconstruction.Targets.FirstOrDefault(target => RefStructs.Is(target.Type)) is { } target:
+                    Report(context, CompositeKind.Tuple, target.Type, literal.Node, [literal]);
+                    break;
+
                 case ArrayLiteralExpression { IsTargetTyped: false } array when RefStructs.Is(array.ElementType):
                     Report(context, CompositeKind.Array, array.ElementType, array.Node, [array]);
+                    break;
+
+                case WithBlockStatement scope when RefStructs.Is(scope.KeyType):
+                    context.Report(ProgramAnalysisDiagnostics.RefStructContext, scope.DeclarationNode ?? scope.Value.Node, [scope.Value],
+                        DiagnosticSnapshot.Type(scope.KeyType));
                     break;
 
                 case IsPatternExpression test when RefStructs.Is(test.Scrutinee.Type):

@@ -262,6 +262,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic RefStructContext = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Ref struct in context",
+        Template: "Ref struct '{type}' cannot be installed with 'with' because context values are stored on the heap.",
+        Description: "A with declaration installs a value in an ambient context stack. Keep the ref struct in an ordinary local or pass it directly as a parameter.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic FieldAssignedInReadonlyMember = new(
         DiagnosticNumber.Mint("MIST0251"),
         Title: "Field assigned in readonly member",

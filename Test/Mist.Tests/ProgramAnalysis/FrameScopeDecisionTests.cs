@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -81,6 +82,21 @@ public sealed class FrameScopeDecisionTests
         var lent = new NewExpression(HandBuiltModel.Node(), pin, [FrameFragments.Ref(FrameFragments.Local("n", f.Integer))], construct, [], [f.Integer]);
 
         Assert.Equal("local 'n'", FrameScopes.Value(lent, locals));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnaryOperatorResultCarriesTheFrameOfItsOperand(bool stackBacked)
+    {
+        var operand = f.NewHolder(FrameFragments.Ref(stackBacked ? stack : heap));
+        var op = new Operator(
+            OperatorKind.Minus, f.Holder, [new Parameter("value", f.Holder)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Holder };
+        var value = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, operand, f.Holder) { Operator = op };
+
+        Assert.Equal(stackBacked ? FrameScopes.StackMemory : null, FrameScopes.Value(value, locals));
     }
 
     [Theory]

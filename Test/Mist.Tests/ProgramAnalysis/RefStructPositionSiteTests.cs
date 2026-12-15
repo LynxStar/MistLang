@@ -94,6 +94,59 @@ public sealed class RefStructPositionSiteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructTupleElementIsRefusedOnceInEitherDeconstructionForm(bool isTargetTyped)
+    {
+        var literal = (TupleLiteralExpression)Literal("tuple", isTargetTyped);
+        var root = new TupleDeconstructionStatement(
+            [new LocalVariable("c", cursor), new LocalVariable("i", model.Type("Int32"))], literal);
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
+    }
+
+    [Fact]
+    public void ADeconstructionOfAnOrdinaryTypedTupleIsAdmitted()
+    {
+        var integer = model.Type("Int32");
+        var literal = new TupleLiteralExpression(
+            HandBuiltModel.Node(37), [HandBuiltModel.Literal(integer), HandBuiltModel.Literal(integer)],
+            [null, null], model.Interner.GetOrCreateTupleType([integer, integer]))
+        {
+            IsTargetTyped = true,
+        };
+        var root = new TupleDeconstructionStatement([new LocalVariable("x", integer), new LocalVariable("y", integer)], literal);
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructInstallationIsRefusedWhereTheContextIsDeclared(bool isParameter)
+    {
+        var origin = isParameter ? FrameFragments.Parameter("p", cursor) : new LocalVariable("source", cursor);
+        var root = new WithBlockStatement(FrameFragments.Ref(origin, 50), HandBuiltModel.Block(), new LocalVariable("c", cursor))
+        {
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0643");
+    }
+
+    [Fact]
+    public void AnOrdinaryContextInstallationIsAdmitted()
+    {
+        var integer = model.Type("Int32");
+        var root = new WithBlockStatement(HandBuiltModel.Literal(integer), HandBuiltModel.Block(), new LocalVariable("i", integer))
+        {
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
     [InlineData("class-property", "MIST0245")]
     [InlineData("ref-struct-static-field", "MIST0246")]
     [InlineData("ref-struct-static-auto-property", "MIST0246")]

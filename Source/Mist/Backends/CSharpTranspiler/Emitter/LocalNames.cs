@@ -32,6 +32,9 @@ internal static class LocalNames
     private static AsyncLentLocations? locations;
 
     [ThreadStatic]
+    private static Dictionary<(Statement Statement, bool After), HashSet<(LocalVariable Alias, LocalVariable Lender)>>? refReplays;
+
+    [ThreadStatic]
     private static Dictionary<LocalVariable, string>? patternLocations;
 
     public static IDisposable? EnterPatterns()
@@ -138,6 +141,24 @@ internal static class LocalNames
         active![lease] = Of(lender);
     }
 
+    public static void ReplayRef(Statement statement, LocalVariable alias, LocalVariable lender, bool after)
+    {
+        refReplays ??= new();
+        var key = (statement, after);
+        if(!refReplays.TryGetValue(key, out var bindings))
+        {
+            bindings = [];
+            refReplays.Add(key, bindings);
+        }
+
+        _ = bindings.Add((alias, lender));
+    }
+
+    public static IEnumerable<(LocalVariable Alias, LocalVariable Lender)> RefReplays(Statement statement, bool after)
+    {
+        return refReplays?.GetValueOrDefault((statement, after)) is { } bindings ? bindings : [];
+    }
+
     public static IDisposable RenamePattern(Pattern pattern)
     {
         var enclosing = active;
@@ -180,6 +201,7 @@ internal static class LocalNames
             active = null;
             activeFunctions = null;
             locations = null;
+            refReplays = null;
         }
     }
 

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -76,6 +77,44 @@ public sealed class RefRebindAnalysisTests
         var diagnostics = model.Analyze(new EscapeAnalyzer(), body);
 
         if(inner)
+        {
+            var refusal = Assert.Single(diagnostics);
+            Assert.Equal("MIST0645", refusal.Number.Value);
+            Assert.Equal(26, refusal.Position().Start.Column);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SpanElementLifetimeFollowsItsBackingStorage(bool stack, bool copy)
+    {
+        var frames = new FrameFragments();
+        var span = new LocalVariable("span", frames.Span);
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var data = new LocalVariable("data", frames.Array);
+        var constructor = new Constructor("Span", frames.SpanDefinition, [new Parameter("array", frames.Array)], default)
+        {
+            DeclaringType = frames.SpanDefinition,
+        };
+        Expression initializer = stack ? frames.Stackalloc() : new NewExpression(HandBuiltModel.Node(), frames.Span,
+            [Ref(data, 10)], constructor, [], [frames.Array]);
+        var view = new LocalDeclarationStatement(span, initializer);
+        var aliasDeclaration = new LocalDeclarationStatement(alias, Ref(new LocalVariable("original", frames.Integer), 12));
+        var copied = new LocalVariable("copy", frames.Span);
+        var rebind = Rebind(alias, frames.Element(Ref(copy ? copied : span, 23), 25));
+        var inner = copy ? HandBuiltModel.Block(view, new LocalDeclarationStatement(copied, Ref(span, 21)), rebind)
+            : HandBuiltModel.Block(view, rebind);
+
+        var diagnostics = frames.Model.Analyze(new EscapeAnalyzer(), HandBuiltModel.Block(aliasDeclaration, inner));
+
+        if(stack)
         {
             var refusal = Assert.Single(diagnostics);
             Assert.Equal("MIST0645", refusal.Number.Value);

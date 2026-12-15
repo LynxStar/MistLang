@@ -26,23 +26,27 @@ internal static partial class BodyEmitter
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
+        EmitRefReplays(declaration, writer);
         using var emitting = Emitting(declaration);
         DeclareKeptLocals(declaration, writer);
         using var patterns = EnterStatementPatterns(declaration, writer);
         var local = declaration.Local;
-        if(!LocalNames.HasCell(local))
+        if(LocalNames.HasCell(local))
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
+            if(declaration.Initializer is { } value)
+            {
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+            }
+        }
+        else
         {
             EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
-            return;
         }
 
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
-        writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
-        if(declaration.Initializer is { } value)
-        {
-            EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
-                () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
-        }
+        EmitRefReplays(declaration, writer, after: true);
     }
 
     internal static void WithCleanupAwaits(bool asynchronous, Action emit)

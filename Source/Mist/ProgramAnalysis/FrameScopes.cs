@@ -119,7 +119,7 @@ internal static class FrameScopes
         return $"the receiver 'this' of struct '{TypeDisplay.Mist(owner)}'";
     }
 
-    private static bool IsSpan(IMistType type)
+    internal static bool IsSpan(IMistType type)
     {
         return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name }
             && (name == WellKnownTypes.Span.FullyQualifiedName || name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName);

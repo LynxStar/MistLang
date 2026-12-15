@@ -298,9 +298,11 @@ internal static partial class BodyEmitter
             {
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
                 {
+                    EmitRefReplays(declaration, writer);
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
                     {
+                        EmitRefReplays(declaration, writer, after: true);
                         EndReadonlyArguments(declaration.Initializer, writer);
                         EmitStatements(statements, i + 1, writer, diagnostics);
                     }, writer);
@@ -414,6 +416,11 @@ internal static partial class BodyEmitter
         }
 
         using var emitting = Emitting(statement);
+        if(statement is not IfStatement)
+        {
+            EmitRefReplays(statement, writer);
+        }
+
         DeclareKeptLocals(statement, writer);
         using var patterns = EnterStatementPatterns(statement, writer);
         using var evaluating = AtStatement(statement switch
@@ -533,6 +540,8 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"/* unsupported statement: {statement.GetType().Name} */");
                 break;
         }
+
+        EmitRefReplays(statement, writer, after: true);
     }
 
     private static void EmitOperand(
@@ -783,7 +792,7 @@ internal static partial class BodyEmitter
         }
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
-            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty))
+            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()))
         {
             writer.WriteLine("else");
             using(writer.Block())

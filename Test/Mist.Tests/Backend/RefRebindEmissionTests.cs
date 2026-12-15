@@ -63,6 +63,41 @@ public sealed class RefRebindEmissionTests
         Assert.Contains("alias = ref source;", code, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheOriginalReferenceIsRestoredOnTheAwaitingPath(bool reboundBranchReturns)
+    {
+        var integer = model.Type("Int32");
+        var alias = new LocalVariable("alias", integer) { IsRef = true, IsReadonly = true };
+        var original = new LocalVariable("original", integer);
+        var source = new LocalVariable("source", integer);
+        var condition = Ref(new LocalVariable("condition", model.Type("Boolean")));
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(37), Ref(alias), Ref(source));
+        var task = (ConstructedType)new LifetimeFragments().Task;
+        var pending = Ref(new LocalVariable("pending", task));
+        var drop = ((MemberType)task.Definition).MethodsList.Single(method => method.Name == "Drop");
+        var wait = new ExpressionStatement(CloneFragments.Call(drop, pending, 10));
+        var rebound = reboundBranchReturns
+            ? HandBuiltModel.Block(rebind, new ReturnStatement(Ref(alias), integer))
+            : HandBuiltModel.Block(rebind);
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(alias, Ref(original)),
+            new IfStatement(condition, rebound, HandBuiltModel.Block(wait)),
+            new ReturnStatement(Ref(alias), integer));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Contains("ref readonly int alias = ref original;", code, StringComparison.Ordinal);
+        Assert.Contains("alias = ref source;", code, StringComparison.Ordinal);
+        Assert.Contains("await pending;\n    alias = ref original;", code.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
     private static LocalReferenceExpression Ref(LocalVariable local)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), local);

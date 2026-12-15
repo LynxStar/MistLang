@@ -1,8 +1,11 @@
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
@@ -12,6 +15,7 @@ internal sealed class RefLocalScopes
 
     private readonly Dictionary<LocalVariable, int> declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initializers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
 
     public static RefLocalScopes Of(object root)
@@ -33,11 +37,15 @@ internal sealed class RefLocalScopes
             {
                 case LocalDeclarationStatement declaration:
                     scopes.declarations[declaration.Local] = depth;
-                    if(declaration.Local.IsRef && declaration.Initializer is { } initializer)
+                    if((declaration.Local.IsRef || FrameScopes.IsSpan(declaration.Local.Type)) && declaration.Initializer is { } initializer)
                     {
                         scopes.initializers[declaration.Local] = initializer;
                     }
 
+                    break;
+
+                case StackallocExpression allocation:
+                    scopes.allocations[allocation] = depth;
                     break;
 
                 case TupleDeconstructionStatement deconstruction:
@@ -101,12 +109,41 @@ internal sealed class RefLocalScopes
             LocalReferenceExpression { Local: var local } => declarations.GetValueOrDefault(local, 1),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver),
+            IndexExpression index when FrameScopes.IsSpan(index.Receiver.Type) => SpanDepth(index.Receiver, Depth(index.Receiver)),
             IndexExpression { Indexer.Modifiers.IsRef: true } index when OwnedTypes.IsValueHolder(index.Receiver.Type) => Depth(index.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => Depth(index.Receiver),
             InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => Refinements.BodyHolders.Places(call).Select(Depth).DefaultIfEmpty().Max(),
+                => BodyHolders.Places(call).Select(Depth).DefaultIfEmpty().Max(),
             ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand),
             _ => 0,
         };
+    }
+
+    private int SpanDepth(Expression span, int fallback)
+    {
+        return span switch
+        {
+            StackallocExpression allocation => allocations.GetValueOrDefault(allocation, fallback),
+            LocalReferenceExpression { Local: { IsRef: false } local } when initializers.TryGetValue(local, out var initializer)
+                => SpanDepth(initializer, Depth(span)),
+            LocalReferenceExpression { Local: { IsRef: false, Parameter: not null } } => 0,
+            NewExpression { Arguments: [var array, ..], Constructor.ParametersList: [var parameter, ..] }
+                when !parameter.Modifier.IsRef && IsArray(array) => 0,
+            ImplicitConversionExpression { Operand: var operand } when IsArray(operand) => 0,
+            ImplicitConversionExpression conversion when FrameScopes.IsSpan(conversion.Operand.Type)
+                => SpanDepth(conversion.Operand, fallback),
+            IndexExpression { Slice: not null, Receiver: var receiver } when FrameScopes.IsSpan(receiver.Type)
+                => SpanDepth(receiver, fallback),
+            InvocationExpression { Signature: { Name: "Slice", Modifiers.IsIntrinsic: true } } call
+                when Operands.ReceiverOf(call) is { } receiver && FrameScopes.IsSpan(receiver.Type)
+                => SpanDepth(receiver, fallback),
+            _ => fallback,
+        };
+    }
+
+    private static bool IsArray(Expression expression)
+    {
+        return Requirement.Unrefined(expression.Type) is ConstructedType { Definition.FullyQualifiedName: var name }
+            && name == WellKnownTypes.Array.FullyQualifiedName;
     }
 }

@@ -18,7 +18,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var visited = new Dictionary<int, bool>();
         var arrayPaths = new Dictionary<ArrayPath, int>();
         var rootLabels = new ClosingRootLabels();
-        var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly), bool>();
+        var expanded = new Dictionary<(object Definition, string Roots, string? ArrayForms), bool>();
         var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
@@ -98,7 +98,8 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     var positions = PositionsOf(current);
                     var fresh = Growing(current, positions, identities)
                         ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument), current.ArrayElementOnly)), current.HoldsStorage)
-                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)), current.ArrayElementOnly)], current.HoldsStorage);
+                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)),
+                            current.ArrayElementOnly ? arrayForwardingForms(current) : null)], current.HoldsStorage);
                     if(!fresh)
                     {
                         if(current.Scope is { } scope)
@@ -123,14 +124,32 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             }
         }
 
+        string arrayForwardingForms(Visit current)
+        {
+            var scope = current.Scope ?? (current.Definition as DeclaredType)?.Scope;
+            var parameters = dependencies.ParametersInScope(scope).OrderBy(identities.Of);
+            var arguments = parameters.SelectMany<TypeParameter, IMistType>(
+                parameter => parameter.IsPack ? [parameter, new SpreadType(parameter)] : [parameter]).ToArray();
+            var forms = new HashSet<int>();
+            foreach(var written in WrittenPath(current))
+            {
+                arguments = [.. arguments.Select(argument => written.Apply(argument, interner))];
+                _ = forms.Add(identities.OfArguments(arguments));
+            }
+
+            return string.Join(";", forms.Order());
+        }
+
         ClosedTypeUse reached(Visit visit, IMistType type)
         {
             List<IMistType> earlier = [];
-            var form = visit.Open;
-            for(var level = visit.Parent; form is not null && level is { Parent: not null, Written: { } written }; level = level.Parent)
+            if(visit.Open is { } form)
             {
-                form = written.Apply(form, interner);
-                earlier.Add(form);
+                foreach(var written in WrittenPath(visit.Parent))
+                {
+                    form = written.Apply(form, interner);
+                    earlier.Add(form);
+                }
             }
 
             var arrayClosing = type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition) && visit.Parent is not null
@@ -381,6 +400,14 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         }
 
         return false;
+    }
+
+    private static IEnumerable<TypeSubstitution> WrittenPath(Visit? start)
+    {
+        for(var level = start; level is { Parent: not null, Written: { } written }; level = level.Parent)
+        {
+            yield return written;
+        }
     }
 
     private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, TypeSubstitution? Written, Scope? Scope, IReadOnlyList<IMistType> Arguments,

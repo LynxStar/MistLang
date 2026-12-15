@@ -243,6 +243,42 @@ public sealed class ClosedArrayDisciplineTests
     }
 
     [Fact]
+    public void RecursiveArrayForwardingKeepsRotatingWhenTheClosedArgumentsAreEqual()
+    {
+        var fixture = new ArrayBody(onMethod: true, literal: true);
+        var rotate = DeclarationFragments.Method(fixture.Owner, "Rotate", fixture.Int);
+        var first = parameter(rotate, "A");
+        var second = parameter(rotate, "B");
+        var third = parameter(rotate, "C");
+        var outer = DeclarationFragments.Method(fixture.Owner, "Forward", fixture.Int);
+        var known = parameter(outer, "Known");
+        known.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var pending = parameter(outer, "Pending");
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+
+        record(fixture.Method, [first], 25, rotate);
+        record(rotate, [second, third, first], 30, rotate);
+        record(rotate, [known, known, pending], 50, outer);
+        record(outer, [argument, argument], 60);
+
+        Assert.Equal([51, 61], fixture.Diagnostics().Select(diagnostic => diagnostic.Position().Start.Column));
+
+        static TypeParameter parameter(Method method, string name)
+        {
+            var parameter = DeclarationFragments.Parameter(method, method.Scope, name);
+            parameter.DeclaringMethod = method;
+            return parameter;
+        }
+
+        void record(Method target, IReadOnlyList<IMistType> arguments, int offset, Method? caller = null)
+        {
+            fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
+                target, arguments, TypeSubstitution.ForMethod(target, arguments), HandBuiltModel.Node(offset), caller?.Scope);
+        }
+    }
+
+    [Fact]
     public void ARefStructClosingRetainsTheRefStructRefusal()
     {
         var fixture = new ArrayBody(onMethod: true, literal: true);

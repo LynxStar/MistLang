@@ -17,6 +17,11 @@ internal sealed class ClosingIdentity
         return Intern(new Shape(declaration, [.. Arguments(arguments)]));
     }
 
+    public int OfArguments(IEnumerable<IMistType> arguments)
+    {
+        return Intern(new Shape(typeof(IMistType[]), [.. Arguments(arguments)]));
+    }
+
     public int Of(IMistType type)
     {
         if(!types.TryGetValue(type, out var identity))

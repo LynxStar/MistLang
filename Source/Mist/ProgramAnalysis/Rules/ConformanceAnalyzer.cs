@@ -85,6 +85,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             if(answering is not null)
             {
+                if(RefSignatureMismatch(slot, answering, answer!.Target, answer.Source, interner) is { } view)
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.AbstractRefViewMismatch, answering.DeclarationNode ?? at, [],
+                        new NameValue(answering.Name), DiagnosticSnapshot.Type(view));
+                    continue;
+                }
+
                 _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
@@ -194,6 +202,31 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             CheckAccessors(context, inference, concrete, abstractType, name, slot.Modifiers, slot.Getter, slot.Setter, name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at);
+        }
+    }
+
+    internal static IMistType? RefSignatureMismatch(Method slot, Method answer, TypeSubstitution target, TypeSubstitution source, TypeInterner? interner)
+    {
+        if(slot.Modifiers.IsRef && answer.Modifiers.IsRef && mismatch(slot.ReturnType, answer.ReturnType) is { } result)
+        {
+            return result;
+        }
+
+        foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
+        {
+            if(declared.Modifier.IsRef && supplied.Modifier.IsRef && mismatch(declared.Type, supplied.Type) is { } parameter)
+            {
+                return parameter;
+            }
+        }
+
+        return null;
+
+        IMistType? mismatch(IMistType declared, IMistType supplied)
+        {
+            var closed = target.Apply(declared, interner);
+            return AbstractCallTypes.RequiresNominalConstruction(declared, closed) && AbstractCallTypes.IsConstructedView(supplied)
+                && AbstractCallTypes.IsConstructedView(source.Apply(supplied, interner)) ? closed : null;
         }
     }
 

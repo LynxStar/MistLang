@@ -82,13 +82,7 @@ internal static class Assignability
 
     public static MistDiagnostic? JudgeAbstractArgument(IMistType from, IMistType to, IMistType declared)
     {
-        if(TypeParameterOccurrences.BearsUnknown(declared)
-            || (declared is TypeParameter { DeclaringMethod: not null } parameter && !AbstractCallTypes.DependsOnAbstractParameter(parameter)))
-        {
-            return null;
-        }
-
-        return RequiresUnknownView(from, to)
+        return AbstractCallTypes.RequiresNominalConstruction(declared, to) && RequiresUnknownView(from, to)
             ? ProgramAnalysisDiagnostics.NoImplicitConversion
             : null;
     }

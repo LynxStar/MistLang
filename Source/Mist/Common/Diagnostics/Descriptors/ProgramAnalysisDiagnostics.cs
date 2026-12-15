@@ -4,6 +4,26 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramAnalysisDiagnostics
 {
+    public static readonly MistDiagnostic AbstractArgumentNeedsExactType = new(
+        DiagnosticNumber.Mint("MIST0645"),
+        Title: "Abstract argument needs an exact construction",
+        Template: "This argument cannot supply the exact construction '{type}' required by the abstract parameter.",
+        Description: "An abstract type argument fixes the runtime construction required by this parameter. A view containing unknown can hold a different construction even when the Mist types agree. Use a value produced with the exact type arguments, or a location declared with the exact type if the parameter is passed by reference.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractRefViewMismatch = new(
+        DiagnosticNumber.Mint("MIST0646"),
+        Title: "Reference type differs from abstract slot",
+        Template: "Method '{method}' cannot implement the abstract slot by reference because the slot requires the exact construction '{type}'.",
+        Description: "The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic SwitchNotExhaustive = new(
         DiagnosticNumber.Mint("MIST0148"),
         Title: "Switch not exhaustive",

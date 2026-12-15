@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -18,6 +19,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
 
         foreach(var node in context.Nodes)
         {
@@ -56,7 +58,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
             foreach(var target in ValueTargets.Of(node, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
 
             foreach(var site in SlotBorrowArguments.Of(node))
@@ -69,7 +71,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Declared(type, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
@@ -77,7 +79,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Getters(block))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
@@ -115,7 +117,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void Check(AnalysisContext context, ValueTarget target)
+    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
     {
         var interner = context.Model.TypeInterner;
         var descriptor = target.RequiresIdentity ? Assignability.JudgeByReference(target.From, target.To)
@@ -125,7 +127,14 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
         if(descriptor is null && target.AbstractParameter is { } declared)
         {
-            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared);
+            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared.Type);
+            if(descriptor is null && AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From)
+                && (LendingConvention.PassesLocation(declared) || !abstractArguments.Value.ProvesExact(target.Value, target.To))
+                && target.At is { } argument)
+            {
+                context.Report(ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType, argument, target.About, DiagnosticSnapshot.Type(target.To));
+                return;
+            }
         }
 
         if(descriptor is not null && target.At is { } at

@@ -144,6 +144,32 @@ public sealed class ClosingRestatedDefaultTests
     [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
+    public void ADefaultReturningAConstructionKeepsTheNominalSignatureForEachCarrier(bool structure)
+    {
+        var contract = Bounded();
+        contract.MethodsList.Clear();
+        var box = HandBuiltModel.Class("Box<>");
+        var returns = new ConstructedType(box, [contract.TypeParametersList[0]]);
+        contract.MethodsList.Add(new Method("Make", returns, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = contract,
+            Scope = contract.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(returns), returns)),
+        });
+        ConcreteType type = structure ? HandBuiltModel.Struct("S") : HandBuiltModel.Class("S");
+        type.BaseAbstractTypes.Add(slots.Closed(contract, UnknownType.Instance, slots.Literal(1)));
+        type.BaseAbstractTypes.Add(slots.Closed(contract, UnknownType.Instance, slots.Literal(2)));
+
+        var lines = TypeBody(type);
+
+        Assert.Contains(lines, line => line.StartsWith("Probe.Box<object> Probe.IB<object, Const_1>.Make()", StringComparison.Ordinal));
+        Assert.Contains(lines, line => line.StartsWith("Probe.Box<object> Probe.IB<object, Const_2>.Make()", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ADefaultWithAnErasedCollisionImplementsEachClosingOnce(bool structure)
     {
         var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "Capacity", slots.Int);

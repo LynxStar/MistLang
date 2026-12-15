@@ -259,6 +259,8 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.SlotBorrowWithoutRef"] = "Write 'ref' before the argument for 'borrowed ref' parameter 'arg0': the call lends the caller's storage location, and the call site must say so, as in 'ref arg1'.",
         ["ProgramAnalysisDiagnostics.ReceiverReplaced"] = "Cannot arg0 'this' in 'arg1': a member changes its owned struct receiver in place. Change its fields instead, or write a static member that takes the struct as a 'borrowed ref' parameter and leaves another value there.",
         ["ProgramAnalysisDiagnostics.StructBaseConstructorRequired"] = "Struct 'arg0' requires constructor arguments. Add ': base(...)' to the constructor of 'arg1'.",
+        ["ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType"] = "This argument cannot supply the exact construction 'arg0' required by the abstract parameter.",
+        ["ProgramAnalysisDiagnostics.AbstractRefViewMismatch"] = "Method 'arg0' cannot implement the abstract slot by reference because the slot requires the exact construction 'arg1'.",
         ["ProgramAnalysisDiagnostics.SwitchNotExhaustive"] = "Switch expression is not exhaustive. Missing cases: arg0",
         ["ProgramAnalysisDiagnostics.CastHasNoConversion"] = "No conversion is defined from 'arg0' to 'arg1'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.",
         ["ProgramAnalysisDiagnostics.EnumCastArgumentMismatch"] = "Cannot cast 'arg0' to enum 'arg1'. A cast to an enum looks up the variant holding a value of its underlying type 'arg2', and 'arg0' does not convert to 'arg2' implicitly.",

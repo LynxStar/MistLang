@@ -555,7 +555,8 @@ internal static class TypeEmitter
             ? generatedName ?? routedName ?? (owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null)
             : $"{interfaceName}.{OverloadNames.Spelled(method)}";
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
-        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null);
+        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
+            abstractSignature: explicitClosing is not null || routedName is not null);
     }
 
     /// <summary>
@@ -568,7 +569,11 @@ internal static class TypeEmitter
     {
         var name = AbstractDispatch.ClosingRestatedName(method, closing);
         var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
+        string signature;
+        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
+        {
+            signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
+        }
 
         if(!explicitDispatchers.Contains((method, signature)))
         {
@@ -641,11 +646,17 @@ internal static class TypeEmitter
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        var lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
+        string signature;
+        List<string> lines;
+        using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
+        {
+            signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+            lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
+        }
+
         var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
         var end = method.Body is null && lines.Count == 0 ? ";" : "";
         writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");

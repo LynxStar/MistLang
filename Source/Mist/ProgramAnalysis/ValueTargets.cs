@@ -14,7 +14,7 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About, bool RequiresIdentity = false)
 {
-    public IMistType? AbstractParameter { get; init; }
+    public Parameter? AbstractParameter { get; init; }
 
     public static ValueTarget Of(Expression value, IMistType to, params Expression[] alsoAbout)
     {
@@ -254,15 +254,19 @@ internal static class ValueTargets
                 var argument = arguments[i];
                 var ordinal = callee is null ? -1 : ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
                 var parameter = callee?.ParametersList.ElementAtOrDefault(ordinal);
+                var declared = abstractSlot?.ParametersList.ElementAtOrDefault(ordinal);
 
                 if(parameter?.Modifier.RequiresStorageIdentity == true)
                 {
                     var location = SlotBorrowArguments.Location(argument);
-                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
+                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true)
+                    {
+                        AbstractParameter = declared,
+                    };
                 }
                 else
                 {
-                    yield return ValueTarget.Of(argument, target) with { AbstractParameter = abstractSlot?.ParametersList.ElementAtOrDefault(ordinal)?.Type };
+                    yield return ValueTarget.Of(argument, target) with { AbstractParameter = declared };
                 }
             }
         }

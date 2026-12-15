@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -5,6 +6,19 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class AbstractCallTypes
 {
+    public static bool RequiresNominalConstruction(IMistType declared, IMistType closed)
+    {
+        return !TypeParameterOccurrences.BearsUnknown(declared)
+            && IsConstructedView(closed)
+            && (declared is not TypeParameter { DeclaringMethod: not null } parameter || DependsOnAbstractParameter(parameter));
+    }
+
+    public static bool IsConstructedView(IMistType type)
+    {
+        return Ancestry.Unwrap(type) is ConstructedType { Definition: ConcreteType } constructed
+            && TypeParameterOccurrences.BearsUnknown(constructed);
+    }
+
     public static bool DependsOnAbstractParameter(TypeParameter parameter)
     {
         if(parameter.DeclaringMethod?.DeclaringType is not AbstractType owner)

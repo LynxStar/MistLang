@@ -107,7 +107,7 @@ internal static partial class UnitHoisting
 
     private static int SuspensionIndex(List<Operand> operands)
     {
-        if(!operands.Exists(operand => operand.Reading == Reading.Location))
+        if(!operands.Exists(operand => operand.Reading == Reading.Location || operand.WrapsLoan))
         {
             return -1;
         }
@@ -115,7 +115,7 @@ internal static partial class UnitHoisting
         var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
         for(var i = 0; i <= lastAwait; i++)
         {
-            if(NeedsPreparation(operands[i], i < lastAwait))
+            if((i < lastAwait && operands[i].WrapsLoan) || NeedsPreparation(operands[i], i < lastAwait))
             {
                 return lastAwait;
             }
@@ -530,7 +530,7 @@ internal static partial class UnitHoisting
 
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false);
 
     internal sealed class Body : IDisposable
     {

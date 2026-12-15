@@ -34,11 +34,16 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null);
+    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null);
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, LocalVariable[] bindings)
     {
         var source = LocationOperand(scrutinee);
+        if(source is LocalReferenceExpression local && BorrowedCarrierName(local.Local) is { } loan)
+        {
+            return new PatternStorage($"{loan}.Value", Carrier: local.Local.Type, Loan: loan);
+        }
+
         if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
         {
             return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
@@ -87,7 +92,23 @@ internal static partial class BodyEmitter
         {
             foreach(var binding in LocationBindings(pattern, source, test, held))
             {
-                var stored = StoredLocations.Of(storage.Location, storage.Carrier ?? source.Type, binding.Type, storage.Carrier is not null)!;
+                var carrier = storage.Carrier ?? source.Type;
+                if(storage.Loan is { } loan)
+                {
+                    if(SameLocationType(carrier, binding.Type))
+                    {
+                        borrowerAliases![binding] = loan;
+                        LocalNames.BindPatternLocation(binding, storage.Location);
+                    }
+                    else if(BorrowedCarrier.Member(carrier, binding.Type) is { } member)
+                    {
+                        LocalNames.BindPatternLocation(binding, $"{loan}.{member}");
+                    }
+
+                    continue;
+                }
+
+                var stored = StoredLocations.Of(storage.Location, carrier, binding.Type, storage.Carrier is not null)!;
                 if(stored != storage.Location)
                 {
                     LifetimeLowering.RequireRuntime();
@@ -238,7 +259,7 @@ internal static partial class BodyEmitter
     private static void EmitMatchedBlock(Expression condition, Block body, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(condition is not IsPatternExpression { Pattern.Binding: { } binding }
-            || LocalNames.PatternLocation(binding) is not { } location
+            || LocalNames.PatternLocation(binding) is not { } location || BorrowedCarrierName(binding) is not null
             || awaitsCleanup || blockingAwaits || ContainsAwait(body) || BodyWalker.DescendantsAndSelf(body).Any(NestedCallable))
         {
             EmitBlock(body, writer, diagnostics);

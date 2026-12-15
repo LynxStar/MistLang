@@ -35,6 +35,7 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"public override string ToString() => \"{displayName}\";");
             }
 
+            BorrowedCarrier.EmitUnion(name, union, writer);
             ResultDropEmitter.Emit(union, writer);
             UnionDropEmitter.Emit(union, writer);
 

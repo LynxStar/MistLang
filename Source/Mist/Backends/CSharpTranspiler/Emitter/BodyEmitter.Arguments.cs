@@ -115,6 +115,18 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee))
+        {
+            EmitBorrowedCarrier(argument, closedTarget ?? parameter.Type, arguments ?? [argument], index, writer, diagnostics);
+            return;
+        }
+
+        if(parameter?.Modifier.Direction == ByRefDirection.In && ForwardedBorrow(argument) is { } loan)
+        {
+            writer.Append($"{loan}.ReadonlyNative");
+            return;
+        }
+
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))

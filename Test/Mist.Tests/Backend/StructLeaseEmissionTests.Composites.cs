@@ -31,7 +31,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new ExpressionStatement(Call(Bump(composite), null, 0, lender))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("Bump(ref held);\n", code);
+        Assert.Equal(shape == "optional" ? "Bump(new MistOptionalLoan<Gauge>(ref held));\n" : "Bump(ref held);\n", code);
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
-    public void AMemberLentToAUnionParameterIsStoredBackIntoItsLenderAfterTheCall()
+    public void AUnionArgumentAdaptsTheMembersLocation()
     {
         var ticket = Linear();
         var union = new UnionType([ticket, Affine()]);
@@ -69,11 +69,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new ExpressionStatement(Call(bump, null, 0, lender))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("Bump(ref MistOwnership.Held(new Union_Chit_Ticket[] { lender }, out var __e1)[0]);\nlender = __e1[0].StoredTicket;\n", code);
+        Assert.Equal("Bump(new Union_Chit_Ticket.Borrow(ref lender));\n", code);
     }
 
     [Fact]
-    public void AMemberLentToAValuedCallIsStoredBackBeforeTheResultIsUsed()
+    public void AnOptionalArgumentAdaptsTheMembersLocation()
     {
         var gauge = HandBuiltModel.OwnedStruct("Gauge");
         var optional = new UnionType([gauge, model.Type("Void")]);
@@ -84,11 +84,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(read, null, 0, lender))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Read(ref MistOwnership.Held(new Gauge?[] { gauge }, out var __e1)[0]), ref gauge, MistOwnership.PresentPayload(ref __e1[0])[0]);\n", code);
+        Assert.Equal("return Read(new MistOptionalLoan<Gauge>(ref gauge));\n", code);
     }
 
     [Fact]
-    public void ACarrierIsFilledByTheLastValueArgumentSoItSeesWhatAnEarlierArgumentWrote()
+    public void AnAdaptedLoanKeepsTheLocationAcrossLaterArguments()
     {
         var (gauge, optional, union) = Composites();
         var integer = model.Type("Int32");
@@ -99,11 +99,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(twice, null, 0, Ref(lender), Call(test, null, 1, Ref(lender))))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Twice(ref MistOwnership.Held(new Gauge?[1], out var __e1)[0], MistOwnership.Filled<int, Gauge?>(MistOwnership.Restored(Test(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e2)[0]), ref gauge, __e2[0].StoredGauge), __e1[0] = gauge)), ref gauge, MistOwnership.PresentPayload(ref __e1[0])[0]);\n", code);
+        Assert.Equal("return Twice(new MistOptionalLoan<Gauge>(ref gauge), Test(new Union_Gauge_Meter.Borrow(ref gauge)));\n", code);
     }
 
     [Fact]
-    public void AVoidCallInALoopStepStoresTheMemberBackInTheStep()
+    public void AVoidCallInALoopStepBorrowsTheMembersLocation()
     {
         var (gauge, _, union) = Composites();
         var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
@@ -112,11 +112,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("for (; ; Bump(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0]), gauge = __e1[0].StoredGauge)\n{\n}\n", code);
+        Assert.Equal("for (; ; Bump(new Union_Gauge_Meter.Borrow(ref gauge)))\n{\n}\n", code);
     }
 
     [Fact]
-    public void AVoidCallAsALambdaResultStoresTheMemberBackInABlockBody()
+    public void AVoidCallAsALambdaResultBorrowsTheMembersLocation()
     {
         var (gauge, _, union) = Composites();
         var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
@@ -126,11 +126,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("act", action), lambda)), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("System.Action act = () =>\n{\n    Bump(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0]);\n    gauge = __e1[0].StoredGauge;\n}\n;\n", code);
+        Assert.Equal("System.Action act = () => Bump(new Union_Gauge_Meter.Borrow(ref gauge));\n", code);
     }
 
     [Fact]
-    public void ACallThatReturnsByReferenceStoresTheMemberBackAndKeepsItsReference()
+    public void ARefResultCallBorrowsTheMembersLocation()
     {
         var (gauge, _, union) = Composites();
         var integer = model.Type("Int32");
@@ -140,11 +140,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(pick, null, 0, Ref(lender)))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.RestoredLocation(ref Pick(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0]), ref gauge, __e1[0].StoredGauge);\n", code);
+        Assert.Equal("return Pick(new Union_Gauge_Meter.Borrow(ref gauge));\n", code);
     }
 
     [Fact]
-    public void AMemberLentBesideAValuePackIsStoredBack()
+    public void AValuePackBesideAnAdaptedLoanKeepsItsOwnSlot()
     {
         var (gauge, _, union) = Composites();
         var integer = model.Type("Int32");
@@ -156,13 +156,30 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(call)), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Pack(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0], (1, 2)), ref gauge, __e1[0].StoredGauge);\n", code);
+        Assert.Equal("return Pack(new Union_Gauge_Meter.Borrow(ref gauge), (1, 2));\n", code);
+    }
+
+    [Fact]
+    public void AForwardedValuePackKeepsTheAdaptedLoanInItsOwnSlot()
+    {
+        var (gauge, _, union) = Composites();
+        var integer = model.Type("Int32");
+        var pair = new TupleType([integer, integer]);
+        var rest = new Parameter("rest", pair) { IsFlattened = true };
+        var pack = Static("Pack", integer, Borrowed("u", union), rest);
+        var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
+        var spread = new SpreadExpression(HandBuiltModel.Node(), Ref(new LocalVariable("args", pair)), pair);
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(pack, null, 0, lender, spread))), LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("return Pack(new Union_Gauge_Meter.Borrow(ref gauge), args);\n", code);
     }
 
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public void AParamsArrayElementBesideALentMemberIsPassedAsItIs(int elements)
+    public void AParamsArrayElementBesideAnAdaptedLoanKeepsItsOwnSlot(int elements)
     {
         var (gauge, _, union) = Composites();
         var integer = model.Type("Int32");
@@ -177,7 +194,7 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         var passed = string.Join(", ", Enumerable.Range(1, elements));
-        Assert.Equal($"return MistOwnership.Restored(Pack(ref MistOwnership.Held(new Union_Gauge_Meter[] {{ gauge }}, out var __e1)[0], {passed}), ref gauge, __e1[0].StoredGauge);\n", code);
+        Assert.Equal($"return Pack(new Union_Gauge_Meter.Borrow(ref gauge), {passed});\n", code);
     }
 
     [Fact]
@@ -192,11 +209,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(read, null, 0, Ref(lender)))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Read(ref MistOwnership.Held(new Union_Box_Gauge_Meter[] { held }, out var __e1)[0]), ref held, (__e1[0].IsGauge ? __e1[0].StoredGauge : __e1[0].IsMeter ? __e1[0].StoredMeter : held));\n", code);
+        Assert.Equal("return MistOwnership.Restored(Read(new Union_Box_Gauge_Meter.Borrow(ref MistOwnership.Held(new Union_Box_Gauge_Meter[] { held }, out var __e1)[0])), ref held, (__e1[0].IsGauge ? __e1[0].StoredGauge : __e1[0].IsMeter ? __e1[0].StoredMeter : held));\n", code);
     }
 
     [Fact]
-    public void ANarrowedLenderGetsTheMemberBackThroughItsPayload()
+    public void ANarrowedLenderAdaptsItsPayloadLocation()
     {
         var (gauge, optional, union) = Composites();
         var integer = model.Type("Int32");
@@ -206,11 +223,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(read, null, 0, new LocalReferenceExpression(HandBuiltModel.Node(), lender, gauge)))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Read(ref MistOwnership.Held(new Union_Gauge_Meter[] { maybe.Value }, out var __e1)[0]), ref MistOwnership.NarrowedPayload(in maybe), __e1[0].StoredGauge);\n", code);
+        Assert.Equal("return Read(new Union_Gauge_Meter.Borrow(ref MistOwnership.NarrowedPayload(in maybe)));\n", code);
     }
 
     [Fact]
-    public void TwoMembersFilledByOneArgumentEachGetBackTheirOwnCarrier()
+    public void TwoAdaptedLoansKeepTheirOwnLocations()
     {
         var (gauge, optional, union) = Composites();
         var integer = model.Type("Int32");
@@ -221,14 +238,14 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(two, null, 0, Ref(first), Ref(second), HandBuiltModel.Literal(integer, 0L)))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(MistOwnership.Restored(Two(ref MistOwnership.Held(new Gauge?[1], out var __e1)[0], ref MistOwnership.Held(new Union_Gauge_Meter[1], out var __e2)[0], MistOwnership.Filled<int, Union_Gauge_Meter>(MistOwnership.Filled<int, Gauge?>(0, __e1[0] = first), __e2[0] = second)), ref first, MistOwnership.PresentPayload(ref __e1[0])[0]), ref second, __e2[0].StoredGauge);\n", code);
+        Assert.Equal("return Two(new MistOptionalLoan<Gauge>(ref first), new Union_Gauge_Meter.Borrow(ref second), 0);\n", code);
     }
 
     [Theory]
     [InlineData(ByRefDirection.Ref, "ref")]
     [InlineData(ByRefDirection.Out, "out")]
     [InlineData(ByRefDirection.In, "in")]
-    public void AByReferenceArgumentBesideALentMemberNeverFillsItsCarrier(ByRefDirection direction, string keyword)
+    public void AnAdaptedLoanKeepsItsLocationBesideAnExplicitRefArgument(ByRefDirection direction, string keyword)
     {
         var (gauge, optional, _) = Composites();
         var integer = model.Type("Int32");
@@ -243,12 +260,12 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(refused);
         Assert.Empty(diagnostics);
-        Assert.Equal($"return MistOwnership.Restored(Last(ref MistOwnership.Held(new Gauge?[] {{ gauge }}, out var __e1)[0], {keyword} n), ref gauge, MistOwnership.PresentPayload(ref __e1[0])[0]);\n", alone);
-        Assert.Equal($"return MistOwnership.Restored(Filled(ref MistOwnership.Held(new Gauge?[1], out var __e1)[0], {keyword} n, MistOwnership.Filled<int, Gauge?>(4, __e1[0] = gauge)), ref gauge, MistOwnership.PresentPayload(ref __e1[0])[0]);\n", beside);
+        Assert.Equal($"return Last(new MistOptionalLoan<Gauge>(ref gauge), {keyword} n);\n", alone);
+        Assert.Equal($"return Filled(new MistOptionalLoan<Gauge>(ref gauge), {keyword} n, 4);\n", beside);
     }
 
     [Fact]
-    public void AnArgumentAfterAValuePackFillsTheCarrierAndThePackNever()
+    public void AnAdaptedLoanKeepsItsLocationBesideBothPackedAndFixedArguments()
     {
         var (gauge, _, union) = Composites();
         var integer = model.Type("Int32");
@@ -260,11 +277,11 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(call)), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Pack(ref MistOwnership.Held(new Union_Gauge_Meter[1], out var __e1)[0], (1, 2), MistOwnership.Filled<int, Union_Gauge_Meter>(3, __e1[0] = gauge)), ref gauge, __e1[0].StoredGauge);\n", code);
+        Assert.Equal("return Pack(new Union_Gauge_Meter.Borrow(ref gauge), (1, 2), 3);\n", code);
     }
 
     [Fact]
-    public void AVoidCallInALoopInitializerStoresTheMemberBackInTheInitializer()
+    public void AVoidCallInALoopInitializerBorrowsTheMembersLocation()
     {
         var (gauge, _, union) = Composites();
         var lender = new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned };
@@ -273,13 +290,13 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(loop), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("for (Bump(ref MistOwnership.Held(new Union_Gauge_Meter[] { gauge }, out var __e1)[0]), gauge = __e1[0].StoredGauge; ; )\n{\n}\n", code);
+        Assert.Equal("for (Bump(new Union_Gauge_Meter.Borrow(ref gauge)); ; )\n{\n}\n", code);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AConditionalCallDeclaresItsCellBeforeTheReceiverIsTestedAndRestoresOnlyWhatItFilled(bool valued)
+    public void AConditionalCallAdaptsTheLenderOnlyWhenItInvokesTheReceiver(bool valued)
     {
         var (gauge, optional, _) = Composites();
         var tool = HandBuiltModel.Class("Tool");
@@ -296,8 +313,8 @@ public sealed partial class StructLeaseEmissionTests
 
         Assert.Empty(diagnostics);
         Assert.Equal(valued
-            ? "int? r = MistOwnership.Restored(MistOwnership.Unheld(out Gauge?[]? __e1), tool?.Nudge(ref MistOwnership.Held(new Gauge?[] { gauge }, out __e1)[0]), ref gauge, __e1 is null ? gauge : MistOwnership.PresentPayload(ref __e1[0])[0]);\n"
-            : "MistOwnership.Unheld(out Gauge?[]? __e1); tool?.Nudge(ref MistOwnership.Held(new Gauge?[] { gauge }, out __e1)[0]);\ngauge = __e1 is null ? gauge : MistOwnership.PresentPayload(ref __e1[0])[0];\n", code);
+            ? "int? r = tool?.Nudge(new MistOptionalLoan<Gauge>(ref gauge));\n"
+            : "tool?.Nudge(new MistOptionalLoan<Gauge>(ref gauge));\n", code);
     }
 
     [Fact]
@@ -313,7 +330,26 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(Call(read, null, 0, element, HandBuiltModel.Literal(integer, 1L)))), LocalTiers.Declared);
 
         Assert.Empty(diagnostics);
-        Assert.Equal("return MistOwnership.Restored(Read(ref MistOwnership.Held(((gauges, Next()) is var __e2 ? new Gauge?[1] : null!), out var __e1)[0], MistOwnership.Filled<int, Gauge?>(1, __e1[0] = __e2.Item1[__e2.Item2])), ref __e2.Item1[__e2.Item2], MistOwnership.PresentPayload(ref __e1[0])[0]);\n", code);
+        Assert.Equal("return Read(new MistOptionalLoan<Gauge>(ref gauges[Next()]), 1);\n", code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorAdaptsTheMembersLocation(bool optional)
+    {
+        var (gauge, maybe, union) = Composites();
+        var target = optional ? maybe : union;
+        var rig = HandBuiltModel.Class("Rig");
+        var constructor = new Constructor("Rig", rig, [Borrowed("slot", target)], Public) { DeclaringType = rig };
+        var lender = Ref(new LocalVariable("gauge", gauge) { Ownership = OwnershipKind.Owned });
+        var creation = new NewExpression(HandBuiltModel.Node(), rig, [lender], constructor, [], [target]);
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(Return(creation)), LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        var loan = optional ? "MistOptionalLoan<Gauge>" : "Union_Gauge_Meter.Borrow";
+        Assert.Equal($"return new Rig(new {loan}(ref gauge));\n", code);
     }
 
     private (StructType Gauge, UnionType Optional, UnionType Union) Composites()

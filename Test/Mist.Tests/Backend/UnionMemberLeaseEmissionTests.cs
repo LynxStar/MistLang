@@ -187,7 +187,7 @@ public sealed class UnionMemberLeaseEmissionTests
         var emitted = EmittedMethod(method);
 
         Assert.True(LendingConvention.ByLocation(parameter));
-        Assert.Contains("ref Gauge e = ref MistOwnership.PresentPayload(ref o)[0];", emitted);
+        Assert.Contains("ref Gauge e = ref o.Member;", emitted);
     }
 
     [Fact]

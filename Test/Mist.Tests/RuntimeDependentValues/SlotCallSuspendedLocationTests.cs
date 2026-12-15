@@ -75,7 +75,7 @@ public sealed class SlotCallSuspendedLocationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AHoistedRoutedStatementRestoresTheMemberLentThroughAnOptional(bool indexed)
+    public void AHoistedRoutedStatementBorrowsTheMemberThroughAnOptional(bool indexed)
     {
         var slots = new HandBuiltSlots();
         var tasks = new LifetimeFragments();
@@ -108,11 +108,11 @@ public sealed class SlotCallSuspendedLocationTests
         if(indexed)
         {
             _ = Assert.Single(Regex.Matches(emitted, @"Next\(\)"));
-            Assert.Matches(@"(?s)(?<storage>\w+) = .*\(gauges, Next\(\)\).*await pending.*Change\(.*(?<location>\k<storage>\.Array\[\k<storage>\.Index\])\)+;\s*\k<location> = MistOwnership\.PresentPayload", emitted);
+            Assert.Matches(@"(?s)(?<storage>\w+) = .*\(gauges, Next\(\)\).*await pending.*Change\(.*new MistOptionalLoan<Gauge>\(ref \k<storage>\.Array\[\k<storage>\.Index\]\)", emitted);
         }
         else
         {
-            Assert.Matches(@"(?s)await pending.*Change\(.*MistOwnership\.Held.*;\r?\ngauge = MistOwnership\.PresentPayload", emitted);
+            Assert.Matches(@"(?s)await pending.*Change\(.*new MistOptionalLoan<Gauge>\(ref gauge\)", emitted);
         }
     }
 
@@ -121,38 +121,29 @@ public sealed class SlotCallSuspendedLocationTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void ACarrierExtensionBindsTheRoutedArgumentOnceAndRestoresTheLender(bool sibling, bool valued)
+    public void ACarrierExtensionBindsTheRoutedArgumentOnceAndBorrowsTheLender(bool sibling, bool valued)
     {
         var emitted = EmitCarrierExtension(sibling, valued, routed: true);
 
         _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
-        var binding = valued ? @"await pending.*?switch \{ var (?<data>\w+) =>" : @"(?<data>\w+) = [^\r\n]*await pending";
-        Assert.Matches(@"(?s)" + binding + @".*WorkerExtensions\.Change\(.*?\(\k<data>\)\.Length, ref MistOwnership\.Held.*MistOwnership\.Filled<[^>]*>\(\k<data>,", emitted);
-        if(valued)
-        {
-            Assert.Matches(@"MistOwnership\.Restored\(WorkerExtensions\.Change\(.*\), ref gauge, MistOwnership\.PresentPayload", emitted);
-        }
-        else
-        {
-            Assert.Matches(@"WorkerExtensions\.Change\([^\r\n]*;\r?\ngauge = MistOwnership\.PresentPayload", emitted);
-        }
+        Assert.Matches(@"(?s)(?<data>\w+) = await pending;.*WorkerExtensions\.Change\(.*?\(\k<data>\)\.Length, new MistOptionalLoan<Gauge>\(ref gauge\), \k<data>\)", emitted);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AnOrdinaryExplicitCarrierExtensionKeepsTheOptionalConversionTemporary(bool valued)
+    public void AnOrdinaryExplicitCarrierExtensionBorrowsTheMember(bool valued)
     {
         var emitted = EmitCarrierExtension(sibling: false, valued, routed: false);
 
-        Assert.Contains("WorkerExtensions.Change(worker,", emitted);
-        Assert.DoesNotContain("MistOwnership.PresentPayload", emitted);
+        _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
+        Assert.Matches(@"(?s)(?<receiver>\w+) = worker;.*(?<data>\w+) = await pending;.*WorkerExtensions\.Change\(\k<receiver>, new MistOptionalLoan<Gauge>\(ref gauge\), \k<data>\)", emitted);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ACarrierExtensionClosedWithALiteralKeepsTheOptionalConversionTemporary(bool blockSlot)
+    public void ACarrierExtensionClosedWithALiteralBorrowsTheMember(bool blockSlot)
     {
         var slots = new HandBuiltSlots();
         var node = HandBuiltModel.Node();
@@ -184,11 +175,11 @@ public sealed class SlotCallSuspendedLocationTests
         var emitted = EmitSequencedCall(call, "int result = ");
 
         Assert.Contains("WorkerExtensions.Change(worker,", emitted);
-        Assert.DoesNotContain("MistOwnership.PresentPayload", emitted);
+        Assert.Contains("new MistOptionalLoan<Gauge>(ref gauge)", emitted);
     }
 
     [Fact]
-    public void ADeferredOptionalLoanFillsAndRestoresTheConvertedLender()
+    public void ADeferredOptionalLoanKeepsBothLocations()
     {
         var slots = new HandBuiltSlots();
         var tasks = new LifetimeFragments();
@@ -231,7 +222,7 @@ public sealed class SlotCallSuspendedLocationTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
-        Assert.Matches(@"(?s)(?<data>\w+) = [^\r\n]*await pending.*Change\(\(\k<data>\)\.Length, ref MistOwnership\.Held.*data: MistOwnership\.Filled<[^>]*>\(\k<data>,.*other: ref storage\.Native\);\s*gauge = MistOwnership\.PresentPayload", emitted);
+        Assert.Matches(@"(?s)(?<data>\w+) = [^\r\n]*await pending.*Change\(\(\k<data>\)\.Length, new MistOptionalLoan<Gauge>\(ref gauge\), data: \k<data>, other: ref storage\.Native\);", emitted);
     }
 
     private static string EmitCarrierExtension(bool sibling, bool valued, bool routed)
@@ -276,7 +267,7 @@ public sealed class SlotCallSuspendedLocationTests
     }
 
     [Fact]
-    public void EachStaticDispatchArmRestoresTheMemberLentThroughAnOptional()
+    public void EachStaticDispatchArmBorrowsTheMemberThroughAnOptional()
     {
         var slots = new HandBuiltSlots();
         var tasks = new LifetimeFragments();
@@ -307,7 +298,8 @@ public sealed class SlotCallSuspendedLocationTests
         using var anchors = SlotAnchors.Enter([]);
         var emitted = EmitSequencedCall(call);
         Assert.Contains("else", emitted);
-        Assert.Equal(2, Regex.Matches(emitted, @"\.Change\([^\r\n]*\bawait pending[^\r\n]*;\r?\n\s*gauge = MistOwnership\.PresentPayload").Count);
+        Assert.Equal(2, Regex.Matches(emitted, @"\.Change\([^\r\n]*new MistOptionalLoan<Gauge>\(ref gauge\)").Count);
+        _ = Assert.Single(Regex.Matches(emitted, @"\bawait pending\b"));
     }
 
     private static Parameter BorrowedOptional(HandBuiltSlots slots, IMistType gauge)

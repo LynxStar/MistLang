@@ -95,6 +95,7 @@ internal static partial class BodyEmitter
         activeConstructorExit = constructorExit;
         try
         {
+            using var borrowedCarriers = EnterBorrowedCarriers(method);
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)

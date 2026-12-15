@@ -42,6 +42,7 @@ internal static class ConstructorEmitter
             return;
         }
 
+        using var borrowedCarriers = BodyEmitter.EnterBorrowedCarriers(constructor);
         using var constructionScope = constructor.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
         var modifiers = ResolveModifiers(constructor, declaringType);
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);

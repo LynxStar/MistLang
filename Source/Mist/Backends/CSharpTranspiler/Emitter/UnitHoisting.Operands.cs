@@ -128,9 +128,10 @@ internal static partial class UnitHoisting
         {
             var slot = parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i);
             var reading = ArgumentReading(parameters, slot, method, argument);
+            var wrapsLoan = parameters is not null && slot < parameters.Count && BorrowedCarrier.PassesLoan(parameters[slot], method);
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
-                ? new Operand(argument, conditional, CaptureValue: true)
-                : new Operand(argument, conditional, reading);
+                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan)
+                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan);
         });
     }
 

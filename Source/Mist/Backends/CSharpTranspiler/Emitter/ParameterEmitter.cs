@@ -40,7 +40,15 @@ internal static class ParameterEmitter
                     parts.Add($"{BorrowMarker.Type} {marker}");
                 }
 
-                passing = "scoped ref ";
+                if(BorrowedCarrier.PassesLoan(parameter, method))
+                {
+                    type = BorrowedCarrier.Type(parameter.Type);
+                    passing = "scoped ";
+                }
+                else
+                {
+                    passing = "scoped ref ";
+                }
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)

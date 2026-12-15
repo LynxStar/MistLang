@@ -277,6 +277,9 @@ internal static partial class BodyEmitter
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
                 break;
+            case LocationKind.Direct when argument is LocalReferenceExpression local && BorrowedCarrierLocation(local, readOnly) is { } borrowed:
+                writer.Append(borrowed);
+                break;
             case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
                 if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
                 {

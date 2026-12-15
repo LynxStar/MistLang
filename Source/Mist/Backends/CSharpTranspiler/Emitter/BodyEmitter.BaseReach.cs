@@ -146,6 +146,11 @@ internal static partial class BodyEmitter
 
     internal static string LocalRead(LocalReferenceExpression reference)
     {
+        if(BorrowedCarrierRead(reference) is { } borrowed)
+        {
+            return borrowed;
+        }
+
         if(SlotBases.Copies(reference))
         {
             return Copied(reference);
@@ -163,6 +168,11 @@ internal static partial class BodyEmitter
     /// </summary>
     internal static string LocalPlace(LocalReferenceExpression reference)
     {
+        if(BorrowedCarrierRead(reference) is { } borrowed)
+        {
+            return borrowed;
+        }
+
         var name = LocalNames.Of(reference.Local);
 
         if(SlotBases.Copies(reference) || BoxedTuples.Copied(reference) is not null)

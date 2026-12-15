@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -74,6 +75,40 @@ internal static class SlotLift
     public static IReadOnlyList<AssociatedType> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
     {
         return [.. typeParameters.SelectMany(Through)];
+    }
+
+    public static IEnumerable<AssociatedType> Forwarded(IReadOnlyList<TypeParameter> promised, IReadOnlyList<TypeParameter> required)
+    {
+        foreach(var (contract, answer) in promised.Zip(required))
+        {
+            var available = Through(contract).ToList();
+            foreach(var slot in Through(answer))
+            {
+                var supplied = available.Find(type => ReferenceEquals(type.Slot, slot.Slot));
+                if(supplied is null && InheritedArgument(contract, slot.Slot) is { } lifted)
+                {
+                    supplied = available.Find(type => ReferenceEquals(type.Slot, lifted));
+                }
+
+                yield return supplied ?? slot;
+            }
+        }
+    }
+
+    private static TypeSlot? InheritedArgument(TypeParameter contract, TypeSlot slot)
+    {
+        foreach(var constraint in contract.ConstraintsList.OfType<TypeConstraint>())
+        {
+            if(Definition(constraint.ConstraintType) is AbstractType root
+                && AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                    .Any(reached => ReferenceEquals(reached.Definition, slot.DeclaringType))
+                && Argument(slot, root) is TypeSlot lifted)
+            {
+                return lifted;
+            }
+        }
+
+        return null;
     }
 
     public static string Name(AssociatedType type)
@@ -223,6 +258,11 @@ internal static class SlotLift
         return TypeSubstitution
             .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
             .Apply(bound, interner: null);
+    }
+
+    public static bool RestoresResult(IMistType declared, IMistType result)
+    {
+        return Erased(declared) is not null && Erased(OptionalUnion.InnerType(result) ?? result) is null;
     }
 
     /// <summary>

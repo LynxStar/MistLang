@@ -48,10 +48,21 @@ internal sealed class ConstraintResolver
         }
 
         var generic = whereClauses.OfType<GenericConstraintClauseWhereClauseNode>().ToList();
+        var targets = new List<(TypeParameter Target, ConstraintListNode List)>();
         foreach(var clause in generic)
         {
-            ResolveGenericConstraintClause(clause, typeParameters, scope);
+            var name = clause.Name.Lexeme;
+            if(FindTypeParameter(name, typeParameters) is { } target)
+            {
+                targets.Add((target, clause.Constraints));
+            }
+            else
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnresolvedConstraintTarget, clause, null, new NameValue(name));
+            }
         }
+
+        ResolveWhereConstraints(targets, scope);
 
         foreach(var typeParam in typeParameters)
         {
@@ -97,13 +108,14 @@ internal sealed class ConstraintResolver
         }
 
         var repeated = RepeatedRefinements(whereClauses);
+        var constraints = new List<(TypeParameter Target, ConstraintListNode List)>();
 
         foreach(var clause in whereClauses)
         {
             switch(clause)
             {
                 case GenericConstraintClauseWhereClauseNode generic when targets.TryGetValue(generic.Name.Lexeme, out var target):
-                    ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
+                    constraints.Add((target, generic.Constraints));
                     break;
 
                 case AdhocRefinementConstraintWhereClauseNode adhoc when !repeated.Contains(adhoc) && targets.TryGetValue(adhoc.Name.Lexeme, out var target):
@@ -111,6 +123,8 @@ internal sealed class ConstraintResolver
                     break;
             }
         }
+
+        ResolveWhereConstraints(constraints, scope);
 
         foreach(var target in targets.Values.Distinct().Where(target => target.ConstraintsList.Count > 0))
         {
@@ -141,21 +155,35 @@ internal sealed class ConstraintResolver
         return repeated;
     }
 
-    private void ResolveGenericConstraintClause(
-        GenericConstraintClauseWhereClauseNode generic,
-        IReadOnlyList<TypeParameter> typeParameters,
-        Scope scope)
+    private void ResolveWhereConstraints(IReadOnlyList<(TypeParameter Target, ConstraintListNode List)> targets, Scope scope)
     {
-        var name = generic.Name.Lexeme;
-        var target = FindTypeParameter(name, typeParameters);
-
-        if(target is null)
+        var pending = targets.GroupBy(entry => entry.Target).ToDictionary(group => group.Key,
+            group => new PendingConstraints(this, group.Key, Constraining(group.Key, scope),
+                [.. group.SelectMany(entry => EnumerateConstraints(entry.List))]));
+        var previous = scopeResolver.ConstraintCompleter;
+        scopeResolver.ConstraintCompleter = (parameter, found) =>
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnresolvedConstraintTarget, generic, null, new NameValue(name));
-            return;
-        }
+            if(pending.TryGetValue(parameter, out var constraints))
+            {
+                constraints.CompleteUntil(found);
+            }
+            else
+            {
+                previous?.Invoke(parameter, found);
+            }
+        };
 
-        ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
+        try
+        {
+            foreach(var constraints in pending.Values)
+            {
+                constraints.CompleteUntil();
+            }
+        }
+        finally
+        {
+            scopeResolver.ConstraintCompleter = previous;
+        }
     }
 
     private static Scope Constraining(TypeParameter target, Scope scope)
@@ -217,17 +245,24 @@ internal sealed class ConstraintResolver
     /// </summary>
     internal void ResolveConstraintList(ConstraintListNode constraintList, TypeParameter subject, Scope scope)
     {
-        ResolveConstraint(constraintList.Constraint, subject, scope);
-
-        foreach(var constraint in constraintList.Constraints)
+        foreach(var constraint in EnumerateConstraints(constraintList))
         {
-            ResolveConstraint(constraint, subject, scope);
+            subject.ConstraintsList.Add(BindConstraint(constraint, subject, scope));
         }
     }
 
-    private void ResolveConstraint(ConstraintNode constraint, TypeParameter subject, Scope scope)
+    private static IEnumerable<ConstraintNode> EnumerateConstraints(ConstraintListNode list)
     {
-        TypeParameterConstraint resolved = constraint switch
+        yield return list.Constraint;
+        foreach(var constraint in list.Constraints)
+        {
+            yield return constraint;
+        }
+    }
+
+    private TypeParameterConstraint BindConstraint(ConstraintNode constraint, TypeParameter subject, Scope scope)
+    {
+        return constraint switch
         {
             ClassConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Class),
             StructConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Struct),
@@ -243,8 +278,26 @@ internal sealed class ConstraintResolver
             TypeConstraintConstraintNode type => ResolveTypeConstraint(type, subject, scope),
             _ => throw new InvalidOperationException($"Unrecognized constraint node: {constraint.GetType().Name}")
         };
+    }
 
-        subject.ConstraintsList.Add(resolved);
+    private sealed class PendingConstraints(ConstraintResolver resolver, TypeParameter target, Scope scope, ConstraintNode[] nodes)
+    {
+        private int next;
+
+        public void CompleteUntil(Func<bool>? found = null)
+        {
+            while(next < nodes.Length)
+            {
+                // Reentrant lookup can finish a later bound first. The backing list still follows the declaration order.
+                var position = target.ConstraintsList.Count;
+                var constraint = resolver.BindConstraint(nodes[next++], target, scope);
+                target.ConstraintsList.Insert(position, constraint);
+                if(found?.Invoke() == true)
+                {
+                    return;
+                }
+            }
+        }
     }
 
     private ConstructorConstraint ResolveConstructorConstraint(

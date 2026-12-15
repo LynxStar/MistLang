@@ -94,8 +94,8 @@ public sealed class TypeSlotThroughTypeParameterTests
 
     [Theory]
     [InlineData("none", "T.Output", "MIST0298")]
-    [InlineData("class", "T.Output", "MIST0643")]
-    [InlineData("abstract", "T.Absent", "MIST0643")]
+    [InlineData("class", "T.Output", "MIST0644")]
+    [InlineData("abstract", "T.Absent", "MIST0644")]
     [InlineData("abstract", "T.Output.Inner", "MIST0298")]
     public void ADottedNameThatIsNoSlotOfAConstrainingAbstractIsRefusedAtTheReference(
         string constraints, string written, string number)
@@ -119,7 +119,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         AssertRefusedOnce(resolution);
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal(number, finding.Number.Value);
-        Assert.Equal(number == "MIST0643" ? [new NameValue(parts[0]), new NameValue(parts[1])] : new SlotValue[] { new NameValue(written) },
+        Assert.Equal(number == "MIST0644" ? [new NameValue(parts[0]), new NameValue(parts[1])] : new SlotValue[] { new NameValue(written) },
             finding.Arguments);
     }
 
@@ -127,12 +127,44 @@ public sealed class TypeSlotThroughTypeParameterTests
     public void ANamespaceQualifiedNameBesideAConstrainedTypeParameterStillNamesItsType()
     {
         parameter.ConstraintsList.Add(new TypeConstraint(producer));
+        var widget = new ClassType("Widget", "T", new Scope(null), null, null);
+        f.Register(widget);
 
-        var resolution = Resolve(Reference("Standard", "Int32"));
+        var resolution = Resolve(Reference("T", "Widget"));
 
         Assert.Empty(f.Diagnostics.Admitted);
         Assert.False(resolution.IsFailed);
-        Assert.Same(f.Built.Type("Int32"), resolution.Type);
+        Assert.Same(widget, resolution.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstraintArgumentResolvesItsReceiversBoundsInEitherClauseOrder(bool receiverFirst)
+    {
+        var holder = Abstract("IHolder<>");
+        holder.TypeParametersList.Add(new TypeParameter("V", 0, holder.Scope, holder));
+        f.Register(holder);
+        f.Register(producer);
+        var second = new TypeParameter("U", 1, member, null);
+        member.DeclareType("U", second);
+        var bound = Reference("IHolder");
+        bound.TypeArgs = new TypeArgumentListNode
+        {
+            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = Reference("T", "Output") } },
+        };
+        var dependent = Clause("U", new TypeReferenceNode { First = bound });
+        var declaring = Clause("T", BindingFragments.TypeName("IProducer"));
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver)
+            .Resolve(receiverFirst ? [declaring, dependent] : [dependent, declaring], [parameter, second], member);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        var closing = Assert.IsType<ConstructedType>(Assert.IsType<TypeConstraint>(Assert.Single(second.ConstraintsList)).ConstraintType);
+        var projection = Assert.IsType<AssociatedType>(Assert.Single(closing.TypeArguments));
+        Assert.Same(holder, closing.Definition);
+        Assert.Same(parameter, projection.Receiver);
+        Assert.Same(output, projection.Slot);
     }
 
     [Fact]
@@ -281,6 +313,15 @@ public sealed class TypeSlotThroughTypeParameterTests
             IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)],
         };
         return reference;
+    }
+
+    private static GenericConstraintClauseWhereClauseNode Clause(string name, TypeReferenceNode type)
+    {
+        return new GenericConstraintClauseWhereClauseNode
+        {
+            Name = BindingFragments.Token(name),
+            Constraints = new ConstraintListNode { Constraint = new TypeConstraintConstraintNode { Type = type } },
+        };
     }
 
     private static AbstractType Abstract(string name)

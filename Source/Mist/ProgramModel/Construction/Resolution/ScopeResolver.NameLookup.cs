@@ -33,6 +33,12 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveNamedType(string name, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        return ResolveNamedType(name, scope, locationNode, missingSlot: null);
+    }
+
+    private IMistType ResolveNamedType(
+        string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, (TypeParameter Receiver, string Slot)? missingSlot)
+    {
         // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
         // unknown, which the backend lowers to object, and a program naming the C# spelling means the
         // same thing -- so it resolves here rather than failing to find a type nothing declares.
@@ -58,8 +64,9 @@ internal sealed partial class ScopeResolver
                 ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousType, locationNode, null, new NameValue(name), new NameValue("<scope>"), new NameValue("<scope>"));
                 return ErrorType.Instance;
 
-            case VariableResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
+            case NotFoundResult when missingSlot is { } slot:
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedAssociatedType, locationNode, null,
+                    new NameValue(slot.Receiver.Name), new NameValue(slot.Slot));
                 return ErrorType.Instance;
 
             default:

@@ -295,16 +295,24 @@ internal sealed partial class ScopeResolver
 
         var arity = GetTypeArgumentArity(typeArguments);
 
+        (TypeParameter Receiver, string Slot)? missingSlot = null;
         if(AssociatedReceiver(name, scope) is { } receiver)
         {
-            var slot = ResolveAssociatedType(receiver, name.IDENTIFIERs[0].Lexeme, arity, typeArguments, scope, node);
+            var slotName = name.IDENTIFIERs[0].Lexeme;
+            var slot = ResolveAssociatedType(receiver, slotName, arity, typeArguments, scope, node, out var foundName);
             if(slot is not null)
             {
                 return slot;
             }
+
+            if(!foundName && receiver.ConstraintsList.Count > 0
+                && !receiver.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ErrorType }))
+            {
+                missingSlot = (receiver, slotName);
+            }
         }
 
-        var baseType = ResolveGenericDefinition(stem, arity, scope, node);
+        var baseType = ResolveGenericDefinition(stem, arity, scope, node, missingSlot);
 
         if(baseType is ErrorType)
         {
@@ -339,48 +347,6 @@ internal sealed partial class ScopeResolver
         }
 
         return baseType;
-    }
-
-    private static TypeParameter? AssociatedReceiver(QualifiedIdentifierNode name, Scope scope)
-    {
-        return name.IDENTIFIERs.Length == 1
-            && TryLookupType(name.IDENTIFIER.Lexeme, scope) is TypeParameter { ConstraintsList.Count: > 0 } receiver
-            && receiver is not (TypeSlot or AssociatedType)
-                ? receiver : null;
-    }
-
-    private IMistType? ResolveAssociatedType(
-        TypeParameter receiver, string name, int arity, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
-    {
-        var foundName = false;
-        foreach(var (slot, closing) in TypeSlots.Through(receiver, Interner, AbstractCompleter))
-        {
-            if(MistType.StripArity(slot.Name) != name)
-            {
-                continue;
-            }
-
-            foundName = true;
-            if(slot.TypeParametersList.Count == arity)
-            {
-                var arguments = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, slot);
-                if(typeArguments is not null)
-                {
-                    context.ProgramModel.ConstructorConstraintClosures.RecordType(slot, arguments, node, closing as ConstructedType, scope);
-                }
-
-                return TypeSlots.Reference(receiver, slot, closing, arguments, Interner);
-            }
-        }
-
-        if(foundName || receiver.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ErrorType }))
-        {
-            return null;
-        }
-
-        ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedAssociatedType, node, null,
-            new NameValue(receiver.Name), new NameValue(name));
-        return ErrorType.Instance;
     }
 
     /// <summary>
@@ -509,6 +475,12 @@ internal sealed partial class ScopeResolver
     public IMistType ResolveGenericDefinition(
         string stem, int arity, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        return ResolveGenericDefinition(stem, arity, scope, locationNode, missingSlot: null);
+    }
+
+    private IMistType ResolveGenericDefinition(
+        string stem, int arity, Scope scope, Storm.Runtime.SyntaxNode locationNode, (TypeParameter Receiver, string Slot)? missingSlot)
+    {
         stem = ClrCallableNames.StandardFamily(stem, arity) ?? stem;
         var lookupName = arity > 0 ? BuildArityName(stem, arity) : stem;
 
@@ -518,7 +490,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode);
+        return ResolveNamedType(lookupName, scope, locationNode, missingSlot);
     }
 
     /// <summary>

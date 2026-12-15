@@ -829,7 +829,11 @@ internal static partial class BodyEmitter
         else if(initializer is ExpressionStatement initExpr)
         {
             using var emitting = Emitting(initExpr);
-            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
+            EmitStatementCall(initExpr.Expression, () =>
+            {
+                writer.Append(StatementLead(initExpr.Expression));
+                EmitExpression(initExpr.Expression, writer, diagnostics);
+            }, writer, inline: true);
         }
 
         writer.Append("; ");
@@ -942,8 +946,18 @@ internal static partial class BodyEmitter
         if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
             EmitConditionalValue(conditional, writer, diagnostics);
+            return;
         }
-        else if(!CompletesPromoted(expression))
+
+        if(!EmitRestoredCallResult(expression, writer, diagnostics))
+        {
+            EmitUnmarkedValue(expression, writer, diagnostics);
+        }
+    }
+
+    private static void EmitUnmarkedValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
         }

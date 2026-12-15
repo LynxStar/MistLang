@@ -304,8 +304,9 @@ internal static class MethodEmitter
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
         var declared = Declared(slot);
+        var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Declared(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(SlotLift.Name)).ToList();
+            .Concat(associated.Select(SlotLift.Name)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }

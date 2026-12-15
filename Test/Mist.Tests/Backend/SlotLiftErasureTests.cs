@@ -42,6 +42,22 @@ public sealed class SlotLiftErasureTests
     }
 
     [Fact]
+    public void AnErasedReturnNeedsRestorationWhenTheCallHasAConcreteFiller()
+    {
+        var owner = Abstract("IHolder");
+        var held = Slot(owner, "Held<>", "T");
+        held.ConstraintsList.Add(new TypeConstraint(Abstract("IShow")));
+        var argument = built.Type("Int32");
+        var receiver = new TypeParameter("T", 0, owner.Scope, null);
+        var projected = new AssociatedType(receiver, held, owner, [argument]);
+        var filler = HandBuiltModel.Class("Item");
+
+        Assert.True(SlotLift.RestoresResult(projected, filler));
+        Assert.False(SlotLift.RestoresResult(projected, projected));
+        Assert.False(SlotLift.RestoresResult(filler, filler));
+    }
+
+    [Fact]
     public void ANonAbstractTypeConstraint_IsNotABound_SoErasureTakesTheAbstractOneAfterIt()
     {
         var shown = Abstract("IShow");

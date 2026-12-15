@@ -72,6 +72,38 @@ public sealed class SlotLiftFillerTests
     }
 
     [Fact]
+    public void ForwardedSlotsFollowTheAnswersDeclarationOrderAndUseTheContractsReceiverPosition()
+    {
+        var left = Abstract("ILeft", "Output");
+        var right = Abstract("IRight", "Output");
+        var inherited = Abstract("INamedRight", inherited: right);
+        var first = Constrained("T", 0, left, inherited);
+        var second = Constrained("U", 1, right);
+        var answerFirst = Constrained("A", 0, right, left);
+        var answerSecond = Constrained("B", 1, right);
+
+        var forwarded = SlotLift.Forwarded([first, second], [answerFirst, answerSecond]).ToList();
+
+        Assert.Equal(new[] { first, first, second }, forwarded.Select(type => type.Receiver));
+        Assert.Equal(new[] { right.TypeSlotsList[0], left.TypeSlotsList[0], right.TypeSlotsList[0] }, forwarded.Select(type => type.Slot));
+    }
+
+    [Fact]
+    public void AnInheritedBridgeSlotUsesTheArgumentLiftedByTheAbstractThatSuppliesIt()
+    {
+        var left = Abstract("ILeft", "Output");
+        var right = Abstract("IRight", "Output");
+        var derived = Abstract("IDerived", "Output", right);
+        var contract = Constrained("T", 0, left, derived);
+        var answer = Constrained("A", 0, right);
+
+        var forwarded = Assert.Single(SlotLift.Forwarded([contract], [answer]));
+
+        Assert.Same(contract, forwarded.Receiver);
+        Assert.Same(derived.TypeSlotsList[0], forwarded.Slot);
+    }
+
+    [Fact]
     public void ABaseWithAnyUnfilledSlot_IsLeftAsWritten_RatherThanPartiallyFilled()
     {
         var pair = Abstract("IPair", "Key", null, "Value");

@@ -531,7 +531,7 @@ public sealed partial class NominalBasePropertyPatternTests
         using var bases = SlotBases.Enter(ModelWithTest(optional, both, declaration).Model);
 
         const string receiver = "(value switch { var __e1 => (__e1?.ǀCopy, __e1?.ǀCopy) })";
-        var test = switched ? "switch { (_, { ǀRef_Id: 0 }) when guard => 1, (var matched, _) => 0 }" : "is (var matched, { ǀRef_Id: 0 })";
+        var test = switched ? "switch { (_, { ǀRef_Id: 0 }) when new bool?(true).GetValueOrDefault() && guard => 1, (var matched, _) => 0 }" : "is (var matched, { ǀRef_Id: 0 })";
         Assert.Equal($"{receiver} {test}", PropertyPatternEmissionTests.Emit(expression));
     }
 
@@ -550,7 +550,7 @@ public sealed partial class NominalBasePropertyPatternTests
 
         using var bases = SlotBases.Enter(ModelWithTest(closing, members).Model);
 
-        Assert.Equal("value switch { { ǀRef_Id: 0 } when 1 == 1 => 1, var _ => 0 }", PropertyPatternEmissionTests.Emit(expression));
+        Assert.Equal("value switch { { ǀRef_Id: 0 } when new bool?(true).GetValueOrDefault() && 1 == 1 => 1, var _ => 0 }", PropertyPatternEmissionTests.Emit(expression));
     }
 
     [Fact]
@@ -595,7 +595,7 @@ public sealed partial class NominalBasePropertyPatternTests
         using var bases = SlotBases.Enter(ModelWithTest(closing, pattern).Model);
 
         var emitted = PropertyPatternEmissionTests.Emit(expression);
-        Assert.StartsWith(switched ? "value.ǀCopy switch { { ǀRef_Id: 0 } when guard" : "value.ǀCopy is { ǀRef_Id: 0 }", emitted);
+        Assert.StartsWith(switched ? "value.ǀCopy switch { { ǀRef_Id: 0 } when new bool?(true).GetValueOrDefault() && guard" : "value.ǀCopy is { ǀRef_Id: 0 }", emitted);
     }
 
     private MemberType Generic(MemberType type)

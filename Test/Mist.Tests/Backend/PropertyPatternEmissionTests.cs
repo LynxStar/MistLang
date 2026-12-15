@@ -64,7 +64,7 @@ public sealed class PropertyPatternEmissionTests
             [new SwitchArm(null!, pattern, guard, Result(whole, breed)), new SwitchArm(null!, new CatchAllPattern(null!, Animal, null), null, Number(-1))], Integer);
 
         Assert.Equal(
-            "value switch { Dog { Breed: var breed } whole when breed == \"collie\" && whole.Rank == 2 => whole.Rank + breed.Length, var _ => -1 }",
+            "value switch { Dog { Breed: var breed } whole when new bool?(true).GetValueOrDefault() && breed == \"collie\" && whole.Rank == 2 => whole.Rank + breed.Length, var _ => -1 }",
             Emit(switched));
     }
 

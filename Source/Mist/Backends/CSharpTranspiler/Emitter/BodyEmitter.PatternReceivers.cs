@@ -34,6 +34,18 @@ internal static partial class BodyEmitter
         return (!snapshots && PatternReceiver(selection.Scrutinee) is not null, true, false, false);
     }
 
+    private static void EmitSwitchGuard(Expression guard, string guardLead, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append(guardLead);
+        if(guardLead == " when ")
+        {
+            // A C# constant-true guard subsumes later patterns; Mist checks them as guarded arms.
+            writer.Append("new bool?(true).GetValueOrDefault() && ");
+        }
+
+        EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+    }
+
     private static bool IsCSharpConstant(Expression expression)
     {
         return expression switch
@@ -43,17 +55,21 @@ internal static partial class BodyEmitter
             BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } binary =>
                 IsCSharpConstant(binary.Left) && IsCSharpConstant(binary.Right)
                 && !InvariantCulture.Concatenates(binary) && !ConstantArithmetic.DividesByZero(binary),
+            DefaultExpression value => TypeNameEmitter.Closed(value.Type) is ConcreteType { IsIntrinsic: true } type
+                && IsScalarConstantType(type),
             CastExpression { IsConditional: false, Operator: null or { Modifiers.IsIntrinsic: true } } cast =>
-                IsNumericConstantType(cast.Type) && IsCSharpConstant(cast.Operand),
+                IsScalarConstantType(cast.Type) && IsCSharpConstant(cast.Operand),
             ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } conversion =>
-                IsNumericConstantType(conversion.Type) && IsCSharpConstant(conversion.Operand),
+                IsScalarConstantType(conversion.Type) && IsCSharpConstant(conversion.Operand),
             _ => ClrConstant.Of(expression) is not null,
         };
     }
 
-    private static bool IsNumericConstantType(IMistType type)
+    private static bool IsScalarConstantType(IMistType type)
     {
-        return IntegralConstant.IsIntegral(type) || type.FullyQualifiedName is "System.Char" or "System.Single" or "System.Double" or "System.Decimal";
+        return IntegralConstant.IsIntegral(type)
+            || (ClrSpelling.MetadataName(type) ?? type.FullyQualifiedName)
+                is "System.Boolean" or "System.Char" or "System.Single" or "System.Double" or "System.Decimal" or "System.String";
     }
 
     internal static void EmitScrutinee(

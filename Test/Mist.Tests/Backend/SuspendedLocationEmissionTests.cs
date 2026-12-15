@@ -295,7 +295,7 @@ public sealed class SuspendedLocationEmissionTests
         var emitted = EmitReturn(choice);
 
         Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
-        Assert.Contains("1 when Sink.Check(ref (new int[] { x = 7 })[0], await pending) => x, var _ => 0", emitted);
+        Assert.Contains("1 when new bool?(true).GetValueOrDefault() && Sink.Check(ref (new int[] { x = 7 })[0], await pending) => x, var _ => 0", emitted);
     }
 
     [Fact]
@@ -314,7 +314,7 @@ public sealed class SuspendedLocationEmissionTests
 
         var emitted = EmitReturn(choice);
 
-        Assert.Contains("when input is int n && Sink.Check(ref (new int[] { x = n })[0], await pending) => n", emitted);
+        Assert.Contains("when new bool?(true).GetValueOrDefault() && input is int n && Sink.Check(ref (new int[] { x = n })[0], await pending) => n", emitted);
     }
 
     [Fact]

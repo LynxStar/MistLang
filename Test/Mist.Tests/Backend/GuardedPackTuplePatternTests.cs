@@ -42,6 +42,6 @@ public sealed class GuardedPackTuplePatternTests
         BodyEmitter.EmitExpression(expression, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal("args switch { (var _, var _) when enabled => 2, var _ => 0 }", writer.ToString());
+        Assert.Equal("args switch { (var _, var _) when new bool?(true).GetValueOrDefault() && enabled => 2, var _ => 0 }", writer.ToString());
     }
 }

@@ -30,7 +30,7 @@ public sealed class ClosedArrayDisciplineTests
     public void AnArrayIsJudgedWithTheTypeThatClosesItsGenericBody(bool onMethod, bool literal, SubstructuralDiscipline discipline)
     {
         var fixture = new ArrayBody(onMethod, literal);
-        fixture.CloseWith(discipline);
+        _ = fixture.CloseWith(discipline);
 
         var diagnostics = fixture.Diagnostics();
         if(discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
@@ -44,27 +44,51 @@ public sealed class ClosedArrayDisciplineTests
     }
 
     [Fact]
-    public void AnOpenCallForwardingItsParameterIsJudgedAtTheOuterClosing()
+    public void IndependentDeclarationsAreJudgedWhenTheyCloseToTheSameArrayType()
+    {
+        var fixture = new ArrayBody(onMethod: true, literal: false);
+        var other = DeclarationFragments.Method(fixture.Owner, "Other", fixture.Int);
+        var parameter = DeclarationFragments.Parameter(other, other.Scope, "T");
+        parameter.DeclaringMethod = other;
+        var otherBody = fixture.CreateBody(other, parameter, literal: false, offset: 25);
+        var argument = fixture.CloseWith(SubstructuralDiscipline.Linear);
+        fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            other, [argument], TypeSubstitution.ForMethod(other, [argument]), HandBuiltModel.Node(70));
+
+        Assert.Equal([61, 71], fixture.Diagnostics(otherBody).Select(diagnostic => diagnostic.Position().Start.Column));
+    }
+
+    [Theory]
+    [InlineData(false, 30, 60, 61)]
+    [InlineData(true, 30, 60, 31)]
+    [InlineData(true, 60, 30, 61)]
+    public void AForwardedArrayIsJudgedWhereTheElementDisciplineFirstBecomesKnown(
+        bool constrained, int innerSite, int outerSite, int expectedColumn)
     {
         var fixture = new ArrayBody(onMethod: true, literal: true);
         var outer = DeclarationFragments.Method(fixture.Owner, "Forward", fixture.Int);
         var forwarded = DeclarationFragments.Parameter(outer, outer.Scope, "U");
         forwarded.DeclaringMethod = outer;
-        fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
-            fixture.Method, [forwarded], TypeSubstitution.ForMethod(fixture.Method, [forwarded]), HandBuiltModel.Node(30), outer.Scope);
-        var argument = HandBuiltModel.Struct("Token");
-        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Affine };
-        fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
-            outer, [argument], TypeSubstitution.ForMethod(outer, [argument]), HandBuiltModel.Node(60));
+        if(constrained)
+        {
+            forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        }
 
-        Assert.Equal(61, Assert.Single(fixture.Diagnostics()).Position().Start.Column);
+        fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            fixture.Method, [forwarded], TypeSubstitution.ForMethod(fixture.Method, [forwarded]), HandBuiltModel.Node(innerSite), outer.Scope);
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(
+            outer, [argument], TypeSubstitution.ForMethod(outer, [argument]), HandBuiltModel.Node(outerSite));
+
+        Assert.Equal(expectedColumn, Assert.Single(fixture.Diagnostics()).Position().Start.Column);
     }
 
     [Fact]
     public void ARefStructClosingRetainsTheRefStructRefusal()
     {
         var fixture = new ArrayBody(onMethod: true, literal: true);
-        fixture.CloseWith(SubstructuralDiscipline.Linear, isRef: true);
+        _ = fixture.CloseWith(SubstructuralDiscipline.Linear, isRef: true);
 
         Assert.Empty(fixture.Diagnostics());
         var diagnostic = Assert.Single(fixture.Built.Analyze(new RefStructPositionAnalyzer(), [fixture.Root]));
@@ -74,6 +98,7 @@ public sealed class ClosedArrayDisciplineTests
 
     private sealed class ArrayBody
     {
+        private readonly ClassType array;
         private readonly TypeParameter parameter;
 
         public ArrayBody(bool onMethod, bool literal)
@@ -85,15 +110,10 @@ public sealed class ClosedArrayDisciplineTests
                 : DeclarationFragments.Parameter(Owner, Owner.Scope, "T");
             parameter.DeclaringMethod = onMethod ? Method : null;
 
-            var array = Built.Type("Array<,>");
+            array = Built.Type("Array<,>");
             _ = DeclarationFragments.Parameter(array, array.Scope, "Element");
             _ = DeclarationFragments.Parameter(array, array.Scope, "Length");
-            var type = Built.Interner.GetOrCreateConstructedType(array, [parameter, Built.Interner.GetOrCreateUnknownValue(Int)]);
-            var at = HandBuiltModel.Node(20);
-            Expression expression = literal
-                ? new ArrayLiteralExpression(at, parameter, [HandBuiltModel.Literal(parameter)], type)
-                : new ArrayCreationExpression(at, parameter, HandBuiltModel.Literal(Int, 1), type);
-            Root = new SourceRoot(HandBuiltModel.Block(new ExpressionStatement(expression)), Owner, MistAssembly.Synthetic, Method);
+            Root = CreateBody(Method, parameter, literal, offset: 20);
         }
 
         public HandBuiltModel Built { get; } = new();
@@ -106,7 +126,17 @@ public sealed class ClosedArrayDisciplineTests
 
         public SourceRoot Root { get; }
 
-        public void CloseWith(SubstructuralDiscipline discipline, bool isRef = false)
+        public SourceRoot CreateBody(Method method, TypeParameter element, bool literal, int offset)
+        {
+            var type = Built.Interner.GetOrCreateConstructedType(array, [element, Built.Interner.GetOrCreateUnknownValue(Int)]);
+            var at = HandBuiltModel.Node(offset);
+            Expression expression = literal
+                ? new ArrayLiteralExpression(at, element, [HandBuiltModel.Literal(element)], type)
+                : new ArrayCreationExpression(at, element, HandBuiltModel.Literal(Int, 1), type);
+            return new SourceRoot(HandBuiltModel.Block(new ExpressionStatement(expression)), Owner, MistAssembly.Synthetic, method);
+        }
+
+        public StructType CloseWith(SubstructuralDiscipline discipline, bool isRef = false)
         {
             var argument = HandBuiltModel.Struct("Token");
             argument.Modifiers = new MemberModifiers { Discipline = discipline, IsRef = isRef };
@@ -120,11 +150,13 @@ public sealed class ClosedArrayDisciplineTests
             {
                 registry.RecordType(Owner, [argument], at);
             }
+
+            return argument;
         }
 
-        public List<Diagnostic> Diagnostics()
+        public List<Diagnostic> Diagnostics(params SourceRoot[] otherBodies)
         {
-            return [.. Built.Analyze(new OwnedTypeArgumentAnalyzer(), [Root]).Where(diagnostic => diagnostic.Number.Value == "MIST0458")];
+            return [.. Built.Analyze(new OwnedTypeArgumentAnalyzer(), [Root, .. otherBodies]).Where(diagnostic => diagnostic.Number.Value == "MIST0458")];
         }
     }
 }

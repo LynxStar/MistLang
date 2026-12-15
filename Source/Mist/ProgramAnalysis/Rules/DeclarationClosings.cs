@@ -42,6 +42,13 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 var key = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
                 if(visited.TryGetValue(key, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
                 {
+                    // Distinct declaration uses can first expose a refusal for the same resulting array type.
+                    if(current is { Parent: not null, Type: ConstructedType array, Open: ConstructedType open }
+                        && !ReferenceEquals(array, open) && OwnedTypeArguments.IsArray(array.Definition))
+                    {
+                        yield return reached(current, array);
+                    }
+
                     continue;
                 }
 
@@ -90,7 +97,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         {
             List<IMistType> earlier = [];
             var form = visit.Open;
-            for(var level = visit.Parent; form is not null && level?.Written is { } written; level = level.Parent)
+            for(var level = visit.Parent; form is not null && level is { Parent: not null, Written: { } written }; level = level.Parent)
             {
                 form = written.Apply(form, interner);
                 earlier.Add(form);

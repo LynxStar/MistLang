@@ -105,7 +105,7 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
                 {
                     Derived: true,
                     Type: ConstructedType { TypeArguments: [var element, ..] } closed,
-                    Open: ConstructedType { TypeArguments: [var openElement, ..] } open,
+                    Open: ConstructedType open,
                 }
                 || !ReferenceEquals(open.Definition, closed.Definition)
                 || !OwnedTypeArguments.IsArray(closed.Definition))
@@ -114,7 +114,8 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
             }
 
             if(OwnedTypeArguments.Element(element, position, clones) is { } refusal && refusal.Descriptor == diagnostic
-                && OwnedTypeArguments.Element(openElement, position, clones)?.Descriptor != diagnostic)
+                && !use.Forms.Any(form => form is ConstructedType { TypeArguments: [var earlierElement, ..] }
+                    && OwnedTypeArguments.Element(earlierElement, position, clones)?.Descriptor == diagnostic))
             {
                 Report(context, reported, use.Node, position, refusal);
             }

@@ -290,7 +290,8 @@ internal static class ExpressionBinder
         var values = new SlotValueBinder(ctx, context);
         if(typeArgList is not null)
         {
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, typeArgList, ctx.Scope, node);
+            var definition = context.Resolver.WithValues(values,
+                () => context.Resolver.ResolveGenericDefinition(typeName, typeArgList, ctx.Scope, node));
             if(definition is ErrorType)
             {
                 return new ErrorExpression(node);

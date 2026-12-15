@@ -1,8 +1,11 @@
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -135,6 +138,52 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Equal(partName, Assert.IsType<NameValue>(diagnostic.Arguments[0]).Name);
         Assert.Equal($"The type name '{partName}' is ambiguous between inherited types 'Amb.First<int>.{partName}' and 'Amb.Second<string>.{partName}'. Use a fully-qualified name to disambiguate.",
             diagnostic.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AmbiguousInheritedTypesInExpressionsIdentifyTheirDependentArguments(bool memberAccess)
+    {
+        var f = new BindingFragments();
+        var owner = new AbstractType("Combined", "Amb", new Scope(f.Types), null, null);
+        var integer = f.Built.Type("Int32");
+        foreach(var name in new[] { "First", "Second" })
+        {
+            var parent = new AbstractType(name, "Amb", new Scope(null), null, null);
+            var part = new ClassType("Part<>", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public };
+            part.TypeParametersList.Add(new TypeParameter("N", 0, part.Scope, part) { IsDependent = true, Domain = integer });
+            parent.NestedTypes.Add(part);
+            owner.BaseAbstractTypes.Add(parent);
+        }
+
+        var scope = new BodyScope(owner.Scope);
+        scope.DeclareLocal(new LocalVariable("n", integer), HandBuiltModel.Node(), f.Diagnostics);
+        var argument = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(21);
+        argument.Name = BindingFragments.At<QualifiedIdentifierNode>(21);
+        argument.Name.IDENTIFIER = BindingFragments.Token("n");
+        var arguments = new TypeArgumentListNode
+        {
+            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = argument } },
+        };
+        var typeName = BindingFragments.Name("Part");
+        PrimaryNode node = memberAccess
+            ? new GenericTypeMemberAccessExpressionPrimaryNode { Type = typeName, TypeArgs = arguments, Member = BindingFragments.Token("Read") }
+            : new ObjectCreationExpressionPrimaryNode { Type = typeName, TypeArgs = arguments };
+        node.Origin = HandBuiltModel.Node(12).Origin;
+        node.Span = new(12, 1);
+
+        _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindPrimary(node, new BindingContext(scope, null), f.Builder));
+
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Same(ProgramModelDiagnostics.AmbiguousInheritedType, diagnostic.Descriptor);
+        Assert.Equal(13, diagnostic.Position().Start.Column);
+        var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
+        Assert.Equal(new TypeValue[]
+        {
+            new("<synthetic>:Amb.First.Part<><<synthetic>:n@21>", "Amb.First.Part<n>"),
+            new("<synthetic>:Amb.Second.Part<><<synthetic>:n@21>", "Amb.Second.Part<n>"),
+        }, candidates.Items);
     }
 
     [Fact]

@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using OwnershipHolder = Mist.ProgramAnalysis.Ownership.Holder;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -36,7 +37,7 @@ internal static partial class BodyEmitter
 
     internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null);
 
-    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, LocalVariable[] bindings)
+    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
     {
         var source = LocationOperand(scrutinee);
         if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
@@ -46,15 +47,16 @@ internal static partial class BodyEmitter
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
         {
+            using var located = bindings.Any(binding => binding.Path.Length > 0) ? LocatingElement(source) : null;
             return PatternLocation(source, storage, diagnostics);
         }
 
-        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
+        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Local.Type)))
         {
             return null;
         }
 
-        return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+        return SelectedPatternStorage(choice, diagnostics, bindings.Any(binding => LocalNames.RequiresPatternCell(binding.Local)));
     }
 
     private static PatternStorage PatternLocation(Expression source, LenderStorage storage, DiagnosticBag diagnostics)
@@ -87,25 +89,35 @@ internal static partial class BodyEmitter
         {
             foreach(var binding in LocationBindings(pattern, source, test, held))
             {
-                var stored = StoredLocations.Of(storage.Location, storage.Carrier ?? source.Type, binding.Type, storage.Carrier is not null)!;
-                if(stored != storage.Location)
+                var slot = storage.Location + binding.Path;
+                var carrier = binding.Path.Length == 0 ? storage.Carrier ?? source.Type : binding.Type;
+                var stored = StoredLocations.Of(slot, carrier, binding.Local.Type, storage.Carrier is not null)!;
+                if(stored != slot)
                 {
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding, stored);
+                LocalNames.BindPatternLocation(binding.Local, stored);
             }
         }
     }
 
-    private static IEnumerable<LocalVariable> LocationBindings(Pattern pattern, Expression source, object test, bool held)
+    private static IEnumerable<PatternLocationBinding> LocationBindings(Pattern pattern, Expression source, object test, bool held)
     {
         var plan = LifetimeLowering.Active;
-        var carrier = StoredLocations.Carrier(LocationOperand(source));
-        return WholeBindings(pattern).Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding)
-            && StructLeases.PatternUsesLocation(binding, plan.Tiers, held)
-            && (SameLocationType(carrier, binding.Type)
-                || (StoredLocations.Of("", carrier, binding.Type) is not null && !LocalNames.HeldOverAwait(binding))));
+        var operand = LocationOperand(source);
+        var carrier = StoredLocations.Carrier(operand);
+        var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier, ""));
+        if(operand is LocalReferenceExpression { IsNarrowed: false, Local: var root }
+            && plan.Tiers.Located(root) && plan.Tiers.Of(root) is OwnershipHolder.Borrowed or OwnershipHolder.BorrowedRef)
+        {
+            bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier, ""));
+        }
+
+        return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)
+            && StructLeases.PatternUsesLocation(binding.Local, plan.Tiers, held)
+            && (SameLocationType(binding.Type, binding.Local.Type)
+                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null && !LocalNames.HeldOverAwait(binding.Local))));
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)

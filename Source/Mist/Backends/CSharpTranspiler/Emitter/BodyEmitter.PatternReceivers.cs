@@ -312,7 +312,8 @@ internal static partial class BodyEmitter
 
     private static string? DeferPatternCopy(LocalVariable? binding, List<HoistedTest>? hoisted, string declaration = "var")
     {
-        if(bindingCopies is not { } copies || !ReferenceEquals(copies.Tests, hoisted) || binding is null || !IsBoxedStruct(binding.Type))
+        if(bindingCopies is not { } copies || !ReferenceEquals(copies.Tests, hoisted) || binding is null
+            || LocalNames.PatternLocation(binding) is not null || !IsBoxedStruct(binding.Type))
         {
             return null;
         }

@@ -262,12 +262,6 @@ internal static class StatementBinder
         return new ExpressionStatement(expression);
     }
 
-    /// <summary>
-    /// A binding's <c>readonly</c>, from either shape it parses into. The grammar's greedy
-    /// <c>READONLY?</c> sits ahead of the specifier, so <c>readonly ref</c> normally arrives as the
-    /// token plus a bare ref specifier -- but the combined <c>ReadonlyRefSpecifier</c> alternative
-    /// exists, and testing only one of the two would miss half the spellings.
-    /// </summary>
     private static bool IsReadonlyBinding(bool hasReadonlyModifier, OwnershipSpecifierNode? specifier)
     {
         return hasReadonlyModifier || specifier is ReadonlyRefSpecifierOwnershipSpecifierNode;

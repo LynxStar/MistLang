@@ -242,27 +242,57 @@ public sealed class ClosedArrayDisciplineTests
         }
     }
 
-    [Fact]
-    public void RecursiveArrayForwardingKeepsRotatingWhenTheClosedArgumentsAreEqual()
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear, 0, false)]
+    [InlineData(SubstructuralDiscipline.Linear, 1, false)]
+    [InlineData(SubstructuralDiscipline.Linear, 3, false)]
+    [InlineData(SubstructuralDiscipline.Affine, 3, false)]
+    [InlineData(SubstructuralDiscipline.Linear, 0, true)]
+    [InlineData(SubstructuralDiscipline.Linear, 3, true)]
+    public void RecursiveArrayForwardingKeepsRotatingWhenTheClosedElementsAreEqual(
+        SubstructuralDiscipline discipline, int growingArguments, bool allConstrained)
     {
-        var fixture = new ArrayBody(onMethod: true, literal: true);
+        var fixture = new ArrayBody(onMethod: true, literal: discipline == SubstructuralDiscipline.Linear);
         var rotate = DeclarationFragments.Method(fixture.Owner, "Rotate", fixture.Int);
         var first = parameter(rotate, "A");
         var second = parameter(rotate, "B");
         var third = parameter(rotate, "C");
+        var wrap = HandBuiltModel.Class("Wrap<>");
+        _ = DeclarationFragments.Parameter(wrap, wrap.Scope, "Value");
+        var extra = Enumerable.Range(0, growingArguments).Select(index => parameter(rotate, $"Extra{index}")).ToArray();
+        var stopGrowth = fixture.Built.Type("String");
+        IMistType[] growth = extra switch
+        {
+            [] => [],
+            [var recurring] => [wrapped(recurring)],
+            _ => [.. extra.Skip(1).Select(wrapped), stopGrowth],
+        };
         var outer = DeclarationFragments.Method(fixture.Owner, "Forward", fixture.Int);
-        var known = parameter(outer, "Known");
-        known.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
-        var pending = parameter(outer, "Pending");
+        var knownFirst = parameter(outer, "KnownFirst");
+        var knownSecond = parameter(outer, "KnownSecond");
+        var constraint = discipline == SubstructuralDiscipline.Linear ? TypeParameterConstraintKind.Linear : TypeParameterConstraintKind.Affine;
+        knownFirst.ConstraintsList.Add(new KeywordConstraint(constraint));
+        knownSecond.ConstraintsList.Add(new KeywordConstraint(constraint));
+        var last = parameter(outer, "Last");
+        if(allConstrained)
+        {
+            last.ConstraintsList.Add(new KeywordConstraint(constraint));
+        }
+
         var argument = HandBuiltModel.Struct("Token");
-        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
 
         record(fixture.Method, [first], 25, rotate);
-        record(rotate, [second, third, first], 30, rotate);
-        record(rotate, [known, known, pending], 50, outer);
-        record(outer, [argument, argument], 60);
+        record(rotate, [second, third, first, .. growth], 30, rotate);
+        record(rotate, [knownFirst, knownSecond, last, .. extra.Select(_ => fixture.Int)], 50, outer);
+        record(outer, [argument, argument, argument], 60);
 
-        Assert.Equal([51, 61], fixture.Diagnostics().Select(diagnostic => diagnostic.Position().Start.Column));
+        Assert.Equal([51, 51, allConstrained ? 51 : 61], fixture.Diagnostics().Select(diagnostic => diagnostic.Position().Start.Column));
+
+        IMistType wrapped(TypeParameter next)
+        {
+            return fixture.Built.Interner.GetOrCreateConstructedType(wrap, [next]);
+        }
 
         static TypeParameter parameter(Method method, string name)
         {

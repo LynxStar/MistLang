@@ -22,6 +22,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var rootLabels = new ClosingRootLabels();
         var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly, string ArrayForms), bool>();
         var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
+        var expandedArrays = new HashSet<(object Definition, string Roots, string WrittenForms)>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
@@ -33,6 +34,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             arrayPaths.Clear();
             expanded.Clear();
             grown.Clear();
+            expandedArrays.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
             while(pending.TryDequeue(out var current))
@@ -104,13 +106,19 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 if(Recursive(current))
                 {
                     var positions = PositionsOf(current);
-                    var fresh = Growing(current, positions, identities)
+                    var growing = Growing(current, positions, identities);
+                    var fresh = growing
                         ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument), current.ArrayElementOnly)), current.HoldsStorage)
-                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)), current.ArrayElementOnly,
-                            current.ArrayElementOnly && trackPath ? arrayForwardingForms(current) : "")], current.HoldsStorage);
+                        : Claim(expanded, [(current.Definition, rootsOf(positions), current.ArrayElementOnly,
+                            current.ArrayElementOnly && trackPath
+                                ? string.Join(";", writtenArgumentForms(current).Select(identities.OfArguments).Distinct().Order())
+                                : "")], current.HoldsStorage);
+                    // Written roots distinguish a new array exposure without retaining every depth of a growing type.
+                    var freshArray = trackPath && expandedArrays.Add((current.Definition, arrayRootsOf(positions),
+                        string.Join("|", writtenArgumentForms(current).Select(arrayRootsOf).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))));
                     if(!fresh)
                     {
-                        if(current.Scope is { } scope)
+                        if(current.Scope is { } scope && (!freshArray || !current.ArrayElementOnly))
                         {
                             foreach(var localType in dependencies.OfCallable(scope).OfType<TypeUse>())
                             {
@@ -118,7 +126,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                             }
                         }
 
-                        continue;
+                        if(!freshArray)
+                        {
+                            continue;
+                        }
+
+                        current = current with { ArrayElementOnly = true, HoldsStorage = false };
                     }
                 }
 
@@ -144,20 +157,27 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             return possible;
         }
 
-        string arrayForwardingForms(Visit current)
+        string rootsOf(IEnumerable<IMistType> arguments)
+        {
+            return string.Join(";", arguments.Select(rootLabels.Root));
+        }
+
+        string arrayRootsOf(IEnumerable<IMistType> arguments)
+        {
+            return string.Join(";", arguments.Select(rootLabels.ArrayRoot));
+        }
+
+        IEnumerable<IMistType[]> writtenArgumentForms(Visit current)
         {
             var scope = current.Scope ?? (current.Definition as DeclaredType)?.Scope;
             var parameters = dependencies.ParametersInScope(scope).OrderBy(identities.Of);
             var arguments = parameters.SelectMany<TypeParameter, IMistType>(
                 parameter => parameter.IsPack ? [parameter, new SpreadType(parameter)] : [parameter]).ToArray();
-            var forms = new HashSet<int>();
             foreach(var written in WrittenPath(current, includeProjectedReceivers: true))
             {
                 arguments = [.. arguments.Select(argument => written.Apply(argument, interner))];
-                _ = forms.Add(identities.OfArguments(arguments));
+                yield return arguments;
             }
-
-            return string.Join(";", forms.Order());
         }
 
         ClosedTypeUse reached(Visit visit, IMistType type)

@@ -12,9 +12,9 @@ internal static class DiagnosticSnapshot
         return Type(type, TypeDisplay.Mist(type));
     }
 
-    public static TypeValue QualifiedType(IMistType type)
+    public static TypeValue QualifiedType(IMistType type, string? writtenArguments)
     {
-        return new TypeValue(TypeIdentity(type), TypeDisplay.QualifiedMist(type));
+        return new TypeValue(TypeIdentity(type), TypeDisplay.QualifiedMist(type, writtenArguments));
     }
 
     /// <summary>

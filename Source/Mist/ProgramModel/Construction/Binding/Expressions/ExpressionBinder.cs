@@ -290,8 +290,7 @@ internal static class ExpressionBinder
         var values = new SlotValueBinder(ctx, context);
         if(typeArgList is not null)
         {
-            var arity = 1 + typeArgList.TypeArguments.Length;
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, arity, ctx.Scope, node);
+            var definition = context.Resolver.ResolveGenericDefinition(typeName, typeArgList, ctx.Scope, node);
             if(definition is ErrorType)
             {
                 return new ErrorExpression(node);
@@ -316,7 +315,7 @@ internal static class ExpressionBinder
             // Through the shared entry point, so a bare name reaches a variadic family the way a
             // written argument list does: `new Box()` is the arity-zero construction, not a
             // reference to an unconstructed definition.
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, arity: 0, ctx.Scope, node);
+            var definition = context.Resolver.ResolveGenericDefinition(typeName, typeArguments: null, ctx.Scope, node);
 
             if(definition is TypeAlias alias)
             {

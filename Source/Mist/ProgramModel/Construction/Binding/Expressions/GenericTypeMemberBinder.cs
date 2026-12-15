@@ -74,8 +74,7 @@ internal static class GenericTypeMemberBinder
         string memberName, BindingContext ctx, BuilderContext context)
     {
         var typeName = QualifiedNameHelper.Build(typeNameNode);
-        var arity = 1 + stated.TypeArguments.Length;
-        var definition = context.Resolver.ResolveGenericDefinition(typeName, arity, ctx.Scope, node);
+        var definition = context.Resolver.ResolveGenericDefinition(typeName, stated, ctx.Scope, node);
 
         if(definition is ErrorType)
         {

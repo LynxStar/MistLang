@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -36,6 +38,12 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveNamedType(string name, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        return ResolveNamedType(name, scope, locationNode, name, typeArguments: null);
+    }
+
+    private IMistType ResolveNamedType(
+        string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments)
+    {
         // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
         // unknown, which the backend lowers to object, and a program naming the C# spelling means the
         // same thing -- so it resolves here rather than failing to find a type nothing declares.
@@ -61,9 +69,7 @@ internal sealed partial class ScopeResolver
                 var candidates = ambiguous.Candidates.OfType<TypeResult>().ToArray();
                 if(ambiguous.Depth > 0 && candidates.Length > 1)
                 {
-                    var types = new SequenceValue(SlotKind.Type, candidates.Select(SnapshotInheritedType).ToImmutableArray<SlotValue>(),
-                        Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
-                    ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, locationNode, null, new NameValue(name), types);
+                    ReportInheritedTypeAmbiguity(stem, typeArguments, candidates, scope, locationNode);
                 }
                 else
                 {
@@ -82,12 +88,50 @@ internal sealed partial class ScopeResolver
         }
     }
 
-    private TypeValue SnapshotInheritedType(TypeResult candidate)
+    private void ReportInheritedTypeAmbiguity(
+        string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var types = ImmutableArray.CreateBuilder<SlotValue>(candidates.Length);
+        var writtenArguments = WrittenTypeArguments(typeArguments);
+        var name = stem + writtenArguments;
+
+        foreach(var candidate in candidates)
+        {
+            IReadOnlyList<IMistType> arguments = [];
+            if(typeArguments is not null)
+            {
+                // Binding for a rejected reference only supplies diagnostic snapshots.
+                context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
+                    BindPack(candidate.Type, ResolveTypeArguments(typeArguments, scope, candidate.Type), node))).Discard();
+
+                if(writtenArguments is null && types.Count == 0)
+                {
+                    name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>";
+                }
+            }
+
+            types.Add(SnapshotInheritedType(candidate, arguments, writtenArguments));
+        }
+
+        var sequence = new SequenceValue(SlotKind.Type, types.MoveToImmutable(),
+            Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
+        ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, node, null, new NameValue(name), sequence);
+    }
+
+    private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)
+    {
+        return syntax is { Origin: ParsedOrigin { Source.Contents: var source }, Span.Length: > 0 }
+            && syntax.Span.End <= source.Length ? source[syntax.Span.Start..syntax.Span.End] : null;
+    }
+
+    private TypeValue SnapshotInheritedType(TypeResult candidate, IReadOnlyList<IMistType> arguments, string? writtenArguments)
     {
         var interner = context.ProgramModel.TypeInterner;
         var substitution = TypeSubstitution.ForPath(receiver: null, candidate.BaseConstructions, interner);
         var enclosing = substitution.EnclosingInstantiation((candidate.Type as DeclaredType)?.DeclaringType, interner);
-        var type = enclosing is null ? candidate.Type : interner.GetOrCreateConstructedType(candidate.Type, [], enclosing);
-        return DiagnosticSnapshot.QualifiedType(type);
+        var type = enclosing is null && arguments.Count == 0
+            ? candidate.Type
+            : interner.GetOrCreateConstructedType(candidate.Type, arguments, enclosing);
+        return DiagnosticSnapshot.QualifiedType(type, writtenArguments);
     }
 }

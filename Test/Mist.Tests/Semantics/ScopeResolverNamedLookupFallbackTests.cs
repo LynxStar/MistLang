@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -76,11 +77,15 @@ public sealed class ScopeResolverNamedLookupFallbackTests
             });
     }
 
-    [Fact]
-    public void AmbiguousInheritedTypesIdentifyTheirClosedDeclaringTypes()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, "Boolean")]
+    public void AmbiguousInheritedTypesIdentifyTheirClosedTypes(bool genericPart, string? writtenArgument)
     {
         var f = new BindingFragments();
-        var owner = new AbstractType("Combined", "Amb", new Scope(null), null, null);
+        var owner = new AbstractType("Combined", "Amb", new Scope(f.Types), null, null);
+        var partName = genericPart ? $"Part<{writtenArgument ?? "bool"}>" : "Part";
         var expected = new List<TypeValue>();
         foreach(var (name, argument, spelling) in new[]
         {
@@ -90,7 +95,12 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         {
             var parent = new AbstractType(name + "<>", "Amb", new Scope(null), null, null);
             parent.TypeParametersList.Add(new TypeParameter("T", 0, parent.Scope, parent));
-            var part = new ClassType("Part", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public };
+            var part = new ClassType(genericPart ? "Part<>" : "Part", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public };
+            if(genericPart)
+            {
+                part.TypeParametersList.Add(new TypeParameter("V", 0, part.Scope, part));
+            }
+
             parent.NestedTypes.Add(part);
 
             var bridge = new AbstractType(name + "Bridge<>", "Amb", new Scope(null), null, null);
@@ -99,12 +109,21 @@ public sealed class ScopeResolverNamedLookupFallbackTests
             bridge.BaseAbstractTypes.Add(new ConstructedType(parent, [forwarded]));
             owner.BaseAbstractTypes.Add(new ConstructedType(bridge, [argument]));
 
-            var closed = new ConstructedType(part, [], new ConstructedType(parent, [argument]));
-            expected.Add(DiagnosticSnapshot.Type(closed, $"Amb.{name}<{spelling}>.Part"));
+            var closed = new ConstructedType(part, genericPart ? [f.Built.Type("Boolean")] : [], new ConstructedType(parent, [argument]));
+            expected.Add(DiagnosticSnapshot.Type(closed, $"Amb.{name}<{spelling}>.{partName}"));
         }
 
         var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12);
-        var resolution = f.Builder.Resolver.ResolveNamedTypeWithFailure("Part", owner.Scope, node);
+        node.Name = BindingFragments.Name("Part");
+        node.TypeArgs = genericPart ? BindingFragments.TypeArguments("Boolean") : null;
+        if(writtenArgument is not null && node.TypeArgs is { } arguments)
+        {
+            var suffix = $"<{writtenArgument}>";
+            arguments.Origin = new ParsedOrigin(new SourceText("Test.mist", "Part" + suffix));
+            arguments.Span = new(4, suffix.Length);
+        }
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(node, owner.Scope);
 
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
@@ -113,7 +132,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Equal(13, diagnostic.Position().Start.Column);
         var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
         Assert.Equal(expected, candidates.Items);
-        Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First<int>.Part' and 'Amb.Second<string>.Part'. Use a fully-qualified name to disambiguate.",
+        Assert.Equal(partName, Assert.IsType<NameValue>(diagnostic.Arguments[0]).Name);
+        Assert.Equal($"The type name '{partName}' is ambiguous between inherited types 'Amb.First<int>.{partName}' and 'Amb.Second<string>.{partName}'. Use a fully-qualified name to disambiguate.",
             diagnostic.Message);
     }
 

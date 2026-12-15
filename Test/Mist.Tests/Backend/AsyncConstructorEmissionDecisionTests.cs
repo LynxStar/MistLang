@@ -1,0 +1,318 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// The C# backend emits a suspending constructor as a private allocation constructor, a static
+/// awaitable factory and an initializer, and refuses with MIST0627 the positions whose call shape,
+/// storage or evaluation order it cannot preserve. Each refusal is paired with its nearest admission.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class AsyncConstructorEmissionDecisionTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData("open class", "protected")]
+    [InlineData("sealed class", "private")]
+    [InlineData("struct", "private")]
+    public void TheAllocationPathIsVisibleToDerivedTypesOnlyWhenTheOwnerCanBeDerived(string shape, string access)
+    {
+        ConcreteType owner = shape == "struct" ? HandBuiltModel.Struct("Meter") : HandBuiltModel.Class("Meter");
+        if(shape == "sealed class")
+        {
+            owner.Modifiers = new MemberModifiers { IsSealed = true };
+        }
+
+        var code = Admitted(Constructor(owner), owner);
+
+        Assert.Contains($"\n{access} readonly struct __Allocation_Meter_17 {{ }}\n", "\n" + code);
+        Assert.Contains($"\n{access} Meter(__Allocation_Meter_17 _) {{ }}\n", "\n" + code);
+    }
+
+    [Theory]
+    [InlineData(ConstructorChainKind.None, "Meter(__Allocation_Meter_9 _) { }", null)]
+    [InlineData(ConstructorChainKind.Base, "Meter(__Allocation_Meter_9 _)  : base(default(__Allocation_Base_5)){ }", "await base.__Initialize_Base_5(4);")]
+    [InlineData(ConstructorChainKind.This, "Meter(__Allocation_Meter_9 _)  : this(default(__Allocation_Meter_5)){ }", "await this.__Initialize_Meter_5(4);")]
+    public void TheAllocationAndInitializerFollowTheAwaitedChainOnTheSameReceiver(ConstructorChainKind chain, string allocation, string? awaited)
+    {
+        var parent = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Meter", parent);
+        var constructor = Constructor(owner, chain, offset: 9);
+        if(chain != ConstructorChainKind.None)
+        {
+            constructor.ChainedConstructor = Constructor(chain == ConstructorChainKind.Base ? parent : owner, offset: 5);
+            constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+        }
+        else
+        {
+            owner.BaseType = null;
+        }
+
+        var code = Admitted(constructor, owner);
+
+        Assert.Contains($"protected {allocation}\n", code);
+        Assert.Equal(awaited is not null, code.Contains("await base.", StringComparison.Ordinal) || code.Contains("await this.", StringComparison.Ordinal));
+        if(awaited is not null)
+        {
+            Assert.Contains(awaited, code);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructReceiverThatMayBeAliasedIsInitializedInsideTheFactorysCell(bool byRef)
+    {
+        var owner = HandBuiltModel.Struct("Meter");
+        var parameter = byRef ? new Parameter("n", f.Int32, new ParameterModifier(false, true, default, ByRefDirection.Ref)) : new Parameter("n", f.Int32);
+        var constructor = Constructor(owner);
+        constructor.ParametersList[0] = parameter;
+
+        var code = Admitted(constructor, owner);
+
+        Assert.Equal(byRef, code.Contains("(new Meter(default(__Allocation_Meter_17)))", StringComparison.Ordinal));
+        Assert.Equal(!byRef, code.Contains("return new Meter(default(__Allocation_Meter_17)).__Initialize_Meter_17(n);", StringComparison.Ordinal));
+        Assert.Equal(!byRef, code.Contains("__Initialize_Meter_17(int n)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, false, true)]
+    [InlineData(Accessibility.Protected, false, true)]
+    [InlineData(Accessibility.Internal, false, false)]
+    [InlineData(Accessibility.Private, false, false)]
+    [InlineData(Accessibility.Public, true, false)]
+    public void OnlyALibraryConstructorCallableOutsideTheAssemblyIsRefused(Accessibility accessibility, bool application, bool refused)
+    {
+        var owner = HandBuiltModel.Class("Reader");
+        owner.Assembly = new MistAssembly("Library", MistAssemblyKind.Self) { IsLibrary = !application };
+        var constructor = Constructor(owner, accessibility: accessibility);
+
+        Expect(constructor, owner, refused ? "an externally callable library constructor" : null);
+    }
+
+    [Theory]
+    [InlineData("ref struct owner", "a constructor with stack-bound storage")]
+    [InlineData("ref struct parameter", "a constructor with stack-bound storage")]
+    [InlineData("out parameter", "a constructor parameter with an unsupported passing direction for stack-bound storage")]
+    [InlineData("undirected ref parameter", "a constructor parameter with an unsupported passing direction for stack-bound storage")]
+    [InlineData("ref parameter", null)]
+    [InlineData("in parameter", null)]
+    public void StackBoundStorageAndUncarriedDirectionsAreRefusedButRefAndInAreAdmitted(string form, string? position)
+    {
+        var owner = HandBuiltModel.Class("Reader");
+        var constructor = Constructor(owner);
+        var direction = form switch
+        {
+            "out parameter" => ByRefDirection.Out,
+            "ref parameter" => ByRefDirection.Ref,
+            "in parameter" => ByRefDirection.In,
+            _ => ByRefDirection.None,
+        };
+        if(form == "ref struct owner")
+        {
+            var meter = HandBuiltModel.Struct("Reader");
+            meter.Modifiers = new MemberModifiers { IsRef = true };
+            constructor = Constructor(meter);
+            Expect(constructor, meter, position);
+            return;
+        }
+
+        constructor.ParametersList[0] = form == "ref struct parameter"
+            ? new Parameter("n", f.Lease)
+            : new Parameter("n", f.Int32, new ParameterModifier(direction == ByRefDirection.In, true, default, direction));
+
+        Expect(constructor, owner, position);
+    }
+
+    [Theory]
+    [InlineData("readonly struct", true)]
+    [InlineData("readonly field", true)]
+    [InlineData("getter-only auto property", true)]
+    [InlineData("init auto property", true)]
+    [InlineData("static readonly field", false)]
+    [InlineData("settable auto property", false)]
+    [InlineData("computed property", false)]
+    public void StorageOnlyAConstructorMayWriteIsRefused(string form, bool refused)
+    {
+        ConcreteType owner = form == "readonly struct" ? HandBuiltModel.Struct("Reader") : HandBuiltModel.Class("Reader");
+        var auto = new PropertyAccessor { IsAuto = true };
+        switch(form)
+        {
+            case "readonly struct":
+                owner.Modifiers = new MemberModifiers { IsReadonly = true };
+                break;
+            case "readonly field":
+            case "static readonly field":
+                owner.FieldsList.Add(new Field("Value", f.Int32, default, new MemberModifiers { IsReadonly = true, IsStatic = form == "static readonly field" }) { DeclaringType = owner });
+                break;
+            case "getter-only auto property":
+                owner.PropertiesList.Add(new Property("Value", f.Int32, default) { DeclaringType = owner, Getter = auto });
+                break;
+            case "init auto property":
+                owner.PropertiesList.Add(new Property("Value", f.Int32, default) { DeclaringType = owner, Getter = auto, Setter = new PropertyAccessor { IsAuto = true, IsInit = true } });
+                break;
+            case "settable auto property":
+                owner.PropertiesList.Add(new Property("Value", f.Int32, default) { DeclaringType = owner, Getter = auto, Setter = new PropertyAccessor { IsAuto = true } });
+                break;
+            case "computed property":
+                owner.PropertiesList.Add(new Property("Value", f.Int32, default)
+                {
+                    DeclaringType = owner,
+                    Getter = new PropertyAccessor { Body = HandBuiltModel.Block(LifetimeFragments.Return(HandBuiltModel.Literal(f.Int32, 1))) },
+                });
+                break;
+        }
+
+        Expect(Constructor(owner), owner, refused ? "constructor-only storage" : null);
+    }
+
+    [Theory]
+    [InlineData("default constraint", true)]
+    [InlineData("constructor constraint", true)]
+    [InlineData("unconstrained", false)]
+    public void ATypeParameterWitnessStoredByTheOwnerIsRefused(string form, bool refused)
+    {
+        var owner = HandBuiltModel.Class("Reader");
+        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
+        switch(form)
+        {
+            case "default constraint":
+                parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+                break;
+            case "constructor constraint":
+                parameter.ConstraintsList.Add(new ConstructorConstraint([f.Int32]));
+                break;
+        }
+
+        owner.TypeParametersList.Add(parameter);
+
+        Expect(Constructor(owner), owner, refused ? "a constructor requiring hidden witnesses" : null);
+    }
+
+    [Theory]
+    [InlineData("derived", true)]
+    [InlineData("chained", true)]
+    [InlineData("copyable", false)]
+    public void AnAwaitedChainCannotLendAParameterThatMustKeepItsOriginalLocation(string form, bool refused)
+    {
+        var linear = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var copyable = HandBuiltModel.OwnedStruct("Gauge");
+        var parent = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Derived", parent);
+        var parameter = LifetimeFragments.Owned("p", form == "derived" ? linear : copyable, OwnershipKind.Borrowed);
+        var constructor = Constructor(owner, ConstructorChainKind.Base);
+        constructor.ParametersList[0] = parameter;
+        constructor.ChainedConstructor = Constructor(parent);
+        constructor.ChainedConstructor.ParametersList[0] = LifetimeFragments.Owned("item", form == "chained" ? linear : copyable, OwnershipKind.Borrowed);
+        constructor.ChainArgumentsList.Add(LifetimeFragments.Ref(parameter));
+
+        Expect(constructor, owner, refused ? "a constructor chain with a computed argument or a parameter passed by location" : null);
+    }
+
+    [Theory]
+    [InlineData("readonly construction base", true)]
+    [InlineData("plain base", false)]
+    [InlineData("synchronous this", true)]
+    [InlineData("struct return", true)]
+    [InlineData("struct return inside a lambda", false)]
+    public void InitializationThatMustCompleteSynchronouslyIsRefused(string form, bool refused)
+    {
+        f.Int32.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        ConcreteType owner;
+        Constructor constructor;
+        switch(form)
+        {
+            case "readonly construction base":
+            case "plain base":
+                var parent = HandBuiltModel.Class("Base");
+                owner = HandBuiltModel.Class("Derived", parent);
+                constructor = Constructor(owner, ConstructorChainKind.Base);
+                constructor.ChainedConstructor = Constructor(parent);
+                if(form == "readonly construction base")
+                {
+                    var field = new Field("Seen", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = parent };
+                    parent.FieldsList.Add(field);
+                    var target = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+                    var source = new Parameter("n", f.Int32);
+                    constructor.ChainedConstructor = Constructor(parent,
+                        body: HandBuiltModel.Block(LifetimeFragments.Run(new AssignmentExpression(target.Node, target, LifetimeFragments.Ref(source), f.Int32))));
+                    constructor.ChainedConstructor.ParametersList[0] = source;
+                    Assert.NotNull(ReadonlyConstruction.For(constructor.ChainedConstructor, parent));
+                }
+
+                constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+                break;
+            case "synchronous this":
+                owner = HandBuiltModel.Class("Reader");
+                constructor = Constructor(owner, ConstructorChainKind.This);
+                constructor.ChainedConstructor = new Constructor("Reader", owner, [new Parameter("m", f.Int32)], default) { DeclaringType = owner, Body = HandBuiltModel.Block() };
+                constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+                break;
+            default:
+                owner = HandBuiltModel.Struct("Meter");
+                var exit = new ReturnStatement(null, null);
+                constructor = Constructor(owner, body: form == "struct return"
+                    ? HandBuiltModel.Block(exit)
+                    : HandBuiltModel.Block(LifetimeFragments.Run(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(exit), false, new FunctionType([], f.Void)))));
+                break;
+        }
+
+        Expect(constructor, owner, refused ? "a constructor chain or struct return requiring synchronous initialization" : null);
+    }
+
+    private static void Expect(Constructor constructor, ConcreteType owner, string? position)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        AsyncConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+
+        if(position is null)
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+            Assert.Contains($"__Create_{owner.Name}_17(", writer.ToString());
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number);
+        Assert.Equal($"The C# backend cannot carry this asynchronous operation through {position}.", diagnostic.Message);
+        Assert.Equal(17, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Equal(string.Empty, writer.ToString());
+    }
+
+    private static string Admitted(Constructor constructor, ConcreteType owner)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        AsyncConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
+    private Constructor Constructor(
+        ConcreteType owner, ConstructorChainKind chain = ConstructorChainKind.None, int offset = 17, Accessibility accessibility = Accessibility.Public,
+        Block? body = null)
+    {
+        return new Constructor(owner.Name, owner, [new Parameter("n", f.Int32)],
+            new MemberModifiers { IsAsync = true, Accessibility = accessibility })
+        {
+            DeclaringType = owner,
+            DeclarationNode = HandBuiltModel.Node(offset),
+            ChainKind = chain,
+            Body = body ?? HandBuiltModel.Block(),
+        };
+    }
+}

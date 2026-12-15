@@ -62,16 +62,18 @@ internal static class ExpressionBinder
 
                 // A coalescing assignment's value fills the target's ABSENCE, so it binds
                 // against the non-void portion rather than the optional itself.
-                var valueTarget = isCoalescing
-                    ? OptionalLifting.NonVoidPortion(target.Type, context.ProgramModel.TypeInterner)
-                    : target.Type;
+                var contextualType = AssignmentTargets.ContextualTypeOf(target);
+                var contextualTarget = isCoalescing
+                    ? OptionalLifting.NonVoidPortion(contextualType, context.ProgramModel.TypeInterner)
+                    : contextualType;
 
                 Expression value;
-                using(ctx.PushTargetType(valueTarget, AssignmentTargets.HasFailedType(target)))
+                using(ctx.PushTargetType(contextualTarget, AssignmentTargets.HasFailedType(target)))
                 {
                     value = BindExpression(assignmentOp.Value, ctx, context);
                 }
 
+                var valueTarget = target is ErrorExpression ? target.Type : contextualTarget;
                 if(!isCoalescing)
                 {
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;

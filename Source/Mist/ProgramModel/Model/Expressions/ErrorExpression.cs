@@ -22,7 +22,8 @@ internal sealed class ErrorExpression(
 
     public ClosingAmbiguity? ClosingAmbiguity { get; init; }
 
-    public bool StorageTypeIsFailed { get; init; }
+    // Contextual binding can still use the projected slot while analysis sees the failed access.
+    public IMistType? FailedStorageType { get; init; }
 
     public bool IsReported => DeferredDiagnostic is null && ClosingAmbiguity is null;
 

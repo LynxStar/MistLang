@@ -22,13 +22,19 @@ internal static class IndexBinder
     {
         var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
 
-        var elementTypeIsFailed = AssignmentTargets.HasFailedArrayElementType(receiver);
-        if(elementTypeIsFailed || PriorFailure.Of(receiver) || PriorFailure.Of(index))
-        {
-            return new ErrorExpression(node, [receiver, index]) { StorageTypeIsFailed = elementTypeIsFailed };
-        }
-
         var isRange = Indexability.IsRange(index.Type);
+        var receiverType = AssignmentTargets.ContextualTypeOf(receiver);
+        var elementType = Indexability.ArrayElement(receiverType);
+        var failedSlot = isRange && elementType is not ErrorType
+            ? null
+            : elementType ?? (receiverType as ErrorType);
+        var storageTypeFailed = AssignmentTargets.HasFailedType(receiver)
+            || (elementType is ErrorType && receiver is LocalReferenceExpression { Local.IsFailed: true });
+        var slotFailed = PriorFailure.InTypeSlot(failedSlot, storageTypeFailed);
+        if(slotFailed || PriorFailure.Of(receiver) || PriorFailure.Of(index))
+        {
+            return new ErrorExpression(node, [receiver, index]) { FailedStorageType = slotFailed ? failedSlot : null };
+        }
 
         if(isRange && Indexability.SliceType(receiver.Type, context) is not ErrorType and var sliced)
         {

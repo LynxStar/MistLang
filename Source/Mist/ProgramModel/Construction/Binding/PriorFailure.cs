@@ -1,4 +1,6 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -17,6 +19,24 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class PriorFailure
 {
+    public static bool InTypeSlot(IMistType? slot, bool enclosingTypeFailed)
+    {
+        return enclosingTypeFailed && ContainsErrorSlot(slot);
+    }
+
+    private static bool ContainsErrorSlot(IMistType? type)
+    {
+        return type switch
+        {
+            ErrorType => true,
+            ITupleType tuple => tuple.ElementTypes.Any(ContainsErrorSlot),
+            IUnionType union => union.Constituents.Any(ContainsErrorSlot),
+            IFunctionType function => ContainsErrorSlot(function.ReturnType) || function.ParameterTypes.Any(ContainsErrorSlot),
+            ConstructedType constructed => constructed.TypeArguments.Any(ContainsErrorSlot),
+            _ => false,
+        };
+    }
+
     public static bool Of(Expression value)
     {
         return value switch

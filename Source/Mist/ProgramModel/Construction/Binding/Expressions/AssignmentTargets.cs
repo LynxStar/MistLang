@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -24,16 +25,15 @@ internal static class AssignmentTargets
             BackingFieldReferenceExpression { Property.TypeIsFailed: true } => true,
             ExtensionPropertyAccessExpression { Property.TypeIsFailed: true } => true,
             IndexExpression { Indexer.TypeIsFailed: true } => true,
-            ErrorExpression { StorageTypeIsFailed: true } => true,
+            ErrorExpression { FailedStorageType: not null } => true,
             MemberAccessExpression access => HasFailedMemberType(access.Member),
             _ => false,
         };
     }
 
-    public static bool HasFailedArrayElementType(Expression receiver)
+    public static IMistType ContextualTypeOf(Expression target)
     {
-        return Indexability.ArrayElement(receiver.Type) is ErrorType
-            && (receiver is LocalReferenceExpression { Local.IsFailed: true } || HasFailedType(receiver));
+        return target is ErrorExpression { FailedStorageType: { } storage } ? storage : target.Type;
     }
 
     public static bool HasFailedMemberType(LookupResult? member)

@@ -26,7 +26,7 @@ internal static class ExchangeBinder
         }
 
         Expression value;
-        using(ctx.PushTargetType(slot.Type, AssignmentTargets.HasFailedType(slot)))
+        using(ctx.PushTargetType(AssignmentTargets.ContextualTypeOf(slot), AssignmentTargets.HasFailedType(slot)))
         {
             value = ExpressionBinder.BindExpression(valueNode, ctx, context);
         }

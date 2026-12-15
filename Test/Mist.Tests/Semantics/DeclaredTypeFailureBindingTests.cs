@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -132,6 +133,46 @@ public sealed class DeclaredTypeFailureBindingTests
         Assert.Equal(failed, Assert.Single(lambda.Parameters).TypeIsFailed);
         _ = Assert.IsType<LocalReferenceExpression>(lambda.Result);
         string[] expected = failed ? ["MIST0298"] : [];
+        Assert.Equal(expected, f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void NestedLambdaUsesTheReportedFailureOfTheResultSlot(bool blockBodied, bool reported, bool hasSignature)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        IMistType target = hasSignature ? f.Built.Interner.GetOrCreateFunctionType([integer], ErrorType.Instance) : ErrorType.Instance;
+        var nested = new LambdaFormExpressionNode
+        {
+            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))),
+        };
+        var lambda = BindingFragments.Lambda(nested, hasSignature ? null : "Int32");
+        LambdaExpressionNode syntax = blockBodied ? new BlockLambdaLambdaExpressionNode
+        {
+            Params = lambda.Params,
+            Body = new BlockNode
+            {
+                Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = nested } }],
+            },
+        } : lambda;
+        f.Binding.ReturnType = integer;
+        f.Binding.ReturnTypeIsFailed = !reported;
+
+        using(f.Binding.PushTargetType(target, isFailed: reported))
+        {
+            _ = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
+            Assert.Equal(reported, f.Binding.TargetTypeIsFailed);
+        }
+
+        Assert.Same(integer, f.Binding.ReturnType);
+        Assert.Equal(!reported, f.Binding.ReturnTypeIsFailed);
+        string[] expected = reported ? [] : ["MIST0360"];
         Assert.Equal(expected, f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
     }
 

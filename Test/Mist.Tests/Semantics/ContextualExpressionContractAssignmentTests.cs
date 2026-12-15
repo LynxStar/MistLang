@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -242,6 +243,72 @@ public sealed class ContextualExpressionContractAssignmentTests
         {
             Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, Assert.Single(f.Diagnostics.Admitted).Descriptor);
         }
+    }
+
+    [Theory]
+    [InlineData(false, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 2)]
+    public void IndexedAssignmentCarriesTheFailedSlotIntoTheLiteral(bool array, bool siblingLambda, int indexCount)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var integer = f.Built.Type("Int32");
+        var error = ErrorType.Instance;
+        var element = array ? f.Builder.Resolver.ConstructArray(error, length: 1)
+            : f.Built.Interner.GetOrCreateTupleType([error, integer]);
+        var receiver = element;
+        for(var index = 0; index < indexCount; index++)
+        {
+            receiver = f.Builder.Resolver.ConstructArray(receiver, length: 1);
+        }
+
+        var local = new LocalVariable("slots", receiver) { TypeIsFailed = true };
+        f.Scope.DeclareLocal(local, BindingFragments.At<UninitializedVariableDeclarationNode>(), f.Diagnostics);
+        var suffixes = Enumerable.Range(0, indexCount)
+            .Select(_ => (PostfixSuffixNode)new IndexSuffixPostfixSuffixNode { Index = Number() }).ToArray();
+        var target = BindingFragments.Expression(BindingFragments.Identifier("slots"), suffixes);
+        var value = array ? BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode
+        {
+            Elements = new ArrayElementListNode { First = ImplicitLambda() },
+        }) : TupleLiteral(ImplicitLambda(), siblingLambda ? ImplicitLambda("independent") : Number());
+
+        var assignment = Assert.IsType<AssignmentExpression>(
+            ExpressionBinder.BindExpression(Assign(target, value), f.Binding, f.Builder));
+
+        Assert.Same(element, Assert.IsType<ErrorExpression>(assignment.Target).FailedStorageType);
+        if(siblingLambda)
+        {
+            var diagnostic = Assert.Single(f.Diagnostics.Admitted);
+            Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, diagnostic.Descriptor);
+            Assert.Equal(new NameValue("independent"), Assert.Single(diagnostic.Arguments));
+        }
+        else
+        {
+            Assert.Empty(f.Diagnostics.Admitted);
+        }
+    }
+
+    [Fact]
+    public void AssignmentToAnInferredParameterUsesItsFailedTypeSlot()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var parameterType = f.Built.Interner.GetOrCreateTupleType([ErrorType.Instance, integer]);
+        var target = BindingFragments.Expression(BindingFragments.Identifier("x"));
+        var assignment = Assign(target, TupleLiteral(ImplicitLambda("nested"), Number()));
+        var syntax = BindingFragments.Lambda(assignment);
+        var signature = f.Built.Interner.GetOrCreateFunctionType([parameterType], parameterType);
+
+        using(f.Binding.PushTargetType(signature, isFailed: true))
+        {
+            var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
+            Assert.True(Assert.Single(lambda.Parameters).TypeIsFailed);
+            Assert.Same(parameterType, Assert.IsType<AssignmentExpression>(lambda.Result).Target.Type);
+        }
+
+        Assert.Empty(f.Diagnostics.Admitted);
     }
 
     [Theory]

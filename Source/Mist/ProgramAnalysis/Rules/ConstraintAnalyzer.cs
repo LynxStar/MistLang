@@ -174,6 +174,11 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             return null;
         }
 
+        if(constraint.Kind == TypeParameterConstraintKind.Class && ReferenceShape(closing.Argument) is TypeParameter parameter)
+        {
+            return ConstraintEntailment.Decide(closing with { Argument = parameter }, constraint, interner, clones);
+        }
+
         if(Satisfies(closing.Argument, constraint, interner, clones))
         {
             return null;
@@ -265,7 +270,9 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     {
         return kind switch
         {
-            TypeParameterConstraintKind.Class => !IsValueShape(argument),
+            TypeParameterConstraintKind.Class => ReferenceShape(argument) is TypeParameter parameter
+                ? ConstraintEntailment.GuaranteesKeyword(parameter, kind)
+                : !IsValueShape(argument),
             TypeParameterConstraintKind.Struct => IsValueShape(argument) && !OptionalUnion.IsOptional(WithoutRefinement(argument)),
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
@@ -292,6 +299,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
             _ => false,
         };
+    }
+
+    private static IMistType ReferenceShape(IMistType type)
+    {
+        var shape = WithoutRefinement(type);
+        return OptionalUnion.InnerType(shape) is { } inner ? ReferenceShape(inner) : shape;
     }
 
     private static IMistType WithoutRefinement(IMistType type)
@@ -326,6 +339,11 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
 
         var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
+
+        if(definition is ClassType { IsAbstract: true })
+        {
+            return false;
+        }
 
         if(definition is ITupleType tuple)
         {

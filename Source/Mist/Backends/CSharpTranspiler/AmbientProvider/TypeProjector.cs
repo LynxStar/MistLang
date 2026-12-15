@@ -31,7 +31,7 @@ internal static class TypeProjector
             { IsInterface: true } => (DeclaredType)new AbstractType(mistName, namespaceName, parentScope, declaringType, null),
             { IsEnum: true } => new EnumType(mistName, namespaceName, parentScope, declaringType, null),
             { IsValueType: true } => new StructType(mistName, namespaceName, parentScope, declaringType, null),
-            _ => new ClassType(mistName, namespaceName, parentScope, declaringType, null!),
+            _ => new ClassType(mistName, namespaceName, parentScope, declaringType, null) { IsAbstract = clrType.IsAbstract },
         };
 
         shell.ClrMetadataName = clrType.FullName;

@@ -159,6 +159,68 @@ public sealed class ConstraintRefusalTests
     }
 
     [Theory]
+    [InlineData("unconstrained", "MIST0178")]
+    [InlineData("interface", "MIST0178")]
+    [InlineData("struct", "MIST0178")]
+    [InlineData("class", null)]
+    [InlineData("base class", null)]
+    [InlineData("unresolved bound", null)]
+    [InlineData("invalid clause", null)]
+    public void AnOptionalOfATypeParameterNeedsAReferenceGuarantee(string bound, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var payload = new TypeParameter("U", 0, new Scope(null), null);
+        switch(bound)
+        {
+            case "interface":
+                payload.ConstraintsList.Add(new TypeConstraint(new AbstractType("IMarker", "Probe", null, null, null)));
+                break;
+            case "struct":
+                payload.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                break;
+            case "class":
+                payload.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+                break;
+            case "base class":
+                payload.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("Base")));
+                break;
+            case "unresolved bound":
+                payload.ConstraintsList.Add(new TypeConstraint(ErrorType.Instance));
+                break;
+            case "invalid clause":
+                payload.HasInvalidConstraints = true;
+                break;
+        }
+
+        var argument = new UnionType([payload, built.Type("Void")]);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+        var constraint = new KeywordConstraint(TypeParameterConstraintKind.Class);
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, null)]
+    [InlineData(true, false, false, "MIST0179")]
+    [InlineData(false, true, false, null)]
+    [InlineData(true, true, false, "MIST0179")]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, false, true, "MIST0179")]
+    public void AConstructorConstraintRequiresAnInstantiableClass(bool isAbstract, bool optional, bool parameterized, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new ClassType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = isAbstract };
+        IMistType[] signature = parameterized ? [built.Type("Int32")] : [];
+        _ = GenericDefaultShapes.Constructor(native, signature);
+        IMistType argument = optional ? new UnionType([native, built.Type("Void")]) : native;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint(signature), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("string", "MIST0179")]
     [InlineData("refined string", "MIST0179")]
     [InlineData("optional string", "MIST0179")]

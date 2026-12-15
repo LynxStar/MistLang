@@ -21,7 +21,7 @@ internal static class ConstraintEntailment
 {
     public static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation? clones = null)
     {
-        if(closing.Argument is not TypeParameter offered
+        if(closing.Argument is not TypeParameter { HasInvalidConstraints: false } offered
             || ConstraintAnalyzer.Closed(declared, closing.Closing, interner) is not { } required)
         {
             return null;
@@ -120,7 +120,7 @@ internal static class ConstraintEntailment
             || Offered(offered, interner).OfType<ConstructorConstraint>().Any(offer => SameSignature(offer.ParameterTypes, required, interner));
     }
 
-    private static bool GuaranteesKeyword(TypeParameter offered, TypeParameterConstraintKind required)
+    internal static bool GuaranteesKeyword(TypeParameter offered, TypeParameterConstraintKind required)
     {
         return Declares(offered, required) || required switch
         {

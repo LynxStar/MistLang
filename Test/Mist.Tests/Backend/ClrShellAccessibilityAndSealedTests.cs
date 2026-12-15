@@ -24,6 +24,16 @@ public sealed class ClrShellAccessibilityAndSealedTests
     }
 
     [Theory]
+    [InlineData(typeof(Stream), true)]
+    [InlineData(typeof(Version), false)]
+    public void AClassShellRetainsClrAbstractness(Type clrType, bool isAbstract)
+    {
+        var shell = Assert.IsType<ClassType>(TypeProjector.CreateShell(clrType, clrType.Namespace!));
+
+        Assert.Equal(isAbstract, shell.IsAbstract);
+    }
+
+    [Theory]
     [InlineData(typeof(Console), Accessibility.Public)]
     [InlineData(typeof(NullAmbientTypeProvider), Accessibility.Private)]
     public void ATopLevelShellIsPublicOrPrivateAndNeverInternal(Type clrType, Accessibility accessibility)

@@ -32,9 +32,13 @@ one consumer of that syntax.
    available to its owner.
 2. Each recovery step shall advance through at least one real token, transfer
    control to a strictly enclosing frame, or terminate at end of file.
-   An unfinished but recognized body may extend to end of file with a
-   missing-close marker. Recovery shall terminate on truncated and deeply
-   nested input without retrying the same failed recovery state.
+   Strict parsing, recovery and syntax validation at the compilation-unit
+   entry shall use host call-stack space independent of source nesting.
+   Nesting alone shall neither reject valid syntax nor prevent a parse result
+   for malformed syntax. At EOF, a chain of recognized bodies that lack
+   closing delimiters shall return the retained tree with one missing-close
+   marker per open body and share one EOF MIST0122 when truncation is their
+   only failure. The parser shall not retry the same failed recovery state.
 
 ## R3. Report independent syntax errors
 
@@ -47,9 +51,14 @@ one consumer of that syntax.
    token or insertion point. MIST0123 shall remain the fallback for a terminal
    unconsumed suffix without a primary diagnostic for that failure. A recovered
    unit shall emit no MIST0123 merely because it contains error nodes.
-3. The parser shall preserve MIST0124–MIST0128 where their existing conditions
-   apply. Where a more specific error accounts for a damaged region it shall
-   own that region, and any independent occurrence shall still be reported.
+3. The parser shall preserve MIST0124–MIST0126 and MIST0128 where their
+   existing conditions apply. MIST0127 shall report default bodies on direct
+   abstract property and indexer slots, including damaged bodies whose slot
+   and body opener are confirmed. A field initializer's lambda arrow shall
+   produce no MIST0127. A syntactically complete field in an abstract type
+   shall still be refused by the existing MIST0335 rule. A more specific error
+   shall own the damaged region it accounts for, and any independent occurrence
+   shall still be reported.
    The namespace token normalization that enables parsing shall continue to
    work.
 

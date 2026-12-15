@@ -97,8 +97,36 @@ frame. Recovery adds at most one primary for each committed region with
 consumed tokens, with a single terminal primary at EOF for a chain of
 missing closes. This bounds added diagnostics by the real token count plus
 one. Keep synchronization iterative. Its additional state is bounded by the token
-stream and active grammar frames. Strict grammar recursion is outside the
-synchronizer and follows the same rules as an ordinary parse.
+stream and active grammar frames.
+
+For the opted-in compilation-unit entry, Storm generates a dispatcher over
+explicit frames from the same grammar IR. Use it from the first strict
+attempt, including lookahead and restart probes, through recovery and
+unwinding. A rule invocation pushes a frame with its continuation, entry
+cursor and branch checkpoint. Completion or failure pops that frame and
+returns its outcome to the dispatcher. Build nodes as frames complete.
+The dispatcher owns all rule transitions. Keep the existing
+strict path for unannotated consumers and standalone fragment entries.
+
+For a fixed grammar, there is at most one live invocation per rule and entry
+cursor on a branch, which bounds outstanding rule frames by the number of
+rules times the number of cursor positions, including EOF. Reject recursive
+cycles and repetitions that can advance without consuming input when
+generating the dispatcher. A repair that inserts missing syntax returns to
+its owner or closes the frame. Another iteration of the same list requires
+token progress. Reuse completed strict outcomes, including failures, across
+restart probes and recovery of the enclosing items. Keep recovery decisions
+keyed by cursor and boundary context as above. This prevents a truncated
+nested chain from being parsed from scratch at every enclosing body.
+
+The host-stack bound is constant with source depth. The explicit frames can
+grow with the input, so there is no grammar nesting cutoff or diagnostic for
+exceeding a fixed depth. A balanced nested chain completes normally. At EOF,
+finish a truncated recognized chain from its innermost frame out, attach a
+zero-width missing-close marker to each open body, and return the partial
+unit at EOF with one MIST0122 for the missing closes. Use iterative walks
+for Mist's origin assignment and parser validation and for the Razor name
+check that reads this tree. Preserve the existing traversal order.
 
 ## D3. Represent what was actually parsed
 
@@ -144,8 +172,8 @@ has no useful expectation for the region, use MIST0122 with the offending
 token and the expected syntactic category from the current list. Anchor the occurrence at that token or zero-width insertion, within the
 damaged region. Emit MIST0123 at the first unconsumed
 token only when the parser cannot continue and the terminal suffix has no
-diagnostic accounting for that stop. A runtime error already reported for
-that terminal failure accounts for it. Use existing descriptors, severity,
+diagnostic accounting for that stop. A committed Storm syntax diagnostic
+for that terminal failure accounts for it. Use existing descriptors, severity,
 source origins and append-order collection from the
 [diagnostics specification](../diagnostics/requirements.md#requirement-9-collection-identity-and-order).
 Select among candidates before admitting occurrences. The parser's traversal
@@ -165,9 +193,33 @@ initializer.
 | --- | --- |
 | `DetectStackallocSizeErrors`, MIST0124 | Recognize the two [stack-only types Requirement 3](../stack-only-types/requirements.md) failures in the selected `stackalloc` candidate. Report at `stackalloc` and account for the damaged region without creating a normal stack allocation node. A missing element type gets generic syntax handling. Keep the focused classifier for opaque regions until it is covered by the contextual rule. Remove the whole-stream scan only after checking parity for missing-size, empty-size and sized expressions, including ones deeper in damaged input. |
 | `DetectRemovedInterfaceKeyword` and `DetectRemovedTraitKeyword`, MIST0125/0126 | Each currently matches every default-channel identifier with the removed spelling, including identifiers in a tree that otherwise parses. Preserve that compatibility rule and its messages under [abstract type unification Requirements 1 and 7](../abstract-type-unification/requirements.md). Associate occurrences in damaged declarations with their region so they replace its generic primary. Keep the compatibility check across opaque regions. Changing the behavior for names spelled `interface` or `trait` would require a separate language decision. |
-| `DetectPropertyDefaultInAbstract`, MIST0127 | The current grammar shares `MemberDeclaration` and accepts complete block and expression property bodies in `abstract` types. Move the check for recognized direct properties to the parser's AST validation, using the opening accessor brace or expression arrow as today. Keep explicit recovery coverage for a provable forbidden property body when the property itself is damaged. Use the brace or arrow once and suppress its generic companion. Preserve the [abstract-type property slot restriction](../abstract-type-unification/requirements.md#requirement-13-default-implementation-parsing-phase-3), including legal slot-only properties and default methods. Retire the broad brace scan after parity checks. |
+| `DetectPropertyDefaultInAbstract`, MIST0127 | Replace the broad brace scan with the direct-member check below. |
 | `ValidateAccessModifierCombinations`, MIST0128 | Retain the AST rule. Inspect only modifier lists actually parsed. |
 | `ReclassifyKeywordsInQualifiedNames` | Keep input normalization ahead of the parse, with positions and channels intact. It enables valid qualified names and has no role in deciding where to resume. |
+
+The shared `MemberDeclaration` grammar distinguishes properties, indexers
+and fields. The [abstract type contract](../abstract-type-unification/requirements.md)
+admits instance indexer slots under Requirement 1 and reserves defaults for
+methods under Requirements 13 and 15. Validate each direct property and
+indexer from its parsed production. Report MIST0127 once per member, at the
+opening accessor brace for a block or at the property body's `=>` for an
+expression-bodied property. Require a declared accessor with a block or
+expression body for the block form. Slot-only accessors and default methods
+remain valid. Use the immediate containing type, so a nested concrete type
+can have a property body and a nested abstract type is checked in its own right.
+
+For a damaged member, let recovery nominate the same MIST0127 only when the
+grammar established the direct property or indexer and the forbidden body
+opener. Use the same anchor and give that diagnostic ownership of the damaged
+body so a generic companion is suppressed. Use ordinary syntax recovery
+when the failed production cannot establish that structure.
+
+The current scan also reports MIST0127 on the lambda arrow of a direct field
+initializer. Remove that occurrence. A complete field stays a field in syntax
+and reaches the existing `AbstractTypeBuilder` refusal, MIST0335, at the
+member declaration. This corrects the diagnostic while preserving the abstract
+type's existing field restriction. Retire the scan after the property and
+indexer controls confirm parity and the field controls confirm the correction.
 
 ## D5. Collect Razor diagnostics at the translated-source boundary
 
@@ -227,13 +279,13 @@ runtime boundary.
 | Ordinary failure of a running Mist program | A declared `Result<T, E>` under the existing propagation rules. |
 | Foreign failure of a running operation | Raw exceptions retain CLR behavior. Explicit `System.Exception.Catch` protects the selected invocation and, for the task adapter, protected completion. It preserves the original covered exception, including cancellation, in the error alternative. |
 
-For a self-hosted Mist compiler, port cursor movement, branch rollback, damage
-records and diagnostics as deterministic data and control flow over the token
-stream. A syntax error is an expected outcome of parsing source and needs no
-exception, arbitrary CLR adapter or program-level Result payload. Explicit
-conversion at filesystem and other foreign boundaries follows MIST-1048 and
-the MIST-1049 boundary inventory. An unexpected compiler failure stays on the
-compiler's internal failure path. Keep the recovery declarations portable
+For a self-hosted Mist compiler, port the explicit frames, cursor movement,
+branch rollback, damage records and diagnostics as deterministic data and
+control flow over the token stream. A syntax error is an expected outcome of
+parsing source and needs no exception, arbitrary CLR adapter or program-level
+Result payload. Explicit conversion at filesystem and other foreign boundaries
+follows MIST-1048 and the MIST-1049 boundary inventory. Route unexpected compiler
+failures through the internal failure path. Keep the recovery declarations portable
 and free of C# callbacks. Storm's hand-written bootstrap reader and generator
 are the first consumers of the new annotations. A future self-hosted Storm
 reader and generator will need the same metadata and recovery invariants

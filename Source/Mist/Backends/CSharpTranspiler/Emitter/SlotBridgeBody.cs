@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -24,15 +23,35 @@ internal static class SlotBridgeBody
         }
     }
 
+    public static void EmitMapped(ConcreteType owner, Method? source, Method contract, CSharpWriter writer,
+        string signature, string member, string arguments, MappedMethodDispatch? dispatch)
+    {
+        var aliased = contract.Modifiers.IsRef ? "ref " : "";
+        if(dispatch is null)
+        {
+            Emit(owner, source, writer, signature, member, arguments, aliased);
+            return;
+        }
+
+        var resultCast = dispatch.CastResult ? $"({TypeNameEmitter.Emit(contract.ReturnType)})" : "";
+        var receiver = $"(({TypeNameEmitter.Emit(dispatch.Receiver)})this)";
+        if(dispatch is { OpenSlot: { } openSlot, Receiver: ConstructedType closing })
+        {
+            OpenClrSlotCall.Emit(writer, signature, contract, openSlot, closing, receiver, arguments, aliased, resultCast);
+            return;
+        }
+
+        var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
+        writer.WriteLine($"{signature} => {aliased}{resultCast}{receiver}.{member}({arguments}){completion};");
+    }
+
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,
-        string member, string arguments, string aliased = "", MappedMethodDispatch? dispatch = null, IMistType? resultType = null)
+        string member, string arguments, string aliased = "")
     {
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
         if(completion.Length == 0 || source is null || !AsyncStructReceiver.NeedsCell(source))
         {
-            var target = dispatch is null ? "this" : $"(({TypeNameEmitter.Emit(dispatch.Receiver)})this)";
-            var resultCast = dispatch is { CastResult: true } && resultType is not null ? $"({TypeNameEmitter.Emit(resultType)})" : "";
-            writer.WriteLine($"{signature} => {aliased}{resultCast}{target}.{member}({arguments}){completion};");
+            writer.WriteLine($"{signature} => {aliased}this.{member}({arguments}){completion};");
             return;
         }
 

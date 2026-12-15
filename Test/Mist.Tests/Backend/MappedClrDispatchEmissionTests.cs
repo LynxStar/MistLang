@@ -12,20 +12,33 @@ namespace Mist.Tests.Backend;
 public sealed class MappedClrDispatchEmissionTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void AForwarderCallsTheMappedRefSlotThroughItsClosedReceiver(bool relay, bool covariant)
+    [InlineData(false, false, ByRefDirection.Ref, false, null)]
+    [InlineData(true, false, ByRefDirection.Ref, false, null)]
+    [InlineData(false, true, ByRefDirection.Ref, false, null)]
+    [InlineData(true, true, ByRefDirection.Ref, false, null)]
+    [InlineData(false, true, ByRefDirection.None, false, null)]
+    [InlineData(true, true, ByRefDirection.None, false, null)]
+    [InlineData(false, false, ByRefDirection.Ref, true, "struct")]
+    [InlineData(true, false, ByRefDirection.Ref, true, "unmanaged")]
+    public void AForwarderUsesTheReceiverAndDeclarationChosenForTheClrSlot(
+        bool relay, bool covariant, ByRefDirection direction, bool callOpenSlot, string? constraint)
     {
         var fragment = new DeclarationFragments();
         var integer = fragment.Built.Type("Int32");
         var result = covariant ? fragment.Built.Type("String") : integer;
         var root = NativeSlotFragments.Projected("Root<>");
-        _ = DeclarationFragments.Parameter(root, root.Scope, "T");
+        var element = DeclarationFragments.Parameter(root, root.Scope, "T");
+        if(constraint is not null)
+        {
+            element.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+            element.ConstraintsList.Add(new ConstructorConstraint([]));
+            element.ClrDeclaresUnmanaged = constraint == "unmanaged";
+        }
+
         var dispatchReceiver = fragment.Built.Interner.GetOrCreateConstructedType(root, [integer]);
         var leaf = NativeSlotFragments.Projected("Leaf", dispatchReceiver);
-        var parameter = new Parameter("value", integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var modifier = new ParameterModifier(false, direction == ByRefDirection.Ref, OwnershipKind.Unrestricted, direction);
+        var parameter = new Parameter("value", integer, modifier);
         var source = new Method("Compare", result, [parameter], DeclarationFragments.Public with { IsClrProjected = true })
         {
             DeclaringType = leaf,
@@ -36,7 +49,14 @@ public sealed class MappedClrDispatchEmissionTests
         contract.MethodsList.Add(slot);
         var conformer = fragment.Class("Ints");
         conformer.BaseType = leaf;
-        var mapping = new MethodMapping(source, slot, contract) { Dispatch = new MappedMethodDispatch(dispatchReceiver, covariant) };
+        var openSlot = callOpenSlot ? new Method("Compare", result, [new Parameter("value", element, modifier)], source.Modifiers)
+        {
+            DeclaringType = root,
+        } : null;
+        var mapping = new MethodMapping(source, slot, contract)
+        {
+            Dispatch = new MappedMethodDispatch(dispatchReceiver, covariant, openSlot),
+        };
         conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, contract, "Probe", [mapping], [], HandBuiltModel.Node()));
 
         var writer = new CSharpWriter();
@@ -52,7 +72,19 @@ public sealed class MappedClrDispatchEmissionTests
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());
+        var output = writer.ToString();
+        if(callOpenSlot)
+        {
+            Assert.Contains("return __slot\u03bbcall<int>(((Clr.Root<int>)this), ref value);", output, StringComparison.Ordinal);
+            Assert.Contains("static int __slot\u03bbcall<__slot\u03bbT0>(Clr.Root<__slot\u03bbT0> __slot\u03bbreceiver, ref __slot\u03bbT0 __slot\u03bbarg0)", output,
+                StringComparison.Ordinal);
+            Assert.Contains($"where __slot\u03bbT0 : {constraint}{Environment.NewLine}", output, StringComparison.Ordinal);
+            Assert.Contains("=> __slot\u03bbreceiver.Compare(ref __slot\u03bbarg0);", output, StringComparison.Ordinal);
+            return;
+        }
+
         var resultCast = covariant ? "(string)" : "";
-        Assert.EndsWith($" => {resultCast}((Clr.Root<int>)this).Compare(ref value);", writer.ToString().Trim(), StringComparison.Ordinal);
+        var passing = direction == ByRefDirection.Ref ? "ref " : "";
+        Assert.EndsWith($" => {resultCast}((Clr.Root<int>)this).Compare({passing}value);", output.Trim(), StringComparison.Ordinal);
     }
 }

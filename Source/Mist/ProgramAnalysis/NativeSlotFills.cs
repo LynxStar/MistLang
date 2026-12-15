@@ -106,7 +106,6 @@ internal static class NativeSlotFills
     public static MappedMethodDispatch? DispatchForMapping(ConcreteType conformer, Method method, TypeInterner interner)
     {
         if(method.Modifiers is not { Accessibility: Accessibility.Public, IsStatic: false }
-            || !method.ParametersList.Exists(parameter => parameter.Modifier.Direction == ByRefDirection.Ref)
             || method.DeclaringType is not ConcreteType declaring)
         {
             return null;
@@ -119,7 +118,6 @@ internal static class NativeSlotFills
             return null;
         }
 
-        // C# can bind a ref argument to an in overload before it considers the declaration that introduced the virtual slot.
         while(OverriddenMethod(slot, interner) is { } overridden)
         {
             slot = overridden;
@@ -133,12 +131,20 @@ internal static class NativeSlotFills
             return null;
         }
 
-
         var result = source.Substitution.Apply(method.ReturnType, interner);
         var dispatchResult = dispatch.Substitution.Apply(slot.ReturnType, interner);
         var castResult = !method.Modifiers.IsRef && OverloadSignature.TypeOf(result, method.TypeParametersList)
             != OverloadSignature.TypeOf(dispatchResult, slot.TypeParametersList);
-        return new MappedMethodDispatch(dispatch.Reached, castResult);
+        var openSlot = dispatch.Reached is ConstructedType && NeedsOpenSlot(slot, dispatch.Type, dispatch.Substitution, interner)
+            ? slot : null;
+        return new MappedMethodDispatch(dispatch.Reached, castResult, openSlot);
+    }
+
+    private static bool NeedsOpenSlot(Method slot, ConcreteType owner, TypeSubstitution closing, TypeInterner interner)
+    {
+        return OverloadSignature.Of(slot, closing, interner, exactPassing: true) is { } signature
+            && owner.MethodsList.Exists(candidate => !ReferenceEquals(candidate, slot) && candidate.Name == slot.Name
+                && signature == OverloadSignature.Of(candidate, closing, interner, exactPassing: true));
     }
 
     public static IEnumerable<(SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance)> Unfilled(

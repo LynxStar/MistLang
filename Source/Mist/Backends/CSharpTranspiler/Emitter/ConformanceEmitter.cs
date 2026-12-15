@@ -57,13 +57,12 @@ internal static class ConformanceEmitter
         }
 
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var aliased = slot.Modifiers.IsRef ? "ref " : "";
         var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
-        SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{OverloadNames.Spelled(mapping.Source)}{typeParams}",
-            arguments, aliased, mapping.Dispatch, contract.ReturnType);
+        SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
+            $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }
 
     private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)

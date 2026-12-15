@@ -170,9 +170,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
-        foreach(var (owner, owned, _) in Changes(state, step))
+        foreach(var change in Changes(state, step))
         {
-            state = state.SetItem(owner, owned ? Holding.Owned : Holding.Unowned);
+            state = state.SetItem(change.Owner, change.Owned ? Holding.Owned : Holding.Unowned);
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression } && owners.Owns(expression))
@@ -268,12 +268,12 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         var ending = EndsAt(step);
         var atExit = state;
-        foreach(var (owner, owned, at) in Changes(state, step))
+        foreach(var (owner, owned, at, atArgument) in Changes(state, step))
         {
             var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var taker) ? taker : CallOf(step);
             var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
             var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
-            plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null);
+            plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null, atArgument);
 
             if(passed && state.TryGetValue(owner, out var holding) && holding.HasFlag(Holding.Owned))
             {
@@ -362,34 +362,36 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return enclosing.GetValueOrDefault(node) ?? [];
     }
 
-    private IEnumerable<(object Owner, bool Owned, Expression At)> Changes(Holdings state, FlowStep step)
+    private readonly record struct Change(object Owner, bool Owned, Expression At, bool AtArgument = false);
+
+    private IEnumerable<Change> Changes(Holdings state, FlowStep step)
     {
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression expression } && owners.Owns(expression)
             && ResultTransfers.Source(expression) is { } input && Source(input, state) is { } previous)
         {
-            yield return (previous, false, expression);
+            yield return new(previous, false, expression);
         }
 
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.ContainsKey(leaf) && Source(leaf, state) is { } chosen)
         {
-            yield return (chosen, false, leaf);
+            yield return new(chosen, false, leaf);
         }
 
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: Expression installed }
                 when owners.InstalledFrom(installed) is { } holder && state.ContainsKey(holder):
-                yield return (holder, false, installed);
+                yield return new(holder, false, installed);
                 break;
 
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }
                 when owners.Owns(declaration.Local) && Source(initializer, state) is { } source:
-                yield return (source, false, initializer);
+                yield return new(source, false, initializer);
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
                 when owners.ElementOf(introduced) is { } element && Source(element, state) is { } source:
-                yield return (source, false, element);
+                yield return new(source, false, element);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }:
@@ -397,25 +399,25 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 {
                     if(Source(assignment.Value, state) is { } moved && !ReferenceEquals(moved, target))
                     {
-                        yield return (moved, false, assignment.Value);
+                        yield return new(moved, false, assignment.Value);
                     }
 
-                    yield return (target, true, assignment);
+                    yield return new(target, true, assignment);
                 }
                 else if(Keeps(assignment.Target) && Source(assignment.Value, state) is { } stored)
                 {
-                    yield return (stored, false, assignment.Value);
+                    yield return new(stored, false, assignment.Value);
                 }
 
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                 when owners.TargetOf(compound.Target) is { } updated && state.ContainsKey(updated):
-                yield return (updated, true, compound);
+                yield return new(updated, true, compound);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReturnStatement { Value: { } returned } } when Source(returned, state) is { } source:
-                yield return (source, false, returned);
+                yield return new(source, false, returned);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression invocation }:
@@ -427,13 +429,13 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
                     && Source(receiver, state) is { } dropped)
                 {
-                    yield return (dropped, false, receiver);
+                    yield return new(dropped, false, receiver);
                 }
 
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: ReplaceExpression replace } when Source(replace.Value, state) is { } replaced:
-                yield return (replaced, false, replace.Value);
+                yield return new(replaced, false, replace.Value);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
@@ -446,7 +448,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                 {
                     if(entry.Member is FieldResult { Field: var field } && Keeps(field) && Source(entry.Value, state) is { } stored)
                     {
-                        yield return (stored, false, entry.Value);
+                        yield return new(stored, false, entry.Value);
                     }
                 }
 
@@ -469,14 +471,15 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type));
     }
 
-    private IEnumerable<(object, bool, Expression)> Passed(
+    private IEnumerable<Change> Passed(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Holdings state)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
             if(Source(arguments[i], state) is { } source && Hands(arguments, parameters, i))
             {
-                yield return (source, false, Settled(arguments, i, parameters));
+                var settled = Settled(arguments, i);
+                yield return new(source, false, arguments[settled], AtArgument: settled != i);
             }
         }
     }
@@ -516,17 +519,27 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
-    private static Expression Settled(IReadOnlyList<Expression> arguments, int handed, IReadOnlyList<Parameter>? parameters)
+    private static int Settled(IReadOnlyList<Expression> arguments, int handed)
     {
         for(var last = arguments.Count - 1; last > handed; last--)
         {
-            if(MayThrow(arguments[last]))
+            if(ArgumentMayThrow(arguments[last]))
             {
-                return HasNaturalType(arguments[last]) && !ByReference(parameters, last) ? arguments[last] : arguments[handed];
+                return last;
             }
         }
 
-        return arguments[handed];
+        return handed;
+    }
+
+    private static bool ArgumentMayThrow(Expression argument)
+    {
+        return argument switch
+        {
+            TupleLiteralExpression tuple => tuple.Elements.Any(ArgumentMayThrow),
+            SpreadExpression spread => ArgumentMayThrow(spread.Operand),
+            _ => MayThrow(argument),
+        };
     }
 
     private static bool ByReference(IReadOnlyList<Parameter>? parameters, int index)
@@ -563,12 +576,5 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             or TypeReferenceExpression or TypeLiteralExpression or NamespaceReferenceExpression or VoidLiteralExpression or TupleLiteralExpression
             or FieldReferenceExpression { Field.Modifiers.IsStatic: false }
             or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } });
-    }
-
-    private static bool HasNaturalType(Expression expression)
-    {
-        return expression is InvocationExpression or NewExpression or MemberAccessExpression or FieldReferenceExpression
-            or PropertyReferenceExpression or IndexExpression or ElementReadExpression or BinaryExpression or UnaryExpression
-            or CastExpression or InterpolatedStringExpression or CloneExpression or ArrayLiteralExpression or ArrayCreationExpression;
     }
 }

@@ -363,7 +363,7 @@ public sealed class ResourceTransferEmissionTests
             var __e1 = true;
             try
             {
-                Sink.Pair(t, MistOwnership.Handed(new int[] { Sink.Risky() }, ref __e1));
+                Sink.Pair(t, MistOwnership.Handed<int[]>(new int[] { Sink.Risky() }, ref __e1));
             }
             finally
             {
@@ -455,7 +455,7 @@ public sealed class ResourceTransferEmissionTests
         LifetimeLowering.Emit(writer);
         var helpers = writer.ToString();
 
-        Assert.Contains("public static T Handed<T>(T value, scoped ref bool owned) where T : allows ref struct", helpers, StringComparison.Ordinal);
+        Assert.Contains("public static T Handed<T>(T value, scoped ref bool owned, bool enters = true) where T : allows ref struct", helpers, StringComparison.Ordinal);
         Assert.Contains("public static T Taken<T>(T value, scoped ref bool owned) where T : allows ref struct", helpers, StringComparison.Ordinal);
     }
 

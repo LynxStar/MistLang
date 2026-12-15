@@ -193,9 +193,9 @@ internal static class LifetimeLowering
         return new ScopeFlag(owner);
     }
 
-    public static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> MarksAfter(Expression node)
+    public static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> MarksAfter(Expression node, bool atArgument = false)
     {
-        if(active is null || flags is null || active.MarksAfter(node) is not { Count: > 0 } planned)
+        if(active is null || flags is null || active.MarksAfter(node, atArgument) is not { Count: > 0 } planned)
         {
             return [];
         }
@@ -251,6 +251,25 @@ internal static class LifetimeLowering
         }
     }
 
+    private static void EmitLocationHandoff(CSharpWriter writer, string method, string direction, bool readOnly = false)
+    {
+        var output = direction == "out";
+        var annotation = output ? $"[{TypeNames.Of("System.Diagnostics.CodeAnalysis.UnscopedRef")}] " : "";
+        var result = readOnly ? "ref readonly" : "ref";
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static {result} T {method}<T>({annotation}{direction} T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
+        using(writer.Block())
+        {
+            if(output)
+            {
+                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.SkipInit(out value);");
+            }
+
+            writer.WriteLine("owned &= !enters;");
+            writer.WriteLine("return ref value;");
+        }
+    }
+
     public static void Emit(CSharpWriter writer)
     {
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
@@ -266,12 +285,16 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned) where T : allows ref struct");
+            writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
             using(writer.Block())
             {
-                writer.WriteLine("owned = false;");
+                writer.WriteLine("owned &= !enters;");
                 writer.WriteLine("return value;");
             }
+
+            EmitLocationHandoff(writer, "HandedRef", "ref");
+            EmitLocationHandoff(writer, "HandedIn", "in", readOnly: true);
+            EmitLocationHandoff(writer, "HandedOut", "out");
 
             writer.WriteBlankLine();
             writer.WriteLine("public static ref T NoMatchingLocation<T>() where T : allows ref struct");

@@ -1,10 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -59,7 +62,7 @@ internal static partial class BodyEmitter
 
             if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
             {
-                EmitTupleElements(spread.Operand, width, writer, diagnostics);
+                EmitTupleElements(spread, width, writer, diagnostics);
                 continue;
             }
 
@@ -91,18 +94,83 @@ internal static partial class BodyEmitter
         IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {
-        if(closedTarget is null)
+        var argument = arguments[index];
+        var keyword = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
+        EmitArgumentHandoff(argument, closedTarget ?? parameter?.Type ?? argument.Type, keyword, () =>
+        {
+            if(closedTarget is null)
+            {
+                emit();
+                return;
+            }
+
+            EmitFilling(argument, closedTarget, emit, writer, diagnostics);
+        }, writer, parameter, callee);
+
+        void emit()
+        {
+            EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+        }
+    }
+
+    private static void EmitArgumentHandoff(
+        Expression argument, IMistType? target, string keyword, Action emit, CSharpWriter writer,
+        Parameter? parameter = null, Method? callee = null)
+    {
+        var marks = LifetimeLowering.MarksAfter(argument, atArgument: true);
+        if(marks.Count == 0)
         {
             emit();
             return;
         }
 
-        EmitFilling(arguments[index], closedTarget, emit, writer, diagnostics);
-
-        void emit()
+        LifetimeLowering.RequireRuntime();
+        var method = keyword switch
         {
-            EmitArgument(arguments[index], parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+            "ref " => "HandedRef",
+            "in " => "HandedIn",
+            "out " => "HandedOut",
+            _ => "Handed",
+        };
+        var type = keyword.Length == 0 ? HandoffType(argument, target, parameter, callee) : null;
+        var typeArgument = type is null or "var" ? "" : $"<{type}>";
+        foreach(var _ in marks)
+        {
+            writer.Append($"{TypeNames.Of("MistOwnership")}.{method}{typeArgument}({keyword}");
         }
+
+        emit();
+        for(var i = marks.Count - 1; i >= 0; i--)
+        {
+            var (flag, _, receiver) = marks[i];
+            writer.Append(receiver is null ? $", ref {flag})" : $", ref {flag}, {receiver} is not null)");
+        }
+    }
+
+    private static string? HandoffType(Expression argument, IMistType? target, Parameter? parameter, Method? callee)
+    {
+        if(target is null || OptionalUnion.IsVoid(target))
+        {
+            return null;
+        }
+
+        if(parameter is not null)
+        {
+            if(AsyncLentLocations.TakesCell(callee, parameter)
+                || CapturedReceivers.NeedsSharedStorage(parameter, argument.Type, callee?.Modifiers.IsRef == true)
+                || (callee is not null && LendingConvention.PassesLocation(parameter)
+                    && CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType) is not null))
+            {
+                return null;
+            }
+
+            if(target is IFunctionType function && UnitResultSlots.Yields(parameter.Type, function))
+            {
+                return UnitResultSlots.Function(function);
+            }
+        }
+
+        return TypeNameEmitter.EmitInferable(target);
     }
 
     internal static void EmitArgument(
@@ -177,5 +245,140 @@ internal static partial class BodyEmitter
         }
 
         EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
+    }
+
+    /// <summary>
+    /// The absorbed arguments as ONE tuple value. The widths C#'s tuple syntax cannot spell are
+    /// named through ValueTuple, which is also why the single case uses Create rather than a
+    /// constructor -- it infers the element type the call site never wrote.
+    /// </summary>
+    private static void EmitPacked(
+        IReadOnlyList<Expression> arguments,
+        int start,
+        int count,
+        IMistType tupleType,
+        CSharpWriter writer,
+        DiagnosticBag diagnostics)
+    {
+        if(count <= 0)
+        {
+            writer.Append($"default({TypeNames.Of("System.ValueTuple")})");
+            return;
+        }
+
+        if(count == 1 && arguments[start] is SpreadExpression forwarded)
+        {
+            EmitArgumentHandoff(forwarded, tupleType, "", () => EmitExpression(forwarded.Operand, writer, diagnostics), writer);
+            return;
+        }
+
+        writer.Append(count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create(" : "(");
+
+        var elements = tupleType switch
+        {
+            TupleType tuple => tuple.ElementTypes,
+            NamedTupleType named => named.ElementTypes,
+            _ => [],
+        };
+
+        for(var i = 0; i < count; i++)
+        {
+            Separate(i, writer);
+            var argument = arguments[start + i];
+            var target = i < elements.Count ? elements[i] : null;
+            EmitArgumentHandoff(argument, target ?? argument.Type, "", () => EmitPackedElement(argument, target, writer, diagnostics), writer);
+        }
+
+        writer.Append(")");
+    }
+
+    private static void EmitPackedElement(Expression argument, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var pinned = target is null ? null : OverloadPinning.CastFor(argument, target, overloaded: true);
+
+        if(pinned is not null)
+        {
+            writer.Append($"(({pinned})");
+            if(argument is LambdaExpression)
+            {
+                writer.Append("(");
+            }
+
+            EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+            if(argument is LambdaExpression)
+            {
+                writer.Append(")");
+            }
+
+            writer.Append(")");
+        }
+        else
+        {
+            EmitCoerced(argument, target, writer, diagnostics);
+        }
+    }
+
+    private static void Separate(int index, CSharpWriter writer)
+    {
+        if(index > 0)
+        {
+            writer.Append(", ");
+        }
+    }
+
+    private static int? TupleWidth(IMistType type)
+    {
+        var elements = TypeNameEmitter.Closed(type) switch
+        {
+            NamedTupleType named => named.Underlying.ElementTypes,
+            TupleType tuple => tuple.ElementTypes,
+            _ => null,
+        };
+
+        if(elements is null)
+        {
+            return null;
+        }
+
+        if(!elements.Any(e => e is SpreadType))
+        {
+            return elements.Count;
+        }
+
+        return Monomorph.InScope() is { } monomorph && SpreadPack(elements) is { } pack && monomorph.Binds(pack)
+            ? elements.Count - 1 + monomorph.Expansion(pack).Count
+            : null;
+    }
+
+    private static TypeParameter? SpreadPack(IReadOnlyList<IMistType> elements)
+    {
+        return elements.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault();
+    }
+
+    private static void EmitTupleElements(
+        SpreadExpression spread, int width, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        for(var i = 0; i < width; i++)
+        {
+            if(i > 0)
+            {
+                writer.Append(", ");
+            }
+
+            if(i == width - 1)
+            {
+                EmitArgumentHandoff(spread, null, "", emit, writer);
+            }
+            else
+            {
+                emit();
+            }
+
+            void emit()
+            {
+                EmitExpression(spread.Operand, writer, diagnostics);
+                writer.Append($".Item{i + 1}");
+            }
+        }
     }
 }

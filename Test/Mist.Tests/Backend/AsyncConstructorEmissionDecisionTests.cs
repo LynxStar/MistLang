@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,8 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The C# backend emits a suspending constructor as a private allocation constructor, a static
-/// awaitable factory and an initializer, and refuses with MIST0627 the positions whose call shape,
+/// The C# backend emits a suspending constructor as an allocation constructor (protected only when
+/// the owner can be derived), a static awaitable factory and an initializer, and refuses with MIST0627 the positions whose call shape,
 /// storage or evaluation order it cannot preserve. Each refusal is paired with its nearest admission.
 /// </summary>
 [Trait("Tier", "2")]
@@ -66,6 +67,31 @@ public sealed class AsyncConstructorEmissionDecisionTests
         {
             Assert.Contains(awaited, code);
         }
+    }
+
+    [Theory]
+    [InlineData(ConstructorChainKind.None, true)]
+    [InlineData(ConstructorChainKind.Base, true)]
+    [InlineData(ConstructorChainKind.This, false)]
+    public void AThisChainLeavesFieldInitializationToTheChainedInitializer(ConstructorChainKind chain, bool initializesFields)
+    {
+        var parent = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Reader", parent);
+        owner.FieldsList.Add(new Field("Value", f.Int32, default, new MemberModifiers()) { DeclaringType = owner });
+        var constructor = Constructor(owner, chain, offset: 9);
+        if(chain != ConstructorChainKind.None)
+        {
+            constructor.ChainedConstructor = Constructor(chain == ConstructorChainKind.Base ? parent : owner, offset: 5);
+            constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+        }
+        else
+        {
+            owner.BaseType = null;
+        }
+
+        var code = Admitted(constructor, owner);
+
+        Assert.Equal(initializesFields, code.Contains("this.Value = ", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -225,6 +251,8 @@ public sealed class AsyncConstructorEmissionDecisionTests
     [InlineData("synchronous this", true)]
     [InlineData("struct return", true)]
     [InlineData("struct return inside a lambda", false)]
+    [InlineData("struct with a base", true)]
+    [InlineData("struct without a base", false)]
     public void InitializationThatMustCompleteSynchronouslyIsRefused(string form, bool refused)
     {
         f.Int32.Modifiers = new MemberModifiers { IsIntrinsic = true };
@@ -257,6 +285,17 @@ public sealed class AsyncConstructorEmissionDecisionTests
                 constructor = Constructor(owner, ConstructorChainKind.This);
                 constructor.ChainedConstructor = new Constructor("Reader", owner, [new Parameter("m", f.Int32)], default) { DeclaringType = owner, Body = HandBuiltModel.Block() };
                 constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+                break;
+            case "struct with a base":
+            case "struct without a base":
+                owner = HandBuiltModel.Struct("Meter");
+                if(form == "struct with a base")
+                {
+                    owner.BaseType = HandBuiltModel.Struct("Gauge");
+                }
+
+                constructor = Constructor(owner);
+                Assert.False(AsyncConstruction.Applies(AsyncConstruction.Chained(constructor)));
                 break;
             default:
                 owner = HandBuiltModel.Struct("Meter");

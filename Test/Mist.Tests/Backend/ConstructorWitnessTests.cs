@@ -169,10 +169,11 @@ public sealed class ConstructorWitnessTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
     [Trait("Tier", "2")]
-    public void RestatedAbstractDefault_ConstructsTheClosedProductWithItsSemanticDefault(bool competing)
+    public void RestatedAbstractDefault_ConstructsTheClosedProductWithItsSemanticDefault(bool competing, bool structure)
     {
         var owner = new AbstractType("Factory", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
         var item = new TypeParameter("A", 0, owner.Scope, owner);
@@ -186,7 +187,7 @@ public sealed class ConstructorWitnessTests
             Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", item), creation),
                 new ReturnStatement(HandBuiltModel.Literal(shapes.String, "made"), shapes.String)),
         });
-        var conformer = shapes.Type("Conformer");
+        var conformer = structure ? (ConcreteType)HandBuiltModel.Struct("Conformer") : shapes.Type("Conformer");
         conformer.BaseAbstractTypes.Add(Construct(owner, Construct(shapes.Box(), shapes.String)));
         if(competing)
         {
@@ -208,6 +209,7 @@ public sealed class ConstructorWitnessTests
         if(competing)
         {
             Assert.Contains("Probe.Factory<Probe.Box<string>>.Make()", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("public string Make()", text, StringComparison.Ordinal);
         }
     }
 

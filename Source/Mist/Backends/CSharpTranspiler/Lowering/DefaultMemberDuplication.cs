@@ -35,7 +35,7 @@ internal static class DefaultMemberDuplication
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
-        return Select(type, declared, includeExplicit: type is ClassType);
+        return Select(type, declared, includeExplicit: true);
     }
 
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
@@ -53,7 +53,7 @@ internal static class DefaultMemberDuplication
         var seenDefinitions = new HashSet<AbstractType>();
         var mappings = type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
 
-        if(includeExplicit)
+        if(includeExplicit && type is ClassType)
         {
             reached = reached.Concat(AbstractInheritance.ReachedWithPath(
                 type.ConformancesList.Select(conformance => conformance.AbstractType), interner: null)
@@ -117,12 +117,11 @@ internal static class DefaultMemberDuplication
                 {
                     if(includeExplicit)
                     {
-                        inherited ??= InheritedDefaults(type);
-
-                        if(ConstructorWitnesses.NeedsClosedConstruction(method.Body, substitution)
-                            || inherited.Exists(each => !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
+                        var inheritedConflict = type is ClassType && (inherited ??= InheritedDefaults(type)).Exists(each =>
+                            !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
-                            && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null)))
+                            && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
+                        if(inheritedConflict || ConstructorWitnesses.NeedsClosedConstruction(method.Body, substitution))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }

@@ -568,6 +568,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0450 | Cannot run a library | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | None | None |
 | MIST0452 | Inspection type required | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | None | None |
 | MIST0453 | Inspection type is not qualified | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | type: Name | None |
+| MIST0643 | Command or project folder required | Supply a command or a project folder with the build options. | Error | Fixed | None | None |
 
 ## DEP
 

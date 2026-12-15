@@ -31,7 +31,8 @@ internal sealed class Term : IEquatable<Term>
         hash.Add(Constant);
         for(var i = 0; i < Variables.Length; i++)
         {
-            hash.Add(KeyValuePair.Create(Variables[i], Multipliers[i]));
+            hash.Add(Variables[i]);
+            hash.Add(Multipliers[i]);
         }
 
         hashCode = hash.ToHashCode();

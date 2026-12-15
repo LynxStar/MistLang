@@ -427,13 +427,13 @@ internal static class StatementBinder
         if(initializer is TupleLiteralExpression tuple)
         {
             var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
-            return new TupleDeconstructionStatement(targets, converted) { Captures = values.Captures };
+            return new TupleDeconstructionStatement(targets, converted) { HasExplicitTypes = true, Captures = values.Captures };
         }
 
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
             new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner, (ctx.Scope, context)) as ImplicitConversionExpression).ToList();
 
-        return new TupleDeconstructionStatement(targets, initializer, conversions) { Captures = values.Captures };
+        return new TupleDeconstructionStatement(targets, initializer, conversions) { HasExplicitTypes = true, Captures = values.Captures };
     }
 
     /// <summary>

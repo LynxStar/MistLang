@@ -100,7 +100,10 @@ public sealed class RefStructPositionSiteTests
     {
         var literal = (TupleLiteralExpression)Literal("tuple", isTargetTyped);
         var root = new TupleDeconstructionStatement(
-            [new LocalVariable("c", cursor), new LocalVariable("i", model.Type("Int32"))], literal);
+            [new LocalVariable("c", cursor), new LocalVariable("i", model.Type("Int32"))], literal)
+        {
+            HasExplicitTypes = isTargetTyped,
+        };
 
         AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
     }
@@ -115,9 +118,45 @@ public sealed class RefStructPositionSiteTests
         {
             IsTargetTyped = true,
         };
-        var root = new TupleDeconstructionStatement([new LocalVariable("x", integer), new LocalVariable("y", integer)], literal);
+        var root = new TupleDeconstructionStatement([new LocalVariable("x", integer), new LocalVariable("y", integer)], literal)
+        {
+            HasExplicitTypes = true,
+        };
 
         Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypedDeconstructionChecksTheTupleFormedByASwitch(bool holdsRefStruct)
+    {
+        var integer = model.Type("Int32");
+        MemberType first = holdsRefStruct ? cursor : integer;
+        var tupleType = model.Interner.GetOrCreateTupleType([first, integer]);
+        var boolean = model.Type("Boolean");
+        var literal = new TupleLiteralExpression(
+            HandBuiltModel.Node(50), [HandBuiltModel.Literal(first), HandBuiltModel.Literal(integer)],
+            [null, null], tupleType)
+        {
+            IsTargetTyped = true,
+        };
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), boolean, null), null, literal);
+        var switched = new SwitchExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(boolean), [arm], tupleType);
+        var root = new TupleDeconstructionStatement([new LocalVariable("x", first), new LocalVariable("y", integer)], switched)
+        {
+            HasExplicitTypes = true,
+        };
+
+        var diagnostics = model.Analyze(new RefStructPositionAnalyzer(), root);
+
+        if(holdsRefStruct)
+        {
+            AssertSite(diagnostics, "MIST0249");
+            return;
+        }
+
+        Assert.Empty(diagnostics);
     }
 
     [Theory]
@@ -131,7 +170,7 @@ public sealed class RefStructPositionSiteTests
             DeclarationNode = HandBuiltModel.Node(37),
         };
 
-        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0643");
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0644");
     }
 
     [Fact]

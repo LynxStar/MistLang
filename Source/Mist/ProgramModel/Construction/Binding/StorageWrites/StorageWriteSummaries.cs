@@ -141,13 +141,13 @@ internal sealed class StorageWriteSummaries
                 if(key.Item1 is Constructor constructor)
                 {
                     effect.Direct.UnionWith(FromSignature(constructor, StorageAccess.Read));
-
-                    if(constructor.ChainedConstructor is { DeclaringType: { } chained } chainedConstructor && root.Owner is { } owner)
-                    {
-                        effect.Edges.Add(new StorageEdge(
-                            chainedConstructor, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
-                    }
                 }
+            }
+
+            if(root.ChainedConstructor is { DeclaringType: { } chained } chainedConstructor && root.Owner is { } owner)
+            {
+                effect.Edges.Add(new StorageEdge(
+                    chainedConstructor, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
             }
 
             if(root.Root is { } body)

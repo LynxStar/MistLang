@@ -127,6 +127,42 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Empty(writes[(byReader, StorageAccess.Read)]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosedExtensionCallUsesTheDeclarationBodyAndBlockClosing(bool writesStorage)
+    {
+        var box = new Generic("Box", "T");
+        var block = new ExtensionBlock("self", "Probe", new ExtensionScope(null), null);
+        var e = new TypeParameter("E", 0, block.Scope, null);
+        block.TypeParametersList.Add(e);
+        var receiver = Interner.GetOrCreateConstructedType(box.Type, [e]);
+        var slot = new MemberAccessExpression(Node(), Local("self", receiver), box.Value.Name, e,
+            member: new FieldResult(box.Value, box.Type, []));
+        var declaration = new Method("Observe", Int32, writesStorage ? [] : [new Parameter("value", e)], DeclarationFragments.Public)
+        {
+            DeclaringBlock = block,
+            Body = writesStorage ? Body(Assign(slot, slot)) : Body(slot),
+        };
+        var holder = new Generic("Holder", "V");
+        var closed = new Method(declaration.Name, Int32, writesStorage ? [] : [new Parameter("value", holder.T)], DeclarationFragments.Public)
+        {
+            SourceDeclaration = declaration,
+            DeclaringBlock = block,
+            ClosedBlock = block,
+            BlockClosing = TypeSubstitution.ForParameters(block.TypeParametersList, [holder.T]),
+        };
+        var held = Interner.GetOrCreateConstructedType(box.Type, [holder.T]);
+        var call = Call(Callee(Local("held", held), closed), closed, writesStorage ? [] : [Local("value", holder.T)]);
+        var caller = holder.Method("ByExtension", [], Body(call));
+
+        var writes = Solve([
+            new StorageWriteRoot(declaration, StorageAccess.Read, declaration.Body, null, Set(e)),
+            .. holder.Roots(caller)]);
+
+        Assert.Equal(writesStorage ? Set(holder.T) : Set(), writes[(caller, StorageAccess.Read)]);
+    }
+
     [Fact]
     public void AUnaryOrCompoundOperatorIsAnEdgeToTheSelectedDeclaration()
     {

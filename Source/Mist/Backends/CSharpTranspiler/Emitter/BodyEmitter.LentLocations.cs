@@ -30,6 +30,12 @@ internal static partial class BodyEmitter
         DeclareKeptLocals(declaration, writer);
         using var patterns = EnterStatementPatterns(declaration, writer);
         var local = declaration.Local;
+        if(LocalReceiverLambdas.Of(local) is { } receiver && declaration.Initializer is LambdaExpression lambda)
+        {
+            EmitLocalReceiverLambda(local, lambda, receiver, writer, diagnostics);
+            return;
+        }
+
         if(!LocalNames.HasCell(local))
         {
             EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);

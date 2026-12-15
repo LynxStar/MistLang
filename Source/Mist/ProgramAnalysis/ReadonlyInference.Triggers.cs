@@ -13,9 +13,10 @@ internal sealed partial class ReadonlyInference
         {
             if(trigger.Type is ConcreteType or EnumType
                 && TypeInitializer.Of(trigger.Type) is var initializer
-                && !ReferenceEquals(initializer, member) && !initializer.NotRunBy(trigger, ScopeTypeOf(member)))
+                && !ReferenceEquals(initializer, member) && !initializer.NotRunBy(trigger, ScopeTypeOf(member))
+                && UnprovenDependency(initializer, callees))
             {
-                callees.Add(initializer);
+                return true;
             }
         }
 
@@ -28,7 +29,7 @@ internal sealed partial class ReadonlyInference
         return steps.Any(step => step.Open is null && Unproven(step.Formatter, callees));
     }
 
-    private static bool CallsFunctionValue(InvocationExpression call, Origins origins, List<object> callees)
+    private bool CallsFunctionValue(InvocationExpression call, Origins origins, List<object> callees)
     {
         if(call.Receiver.Type is IFunctionType { IsPure: true })
         {
@@ -37,8 +38,7 @@ internal sealed partial class ReadonlyInference
 
         if(call.Receiver is LocalReferenceExpression { Local: var holder } && origins.LambdaHeldBy(holder) is { } lambda)
         {
-            callees.Add(lambda);
-            return false;
+            return UnprovenDependency(lambda, callees);
         }
 
         return true;

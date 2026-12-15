@@ -119,6 +119,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        FlowGraphs.Shared.PublishConstructors((ProgramModel.Model.ProgramModel)programModel);
         var carriesEntryPoint = programModel.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0);
 
         var outputDir = options.OutputDirectory;

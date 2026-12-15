@@ -71,7 +71,7 @@ public sealed class OriginSurveyDecisionTests
             : Read(given);
         var binding = new LocalVariable("current", widget);
         var scope = new WithBlockStatement(ambient, HandBuiltModel.Block(), binding);
-        var origins = new Origins(HandBuiltModel.Block(scope), null, ScopeKind.Pure);
+        var origins = new Origins(HandBuiltModel.Block(scope), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, widget));
 
         Assert.Equal(Enum.Parse<Origin>(expected), origins.Of(Read(binding)));
     }
@@ -95,7 +95,7 @@ public sealed class OriginSurveyDecisionTests
                 HandBuiltModel.Node(), Read(made), BinaryOperatorKind.Add, Read(given), widget, plus, IncrementForm.None)));
         }
 
-        var origins = new Origins(HandBuiltModel.Block([.. statements]), null, ScopeKind.Pure);
+        var origins = new Origins(HandBuiltModel.Block([.. statements]), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, widget));
 
         Assert.Equal(Enum.Parse<Origin>(expected), origins.Of(Read(made)));
     }
@@ -133,7 +133,7 @@ public sealed class OriginSurveyDecisionTests
             new LocalDeclarationStatement(made, new NewExpression(HandBuiltModel.Node(), widget, [], null, [], [])),
             new ExpressionStatement(match));
 
-        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(body, null, ScopeKind.Pure).Of(Read(bound)));
+        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, widget)).Of(Read(bound)));
     }
 
     private static LocalReferenceExpression Read(LocalVariable local)

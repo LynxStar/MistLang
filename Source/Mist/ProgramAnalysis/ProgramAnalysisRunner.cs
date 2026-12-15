@@ -99,7 +99,9 @@ internal static class ProgramAnalysisRunner
             FlowGraphs.Shared.Register(body.Root);
         }
 
-        var clones = SourceTypes.Of(model).OfType<ConcreteType>().Where(IsClone).ToList();
+        FlowGraphs.Shared.PublishConstructors(model, types, bodies.Select(body => body.Root));
+
+        var clones = types.OfType<ConcreteType>().Where(IsClone).ToList();
         var conversions = bodies.Where(root => root.Member is CastOperator { ClonesThrough: not null }).ToList();
         var whole = new AnalysisScope([.. SourceTypes.Of(model)], bodies, [.. SourceTypes.ExtensionsOf(model)], []);
         var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(model, bodies, sourcePaths));

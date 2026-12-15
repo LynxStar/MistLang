@@ -160,6 +160,41 @@ public sealed class ClosingWitnessEmissionTests
             Emit(New(slots.Closed(tester, union), dependent ? [capture] : [])));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnionWitnessTestsADependentTupleElementInTheRestOfTheTuple(bool named)
+    {
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var tuple = new TupleType([.. Enumerable.Repeat(slots.Int, 7), slots.Closed(ring, capture.Value)]);
+        var element = named ? (IMistType)new NamedTupleType(tuple, [null, null, null, null, null, null, null, "Tail"]) : tuple;
+        var union = new UnionType([element, slots.Refinements.Built.Type("String")]);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept((capture, 0, 10));
+
+        var expression = Emit(New(slots.Closed(tester, union), capture));
+
+        Assert.Contains("__w2 is System.ValueTuple<int, int, int, int, int, int, int, System.ValueTuple<Probe.Ring>> __w3", expression, StringComparison.Ordinal);
+        Assert.Contains("(__w3.Rest.Item1 is Probe.Ring __w4 && object.Equals(__w4.__Capacity, __s[0]))", expression, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AUnionWitnessAsksADependentInterfaceForExactlyOneClosingWithTheStoredValue()
+    {
+        var sized = HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var union = new UnionType([slots.Closed(sized, capture.Value), slots.Refinements.Built.Type("String")]);
+        using var routes = SlotRoutes.Enter([sized.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept((capture, 0, 10));
+        var carrier = TypeNameEmitter.Emit(union);
+
+        Assert.Equal($"new Probe.Tester<{carrier}>(new MistClosing<{carrier}>([(int)(n)], static (__v, __s) => "
+            + $"((__v is {carrier} __w1 ? __w1.Payload : __v) is var __w2 && ((__w2 is Probe.ISized __w3 && __w3.__Fits(__vN => __vN == (int)__s[0]) == 1) || __w2 is string)), null))",
+            Emit(New(slots.Closed(tester, union), capture)));
+    }
+
     [Fact]
     public void ACreationOfTheParametersStorageCopiesTheWitnesssStamp()
     {

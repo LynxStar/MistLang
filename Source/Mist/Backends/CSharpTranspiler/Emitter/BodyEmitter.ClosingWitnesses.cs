@@ -241,8 +241,8 @@ internal static partial class BodyEmitter
             case TupleType or NamedTupleType when ClosingWitnesses.Carries(closed):
                 var elements = closed is TupleType tuple ? tuple.ElementTypes : ((NamedTupleType)closed).ElementTypes;
                 var bound = $"__w{cursor.Next()}";
-                var spelled = $"{TypeNames.Of("System.ValueTuple")}<{string.Join(", ", elements.Select(TypeNameEmitter.Emit))}>";
-                var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.Item{i + 1}", cursor, unionMember)).ToList();
+                var spelled = ValueTupleNesting.Spelled([.. elements.Select(TypeNameEmitter.Emit)]);
+                var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.{ValueTupleNesting.Path(i)}", cursor, unionMember)).ToList();
                 return $"({value} is {spelled} {bound} && {string.Join(" && ", parts)})";
 
             case UnionType when OptionalUnion.IsOptional(closed) && OptionalUnion.InnerType(closed) is { } inner && ClosingWitnesses.Carries(inner):
@@ -289,6 +289,8 @@ internal static partial class BodyEmitter
         var bound = $"__w{cursor.Next()}";
         var checks = new List<string> { $"{value} is {TypeNameEmitter.Emit(constructed)} {bound}" };
         var carried = SlotRoutes.Carried(constructed.Definition);
+        var abstractSlots = AbstractClosingEmitter.Slots(constructed.Definition);
+        var abstractValues = abstractSlots.Count == 0 ? null : new Dictionary<TypeParameter, string>();
 
         for(var level = constructed; level is not null; level = level.Enclosing)
         {
@@ -305,17 +307,24 @@ internal static partial class BodyEmitter
                 }
                 else if(SlotRoutes.IsValueRouted(slot))
                 {
-                    var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
                     var closed = TypeNameEmitter.Closed(argument);
+                    var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
+                    var stored = $"({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]";
 
-                    // Membership in a union closed over a capture uses the value fixed when that union was formed.
-                    if(unionMember && closed is CapturedValue)
+                    if(abstractValues is not null && abstractSlots.Contains(slot))
+                    {
+                        if(unionMember || closed is not CapturedValue)
+                        {
+                            abstractValues.Add(slot, stored);
+                        }
+                    }
+                    else if(unionMember && closed is CapturedValue)
                     {
                         checks.Add($"object.Equals({read}, __s[{cursor.Offset}])");
                     }
                     else if(!SlotPredicates.Refines(slot, closed))
                     {
-                        checks.Add($"{read} == ({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]");
+                        checks.Add($"{read} == {stored}");
                     }
                     else if(SlotPredicates.Condition(read, slot, closed) is { } condition)
                     {
@@ -329,6 +338,11 @@ internal static partial class BodyEmitter
                     checks.Add($"{bound}.{ClosingWitnesses.Name(slot)}.Same([{string.Join(", ", NestedReads(argument, cursor))}])");
                 }
             }
+        }
+
+        if(abstractValues is not null)
+        {
+            checks.Add(AbstractClosingEmitter.Test(constructed, bound, EmissionDiagnostics.Ambient, abstractValues));
         }
 
         return $"({string.Join(" && ", checks)})";

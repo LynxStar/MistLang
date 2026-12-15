@@ -61,7 +61,7 @@ internal static class ConditionalLowering
 
     private static string? EmitCoalesce(CoalesceExpression coalesce, bool valued, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!valued)
+        if(!valued && !LifetimeLowering.Active.EndsAtStatement(coalesce))
         {
             writer.Write("if (");
             BodyEmitter.EmitCoalesceTest(coalesce.Left, null, writer, diagnostics);
@@ -96,7 +96,14 @@ internal static class ConditionalLowering
             BodyEmitter.EmitSequenced(coalesce.Right, Assigning(result), writer, diagnostics, slot: coalesce.Type);
         }
 
-        return result;
+        if(valued)
+        {
+            return result;
+        }
+
+        using var emission = EmissionDiagnostics.Enter(diagnostics, coalesce.Node);
+        writer.WriteLine(DropInsertion.EndChain(result, coalesce.Type, blocking: true));
+        return null;
     }
 
     private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)

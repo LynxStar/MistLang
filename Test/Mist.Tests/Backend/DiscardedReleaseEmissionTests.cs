@@ -136,6 +136,37 @@ public sealed class DiscardedReleaseEmissionTests
     }
 
     [Fact]
+    public void APlanMarkedTaggedCoalesceReleasesTheSelectedTemporaryOnce()
+    {
+        var gauge = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var engine = HandBuiltModel.OwnedClass("Engine");
+        var optional = new UnionType([engine, gauge, f.Void]);
+        var payload = new UnionType([engine, gauge]);
+        var modifiers = new MemberModifiers { IsStatic = true };
+        var maybe = f.Call(new Method("Maybe", optional, [], modifiers) { DeclaringType = f.Sink });
+        var fallback = f.Call(new Method("Fallback", payload, [], modifiers) { DeclaringType = f.Sink });
+        var choice = new CoalesceExpression(HandBuiltModel.Node(), maybe, fallback, payload);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.EndAtStatement(choice);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(HandBuiltModel.Block(Run(choice)));
+
+        Assert.Matches("""
+            ^Union_Engine_Value (?<result>__e\d+);
+            if \(Sink\.Maybe\(\) is \{ IsVoid: false \} (?<present>__e\d+)\)
+            \{
+                \k<result> = \k<present>\.WithoutVoid\(\);
+            \}
+            else
+            \{
+                \k<result> = Sink\.Fallback\(\);
+            \}
+            \k<result>\.Drop\(\);$
+            """.ReplaceLineEndings("\n"), emitted);
+    }
+
+    [Fact]
     public void ADiscardedSwitchOfValuesRunsItsArmsAsStatements()
     {
         using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));

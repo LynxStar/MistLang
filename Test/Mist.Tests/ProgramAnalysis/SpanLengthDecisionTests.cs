@@ -195,16 +195,15 @@ public sealed class SpanLengthDecisionTests
     [InlineData("int", "Standard.Int32")]
     [InlineData("bool", "Standard.Boolean")]
     [InlineData("char", "Standard.Char")]
-    public void AnErasedUserDependentMember_RecoversItsOwnDomain(string domain, string expected)
+    public void AnErasedUserDependentInstanceRead_UsesItsOwnDomain(string domain, string expected)
     {
         var model = Build(
             $"public static {domain} Read(Meter<unknown> meter) {{ return meter.Value; }}",
             out var nodes,
-            $"public class Meter<N:{domain}> {{ public N Value {{ get; set; }} }}");
+            $"public class Meter<Value:{domain}> {{ }}");
         var value = Assert.Single(nodes.OfType<MemberAccessExpression>());
-        var unknown = Assert.IsType<UnknownValueType>(value.Type);
 
-        Assert.Equal(expected, ConversionClassifier.Normalized(unknown.Domain, model.TypeInterner).FullyQualifiedName);
+        Assert.Equal(expected, ConversionClassifier.Normalized(value.Type, model.TypeInterner).FullyQualifiedName);
         Assert.Null(Requirement.Constant(value));
         Assert.Empty(Findings(model));
     }

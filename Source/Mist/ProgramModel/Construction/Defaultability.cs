@@ -182,7 +182,8 @@ internal static class Defaultability
             return binding.BoundType is { } bound && Synthesizes(arguments.Apply(bound, interner: null), assumed);
         }
 
-        return entry is not null || slot.Initializer is not null || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
+        return entry is not null || slot.Initializer is not null || slot.TypeIsFailed
+            || HasZero(arguments.Apply(slot.Type, interner: null), assumed);
     }
 
     private static bool HasZero(IMistType type, bool assumed)

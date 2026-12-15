@@ -45,6 +45,10 @@ internal sealed partial class ScopeResolver
 
         switch(result)
         {
+            case TypeResult typeResult when IsDependentValue(typeResult):
+                ReportResolutionFailure(ProgramModelDiagnostics.DependentValueUsedAsType, locationNode, null, new NameValue(name));
+                return ErrorType.Instance;
+
             case TypeResult typeResult:
                 if(typeResult.IsFailed)
                 {
@@ -66,5 +70,11 @@ internal sealed partial class ScopeResolver
                 ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    private static bool IsDependentValue(TypeResult found)
+    {
+        return found is { Slot: { IsDependent: true, IsPack: false } }
+            or { Type: TypeParameter { IsDependent: true, IsPack: false } };
     }
 }

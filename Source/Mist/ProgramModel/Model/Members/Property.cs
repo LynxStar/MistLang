@@ -15,6 +15,8 @@ internal sealed class Property(
 
     public IMistType Type { get; } = type;
 
+    public bool TypeIsFailed { get; init; }
+
     public MemberModifiers Modifiers { get; } = modifiers;
 
     public Scope? Scope { get; init; }

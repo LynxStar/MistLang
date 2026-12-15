@@ -550,6 +550,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.NewtypeCloneInvalid"] = "'arg0' cannot clone 'arg1', whose member 'arg2' does not hold for 'arg0'.",
         ["ProgramModelDiagnostics.NewtypeSourceNotSupported"] = "A newtype over 'arg0' is not supported: a newtype clones a class or a struct declared in Mist.",
         ["ProgramModelDiagnostics.SlotValueOutsideBody"] = "A type written here cannot name the value 'arg0'. Declare a dependent parameter and pass 'arg0' between angle brackets.",
+        ["ProgramModelDiagnostics.DependentValueUsedAsType"] = "'arg0' is a dependent value and cannot be used as a type.",
         ["ProgramModelDiagnostics.SlotNotInferable"] = "'arg0' cannot be inferred from an argument of type 'arg1'. State it between angle brackets.",
         ["ProgramModelDiagnostics.ReturnLengthNotReadonly"] = "'arg0' is named in the return type, so it must be declared as a readonly value parameter.",
         ["ProgramModelDiagnostics.ClosingHasNoValue"] = "'arg0' names no single value of 'arg1', so it cannot be created, defaulted or have its static field or auto-propertyarg2 reached. Name a value instead.",

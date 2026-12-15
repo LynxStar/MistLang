@@ -134,11 +134,22 @@ internal sealed partial class ScopeResolver
     {
         var first = name.IDENTIFIER.Lexeme;
 
-        if(slotValues is { } values)
+        if(slotValues is { } values
+            && scope.Lookup(new LookupRequest(first, MemberVisibility.InstanceAndStatic, null)) is VariableResult or FieldResult or PropertyResult)
         {
-            return scope.Lookup(new LookupRequest(first, MemberVisibility.InstanceAndStatic, null)) is VariableResult or FieldResult or PropertyResult
-                ? values.Bind(name, slot)
-                : null;
+            return values.Bind(name, slot);
+        }
+
+        if(name.IDENTIFIERs.Length == 0
+            && scope.Lookup(new LookupRequest(first, MemberVisibility.None, written)) is TypeResult found
+            && IsDependentValue(found))
+        {
+            return found.Type;
+        }
+
+        if(slotValues is not null)
+        {
+            return null;
         }
 
         var stem = name.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(name) : first;

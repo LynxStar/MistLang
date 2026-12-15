@@ -512,6 +512,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic DependentValueUsedAsType = new(
+        DiagnosticNumber.Mint("MIST0644"),
+        Title: "Dependent value used as a type",
+        Template: "'{parameter}' is a dependent value and cannot be used as a type.",
+        Description: "A dependent parameter such as 'N:int' names a value. Use a type in a declaration, a type pattern or an ordinary generic argument. To test for equality with the dependent value, use '==' or a switch guard. To forward the value, pass it to another dependent slot.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
     public static readonly MistDiagnostic SlotNotInferable = new(
         DiagnosticNumber.Mint("MIST0490"),
         Title: "Slot not inferable",

@@ -17,6 +17,8 @@ internal sealed class Field(
 
     public IMistType Type { get; } = type;
 
+    public bool TypeIsFailed { get; init; }
+
     public OwnershipKind Ownership { get; } = ownership;
 
     public MemberModifiers Modifiers { get; } = modifiers;

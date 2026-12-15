@@ -36,6 +36,20 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyTheAccessorBodyThatWritesInlineStorageRequiresACell(bool writes)
+    {
+        var type = HandBuiltModel.Struct("Meter");
+        var field = new Field("N", type, OwnershipKind.Unrestricted, default) { DeclaringType = type };
+        var read = Ref(field);
+        Expression expression = writes ? new AssignmentExpression(read.Node, read, LifetimeFragments.Fresh(type), type) : read;
+        var body = HandBuiltModel.Block(Return(expression));
+
+        Assert.Equal(writes, AsyncReceiverWrites.Of(type, default, body));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void StructAccessorUsesItsReceiversStorageWhenItWrites(bool setter)
@@ -51,6 +65,7 @@ public sealed class AsyncMemberMeetingTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Ref(local), property.Name, f.Int32, member: new PropertyResult(property, meter, []));
         var use = setter ? (Expression)new AssignmentExpression(access.Node, access, Number(5), f.Int32) : access;
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         PropertyEmitter.Emit(property, false, readonlyGetter: setter, writer, diagnostics);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(local, Fresh(meter)), Run(use)), writer, diagnostics);
@@ -92,6 +107,7 @@ public sealed class AsyncMemberMeetingTests
         var index = new IndexExpression(HandBuiltModel.Node(), Ref(m), setter ? Number(1) : argument, f.Int32) { Indexer = item };
         Expression use = setter ? new AssignmentExpression(index.Node, index, argument, f.Int32) : index;
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         IndexerEmitter.Emit(item, false, readonlyGetter: setter, writer, diagnostics);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(m, Fresh(meter)), Run(use)), writer, diagnostics);
@@ -124,6 +140,7 @@ public sealed class AsyncMemberMeetingTests
         Expression use = setter ? new AssignmentExpression(node, index, Number(5), f.Int32) : index;
         f.Sink.MethodsList.Add(f.Function("Use", HandBuiltModel.Block(Run(use))));
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
@@ -141,6 +158,7 @@ public sealed class AsyncMemberMeetingTests
         var node = HandBuiltModel.Node(37);
         var index = new IndexExpression(node, new ThisExpression(node, meter), Number(1), f.Int32) { Indexer = item };
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         using var holding = FieldReceiver.Holding(child, child.Name, [count]);
 
         BodyEmitter.EmitExpression(index, writer, diagnostics);
@@ -173,6 +191,7 @@ public sealed class AsyncMemberMeetingTests
         var creation = new NewExpression(node, meter, [Number(4)], ctor, [], [f.Int32]);
         var call = new InvocationExpression(node, new MemberAccessExpression(node, Ref(m), bump.Name, f.Void), [], f.Void, bump, []);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         ConstructorEmitter.Emit(ctor, meter, writer, diagnostics);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(m, creation), Run(call)), writer, diagnostics);
@@ -205,6 +224,7 @@ public sealed class AsyncMemberMeetingTests
         f.Sink.MethodsList.Add(add);
         var m = f.Local("m", meter);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         MethodEmitter.Emit(add, false, writer, diagnostics);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(m, Fresh(meter)), Run(f.Call(add, Ref(m), Ref(m)))), writer, diagnostics);
@@ -228,6 +248,7 @@ public sealed class AsyncMemberMeetingTests
         var local = f.Local("n", f.Int32);
         var creation = new NewExpression(HandBuiltModel.Node(), f.Box, [Ref(local)], ctor, [], [f.Int32]);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         ConstructorEmitter.Emit(ctor, f.Box, writer, diagnostics);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(local, Number(4)), Run(creation)), writer, diagnostics);
@@ -247,6 +268,7 @@ public sealed class AsyncMemberMeetingTests
         var bump = f.Function("Bump", HandBuiltModel.Block(Run(f.Call(f.Risky))), ByRef("n", f.Int32));
         f.Sink.MethodsList.Add(bump);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(n, Number(3)), Declare(alias, Ref(n)), Run(f.Call(bump, Ref(n))),
             Run(Assign(alias, Add(Ref(alias), Number(1)))), Return(Ref(alias))), writer, diagnostics);
@@ -294,6 +316,7 @@ public sealed class AsyncMemberMeetingTests
     {
         var (_, _, implementation) = WritingSlot();
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         MethodEmitter.Emit(implementation, false, writer, diagnostics, meter);
         var emitted = true;
         AsyncSlotBridgeEmitter.Emit(meter, writer, diagnostics, ref emitted);
@@ -418,6 +441,7 @@ public sealed class AsyncMemberMeetingTests
         var call = new InvocationExpression(node, new MemberAccessExpression(node, receiver, "Read", f.Int32), [], f.Int32, reader, []);
         var text = new InterpolatedStringExpression(node, [new InterpolatedStringHole(call)], f.Model.Type("String"));
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         BodyEmitter.EmitExpression(text, writer, diagnostics);
 
@@ -430,6 +454,7 @@ public sealed class AsyncMemberMeetingTests
         var call = f.Call(f.Risky);
         f.Box.FieldsList.Add(new Field("Second", f.Int32, default, default) { DeclaringType = f.Box, Initializer = call });
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         Assert.True(AsyncMemberUses.Refused(f.Model.Model, diagnostics));
 
@@ -451,6 +476,7 @@ public sealed class AsyncMemberMeetingTests
         meter.ConstructorsList.Add(constructor);
         var creation = new NewExpression(HandBuiltModel.Node(), meter, [Number(1)], constructor, [], [f.Int32]);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         BodyEmitter.EmitExpression(creation, writer, diagnostics);
 
@@ -472,6 +498,7 @@ public sealed class AsyncMemberMeetingTests
         var call = new InvocationExpression(node, new MemberAccessExpression(node, Ref(alias), bump.Name, f.Void), [], f.Void, bump, []);
         var declaration = new LocalReferenceExpression(HandBuiltModel.Node(17), local);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
 
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Declare(local, Fresh(meter)), Declare(alias, declaration), Run(call), Return(Ref(alias))), writer, diagnostics);
 
@@ -508,6 +535,7 @@ public sealed class AsyncMemberMeetingTests
     private void AssertSlotUse(Method use, string expected)
     {
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         BodyEmitter.EmitMethodBody(use, use.Body!, writer, diagnostics, owner: f.Sink);
         Assert.Contains(expected, Result());
     }

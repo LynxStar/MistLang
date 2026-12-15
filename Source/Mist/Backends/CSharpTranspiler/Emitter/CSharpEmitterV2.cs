@@ -150,6 +150,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))

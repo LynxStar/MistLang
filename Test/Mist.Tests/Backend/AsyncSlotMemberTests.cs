@@ -61,6 +61,7 @@ public sealed class AsyncSlotMemberTests
         _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
         f.Model.Model.TaskDrops.RecordDrop(f.Risky);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
 
@@ -120,8 +121,12 @@ public sealed class AsyncSlotMemberTests
                 : HandBuiltModel.Block(Return(Ref(field))),
         };
         meter.MethodsList.Add(source);
+        var unit = new CompilationUnit { SourcePath = "meter.mist" };
+        unit.Types.Add(meter);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         f.Model.Model.TaskDrops.RecordDrop(source);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
         var emitted = false;

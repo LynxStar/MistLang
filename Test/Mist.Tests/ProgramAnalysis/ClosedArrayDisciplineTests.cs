@@ -202,6 +202,46 @@ public sealed class ClosedArrayDisciplineTests
         Assert.Equal(expectedColumn, Assert.Single(fixture.Diagnostics()).Position().Start.Column);
     }
 
+    [Theory]
+    [InlineData(true, false, SubstructuralDiscipline.Linear)]
+    [InlineData(true, true, SubstructuralDiscipline.Linear)]
+    [InlineData(false, false, SubstructuralDiscipline.Affine)]
+    [InlineData(false, true, SubstructuralDiscipline.Affine)]
+    public void ConvergingArrayClosingsAreJudgedOnBothForwardingPaths(bool onMethod, bool reverse, SubstructuralDiscipline discipline)
+    {
+        var fixture = new ArrayBody(onMethod, literal: !onMethod);
+        var host = HandBuiltModel.Class("Forwarder");
+        var outer = DeclarationFragments.Method(host, "Forward", fixture.Int);
+        var known = DeclarationFragments.Parameter(outer, outer.Scope, "Known");
+        known.DeclaringMethod = outer;
+        known.ConstraintsList.Add(new KeywordConstraint(discipline == SubstructuralDiscipline.Linear
+            ? TypeParameterConstraintKind.Linear : TypeParameterConstraintKind.Affine));
+        var pending = DeclarationFragments.Parameter(outer, outer.Scope, "Pending");
+        pending.DeclaringMethod = outer;
+
+        var registry = fixture.Built.Model.ConstructorConstraintClosures;
+        recordForwarding(reverse ? pending : known, 30);
+        recordForwarding(reverse ? known : pending, 40);
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = discipline };
+        registry.RecordMethod(outer, [argument, argument], TypeSubstitution.ForMethod(outer, [argument, argument]), HandBuiltModel.Node(60));
+
+        Assert.Equal([reverse ? 41 : 31, 61], fixture.Diagnostics().Select(diagnostic => diagnostic.Position().Start.Column));
+
+        void recordForwarding(TypeParameter parameter, int offset)
+        {
+            var site = HandBuiltModel.Node(offset);
+            if(onMethod)
+            {
+                registry.RecordMethod(fixture.Method, [parameter], TypeSubstitution.ForMethod(fixture.Method, [parameter]), site, outer.Scope);
+            }
+            else
+            {
+                registry.RecordType(fixture.Owner, [parameter], site, boundIn: outer.Scope);
+            }
+        }
+    }
+
     [Fact]
     public void ARefStructClosingRetainsTheRefStructRefusal()
     {

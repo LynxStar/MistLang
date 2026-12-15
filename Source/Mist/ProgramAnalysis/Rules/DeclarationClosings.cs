@@ -16,7 +16,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var pending = new Queue<Visit>();
         var identities = new ClosingIdentity();
         var visited = new Dictionary<int, bool>();
-        var arrayVisits = new HashSet<int>();
+        var arrayPaths = new Dictionary<ArrayPath, int>();
         var rootLabels = new ClosingRootLabels();
         var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly), bool>();
         var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
@@ -28,7 +28,7 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             .ThenBy(use => use.Node!.Span.Start))
         {
             seedParameters = dependencies.ParametersInScope(seed.BoundIn);
-            arrayVisits.Clear();
+            arrayPaths.Clear();
             expanded.Clear();
             grown.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
@@ -64,11 +64,6 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                if(current.ArrayElementOnly && arrayVisits.Contains(identity))
-                {
-                    continue;
-                }
-
                 if(current is { Type: { } type, ArrayElementOnly: false })
                 {
                     yield return reached(current, type);
@@ -79,7 +74,20 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                _ = arrayVisits.Add(identity);
+                // Equal specializations can expose the element's discipline at different steps of their written paths.
+                var written = current switch
+                {
+                    { Open: { } open } => (int?)identities.Of(open),
+                    { Scope: not null, Written: { } call } => identities.Of(call),
+                    _ => null,
+                };
+                var path = new ArrayPath(current.Parent?.ArrayPathId ?? 0, identity, current.DeclarationScope, written);
+                if(!arrayPaths.TryAdd(path, arrayPaths.Count + 1) && current.ArrayElementOnly)
+                {
+                    continue;
+                }
+
+                current = current with { ArrayPathId = arrayPaths[path] };
                 if(!current.ArrayElementOnly)
                 {
                     visited[identity] = current.HoldsStorage;
@@ -377,7 +385,9 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
     private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, TypeSubstitution? Written, Scope? Scope, IReadOnlyList<IMistType> Arguments,
         TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage, bool ExpandDependencies = true,
-        Scope? DeclarationScope = null, bool ArrayElementOnly = false);
+        Scope? DeclarationScope = null, bool ArrayElementOnly = false, int ArrayPathId = 0);
+
+    private readonly record struct ArrayPath(int Parent, int Specialization, Scope? DeclarationScope, int? Written);
 }
 
 internal sealed record ClosedTypeUse(

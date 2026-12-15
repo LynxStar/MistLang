@@ -135,7 +135,7 @@ internal static class ConstructorEmitter
             using var substitutions = new UnitHoisting.Hoisting([], []);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                if(!BodyEmitter.NeedsStatements(argument, discarded: false))
+                if(!BodyEmitter.NeedsStatements(argument, discarded: false, inlineClones: true))
                 {
                     continue;
                 }
@@ -150,8 +150,8 @@ internal static class ConstructorEmitter
                 substitutions.Bind(argument, call.ToString());
             }
 
-            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, chain?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, chain, inline);
+            BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
+                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, inline));
             writer.Append(")");
         }
 

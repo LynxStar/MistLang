@@ -163,6 +163,36 @@ public sealed class ArgumentCloneSequencingTests
         Assert.Contains("MistIndexLocation<int>.Reference(__e1)", emission, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AConstructorChainKeepsTheLocationOfARefCallWithASequencedClone()
+    {
+        var parent = Class("Parent");
+        owner.BaseType = parent;
+        var get = new Method("Get", number, [new Parameter("copy", box), new Parameter("value", number)],
+            new MemberModifiers { IsStatic = true, IsRef = true })
+        {
+            DeclaringType = owner,
+        };
+        var location = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get),
+            [new CloneExpression(Node(), LocalBox()), Call("Bump", number)], number, get, [box, number]);
+        var chained = new Constructor(parent.Name, parent,
+            [new Parameter("slot", number, new ParameterModifier(false, true, default, ByRefDirection.Ref))], default)
+        {
+            DeclaringType = parent,
+        };
+        var constructor = new Constructor(owner.Name, owner, [new Parameter("source", box)], default)
+        {
+            DeclaringType = owner,
+            ChainedConstructor = chained,
+            ChainKind = ConstructorChainKind.Base,
+            ChainParameterTypes = [number],
+        };
+        constructor.ChainArgumentsList.Add(location);
+
+        Assert.Contains(" : base(ref Get(((((int)(Bump())) is var __e1) ? source.Clone() : default!), __e1))",
+            EmitConstructor(constructor), StringComparison.Ordinal);
+    }
+
     private string EmitConstructor(Constructor constructor)
     {
         var writer = new CSharpWriter();

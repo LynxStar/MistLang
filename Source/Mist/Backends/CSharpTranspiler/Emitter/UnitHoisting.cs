@@ -60,7 +60,8 @@ internal static partial class UnitHoisting
         return new Body();
     }
 
-    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false, bool location = false, bool readOnly = false)
+    public static Hoisting Plan(Expression? root, bool discarded = false, bool branchTaken = false,
+        bool location = false, bool readOnly = false, bool inlineClones = false)
     {
         var planner = new Planner(root, branchTaken);
 
@@ -72,7 +73,7 @@ internal static partial class UnitHoisting
                 (true, false) => Reading.Location,
                 _ => Reading.Value,
             };
-            _ = planner.Visit(root, isValue: !discarded, reading);
+            _ = planner.Visit(root, isValue: !discarded, reading, inlineClones);
         }
 
         return new Hoisting(planner.Steps, planner.Unplaced);

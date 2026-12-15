@@ -100,9 +100,9 @@ internal static partial class BodyEmitter
         writer.AppendLine();
     }
 
-    internal static bool NeedsStatements(Expression value, bool discarded)
+    internal static bool NeedsStatements(Expression value, bool discarded, bool inlineClones = false)
     {
-        return !UnitHoisting.Plan(value, discarded).IsEmpty
+        return !UnitHoisting.Plan(value, discarded, inlineClones: inlineClones).IsEmpty
             || (discarded && (EvaluatesCaptures(value)
                 || (value is InvocationExpression call && (NeedsConditionalBranch(call) || BindsCallOperands(call)))));
     }
@@ -287,11 +287,16 @@ internal static partial class BodyEmitter
 
     private static void EmitInitializerValue(ObjectInitializerAssignment entry, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        WithInlineArgumentClones(() => EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics));
+    }
+
+    internal static void WithInlineArgumentClones(Action emit)
+    {
         var previous = inlineArgumentClones;
         inlineArgumentClones = true;
         try
         {
-            EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics);
+            emit();
         }
         finally
         {

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -115,8 +116,8 @@ internal sealed partial class EscapeAnalyzer
     {
         var destinations = new List<(Expression Site, string Where, string Why)>();
 
-        if(receiver is not null && callee is { Modifiers: { IsStatic: false, IsReadonly: false }, DeclaringType: not StructType { Modifiers.IsReadonly: true } }
-            && RefStructs.Is(receiver.Type) && FrameScopes.Destination(receiver, state) is { } held)
+        if(receiver is not null && callee is { Modifiers.IsStatic: false } && RefStructs.Is(receiver.Type)
+            && FrameScopes.Destination(receiver, state) is { } held && WritesReceiver(context, callee))
         {
             destinations.Add((receiver, held.Where, held.Why));
         }
@@ -144,6 +145,17 @@ internal sealed partial class EscapeAnalyzer
                     DiagnosticSnapshot.Type(argument.Type), new NameValue(origin), new NameValue(callee!.Name), new NameValue(destination.Where), new NameValue(destination.Why));
             }
         }
+    }
+
+    private static bool WritesReceiver(AnalysisContext context, Method callee)
+    {
+        if(callee is { DeclaringBlock: not null, Modifiers.IsClrProjected: false })
+        {
+            return ExtensionReceivers.BorrowedLocation(callee, context.Model.Clones,
+                method => OwnershipResults.Of(context).Signatures.Of(method).Level) is not null;
+        }
+
+        return !callee.Modifiers.IsReadonly && callee.DeclaringType is not StructType { Modifiers.IsReadonly: true };
     }
 
     private static bool IsGetterBody(object? member, Expression body)

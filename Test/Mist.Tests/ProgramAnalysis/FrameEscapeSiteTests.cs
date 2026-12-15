@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -125,6 +126,47 @@ public sealed class FrameEscapeSiteTests
             Run(Call(f.Put, Ref(h), 0, Ref(st, 37))));
 
         AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0267", "passed to 'Put' alongside local 'h'");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StackMemoryPassedToAReadonlyRefExtensionFollowsTheReceiverPassingMode(bool borrowed)
+    {
+        var holder = new StructType("Pair", "Probe", new Scope(null), null, null)
+        {
+            Modifiers = new MemberModifiers { IsRef = true, IsOwned = borrowed },
+        };
+        var block = SignatureFragments.Extension(holder, out var self);
+        var value = new Field("Value", f.Integer, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        holder.FieldsList.Add(value);
+        var cellBody = HandBuiltModel.Block(
+            Run(Assign(Member(Ref(self), value), HandBuiltModel.Literal(f.Integer, 1L))),
+            Return(new FieldReferenceExpression(HandBuiltModel.Node(), f.Shared), isRef: true));
+        var cell = new Method("Cell", f.Integer, [new Parameter("scratch", f.Span)], new MemberModifiers { IsRef = true, ReturnsReadonlyRef = true })
+        {
+            DeclaringBlock = block,
+            Body = cellBody,
+        };
+        block.MethodsList.Add(cell);
+
+        var scratch = Local("scratch", f.Span);
+        var pair = Local("pair", holder);
+        var body = HandBuiltModel.Block(
+            Declare(pair, Ref(Parameter("p", holder))),
+            Declare(scratch, f.Stackalloc()),
+            Declare(Local("result", f.Integer), Call(cell, Ref(pair), 0, Ref(scratch, 37))));
+
+        var diagnostics = f.Model.Analyze(new EscapeAnalyzer(),
+            [new SourceRoot(body, null, MistAssembly.Synthetic, null), new SourceRoot(cellBody, null, MistAssembly.Synthetic, cell)]);
+        if(borrowed)
+        {
+            AssertSite(diagnostics, "MIST0267", "passed to 'Cell' alongside local 'pair'");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
     }
 
     [Theory]

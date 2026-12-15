@@ -97,6 +97,7 @@ internal static partial class BodyEmitter
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
+            using var receiverLambdas = LocalReceiverLambdas.Enter(method, body, EnclosingType);
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []), method);
@@ -1009,9 +1010,7 @@ internal static partial class BodyEmitter
                 break;
 
             case CoalesceExpression coalesce:
-                EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
-                writer.Append(" ?? ");
-                EmitFallback(coalesce, writer, diagnostics);
+                EmitCoalesce(coalesce, writer, diagnostics);
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
@@ -1556,6 +1555,11 @@ internal static partial class BodyEmitter
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.Capture(invocation);
+        if(EmitLocalReceiverLambdaCall(invocation, writer, diagnostics))
+        {
+            return;
+        }
+
         string? marker = null;
 
         // The member access is emitted from HERE when it carries type arguments, because
@@ -2147,7 +2151,8 @@ internal static partial class BodyEmitter
         }
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
-            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
+            || EmitWitnessMembership(typeTest, hoisted, writer))
         {
             return;
         }
@@ -2659,26 +2664,6 @@ internal static partial class BodyEmitter
         });
 
         writer.Append(" }");
-    }
-
-    private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var fallback = Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type;
-
-        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
-        {
-            return;
-        }
-
-        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
-        {
-            writer.Append(opening);
-            EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
-            writer.Append(closing);
-            return;
-        }
-
-        EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
     }
 
     /// <summary>

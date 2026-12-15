@@ -14,8 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which type parameters take a closing witness, decided once over the whole program (runtime-dependent-values design,
 /// <em>Identity by value: a closing as a type argument</em>): a parameter <see cref="SlotSensitivity"/> marks for a
-/// reason a description answers, that some closing in the program fills with a type mentioning a closing of a
-/// value-routed type or a parameter that takes a witness itself, to a fixed point. An abstract's method slot and every
+/// reason a description answers, that some closing in the program fills with a carried union or a type mentioning a closing
+/// of a value-routed type or a parameter that takes a witness itself, to a fixed point. An abstract's method slot and every
 /// method answering it take one together, because C# matches an implementation to its interface member by signature.
 /// The witness travels as the value-routed slots do: a method takes it as a hidden leading parameter, a type keeps it
 /// in a hidden field set from a hidden constructor parameter, and a static member takes the type's as a hidden
@@ -221,7 +221,7 @@ internal sealed class ClosingWitnesses : IDisposable
 
     public static bool Carries(IMistType type, IReadOnlySet<TypeParameter> witnessedParameters)
     {
-        return SlotSensitivity.RoutedClosings(type).Count > 0
+        return UnknownUnions.Carrier(type) is not null || SlotSensitivity.RoutedClosings(type).Count > 0
             || SlotSensitivity.Parameters(type).Any(witnessedParameters.Contains);
     }
 

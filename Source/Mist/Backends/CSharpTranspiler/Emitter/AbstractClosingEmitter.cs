@@ -92,9 +92,9 @@ internal static class AbstractClosingEmitter
         return written;
     }
 
-    public static string Test(ConstructedType closing, string bound, DiagnosticBag diagnostics)
+    public static string Test(ConstructedType closing, string bound, DiagnosticBag? diagnostics, IReadOnlyDictionary<TypeParameter, string>? witnessValues = null)
     {
-        return $"{bound}.{Fits}({Admitting(closing, diagnostics)}) == 1";
+        return $"{bound}.{Fits}({Admitting(closing, diagnostics, witnessValues)}) == 1";
     }
 
     public static string? OneValue(ConstructedType closing, TypeParameter slot, DiagnosticBag? diagnostics)
@@ -109,7 +109,7 @@ internal static class AbstractClosingEmitter
         return OneValue(closing, slot, diagnostics) ?? $"{receiver}.{SlotRoutes.Hidden(slot)}({Admitting(closing, diagnostics)})";
     }
 
-    public static string Admitting(ConstructedType closing, DiagnosticBag? diagnostics)
+    public static string Admitting(ConstructedType closing, DiagnosticBag? diagnostics, IReadOnlyDictionary<TypeParameter, string>? witnessValues = null)
     {
         var slots = Slots(closing.Definition);
         var names = slots.Select(slot => $"__v{slot.Name}").ToList();
@@ -117,7 +117,8 @@ internal static class AbstractClosingEmitter
 
         for(var k = 0; k < slots.Count; k++)
         {
-            if(Condition(names[k], slots[k], SlotRoutes.Argument(closing, slots[k]), diagnostics) is { } condition)
+            var slot = slots[k];
+            if(Condition(names[k], slot, SlotRoutes.Argument(closing, slot), diagnostics, witnessValues?.GetValueOrDefault(slot)) is { } condition)
             {
                 conditions.Add(conditions.Count == 0 && slots.Count == 1 ? condition : $"({condition})");
             }
@@ -127,13 +128,14 @@ internal static class AbstractClosingEmitter
         return $"{parameters} => {(conditions.Count == 0 ? "true" : string.Join(" && ", conditions))}";
     }
 
-    private static string? Condition(string read, TypeParameter slot, IMistType? argument, DiagnosticBag? diagnostics)
+    private static string? Condition(string read, TypeParameter slot, IMistType? argument, DiagnosticBag? diagnostics, string? witnessValue)
     {
         return argument is null ? null : TypeNameEmitter.Closed(argument) switch
         {
+            CapturedValue when witnessValue is not null => $"{read} == {witnessValue}",
             CapturedValue or RefinementArgument => SlotPredicates.Condition(read, slot, argument),
             UnknownType or UnknownValueType => null,
-            var closed => $"{read} == {BodyEmitter.SlotValue(closed, diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(argument)}.{slot.Name}", "default")}",
+            var closed => $"{read} == {witnessValue ?? BodyEmitter.SlotValue(closed, diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(argument)}.{slot.Name}", "default")}",
         };
     }
 

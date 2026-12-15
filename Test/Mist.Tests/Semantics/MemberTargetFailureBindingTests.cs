@@ -48,6 +48,23 @@ public sealed class MemberTargetFailureBindingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void SetterValueUsesTheRecordedMemberTypeFailure(bool failed)
+    {
+        var syntax = Assert.IsType<AssignmentFormExpressionNode>(BindingFragments.Expression(BindingFragments.Identifier("value")));
+        syntax.Assignment.Group0 = new() { Operator = BindingFragments.Token("="), Value = Lambda() };
+        var setter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(syntax) };
+
+        BodyBinder.BindAccessors(null, setter, new(ErrorType.Instance, failed), [], false, null,
+            fragment.Types, fragment.Builder);
+
+        var bound = Assert.IsType<AssignmentExpression>(setter.ExpressionBody);
+        _ = Assert.IsType<ErrorExpression>(bound.Value);
+        AssertInferenceErrors(failed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void MethodReturnUsesRecordedTargetFailure(bool failed)
     {
         var method = new Method("Get", ErrorType.Instance, [], DeclarationFragments.Public)

@@ -195,7 +195,7 @@ internal static class BodyBinder
 
         if(isSetter)
         {
-            bodyScope.DeclareLocal(new LocalVariable(ValueParameterName, valueType.Type), accessorNode, context.Diagnostics);
+            bodyScope.DeclareLocal(new LocalVariable(ValueParameterName, valueType.Type) { IsFailed = valueType.IsFailed }, accessorNode, context.Diagnostics);
         }
 
         // A getter's `return` carries the value; a setter's body returns nothing, and its expression

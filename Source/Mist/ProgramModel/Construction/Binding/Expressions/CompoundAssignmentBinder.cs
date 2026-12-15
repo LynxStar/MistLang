@@ -34,7 +34,7 @@ internal static class CompoundAssignmentBinder
         }
 
         Expression value;
-        using(ctx.PushTargetType(Unnarrowed(target).Type))
+        using(ctx.PushTargetType(Unnarrowed(target).Type, AssignmentTargets.HasFailedType(target)))
         {
             value = ExpressionBinder.BindExpression(valueNode, ctx, context);
         }

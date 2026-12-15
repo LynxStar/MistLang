@@ -67,7 +67,7 @@ internal static class ExpressionBinder
                     : target.Type;
 
                 Expression value;
-                using(ctx.PushTargetType(valueTarget))
+                using(ctx.PushTargetType(valueTarget, AssignmentTargets.HasFailedType(target)))
                 {
                     value = BindExpression(assignmentOp.Value, ctx, context);
                 }

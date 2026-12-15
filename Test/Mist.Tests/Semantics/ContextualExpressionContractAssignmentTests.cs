@@ -1,10 +1,13 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -136,6 +139,88 @@ public sealed class ContextualExpressionContractAssignmentTests
 
         Assert.True(PriorFailure.Of(call));
         Assert.Equal("MIST0296", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("local", "=")]
+    [InlineData("local", "??=")]
+    [InlineData("local", "=:")]
+    [InlineData("local", "+=")]
+    [InlineData("bare field", "=")]
+    [InlineData("bare property", "=")]
+    [InlineData("field", "=")]
+    [InlineData("property", "=")]
+    [InlineData("backing field", "=")]
+    [InlineData("index", "=")]
+    public void AReportedStorageTypeFailureSuppliesTheAssignmentContext(string shape, string operation)
+    {
+        var f = new BindingFragments();
+        var error = ErrorType.Instance;
+        var holder = HandBuiltModel.Class("Holder");
+        var property = new Property("Property", error, DeclarationFragments.Public) { DeclaringType = holder, TypeIsFailed = true };
+        holder.PropertiesList.Add(property);
+        holder.FieldsList.Add(new Field("Field", error, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            DeclaringType = holder,
+            TypeIsFailed = true,
+        });
+        holder.IndexersList.Add(new Indexer(error, [new Parameter("position", f.Built.Type("Int32"))], DeclarationFragments.Public)
+        {
+            DeclaringType = holder,
+            TypeIsFailed = true,
+        });
+        _ = f.Local("holder", holder);
+        _ = f.Local("stored", error, failed: true);
+        var binding = shape switch
+        {
+            "bare field" or "bare property" => new BindingContext(new BodyScope(new MethodScope(holder.Scope)), null),
+            "backing field" => new BindingContext(f.Scope, null) { EnclosingProperty = property },
+            _ => f.Binding,
+        };
+        var target = shape switch
+        {
+            "bare field" => BindingFragments.Expression(BindingFragments.Identifier("Field")),
+            "bare property" => BindingFragments.Expression(BindingFragments.Identifier("Property")),
+            "field" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Field")),
+            "property" => BindingFragments.Expression(BindingFragments.Identifier("holder"), Member("Property")),
+            "backing field" => BindingFragments.Expression(new FieldKeywordExpressionPrimaryNode()),
+            "index" => BindingFragments.Expression(BindingFragments.Identifier("holder"), new IndexSuffixPostfixSuffixNode { Index = Number() }),
+            _ => BindingFragments.Expression(BindingFragments.Identifier("stored")),
+        };
+
+        var bound = ExpressionBinder.BindExpression(Assign(target, ImplicitLambda(), operation), binding, f.Builder);
+
+        var value = bound switch
+        {
+            AssignmentExpression assignment => assignment.Value,
+            ReplaceExpression replace => replace.Value,
+            CompoundAssignmentExpression compound => compound.Value,
+            _ => throw new InvalidOperationException($"Expected a bound assignment, got {bound.GetType().Name}."),
+        };
+        _ = Assert.IsType<ErrorExpression>(value);
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.False(binding.TargetTypeIsFailed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingLambdaContextStillReportsWhenTheStorageTypeDidNotFail(bool failedInitializer)
+    {
+        var f = new BindingFragments();
+        _ = f.Local("stored", failedInitializer ? f.Built.Type("Int32") : ErrorType.Instance, failed: failedInitializer);
+        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
+
+        var assignment = Assert.IsType<AssignmentExpression>(
+            ExpressionBinder.BindExpression(Assign(target, ImplicitLambda()), f.Binding, f.Builder));
+
+        _ = Assert.IsType<ErrorExpression>(assignment.Value);
+        Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, Assert.Single(f.Diagnostics.Admitted).Descriptor);
+    }
+
+    private static ExpressionNode ImplicitLambda()
+    {
+        return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
     }
 
     private static ExpressionNode Number()

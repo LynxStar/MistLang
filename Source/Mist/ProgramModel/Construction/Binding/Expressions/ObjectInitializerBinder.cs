@@ -53,10 +53,11 @@ internal static class ObjectInitializerBinder
         var memberName = named.Name.Lexeme;
         var lookup = ResolveTarget(type, memberName, named, ctx.Scope, context);
         var (target, found) = lookup;
+        var typeIsFailed = target is not null && AssignmentTargets.HasFailedMemberType(found);
 
         Expression value;
 
-        using(ctx.PushTargetType(target))
+        using(ctx.PushTargetType(target, typeIsFailed))
         {
             value = ExpressionBinder.BindExpression(named.Value, ctx, context);
         }

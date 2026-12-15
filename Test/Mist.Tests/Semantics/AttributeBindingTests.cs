@@ -80,6 +80,24 @@ public sealed class AttributeBindingTests
         Assert.Empty(f.Diagnostics.Admitted);
     }
 
+    [Fact]
+    public void AResolvedSuffixedAttributeKeepsItsBindingWhenTheExactClassIsDeclaredLater()
+    {
+        var f = new BindingFragments();
+        f.Register(new ClassType("Attribute", "System", null, null, null));
+        var suffixed = DeclareClassWithBase(f, "MarkerAttribute", "Attribute");
+        var exact = DeclareClassWithBase(f, "Marker", "Attribute");
+        var declaration = ClassDeclaration("Ring");
+        var node = new AttributeNode { Name = BindingFragments.Name("Marker") };
+        declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var owner = DependentOwner(f, declaration);
+
+        ProgramModelBuilder.BuildMemberSignatures([suffixed, owner, exact], [], f.Builder);
+
+        Assert.Same(suffixed, Assert.Single(owner.DeclaredAttributesList).AttributeType);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

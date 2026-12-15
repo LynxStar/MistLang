@@ -28,13 +28,13 @@ internal sealed class AttributeBuilder(BuilderContext context)
     private const string ConventionSuffix = "Attribute";
     private const string AttributeBaseName = "System.Attribute";
 
-    private sealed record PendingList(ImmutableArray<AttributeListNode> Lists, List<DeclaredAttribute> Target, Scope Scope);
+    private sealed record PendingAttribute(AttributeNode Node, List<DeclaredAttribute> Target, Scope Scope, IMistType? Definition);
 
-    private List<PendingList>? deferred;
+    private List<PendingAttribute>? deferred;
 
     public Action Defer(Action buildDeclarations)
     {
-        var pending = new List<PendingList>();
+        var pending = new List<PendingAttribute>();
         var previous = deferred;
         deferred = pending;
         try
@@ -48,9 +48,9 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
         return () =>
         {
-            foreach(var (lists, target, scope) in pending)
+            foreach(var (node, target, scope, definition) in pending)
             {
-                BindLists(lists, target, scope);
+                target.Add(Resolve(node, scope, definition));
             }
         };
     }
@@ -62,22 +62,20 @@ internal sealed class AttributeBuilder(BuilderContext context)
             return;
         }
 
-        if(deferred is { } pending)
-        {
-            pending.Add(new PendingList(lists, target, scope));
-            return;
-        }
-
-        BindLists(lists, target, scope);
-    }
-
-    private void BindLists(ImmutableArray<AttributeListNode> lists, List<DeclaredAttribute> target, Scope scope)
-    {
         foreach(var list in lists)
         {
             foreach(var attribute in AllAttributes(list))
             {
-                target.Add(Resolve(attribute, scope));
+                if(deferred is { } pending)
+                {
+                    // A verified binding survives a later declaration completing a competing base chain.
+                    var definition = FindAttributeDefinition(attribute, scope, allowFallback: false);
+                    pending.Add(new PendingAttribute(attribute, target, scope, definition));
+                }
+                else
+                {
+                    target.Add(Resolve(attribute, scope, definition: null));
+                }
             }
         }
     }
@@ -102,9 +100,9 @@ internal sealed class AttributeBuilder(BuilderContext context)
         }
     }
 
-    private DeclaredAttribute Resolve(AttributeNode node, Scope scope)
+    private DeclaredAttribute Resolve(AttributeNode node, Scope scope, IMistType? definition)
     {
-        var attributeType = ResolveAttributeType(node, scope);
+        var attributeType = ResolveAttributeType(node, scope, definition);
         var positional = new List<Expression>();
         var named = new List<(string, Expression)>();
 
@@ -127,18 +125,12 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return new DeclaredAttribute(attributeType, positional, named);
     }
 
-    private IMistType ResolveAttributeType(AttributeNode node, Scope scope)
+    private IMistType ResolveAttributeType(AttributeNode node, Scope scope, IMistType? definition)
     {
-        var written = QualifiedNameHelper.Build(node.Name);
-        var arity = node.TypeArgs is null ? 0 : 1 + node.TypeArgs.TypeArguments.Length;
-
-        var writtenName = WithArity(written, arity);
-        var definition = PickAttributeClass(
-            ProbeWithoutReporting(writtenName, scope),
-            ProbeWithoutReporting(WithArity(written + ConventionSuffix, arity), scope));
-
+        definition ??= FindAttributeDefinition(node, scope, allowFallback: true);
         if(definition is null)
         {
+            var writtenName = WithArity(QualifiedNameHelper.Build(node.Name), node.TypeArgs);
             return context.Resolver.ResolveNamedType(writtenName, scope, node.Name);
         }
 
@@ -158,8 +150,11 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArguments);
     }
 
-    private static IMistType? PickAttributeClass(TypeResult? written, TypeResult? suffixed)
+    private static IMistType? FindAttributeDefinition(AttributeNode node, Scope scope, bool allowFallback)
     {
+        var name = QualifiedNameHelper.Build(node.Name);
+        var written = ProbeWithoutReporting(WithArity(name, node.TypeArgs), scope);
+        var suffixed = ProbeWithoutReporting(WithArity(name + ConventionSuffix, node.TypeArgs), scope);
         var writtenIsValue = ScopeResolver.IsDependentValue(written);
         var writtenType = writtenIsValue ? null : written?.Type;
         var suffixedType = ScopeResolver.IsDependentValue(suffixed) ? null : suffixed?.Type;
@@ -174,7 +169,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
             return suffixedType;
         }
 
-        return writtenIsValue ? null : writtenType ?? suffixedType;
+        return allowFallback && !writtenIsValue ? writtenType ?? suffixedType : null;
     }
 
     private static bool DerivesFromAttribute(IMistType? type)
@@ -199,9 +194,9 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return false;
     }
 
-    private static string WithArity(string name, int arity)
+    private static string WithArity(string name, TypeArgumentListNode? arguments)
     {
-        return arity == 0 ? name : ScopeResolver.BuildArityName(name, arity);
+        return arguments is null ? name : ScopeResolver.BuildArityName(name, 1 + arguments.TypeArguments.Length);
     }
 
     private static TypeResult? ProbeWithoutReporting(string name, Scope scope)
@@ -223,8 +218,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
         GenericTypeLiteralExpressionAttributeExpressionNode node, Scope scope)
     {
         var name = QualifiedNameHelper.Build(node.Name);
-        var arity = 1 + node.TypeArgs.TypeArguments.Length;
-        var definition = context.Resolver.ResolveNamedType(WithArity(name, arity), scope, node);
+        var definition = context.Resolver.ResolveNamedType(WithArity(name, node.TypeArgs), scope, node);
 
         if(definition is ErrorType)
         {

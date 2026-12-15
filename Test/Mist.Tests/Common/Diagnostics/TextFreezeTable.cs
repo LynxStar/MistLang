@@ -565,6 +565,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.PatternSubpatternNotInstance"] = "'arg1' on 'arg0' is static, so a property pattern cannot match against it.",
         ["ProgramModelDiagnostics.TuplePatternArityMismatch"] = "The pattern spells arg2 elements but 'arg0' holds arg1, so this pattern can never match.",
         ["ProgramModelDiagnostics.TuplePatternScrutineeNotATuple"] = "'arg0' is not a tuple, so a tuple pattern has no elements to match against it.",
+        ["ProgramModelDiagnostics.InvalidUnknownRefinementPredicate"] = "The predicate of refinement 'arg0' is not valid for base type 'unknown'.",
         ["ProgramModelDiagnostics.ReceiverNotSliceable"] = "'arg0' cannot be sliced by a range. Use an array, a span, a string, a Range indexer, or a compatible CLR slicing member.",
         ["ProgramModelDiagnostics.ReceiverNotIndexable"] = "'arg0' cannot be indexed because it declares no indexer and is not an array.",
         ["ProgramModelDiagnostics.ReceiverNotCountable"] = "'arg0' has no int Length or Count, so it cannot be indexed from its end or matched by a list pattern.",

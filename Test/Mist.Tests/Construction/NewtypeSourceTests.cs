@@ -60,6 +60,73 @@ public sealed class NewtypeSourceTests
         Assert.Null(child.BaseType);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ANewtypeSourceResolvesThroughAForwardDeclaredClonedBase(bool qualified, bool generic)
+    {
+        var fragments = new BindingFragments();
+        var model = fragments.Built.Model;
+        var assembly = model.AddSelfAssembly("Probe");
+        var grand = new ClassType(generic ? "Grand<>" : "Grand", "Probe", fragments.Types, null, Body("Grand"));
+        var originalBody = Body("Original", "Grand");
+        if(generic)
+        {
+            AddParameter(grand, "T");
+            originalBody.TypeBody.BaseList!.First.TypeArgs = TypeArguments("Int32");
+        }
+
+        var point = new StructType("Point", "Probe", grand.Scope, grand, Body("Point"));
+        grand.NestedTypes.Add(point);
+        var original = new ClassType("Original", "Probe", fragments.Types, null, originalBody);
+        var derived = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "BaseCopy"));
+        var source = TypeName("Point");
+        if(qualified)
+        {
+            ((NamedSingleTypeRefSingleTypeRefNode)source.First).Name =
+                new QualifiedIdentifierNode { IDENTIFIER = Token("BaseCopy"), IDENTIFIERs = [Token("Point")] };
+        }
+
+        var spot = new Newtype("Spot", "Probe", derived.Scope, derived, new NewtypeDeclarationNode { SourceType = source })
+        {
+            Assembly = assembly,
+        };
+        derived.NestedTypes.Add(spot);
+        var baseCopy = new Newtype("BaseCopy", "Probe", fragments.Types, null, new NewtypeDeclarationNode { SourceType = TypeName("Original") })
+        {
+            Assembly = assembly,
+        };
+        fragments.Register(grand);
+        fragments.Register(original);
+        fragments.Register(derived);
+        Assert.True(model.RegisterType(spot));
+        fragments.Register(baseCopy);
+
+        NewtypeCloner.CloneAll(fragments.Builder);
+        var spotClone = Assert.IsType<StructType>(model.FindQualifiedType("Probe.Derived.Spot"));
+        var baseClone = Assert.IsType<ClassType>(model.FindQualifiedType("Probe.BaseCopy"));
+        Assert.Same(point, spotClone.CloneSource);
+
+        fragments.Builder.Resolver.ResolveBase = new NewtypeSourceDeclarations(fragments.Builder).ResolveBase;
+        NewtypeCloner.BindSources([spotClone, baseClone], fragments.Builder);
+
+        Assert.Same(baseClone, derived.BaseType);
+        if(generic)
+        {
+            var bound = Assert.IsType<ConstructedType>(spotClone.CloneSourceType);
+            Assert.Same(point, bound.Definition);
+            var enclosing = Assert.IsType<ConstructedType>(bound.Enclosing);
+            Assert.Same(grand, enclosing.Definition);
+            Assert.Same(fragments.Built.Type("Int32"), Assert.Single(enclosing.TypeArguments));
+        }
+        else
+        {
+            Assert.Same(point, spotClone.CloneSourceType);
+        }
+    }
+
     [Fact]
     public void ATransparentAliasUsesItsConstructedNestedArgument()
     {

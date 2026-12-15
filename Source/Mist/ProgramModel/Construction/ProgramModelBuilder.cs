@@ -106,15 +106,7 @@ public sealed class ProgramModelBuilder
         }
 
         context.Resolver.DomainCompleter = completeDomain;
-        context.Resolver.ResolveBase = type =>
-        {
-            if(type is { CloneSource: null, DeclarationNode: { } declaration })
-            {
-                context.Bases.Resolve(declaration, type);
-            }
-
-            return type.BaseType;
-        };
+        context.Resolver.ResolveBase = new NewtypeSourceDeclarations(context).ResolveBase;
 
         foreach(var typeDef in sourceTypes)
         {
@@ -170,9 +162,9 @@ public sealed class ProgramModelBuilder
             }
         }
 
-        context.Resolver.ResolveBase = null;
         newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        context.Resolver.ResolveBase = null;
         context.Domains.Settle();
 
         foreach(var clone in clones)

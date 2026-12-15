@@ -21,7 +21,7 @@ internal sealed partial class ScopeResolver
 
     internal Action<TypeParameter>? DomainCompleter { get; set; }
 
-    internal Func<ConcreteType, MistType?>? ResolveBase { get; set; }
+    internal Func<MistType, MistType?>? ResolveBase { get; set; }
 
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
@@ -301,6 +301,11 @@ internal sealed partial class ScopeResolver
             return slot;
         }
 
+        if(name.IDENTIFIERs.Length > 0 && TryResolveDottedType(stem, typeArguments, arity, scope, node) is { } nested)
+        {
+            return nested;
+        }
+
         var baseType = ResolveGenericDefinition(stem, arity, scope, node);
 
         if(baseType is ErrorType)
@@ -375,84 +380,6 @@ internal sealed partial class ScopeResolver
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// A nested type reached through a written instantiation: the outer instantiation resolved as any
-    /// generic reference is, then each further segment looked up as a nested type on the definition
-    /// reached so far and carried under the instantiation -- the same carrying a member's declared type
-    /// gets, so a local written this way and one inferred from a call along the same path hold one type.
-    /// A generic last segment is constructed over its own arguments, enclosed by its declaring type as the
-    /// path to it closes that type -- the instantiation written, or the base it was reached through.
-    /// </summary>
-    internal IMistType ResolveNestedGeneric(
-        QualifiedIdentifierNode outer,
-        TypeArgumentListNode outerArgs,
-        QualifiedIdentifierNode nested,
-        TypeArgumentListNode? typeArgs,
-        Scope scope,
-        Storm.Runtime.SyntaxNode node)
-    {
-        var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var definition = ResolveGenericDefinition(stem, GetTypeArgumentArity(outerArgs), scope, node);
-
-        if(definition is ErrorType)
-        {
-            return ErrorType.Instance;
-        }
-
-        var interner = context.ProgramModel.TypeInterner;
-        var arguments = BindPack(definition, ResolveTypeArguments(outerArgs, scope, definition), node);
-        IMistType current;
-
-        if(definition is TypeAlias alias)
-        {
-            current = ExpandAlias(alias, arguments, node, scope, isQualifier: true);
-        }
-        else
-        {
-            var enclosing = EnclosingConstruction(definition, scope);
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, enclosing, scope, isQualifier: true);
-            current = interner.GetOrCreateConstructedType(definition, arguments, enclosing);
-        }
-
-        var segments = new List<Storm.Runtime.Token> { nested.IDENTIFIER };
-        segments.AddRange(nested.IDENTIFIERs);
-
-        for(var i = 0; i < segments.Count; i++)
-        {
-            var name = segments[i].Lexeme;
-            var generic = i == segments.Count - 1 && typeArgs is not null;
-            var lookupName = generic ? BuildArityName(name, GetTypeArgumentArity(typeArgs)) : name;
-
-            if(current is not ConstructedType instantiation || instantiation.Definition is not MistType declaring
-                || TypeMemberLookup.Find(declaring, LookupRequest.Member(lookupName, MemberVisibility.None, node) with { ResolveBase = ResolveBase })
-                    is not TypeResult { Type: DeclaredType member } found)
-            {
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, node, null, new NameValue($"{TypeDisplay.Mist(current)}.{name}"));
-
-                return ErrorType.Instance;
-            }
-
-            context.ProgramModel.TypeNamings.Record(member, scope, node);
-            var substitution = TypeSubstitution.ForPath(instantiation, found.BaseConstructions, interner);
-
-            var own = generic ? BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node) : [];
-            var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
-
-            if(generic || enclosing is not null || member is TypeAlias)
-            {
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: i < segments.Count - 1);
-            }
-
-            current = member is TypeAlias aliasMember
-                ? substitution.Apply(ExpandAlias(aliasMember, generic ? own : null), interner)
-                : generic
-                    ? interner.GetOrCreateConstructedType(member, own, enclosing)
-                    : substitution.Apply(member, interner);
-        }
-
-        return current;
     }
 
     public IMistType Construct(IMistType definition, IReadOnlyList<IMistType> typeArguments, Scope scope)

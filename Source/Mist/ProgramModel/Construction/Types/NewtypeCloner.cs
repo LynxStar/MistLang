@@ -66,10 +66,7 @@ internal static class NewtypeCloner
         };
 
         clone.CloneSourceType = source;
-        scope.Arguments = root is ConstructedType constructedRoot && ReferenceEquals(constructedRoot.Definition, clone.CloneSource)
-            ? constructedRoot.TypeArguments
-            : [.. clone.CloneSource!.TypeParametersList.Select(_ => ErrorType.Instance)];
-        scope.Enclosing = (root as ConstructedType)?.Enclosing;
+        scope.BindRoot(root);
         roots[clone] = root;
 
         return root;

@@ -78,7 +78,7 @@ internal static class TypeMemberLookup
     /// </summary>
     private static void EnqueueBases(
         Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings,
-        Func<ConcreteType, MistType?>? resolveBase)
+        Func<MistType, MistType?>? resolveBase)
     {
         var type = reach.Type;
         if(type is AbstractType abstractType && closings is not null)
@@ -86,7 +86,8 @@ internal static class TypeMemberLookup
             reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
         }
 
-        if(type is ConcreteType concrete && (concrete.BaseType ?? resolveBase?.Invoke(concrete)) is { } concreteBase)
+        if(type is ConcreteType or Newtype
+            && ((type as ConcreteType)?.BaseType ?? resolveBase?.Invoke(type)) is { } concreteBase)
         {
             Enqueue(concreteBase, reach, queue, seen, closings);
         }

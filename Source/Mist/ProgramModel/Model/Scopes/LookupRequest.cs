@@ -65,7 +65,7 @@ internal readonly record struct LookupRequest(
 
     public bool IsQualified { get; init; }
 
-    public Func<ConcreteType, MistType?>? ResolveBase { get; init; }
+    public Func<MistType, MistType?>? ResolveBase { get; init; }
 
     public bool Permits(bool isStatic)
     {

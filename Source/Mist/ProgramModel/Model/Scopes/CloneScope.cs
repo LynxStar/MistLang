@@ -23,6 +23,14 @@ internal sealed class CloneScope(Scope? parent, ConcreteType source, Scope decla
 
     public ConstructedType? Enclosing { get; set; }
 
+    public void BindRoot(IMistType root)
+    {
+        Arguments = root is ConstructedType constructed && ReferenceEquals(constructed.Definition, Source)
+            ? constructed.TypeArguments
+            : [.. Source.TypeParametersList.Select(_ => ErrorType.Instance)];
+        Enclosing = (root as ConstructedType)?.Enclosing;
+    }
+
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         if(Itself is not null && Source.TypeParametersList.Count == 0 && request.Name == Source.Name)

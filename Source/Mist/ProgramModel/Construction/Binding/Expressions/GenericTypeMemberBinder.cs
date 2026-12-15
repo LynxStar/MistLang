@@ -85,7 +85,7 @@ internal static class GenericTypeMemberBinder
         var values = new SlotValueBinder(ctx, context);
         var typeArgs = context.Resolver.BindPack(
             definition, context.Resolver.ResolveTypeArguments(stated, ctx.Scope, definition, values), node);
-        var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
+        var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
         if(definition is not TypeAlias)
         {
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);

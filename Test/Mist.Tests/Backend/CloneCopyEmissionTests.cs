@@ -159,6 +159,48 @@ public sealed class CloneCopyEmissionTests
         Assert.Contains("public static extern ref B __Right_BackingField(ref Probe.Outer<A>.Inner<B> target);", emitted);
     }
 
+    [Fact]
+    public void ACopyHolderKeepsShadowedParametersSeparateInReceiversAndFields()
+    {
+        var outer = Class("Outer<,>");
+        var first = new TypeParameter("T", 0, outer.Scope, outer);
+        outer.TypeParametersList.AddRange([first, new TypeParameter("T1", 1, outer.Scope, outer)]);
+        var inner = Struct("Inner<>", outer);
+        var second = new TypeParameter("T", 0, inner.Scope, inner);
+        inner.TypeParametersList.Add(second);
+        second.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        AddField(inner, "first", first);
+        AddField(inner, "second", second);
+        var enclosing = new ConstructedType(outer, [built.Type("Int32"), built.Type("Int32")]);
+        var source = new ConstructedType(inner, [built.Type("String")], enclosing);
+        var clone = Struct("Copy");
+        PrepareClone(clone, inner, source);
+
+        var emitted = EmitDeclaration(clone);
+
+        Assert.Contains("__Probe_Outer_Inner_Access<int, int, string>.__second(ref copy)", emitted);
+        Assert.Contains("class __Probe_Outer_Inner_Access<T, T1, T\u03bb1_0>", emitted);
+        Assert.Contains("where T\u03bb1_0 : class", emitted);
+        Assert.Contains("ref T __first(ref Probe.Outer<T, T1>.Inner<T\u03bb1_0> target)", emitted);
+        Assert.Contains("ref T\u03bb1_0 __second(ref Probe.Outer<T, T1>.Inner<T\u03bb1_0> target)", emitted);
+    }
+
+    [Fact]
+    public void AShadowingNestedDeclarationKeepsItsSiblingBaseUnderTheOuterParameter()
+    {
+        var outer = Class("Outer<>");
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        var parent = Class("Parent", outer);
+        var inner = Class("Inner<>", outer);
+        inner.TypeParametersList.Add(new TypeParameter("T", 0, inner.Scope, inner));
+        inner.BaseType = parent;
+        outer.NestedTypes.AddRange([parent, inner]);
+
+        var emitted = EmitDeclaration(outer);
+
+        Assert.Contains("class Inner<T\u03bb1_0> : Probe.Outer<T>.Parent", emitted);
+    }
+
     private StructType Position()
     {
         var integer = built.Type("Int32");

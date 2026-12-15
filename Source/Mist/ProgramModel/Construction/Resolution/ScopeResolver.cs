@@ -330,13 +330,13 @@ internal sealed partial class ScopeResolver
                 return functionType;
             }
 
-            var enclosing = InheritedEnclosing(baseType, scope);
+            var enclosing = EnclosingConstruction(baseType, scope);
             context.ProgramModel.ConstructorConstraintClosures.RecordType(baseType, typeArgs, node, enclosing, scope);
             return Construct(baseType, typeArgs, scope, enclosing);
         }
 
-        return InheritedEnclosing(baseType, scope) is { } inherited
-            ? Construct(baseType, [], scope, inherited)
+        return EnclosingConstruction(baseType, scope) is { } enclosingType
+            ? Construct(baseType, [], scope, enclosingType)
             : baseType;
     }
 
@@ -411,7 +411,7 @@ internal sealed partial class ScopeResolver
         }
         else
         {
-            var enclosing = InheritedEnclosing(definition, scope);
+            var enclosing = EnclosingConstruction(definition, scope);
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, enclosing, scope, isQualifier: true);
             current = interner.GetOrCreateConstructedType(definition, arguments, enclosing);
         }
@@ -457,7 +457,7 @@ internal sealed partial class ScopeResolver
 
     public IMistType Construct(IMistType definition, IReadOnlyList<IMistType> typeArguments, Scope scope)
     {
-        return Construct(definition, typeArguments, scope, InheritedEnclosing(definition, scope));
+        return Construct(definition, typeArguments, scope, EnclosingConstruction(definition, scope));
     }
 
     public IMistType Construct(
@@ -470,24 +470,32 @@ internal sealed partial class ScopeResolver
     }
 
     /// <summary>
-    /// The instantiation a nested generic named by its simple name is carried under when the scope
-    /// found it through a constructed base: inside <c>Deriv : Outer of Score</c>, <c>Inner of U</c> is
-    /// Outer of Score's, as a member of Outer read there is typed through the same base. Null where it
-    /// was found in its declaration's own body, where a definition stays itself.
+    /// Carries the arguments of the source's lexical parent into a clone, including through any
+    /// constructed base the lookup crossed. Ordinary lexical definitions stay open.
     /// </summary>
-    public ConstructedType? InheritedEnclosing(IMistType definition, Scope scope)
+    public ConstructedType? EnclosingConstruction(IMistType definition, Scope scope)
     {
-        if(definition is not DeclaredType { DeclaringType: { } declaring } nested
-            || scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null) { ResolveBase = ResolveBase })
-                is not TypeResult { BaseConstructions: [_, ..] path } found
-            || !ReferenceEquals(found.Type, nested))
+        if(definition is not DeclaredType { DeclaringType: { } declaring } nested)
         {
             return null;
         }
 
+        var lexical = TypeSubstitution.Empty;
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is CloneScope clone)
+            {
+                lexical = TypeSubstitution.ForReceiver(clone.Enclosing)
+                    .Extend(TypeSubstitution.ForParameters(clone.Source.TypeParametersList, clone.Arguments ?? []));
+                break;
+            }
+        }
+
+        var found = scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) as TypeResult;
+        var path = found is not null && ReferenceEquals(found.Type, nested) ? found.BaseConstructions : null;
         var interner = context.ProgramModel.TypeInterner;
 
-        return TypeSubstitution.ForPath(receiver: null, path, interner).EnclosingInstantiation(declaring, interner);
+        return lexical.ThroughPath(path, interner).EnclosingInstantiation(declaring, interner);
     }
 
     public IMistType? FindGenericDefinition(string stem, int arity, Scope scope)
@@ -641,7 +649,7 @@ internal sealed partial class ScopeResolver
             return alias;
         }
 
-        var enclosing = boundIn is null ? null : InheritedEnclosing(alias, boundIn);
+        var enclosing = boundIn is null ? null : EnclosingConstruction(alias, boundIn);
         if(node is not null)
         {
             context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, enclosing, boundIn, isQualifier: isQualifier);

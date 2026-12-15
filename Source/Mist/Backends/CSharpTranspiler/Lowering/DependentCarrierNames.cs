@@ -44,6 +44,27 @@ internal static class DependentCarrierNames
             return specialized.Name;
         }
 
+        var name = DeclaredParameter(parameter);
+        if(parameter.DeclaringType is not MemberType { DeclaringType: MemberType } declaring
+            || !declaring.TypeParametersList.Contains(parameter))
+        {
+            return name;
+        }
+
+        var shadowed = false;
+        var depth = 0;
+        for(var outer = declaring.DeclaringType as MemberType; outer is not null; outer = outer.DeclaringType as MemberType)
+        {
+            shadowed |= outer.TypeParametersList.Any(ancestor => DeclaredParameter(ancestor) == name);
+            depth++;
+        }
+
+        // A nested declaration must still be able to spell its enclosing construction after shadowing a parameter.
+        return shadowed ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+    }
+
+    private static string DeclaredParameter(TypeParameter parameter)
+    {
         return parameter.IsDependent && !parameter.IsPack ? $"T{parameter.Name}" : IdentifierSpelling.Of(parameter.Name);
     }
 

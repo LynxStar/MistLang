@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -16,7 +17,6 @@ internal static class TupleNewtypeEmitter
             return;
         }
 
-        var elementTypes = TypeNameEmitter.Expand(shape.ElementTypes);
         var accessibility = MemberModifierEmitter.Spell(clone.Modifiers.Accessibility);
         var readOnly = clone.IsReadonly ? "readonly " : "";
         var name = TypeEmitter.EmitTypeName(clone);
@@ -25,7 +25,9 @@ internal static class TupleNewtypeEmitter
 
         using(writer.Block())
         {
-            var elements = elementTypes.Select((type, index) => (Type: TypeNameEmitter.Emit(type), Name: TupleType.PositionalName(index + 1))).ToList();
+            var elements = TupleNewtypes.Elements(shape, spread => TypeNameEmitter.Expand([spread]))
+                .Select((element, index) => (Type: TypeNameEmitter.Emit(element.Type), Name: TupleNewtypes.StorageName(element.Label, index)))
+                .ToList();
 
             foreach(var element in elements)
             {
@@ -59,7 +61,8 @@ internal static class TupleNewtypeEmitter
         var source = clone.CloneSourceType!;
         var sourceName = TypeNameEmitter.Emit(source);
         var slots = fields.ToList();
-        var values = slots.Select(field => $"value.{field}").ToList();
+        var values = slots.Select((field, index) =>
+            $"value.{(!conversion.IsImplicit && source is ITupleType ? TupleType.PositionalName(index + 1) : field)}");
         var args = string.Join(", ", values);
 
         if(!conversion.IsImplicit)

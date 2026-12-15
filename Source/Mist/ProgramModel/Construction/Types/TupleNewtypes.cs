@@ -62,58 +62,88 @@ internal static class TupleNewtypes
 
     internal static void SynthesizeFields(TupleNewtype clone, ITupleType tuple)
     {
-        var types = PackTupleElements.Positions(tuple.ElementTypes)!;
-
-        for(var index = 0; index < types.Count && types[index] is not SpreadType; index++)
+        foreach(var (type, label) in Elements(tuple, FixedPositions).TakeWhile(element => element.Type is not SpreadType))
         {
-            clone.FieldsList.Add(CreateField(clone, index, types[index]));
+            clone.FieldsList.Add(CreateField(clone, StorageName(label, clone.FieldsList.Count), type));
         }
     }
 
-    internal static Field CreateField(TupleNewtype clone, int index, IMistType type)
+    internal static Field? FindField(TupleNewtype clone, ConstructedType? receiver, string name)
     {
-        return new Field(TupleType.PositionalName(index + 1), type, OwnershipKind.Unrestricted,
+        var shape = clone.Shape!;
+        var closed = shape.ElementTypes.Any(element => element is SpreadType)
+            ? (ITupleType)TypeSubstitution.ForReceiver(receiver).Apply(shape, interner: null)
+            : shape;
+        var requested = PositionalIndex(name);
+        int? index = 0;
+
+        foreach(var (type, label) in Elements(closed, FixedPositions))
+        {
+            if(type is SpreadType)
+            {
+                index = null;
+                continue;
+            }
+
+            if(requested is int position ? index == position : label == name)
+            {
+                return index is int existing && existing < clone.FieldsList.Count
+                    ? clone.FieldsList[existing]
+                    : CreateField(clone, StorageName(label, index.GetValueOrDefault()), type);
+            }
+
+            index++;
+        }
+
+        return null;
+    }
+
+    internal static IEnumerable<(IMistType Type, string? Label)> Elements(
+        ITupleType shape, Func<SpreadType, IReadOnlyList<IMistType>> expand)
+    {
+        var names = (shape as INamedTupleType)?.ElementNames;
+        for(var index = 0; index < shape.ElementTypes.Count; index++)
+        {
+            if(shape.ElementTypes[index] is SpreadType spread)
+            {
+                foreach(var element in expand(spread))
+                {
+                    yield return (element, null);
+                }
+            }
+            else
+            {
+                yield return (shape.ElementTypes[index], names is not null && index < names.Count ? names[index] : null);
+            }
+        }
+    }
+
+    // A named slot retains one storage name even where an open pack leaves its positional alias unknown.
+    internal static string StorageName(string? label, int index)
+    {
+        return label is null ? TupleType.PositionalName(index + 1) : $"__Named_{label}";
+    }
+
+    private static IReadOnlyList<IMistType> FixedPositions(SpreadType spread)
+    {
+        return PackTupleElements.Positions([spread])!;
+    }
+
+    private static Field CreateField(TupleNewtype clone, string name, IMistType type)
+    {
+        return new Field(name, type, OwnershipKind.Unrestricted,
             new MemberModifiers { Accessibility = Accessibility.Public, IsReadonly = clone.IsReadonly })
         {
             DeclaringType = clone,
         };
     }
 
-    internal static int IndexOf(ITupleType shape, string name)
+    private static int? PositionalIndex(string name)
     {
-        if(name.StartsWith("Item", StringComparison.Ordinal)
+        return name.StartsWith("Item", StringComparison.Ordinal)
             && int.TryParse(name.AsSpan(4), out var position)
-            && position > 0 && name == TupleType.PositionalName(position))
-        {
-            return position - 1;
-        }
-
-        if(shape is INamedTupleType named)
-        {
-            var positionIndex = 0;
-            for(var index = 0; index < named.ElementNames.Count; index++)
-            {
-                if(shape.ElementTypes[index] is SpreadType spread)
-                {
-                    if(spread.Operand is not TypeParameter { PackLength: { } width })
-                    {
-                        return -1;
-                    }
-
-                    positionIndex += width;
-                }
-                else
-                {
-                    if(named.ElementNames[index] == name)
-                    {
-                        return positionIndex;
-                    }
-
-                    positionIndex++;
-                }
-            }
-        }
-
-        return -1;
+            && position > 0 && name == TupleType.PositionalName(position)
+                ? position - 1
+                : null;
     }
 }

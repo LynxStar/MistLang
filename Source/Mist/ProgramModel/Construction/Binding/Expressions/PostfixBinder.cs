@@ -126,7 +126,7 @@ internal static partial class PostfixBinder
         }
 
         var typeArgs = context.Resolver.BindPack(definition, context.Resolver.ResolveTypeArguments(node.TypeArgs, ctx.Scope, definition), node);
-        var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
+        var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
         if(definition is not TypeAlias)
         {
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);

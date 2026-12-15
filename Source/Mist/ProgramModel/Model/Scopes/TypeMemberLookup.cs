@@ -27,7 +27,7 @@ internal static class TypeMemberLookup
         }
 
         if(type is TupleNewtype { Shape: not null } tuple && request.Permits(isStatic: false)
-            && TupleCloneField(tuple, receiver as ConstructedType, request.Name) is { } field)
+            && TupleNewtypes.FindField(tuple, receiver as ConstructedType, request.Name) is { } field)
         {
             return new FieldResult(field, type, []);
         }
@@ -35,29 +35,6 @@ internal static class TypeMemberLookup
         var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
         return candidates.Resolve(receiver);
-    }
-
-    private static Field? TupleCloneField(TupleNewtype clone, ConstructedType? receiver, string name)
-    {
-        var shape = clone.Shape!;
-        if(!shape.ElementTypes.Any(element => element is SpreadType))
-        {
-            return fieldAt(TupleNewtypes.IndexOf(shape, name));
-        }
-
-        var closed = (ITupleType)TypeSubstitution.ForReceiver(receiver).Apply(shape, interner: null);
-        var index = TupleNewtypes.IndexOf(closed, name);
-        var positions = PackTupleElements.Positions(closed.ElementTypes)!;
-
-        return fieldAt(index)
-            ?? (index >= 0 && index < positions.Count && !positions.Take(index + 1).Any(element => element is SpreadType)
-                ? TupleNewtypes.CreateField(clone, index, positions[index])
-                : null);
-
-        Field? fieldAt(int index)
-        {
-            return index >= 0 && index < clone.FieldsList.Count ? clone.FieldsList[index] : null;
-        }
     }
 
     /// <summary>
@@ -399,6 +376,7 @@ internal static class TypeMemberLookup
     {
         return type switch
         {
+            TupleNewtype => [],
             ConcreteType concrete => concrete.FieldsList,
             TupleType tuple => tuple.PositionalFields,
             NamedTupleType named => named.Fields,

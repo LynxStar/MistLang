@@ -302,7 +302,7 @@ internal static class ExpressionBinder
             }
             else
             {
-                var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
+                var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
                 context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
                 type = context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
             }

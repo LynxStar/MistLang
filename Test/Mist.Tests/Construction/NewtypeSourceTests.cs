@@ -131,6 +131,57 @@ public sealed class NewtypeSourceTests
         Assert.Same(fragments.Built.Type("Int32"), Assert.Single(enclosing.TypeArguments));
     }
 
+    [Fact]
+    public void ACloneResolvesASiblingBaseUnderTheSourcesEnclosingConstruction()
+    {
+        var fragments = new BindingFragments();
+        var outer = new ClassType("Outer<>", "Probe", fragments.Types, null, Body("Outer"));
+        AddParameter(outer, "T");
+        var parent = new ClassType("Parent", "Probe", outer.Scope, outer, Body("Parent"));
+        var child = new ClassType("Inner<>", "Probe", outer.Scope, outer, Body("Inner", "Parent"));
+        outer.NestedTypes.AddRange([parent, child]);
+        var integer = fragments.Built.Type("Int32");
+        var lexical = new CloneScope(outer.Scope, child, fragments.Types)
+        {
+            Enclosing = new ConstructedType(outer, [integer]),
+        };
+        var clone = new ClassType("Wrapped", "Probe", lexical, null, child.DeclarationNode);
+
+        fragments.Builder.Bases.Resolve(child.DeclarationNode!, clone);
+
+        var closed = Assert.IsType<ConstructedType>(clone.BaseType);
+        Assert.Same(parent, closed.Definition);
+        Assert.Same(outer, closed.Enclosing!.Definition);
+        Assert.Same(integer, Assert.Single(closed.Enclosing.TypeArguments));
+    }
+
+    [Fact]
+    public void ACloneCarriesTheSourcesOwnArgumentsIntoReferencesToItsNestedType()
+    {
+        var fragments = new BindingFragments();
+        var outer = new ClassType("Outer<>", "Probe", fragments.Types, null, Body("Outer"));
+        AddParameter(outer, "T");
+        var child = new ClassType("Inner<>", "Probe", outer.Scope, outer, Body("Inner"));
+        AddParameter(child, "U");
+        outer.NestedTypes.Add(child);
+        var leaf = new ClassType("Leaf", "Probe", child.Scope, child, Body("Leaf"));
+        child.NestedTypes.Add(leaf);
+        var integer = fragments.Built.Type("Int32");
+        var text = fragments.Built.Type("String");
+        var lexical = new CloneScope(outer.Scope, child, fragments.Types)
+        {
+            Enclosing = new ConstructedType(outer, [integer]),
+            Arguments = [text],
+        };
+
+        var resolved = Assert.IsType<ConstructedType>(fragments.Builder.Resolver.Resolve(TypeName("Leaf"), lexical));
+        Assert.Same(leaf, resolved.Definition);
+        var enclosing = Assert.IsType<ConstructedType>(resolved.Enclosing);
+        Assert.Same(child, enclosing.Definition);
+        Assert.Same(text, Assert.Single(enclosing.TypeArguments));
+        Assert.Same(integer, Assert.Single(enclosing.Enclosing!.TypeArguments));
+    }
+
     private static TypeAlias RegisterIdentity(BindingFragments fragments)
     {
         var identity = Alias("Identity<>", "T", fragments.Types, null);

@@ -47,7 +47,7 @@ internal static partial class BodyEmitter
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
         {
-            using var located = bindings.Any(binding => binding.Path.Length > 0) ? LocatingElement(source) : null;
+            using var located = bindings.Any(binding => binding.Project is not null) ? LocatingElement(source) : null;
             return PatternLocation(source, storage, diagnostics);
         }
 
@@ -89,8 +89,8 @@ internal static partial class BodyEmitter
         {
             foreach(var binding in LocationBindings(pattern, source, test, held))
             {
-                var slot = storage.Location + binding.Path;
-                var carrier = binding.Path.Length == 0 ? storage.Carrier ?? source.Type : binding.Type;
+                var slot = binding.Project?.Invoke(storage.Location) ?? storage.Location;
+                var carrier = binding.Project is null ? storage.Carrier ?? source.Type : binding.Type;
                 var stored = StoredLocations.Of(slot, carrier, binding.Local.Type, storage.Carrier is not null)!;
                 if(stored != slot)
                 {
@@ -107,11 +107,11 @@ internal static partial class BodyEmitter
         var plan = LifetimeLowering.Active;
         var operand = LocationOperand(source);
         var carrier = StoredLocations.Carrier(operand);
-        var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier, ""));
+        var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier));
         if(operand is LocalReferenceExpression { IsNarrowed: false, Local: var root }
             && plan.Tiers.Located(root) && plan.Tiers.Of(root) is OwnershipHolder.Borrowed or OwnershipHolder.BorrowedRef)
         {
-            bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier, ""));
+            bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier));
         }
 
         return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)

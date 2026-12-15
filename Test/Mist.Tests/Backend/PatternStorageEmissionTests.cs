@@ -51,6 +51,36 @@ public sealed class PatternStorageEmissionTests
         var outer = f.Model.Interner.GetOrCreateTupleType([inner, f.Int32]);
         var pattern = nested ? new TuplePattern(node, [first, ignore], outer, null, null) : first;
         var source = f.Local("t", pattern.NarrowedType, ownership);
+        var emitted = EmitMatch(source, pattern, payload);
+
+        Assert.Contains(ownership == OwnershipKind.Borrowed ? "Gauge _" : "Gauge payload", emitted);
+        Assert.Contains($"return {receiver}.Rpm;", emitted);
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, "Gauge _", "MistOwnership.PresentPayload(ref t.Item1)[0].Item1")]
+    [InlineData(OwnershipKind.Unrestricted, "Gauge payload", "payload")]
+    public void NestedPositionalPatternUsesThePresentTupleStorageOnlyWhenLent(
+        OwnershipKind ownership, string designation, string receiver)
+    {
+        var node = HandBuiltModel.Node();
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var payload = f.Local("payload", gauge);
+        var inner = f.Model.Interner.GetOrCreateTupleType([gauge, f.Int32]);
+        var optional = f.Model.Interner.GetOrCreateUnionType([inner, f.Void]);
+        var outer = f.Model.Interner.GetOrCreateTupleType([optional, f.Int32]);
+        var ignore = new CatchAllPattern(node, f.Int32, null);
+        var nested = new TuplePattern(node, [new TypeTestPattern(node, gauge, payload), ignore], inner, null, null);
+        var pattern = new TuplePattern(node, [nested, ignore], outer, null, null);
+        var source = f.Local("t", outer, ownership);
+        var emitted = EmitMatch(source, pattern, payload);
+
+        Assert.Contains($"if (t is (({designation}, var _), var _))", emitted);
+        Assert.Contains($"return {receiver}.Rpm;", emitted);
+    }
+
+    private string EmitMatch(LocalVariable source, TuplePattern pattern, LocalVariable payload)
+    {
         var branch = MatchAndRead(source, pattern, payload);
         var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())
         {
@@ -58,10 +88,7 @@ public sealed class PatternStorageEmissionTests
         };
 
         using var active = LifetimeLowering.Enter(plan);
-        var emitted = Emitted(HandBuiltModel.Block(branch));
-
-        Assert.Contains(ownership == OwnershipKind.Borrowed ? "Gauge _" : "Gauge payload", emitted);
-        Assert.Contains($"return {receiver}.Rpm;", emitted);
+        return Emitted(HandBuiltModel.Block(branch));
     }
 
     private IfStatement MatchAndRead(LocalVariable source, Pattern pattern, LocalVariable payload)

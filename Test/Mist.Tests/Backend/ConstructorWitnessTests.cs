@@ -182,7 +182,7 @@ public sealed class ConstructorWitnessTests
         var item = new TypeParameter("A", 0, owner.Scope, owner);
         item.ConstraintsList.Add(new ConstructorConstraint([]));
         owner.TypeParametersList.Add(item);
-        Expression creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        var creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
         owner.MethodsList.Add(new Method("Make", shapes.String, [], new MemberModifiers())
         {
             DeclaringType = owner,
@@ -229,10 +229,10 @@ public sealed class ConstructorWitnessTests
         var item = new TypeParameter("A", 0, owner.Scope, owner);
         item.ConstraintsList.Add(new ConstructorConstraint([]));
         owner.TypeParametersList.Add(item);
-        owner.TypeParametersList.Add(new TypeParameter("N", 1, owner.Scope, owner) { IsDependent = true, Domain = (MistType)shapes.Integer });
+        owner.TypeParametersList.Add(new TypeParameter("N", 1, owner.Scope, owner) { IsDependent = true, Domain = shapes.Integer });
         TypeParameterDomainResolver.ProjectValues(owner);
         var value = owner.TypeParametersList[1];
-        Expression creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        var creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
         var method = new Method("Make", shapes.Integer, [], new MemberModifiers())
         {
             DeclaringType = owner,

@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
         foreach(var parameter in parameters)
         {
             var name = DefaultConstraintWitness.Name(parameter);
-            writer.WriteLine($"var {FactoryLocal(name)} = this.{name};");
+            writer.WriteLine($"var {FactoryLocal(name)} = {ReceiverSpelling.This}.{name};");
         }
 
         return new DefaultCaptureScope(enclosing);
@@ -71,7 +71,15 @@ internal static partial class BodyEmitter
     internal static string ReadDefault(TypeParameter parameter)
     {
         var name = DefaultConstraintWitness.Name(parameter);
-        return capturedDefaults?.Contains(parameter) == true ? FactoryLocal(name) : name;
+        if(capturedDefaults?.Contains(parameter) == true)
+        {
+            return FactoryLocal(name);
+        }
+
+        return ReceiverSpelling.CarriedType is { } receiver && Defaultability.DeclarationOf(receiver) is { } owner
+            && DefaultWitnesses.Stored(owner).Contains(parameter)
+            ? $"{ReceiverSpelling.This}.{name}"
+            : name;
     }
 
     private sealed class DefaultCaptureScope(HashSet<TypeParameter>? enclosing) : IDisposable

@@ -138,6 +138,52 @@ public sealed class ValueRouteNestedEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void MutatingAsyncStructConstructionReadsTheDefaultFromTheCarriedReceiver(bool withLocalFunction)
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var count = new Field("Count", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+        };
+        pair.FieldsList.Add(count);
+        var nestedType = new ConstructedType(nested, []);
+        var creation = Create(nestedType);
+        var mutation = LifetimeFragments.Run(LifetimeFragments.Store(count, HandBuiltModel.Literal(slots.Int, 42L)));
+        var local = new Method("Local", nestedType, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
+        };
+        pair.MethodsList.Add(new Method("Make", nestedType, [], new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = withLocalFunction
+                ? HandBuiltModel.Block(mutation, new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), nestedType))
+                : HandBuiltModel.Block(mutation, new ReturnStatement(creation, nestedType)),
+        });
+
+        var lines = TypeBody(pair);
+
+        Assert.Contains(lines, line => line.Contains("StrongBox<Probe.Pair<T>> @this", StringComparison.Ordinal));
+        Assert.Contains("@this.Value.Count = 42;", lines);
+        if(withLocalFunction)
+        {
+            var capture = lines.IndexOf("var ǀ__default_T = @this.Value.__default_T;");
+            var localBody = lines.IndexOf("Probe.Pair<T>.Node Local()");
+            Assert.InRange(capture, 0, localBody - 1);
+            Assert.Contains("return new Probe.Pair<T>.Node(ǀ__default_T);", lines);
+        }
+        else
+        {
+            Assert.Contains("return new Probe.Pair<T>.Node(@this.Value.__default_T);", lines);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AStructCallableCapturesTheDefaultPassedToAStaticCall(bool methodGroup)
     {
         var pair = HandBuiltModel.Struct("Pair");

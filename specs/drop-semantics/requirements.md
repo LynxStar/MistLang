@@ -352,9 +352,13 @@ public relevant class SharedResource
     }
 }
 
-// ─── Affine: at most once ───────────────────────────────────────────────────
+```
 
-// PROOF: an owned affine local drops automatically at exit from its with installation
+An owned affine local drops automatically at exit from its `with` installation.
+
+#### Proof Code
+
+```mist
 public affine class AuthToken
 {
     string Token;

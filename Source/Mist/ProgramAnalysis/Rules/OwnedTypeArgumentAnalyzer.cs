@@ -90,6 +90,35 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
         {
             Judge(context, reported, expression);
         }
+
+        JudgeClosedArrays(context, reported);
+    }
+
+    private static void JudgeClosedArrays(AnalysisContext context, HashSet<(SyntaxNode, object, MistDiagnostic, string)> reported)
+    {
+        var clones = context.Model.Clones;
+        var position = ElementPosition.ArrayElement;
+        var diagnostic = ProgramAnalysisDiagnostics.ArrayElementDiscipline;
+        foreach(var use in context.Model.ClosedTypes)
+        {
+            if(use is not
+                {
+                    Derived: true,
+                    Type: ConstructedType { TypeArguments: [var element, ..] } closed,
+                    Open: ConstructedType { TypeArguments: [var openElement, ..] } open,
+                }
+                || !ReferenceEquals(open.Definition, closed.Definition)
+                || !OwnedTypeArguments.IsArray(closed.Definition))
+            {
+                continue;
+            }
+
+            if(OwnedTypeArguments.Element(element, position, clones) is { } refusal && refusal.Descriptor == diagnostic
+                && OwnedTypeArguments.Element(openElement, position, clones)?.Descriptor != diagnostic)
+            {
+                Report(context, reported, use.Node, position, refusal);
+            }
+        }
     }
 
     private static void JudgeSlot(
@@ -202,7 +231,8 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
     private static void Report(
         AnalysisContext context, HashSet<(SyntaxNode, object, MistDiagnostic, string)> reported, SyntaxNode at, object slot, TypeArgumentRefusal refusal, IReadOnlyList<Expression>? about = null)
     {
-        if(reported.Add((at, slot, refusal.Descriptor, string.Join("|", refusal.Args.Select(argument => argument.ToString())))))
+        var reportedSlot = refusal.Descriptor == ProgramAnalysisDiagnostics.ArrayElementDiscipline ? ElementPosition.ArrayElement : slot;
+        if(reported.Add((at, reportedSlot, refusal.Descriptor, string.Join("|", refusal.Args.Select(argument => argument.ToString())))))
         {
             context.Report(refusal.Descriptor, at, about ?? [], refusal.Args);
         }

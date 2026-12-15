@@ -191,7 +191,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 1. IF a non-owned type declares a field of an affine or linear type, THEN THE Compiler SHALL report a compile-time error: "Non-owned type '{TypeName}' cannot contain {affine|linear} field '{FieldName}'. Aliasing the container would violate the single-holder invariant of the field."
 2. THE Compiler SHALL permit owned types (including affine and linear types) to contain affine or linear fields.
-3. THE Compiler SHALL permit any type to contain relevant fields (relevant types are aliasable and idempotent — no invariant violation).
+3. Relevant values are aliasable, so the single-holder rule imposes no restriction on their storage. Relevant fields follow the drop guarantees in the [substructural field-containment matrix](../substructural-field-discipline/requirements.md#requirement-1-discipline-compatible-field-containment). Arrays permit relevant elements under that requirement's separate array rules.
 4. THE Compiler SHALL permit any type to contain unrestricted fields.
 
 ### Requirement 12: Fields Can Only Be Dropped Inside Container's Drop

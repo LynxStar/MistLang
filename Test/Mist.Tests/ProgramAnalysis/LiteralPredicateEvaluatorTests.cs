@@ -1,5 +1,6 @@
 // Tier 1: exceptional literal inputs cannot manufacture a refinement proof.
 
+using System.Text.RegularExpressions;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -59,18 +60,19 @@ public sealed class LiteralPredicateEvaluatorTests
     }
 
     [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, true)]
-    public void AReachableUnsupportedRegexBranch_RemainsUnproven(bool regexFirst, bool? expected)
+    [Trait("Tier", "1")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMatchingDisjunct_SettlesAnUndecidedRegexInEitherOrder(bool regexFirst)
     {
         var type = new ClassType("String", "Standard", null, null, null);
-        var invalid = new RegexPattern(null!, type, "[");
+        var undecided = new RegexPattern(null!, type, "(?i)ab");
         var satisfied = new ComparisonPattern(null!, type, ComparisonKind.Equal, new LiteralExpression(null!, "x", type));
         var target = new RefinedType(type, null!, "Choice")
         {
-            Predicate = new DisjunctionPattern(null!, type, regexFirst ? [invalid, satisfied] : [satisfied, invalid]),
+            Predicate = new DisjunctionPattern(null!, type, regexFirst ? [undecided, satisfied] : [satisfied, undecided]),
         };
-        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue("x", type.FullyQualifiedName)));
+        Assert.True(LiteralPredicates.Decide(target, new LiteralValue("x", type.FullyQualifiedName), Regex.InfiniteMatchTimeout));
     }
 
     [Fact]

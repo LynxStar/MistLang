@@ -150,6 +150,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
@@ -607,123 +608,5 @@ internal sealed partial class CSharpEmitterV2
         }
 
         return index;
-    }
-
-    /// <summary>
-    /// The directives the Mist source wrote, the manifest's global usings included, because they are
-    /// what an extension method or a bare ambient name in the body still binds through -- less those
-    /// <see cref="UsingSelection"/> finds C# has no namespace for. Nothing is added: a directive the
-    /// source did not write could make one of the program's own names ambiguous, so a name the emitter
-    /// supplies is shortened only as far as these directives allow (<see cref="TypeNames"/>).
-    /// </summary>
-    private static void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
-    {
-        foreach(var ns in usings.Directives(unit, assembly))
-        {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");
-        }
-
-        writer.WriteBlankLine();
-    }
-
-    private void EmitTopLevelStatements(CompilationUnit unit, UsingSelection usings, CSharpWriter writer)
-    {
-        var declared = usings.StatementImports(unit);
-
-        foreach(var name in declared)
-        {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(name)};");
-        }
-
-        if(declared.Count > 0)
-        {
-            writer.WriteBlankLine();
-        }
-
-        if(unit.TopLevelMethod?.Body is not null)
-        {
-            BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics));
-        }
-    }
-
-    /// <summary>
-    /// The file-scoped namespace form can be written ONCE and must precede every other member, so it
-    /// serves exactly the file that declares one namespace and no top-level statements. Anything else
-    /// needs blocks: a second namespace has nowhere to go, and statements already emitted are members
-    /// the file-scoped form may not follow.
-    /// </summary>
-    private void EmitFileTypes(
-        List<DeclaredType> types,
-        List<ExtensionBlock> blocks,
-        bool hasTopLevelStatements,
-        ConstraintClosureMap closures,
-        CSharpWriter writer)
-    {
-        var namespaces = types.Select(type => type.NamespaceName)
-            .Concat(blocks.Select(block => block.NamespaceName))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        if(namespaces.Count == 1 && !hasTopLevelStatements)
-        {
-            writer.WriteLine($"namespace {IdentifierSpelling.Qualified(namespaces[0])};");
-            writer.WriteBlankLine();
-            EmitDeclarations(types, blocks, closures, writer);
-            return;
-        }
-
-        var first = true;
-        foreach(var namespaceName in namespaces)
-        {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            writer.WriteLine($"namespace {IdentifierSpelling.Qualified(namespaceName)}");
-            using(writer.Block())
-            {
-                EmitDeclarations(
-                    types.Where(type => type.NamespaceName == namespaceName).ToList(),
-                    blocks.Where(block => block.NamespaceName == namespaceName).ToList(),
-                    closures,
-                    writer);
-            }
-        }
-    }
-
-    private void EmitDeclarations(
-        IEnumerable<DeclaredType> types,
-        IEnumerable<ExtensionBlock> blocks,
-        ConstraintClosureMap closures,
-        CSharpWriter writer)
-    {
-        var anyEmitted = false;
-        foreach(var type in types)
-        {
-            if(type is MemberType member && UnionSpecialization.Specializes(member))
-            {
-                foreach(var instance in UnionSpecialization.InstancesOf(member))
-                {
-                    using var specializing = TypeEmitter.Specializing(instance);
-                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
-                }
-
-                continue;
-            }
-
-            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
-        }
-
-        foreach(var block in blocks)
-        {
-            ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted, variadicUses);
-        }
-    }
-
-    private static string DeriveOutputFileName(CompilationUnit unit)
-    {
-        return $"{Path.GetFileNameWithoutExtension(unit.SourcePath)}.cs";
     }
 }

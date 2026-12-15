@@ -108,28 +108,6 @@ public sealed class LendingConventionTests
         Assert.Equal(expected, LendingConvention.LendsStorage(parameter, Type(closing)));
     }
 
-    [Theory]
-    [InlineData("borrowed", false, true)]
-    [InlineData("borrowed", true, false)]
-    [InlineData("frozen", false, false)]
-    [InlineData("readonly ref", false, false)]
-    public void ATypeParameterBorrowsByLocationOnlyInASynchronousSignature(string tier, bool asynchronous, bool expected)
-    {
-        var type = new TypeParameter("T", 0, new Scope(null), null);
-        Assert.Equal(expected, LendingConvention.ByLocation(Declared(type, tier), asynchronous));
-    }
-
-    [Theory]
-    [InlineData("linear type parameter", true)]
-    [InlineData("affine type parameter", true)]
-    [InlineData("owned type parameter", false)]
-    public void AnAsyncGenericBorrowRetainsStorageWhenTheConstraintForbidsCopying(string shape, bool expected)
-    {
-        var parameter = Declared(Type(shape), "borrowed");
-
-        Assert.Equal(expected, LendingConvention.ByLocation(parameter, asynchronous: true));
-    }
-
     [Fact]
     public void AFieldThatWouldRequireCloningDoesNotChangeTheLend()
     {
@@ -139,16 +117,17 @@ public sealed class LendingConventionTests
     }
 
     [Theory]
-    [InlineData("owned type parameter", "borrowed", false)]
-    [InlineData("owned type parameter", "frozen", false)]
-    [InlineData("owned type parameter", "borrowed ref", false)]
-    [InlineData("linear type parameter", "borrowed", false)]
-    [InlineData("owned struct", "borrowed", false)]
-    public void ForwardingAnOwnedParameterDoesNotCopyItsClosing(string type, string tier, bool expected)
+    [InlineData("owned type parameter", "owned type parameter", "borrowed", false)]
+    [InlineData("owned type parameter", "owned type parameter", "frozen", false)]
+    [InlineData("owned type parameter", "owned type parameter", "borrowed ref", false)]
+    [InlineData("linear type parameter", "linear type parameter", "borrowed", false)]
+    [InlineData("owned struct", "owned struct", "borrowed", false)]
+    [InlineData("readonly owned struct", "owned type parameter", "borrowed", true)]
+    [InlineData("readonly owned struct", "linear type parameter", "borrowed", false)]
+    [InlineData("readonly owned struct", "owned type parameter", "frozen", false)]
+    public void AByValueBorrowOfAnOwnedTypeParameterUsesLendCopy(string formal, string operand, string tier, bool expected)
     {
-        var argument = Type(type);
-
-        Assert.Equal(expected, LendingConvention.LendsCopy(Declared(argument, tier), argument));
+        Assert.Equal(expected, LendingConvention.LendsCopy(Declared(Type(formal), tier), Type(operand)));
     }
 
     internal static IMistType Type(string shape)

@@ -766,11 +766,27 @@ questions is answered by one of those results, by a declaration, or by a type:
 |---|---|
 | is a drop owed for this local, and is it a view or an owner | the local's Tier: written, or from the annotation |
 | is this copy made | the annotation's answer for the `CloneExpression` |
-| is a struct receiver passed by location; does a member consume `this`; does an async member keep `this` in a cell; which operands a lift evaluates | the called member's level on `this` |
+| whether a struct receiver is lent by location, whether a member consumes `this`, and which operands a lift evaluates | the called member's level on `this` |
+| does an emitted async member keep its receiver in a cell | the emitted C# signature's receiver-write fact and argument aliasing rules |
 | must a call in a synchronous context be settled where it stands (Requirement 12.2) | the callee's parameter Tiers, its level on `this` and what it reads from context: whether the call lends anything |
 | how a `borrowed` argument is passed: by reference or by location | the parameter's Tier and the argument's type |
 | does a conversion copy (Requirement 21.11) | the conversion operator's declaration |
 | where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
+
+C# argument transport also uses the backend's precomputed async-promotion result. A member written
+synchronously in Mist can have an emitted async signature so it can finish dropped tasks without
+blocking a thread. When that signature cannot carry a C# `ref` argument, the backend uses a cell or
+a permitted private copy. The lending convention still determines whether a private copy is allowed
+from the parameter and operand types.
+
+Backend planning records receiver writes on the emitted C# signature. The C# receiver uses a cell
+where writing through a copy would lose a change, or where a ref argument can alias the receiver.
+Setters and indexers also retain the receiver location while their arguments are evaluated.
+A `borrowed` level grants permission to write and can also be required when forwarding a receiver
+to a borrowed parameter that only reads. The storage decision uses the prepared write fact while
+the ownership level governs the loan. Ordinary structs have no ownership level on `this`, so
+planning retains the C# receiver-storage analysis for them, including abstract defaults emitted
+for a particular ordinary struct.
 
 A `readonly ref` name of a struct is a view of the place, so it is a C# `ref readonly` local wherever
 C# allows one. Where C# does not, the backend reports its own limit; the check has no part in it.

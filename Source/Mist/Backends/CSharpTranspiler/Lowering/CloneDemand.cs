@@ -107,7 +107,7 @@ internal sealed class CloneDemand
                 if(arguments is not null)
                 {
                     var callee = CallArguments.Callee(node);
-                    if(node is InvocationExpression or NewExpression || AsyncOperators.Applies(callee))
+                    if(node is InvocationExpression or NewExpression || CarriedOperator.Applies(callee as Operator) || AsyncOperators.Applies(callee))
                     {
                         NeedLentArguments(callee, arguments);
                     }
@@ -116,18 +116,16 @@ internal sealed class CloneDemand
                 switch(node)
                 {
                     case LocalDeclarationStatement declaration:
-                        var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
-                        if(lease == StructLease.Location && LendingConvention.AllowsCopy(declaration.Local.Type)
-                            && root.Member is Method method && AsyncLentLocations.AsyncBody(method) is not null)
-                        {
-                            lease = StructLease.Clone;
-                        }
+                        NeedLeaseCopy(StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false), declaration);
+                        break;
 
-                        if(LentCopies.Lease(lease, declaration, clones, copy => runsClone(copy) == false) is { } construction)
-                        {
-                            NeedConstruction(construction);
-                        }
+                    case Block block:
+                        NeedSuspendedLeaseCopies(block, tiers);
+                        break;
 
+                    case ForStatement { Initializer: LocalDeclarationStatement lease } loop
+                        when BodyEmitter.ResumesByCopy(lease, tiers, following: null) && BodyEmitter.AwaitFollows(loop, lease, tiers):
+                        NeedLeaseCopy(StructLease.Clone, lease);
                         break;
 
                     case CloneExpression clone when runsClone(clone) == false:
@@ -192,6 +190,29 @@ internal sealed class CloneDemand
         }
     }
 
+    private void NeedSuspendedLeaseCopies(Block block, LocalTiers tiers)
+    {
+        for(var i = 0; i < block.Statements.Count; i++)
+        {
+            if(block.Statements[i] is LocalDeclarationStatement declaration)
+            {
+                var following = block.Statements.Skip(i + 1);
+                if(BodyEmitter.ResumesByCopy(declaration, tiers, following) && BodyEmitter.AwaitPrecedesRead(declaration, following, tiers))
+                {
+                    NeedLeaseCopy(StructLease.Clone, declaration);
+                }
+            }
+        }
+    }
+
+    private void NeedLeaseCopy(StructLease lease, LocalDeclarationStatement declaration)
+    {
+        if(LentCopies.Lease(lease, declaration, clones, copy => runsClone(copy) == false) is { } construction)
+        {
+            NeedConstruction(construction);
+        }
+    }
+
     private void NeedLentArguments(Method? callee, IReadOnlyList<CallArgument> arguments)
     {
         for(var i = 0; i < arguments.Count; i++)
@@ -232,7 +253,7 @@ internal sealed class CloneDemand
         {
             NeedConstruction(OwnedStructCopies.Of(operand.Type, clones));
         }
-        else if(CastLowering.ByLocation(conversion) && LendingConvention.AllowsCopy(operand.Type))
+        else if(CastLowering.ByLocation(conversion) && LendingConvention.AllowsPrivateCopy(operand.Type))
         {
             NeedPrivateCopies(operand, acrossAwait: false, construct: true);
         }

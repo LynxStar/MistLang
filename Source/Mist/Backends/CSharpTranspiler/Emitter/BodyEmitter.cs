@@ -252,8 +252,8 @@ internal static partial class BodyEmitter
         {
             var awaitFollows = statements[i] switch
             {
-                LocalDeclarationStatement lease => AwaitPrecedesRead(lease, statements.Skip(i + 1)),
-                ForStatement { Initializer: LocalDeclarationStatement lease } loop => AwaitFollows(loop, lease),
+                LocalDeclarationStatement lease => AwaitPrecedesRead(lease, statements.Skip(i + 1), LifetimeLowering.Active.Tiers),
+                ForStatement { Initializer: LocalDeclarationStatement lease } loop => AwaitFollows(loop, lease, LifetimeLowering.Active.Tiers),
                 _ => false,
             };
             if(LifetimeLowering.Lend(statements[i], writer, awaitFollows) is { Count: > 0 } lent)

@@ -236,20 +236,6 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Fact]
-    public void ACapturedWriteCanReplaceALocalPayloadDuringSuspension()
-    {
-        var type = LendingConventionTests.Type("owned struct");
-        var maybe = f.Local("maybe", f.Optional(type));
-        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
-        var replace = f.Lambda(HandBuiltModel.Block(Run(Assign(maybe, Ref(f.Local("replacement", maybe.Type))))));
-        using var scope = UnitHoisting.Enter(HandBuiltModel.Block(Run(replace)));
-
-        var emitted = Emit(argument);
-
-        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", emitted);
-    }
-
-    [Fact]
     public void OnlyAnAbsentPayloadEvaluatesTheFallbackIndex()
     {
         var element = Element();

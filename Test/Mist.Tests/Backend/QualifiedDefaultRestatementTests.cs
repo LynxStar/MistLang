@@ -154,6 +154,12 @@ public sealed class QualifiedDefaultRestatementTests
             DeclarationFragments.Returning(CloneFragments.Call(touch, receiver: null, 30)),
             DeclarationFragments.Public with { IsAsync = true }, new Parameter("value", shape.Slot.ReturnType));
 
+        var unit = new CompilationUnit { SourcePath = "default.mist" };
+        unit.Types.Add(structure);
+        var model = shape.Fragment.Built.Model;
+        model.AddSelfAssembly("Refusal").CompilationUnits.Add(unit);
+        using var signatures = AsyncReceiverSignatures.Enter(model);
+
         var restated = DefaultMemberDuplication.For(structure, structure.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, read));
 
         Assert.Equal(2, restated.Count);

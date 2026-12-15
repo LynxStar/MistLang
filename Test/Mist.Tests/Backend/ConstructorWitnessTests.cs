@@ -168,6 +168,49 @@ public sealed class ConstructorWitnessTests
         Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void RestatedAbstractDefault_ConstructsTheClosedProductWithItsSemanticDefault(bool competing)
+    {
+        var owner = new AbstractType("Factory", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var item = new TypeParameter("A", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new ConstructorConstraint([]));
+        owner.TypeParametersList.Add(item);
+        var creation = new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        owner.MethodsList.Add(new Method("Make", shapes.String, [], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", item), creation),
+                new ReturnStatement(HandBuiltModel.Literal(shapes.String, "made"), shapes.String)),
+        });
+        var conformer = shapes.Type("Conformer");
+        conformer.BaseAbstractTypes.Add(Construct(owner, Construct(shapes.Box(), shapes.String)));
+        if(competing)
+        {
+            var other = new AbstractType("Other", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+            other.MethodsList.Add(new Method("Make", shapes.String, [], new MemberModifiers())
+            {
+                DeclaringType = other,
+                Scope = other.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(shapes.String, "other"), shapes.String)),
+            });
+            conformer.BaseAbstractTypes.Add(other);
+        }
+
+        var writer = new CSharpWriter();
+        TypeEmitter.EmitTypeBody(conformer, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+
+        var text = writer.ToString();
+        Assert.Contains("made = new Probe.Box<string>(() => \"\");", text, StringComparison.Ordinal);
+        if(competing)
+        {
+            Assert.Contains("Probe.Factory<Probe.Box<string>>.Make()", text, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void FactoryForAConstructorConstrainedGeneric_SuppliesItsNestedConstructorFactory()

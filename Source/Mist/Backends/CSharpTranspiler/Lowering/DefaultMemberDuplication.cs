@@ -119,7 +119,8 @@ internal static class DefaultMemberDuplication
                     {
                         inherited ??= InheritedDefaults(type);
 
-                        if(inherited.Exists(each => !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
+                        if(ConstructorWitnesses.NeedsClosedConstruction(method.Body, substitution)
+                            || inherited.Exists(each => !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null)))
                         {

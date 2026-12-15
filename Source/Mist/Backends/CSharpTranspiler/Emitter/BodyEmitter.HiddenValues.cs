@@ -30,7 +30,7 @@ internal static partial class BodyEmitter
             TypeTestPattern typeTest => Mentions(typeTest.NarrowedType),
             PropertyPattern property => Mentions(property.NarrowedType),
             _ => false,
-        } || FactoryReads(node).Any());
+        } || FactoryReads(node).Any() || DefaultReads(node).Any(DefaultWitnesses.IsWitnessed));
     }
 
     private static bool ReadsThroughLocal(Method? method, HashSet<Method> followed)

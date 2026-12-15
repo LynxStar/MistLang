@@ -48,6 +48,7 @@ internal static class AccessorEmitter
             {
                 using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
                 using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
+                using var defaultCaptures = BodyEmitter.CaptureDefaults(BodyEmitter.StructDefaultCaptures(body, receiving), writer);
                 BodyEmitter.EmitAccessorBlock(body, structure, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
@@ -65,7 +66,9 @@ internal static class AccessorEmitter
             using var lifetimes = LifetimeLowering.Enter(expression, owner);
             var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
-            if(factories.Count > 0 || captured.Count > 0 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+            var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
+            if(factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
+                || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
@@ -73,6 +76,7 @@ internal static class AccessorEmitter
                 {
                     using var slots = SlotReach.OfStructClosures(captured, writer);
                     using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
+                    using var defaultCaptures = BodyEmitter.CaptureDefaults(defaultsToCapture, writer);
                     BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
                 }
 

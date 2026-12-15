@@ -93,6 +93,35 @@ public sealed class ValueRouteNestedEmissionTests
     }
 
     [Fact]
+    public void AStructLocalFunctionCapturesTheNestedTypesSemanticDefault()
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var nestedType = new ConstructedType(nested, []);
+        var local = new Method("Local", nestedType, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(Create(nestedType), nestedType)),
+        };
+        var method = new Method("Make", nestedType, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new LocalFunctionStatement(local, []),
+                new ReturnStatement(new InvocationExpression(HandBuiltModel.Node(),
+                    new MethodReferenceExpression(HandBuiltModel.Node(), local, []), [], nestedType, local, []), nestedType)),
+        };
+        pair.MethodsList.Add(method);
+
+        var lines = TypeBody(pair);
+
+        var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
+        var function = lines.IndexOf("Probe.Pair<T>.Node Local()");
+        Assert.True(copy >= 0 && function > copy, string.Join("\n", lines));
+        Assert.Contains("return new Probe.Pair<T>.Node(ǀ__default_T);", lines);
+    }
+
+    [Fact]
     public void ACreationOutsideFillsTheParameterFromTheClosingWrittenAtOneAndAtTwoLevels()
     {
         var leaf = Nested(node, "Leaf");

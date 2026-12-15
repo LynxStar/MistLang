@@ -1,0 +1,70 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? capturedDefaults;
+
+    internal static IReadOnlyList<TypeParameter> StructDefaultCaptures(object body, StructType? owner)
+    {
+        if(owner is null || DefaultWitnesses.Stored(owner) is not { Count: > 0 } stored)
+        {
+            return [];
+        }
+
+        var reads = SlotReach.StructClosureNodes(body).SelectMany(DefaultReads).ToHashSet(ReferenceEqualityComparer.Instance);
+        return [.. stored.Where(reads.Contains)];
+    }
+
+    private static IEnumerable<TypeParameter> DefaultReads(object node)
+    {
+        return node switch
+        {
+            NewExpression creation when Unaliased(TypeNameEmitter.Closed(creation.Type)) is var product
+                && Defaultability.DeclarationOf(product) is { } declaration
+                => DefaultWitnesses.InputParameters(product, DefaultWitnesses.ConstructionOf(declaration)),
+            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is TypeParameter parameter => [parameter],
+            DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
+                && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
+                => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
+            _ => [],
+        };
+    }
+
+    internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)
+    {
+        if(parameters.Count == 0)
+        {
+            return null;
+        }
+
+        var enclosing = capturedDefaults;
+        capturedDefaults = new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
+        foreach(var parameter in parameters)
+        {
+            var name = DefaultConstraintWitness.Name(parameter);
+            writer.WriteLine($"var {FactoryLocal(name)} = this.{name};");
+        }
+
+        return new DefaultCaptureScope(enclosing);
+    }
+
+    internal static string ReadDefault(TypeParameter parameter)
+    {
+        var name = DefaultConstraintWitness.Name(parameter);
+        return capturedDefaults?.Contains(parameter) == true ? FactoryLocal(name) : name;
+    }
+
+    private sealed class DefaultCaptureScope(HashSet<TypeParameter>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            capturedDefaults = enclosing;
+        }
+    }
+}

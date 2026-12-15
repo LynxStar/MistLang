@@ -233,7 +233,7 @@ internal static class DefaultWitnesses
             DefaultExpression { Type: TypeParameter parameter } => IsWitnessed(parameter),
             NewExpression allocation when TypeNameEmitter.Closed(allocation.Type) is var product
                 && Defaultability.DeclarationOf(product) is { } declaration
-                => ReadsWitness(product, ConstructionOf(declaration)),
+                => InputParameters(product, ConstructionOf(declaration)).Any(IsWitnessed),
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
                 .Any(parameter => IsWitnessed(parameter) || ConstructorWitnesses.Of([parameter]).Count > 0)),
             MemberAccessExpression access => access.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
@@ -242,10 +242,10 @@ internal static class DefaultWitnesses
         });
     }
 
-    private static bool ReadsWitness(IMistType product, IReadOnlyList<TypeParameter> parameters)
+    internal static IEnumerable<TypeParameter> InputParameters(IMistType product, IReadOnlyList<TypeParameter> parameters)
     {
         var substitution = TypeSubstitution.ForReceiver(product as ConstructedType);
-        return parameters.Any(parameter => TypeParameterReach.Collect(substitution.Apply(parameter, interner: null)).Any(IsWitnessed));
+        return parameters.SelectMany(parameter => TypeParameterReach.Collect(TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null))));
     }
 
     public static void EmitInitializers(ConcreteType declaration, CSharpWriter writer, Common.Diagnostics.DiagnosticBag diagnostics)
@@ -319,7 +319,7 @@ internal static class DefaultWitnesses
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {
             var name = DefaultConstraintWitness.Name(parameter);
-            return witnessReceiver is null ? name : $"{witnessReceiver}.{name}";
+            return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
         return DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null;

@@ -1,11 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -123,6 +125,32 @@ internal static class ConstructorWitnesses
         return ClosedProduct(creation.Type) is TypeParameter parameter
             ? For(parameter, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
             : null;
+    }
+
+    public static Constructor? ClosedConstructor(NewExpression creation, IMistType product, ConcreteType? declaration)
+    {
+        if(creation.Type is not TypeParameter || declaration is null)
+        {
+            return null;
+        }
+
+        var signature = (creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
+            .Select(TypeNameEmitter.Closed).ToList();
+        return ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null);
+    }
+
+    public static bool NeedsClosedConstruction(Block body, TypeSubstitution substitution)
+    {
+        return BodyWalker.DescendantsAndSelf(body).OfType<NewExpression>()
+            .Any(creation => creation.Type is TypeParameter { DeclaringType: AbstractType, DeclaringMethod: null } parameter
+                && NeedsConstructionInputs(ClosedProduct(substitution.Apply(parameter, interner: null))));
+    }
+
+    private static bool NeedsConstructionInputs(IMistType product)
+    {
+        return product is TypeParameter parameter ? !IsNativeAbstractParameter(parameter) && Of([parameter]).Count > 0
+            : Defaultability.DeclarationOf(product) is { } declaration
+                && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || Stored(declaration).Count > 0);
     }
 
     public static IEnumerable<ConstructorFactoryWitness> ReadsForCreation(IMistType type)

@@ -45,7 +45,7 @@ internal sealed partial class ContextAnalyzer
             foreach(var slot in slots.Where(method => method.IsClrStaticInterfaceSlot))
             {
                 if(methods.FirstOrDefault(candidate => MatchesStaticMethod(slot, candidate.Member)
-                    && SlotSignatures.Answers(slot, candidate.Member, substitution, candidate.Substitution, interner)).Member is { } method)
+                    && SlotSignatures.AnswersForClrDispatch(slot, candidate.Member, substitution, candidate.Substitution, interner)).Member is { } method)
                 {
                     yield return new NativeFill(new SlotMember(method), slot.Name);
                 }
@@ -59,7 +59,8 @@ internal sealed partial class ContextAnalyzer
                     && SlotSignatures.SameReturnPassing(slot.Modifiers, candidate.Member.Modifiers)
                     && AnswersStaticAccessor(slot.Getter, candidate.Member.Getter)
                     && AnswersStaticAccessor(slot.Setter, candidate.Member.Setter)
-                    && SlotSignatures.Agree(substitution.Apply(slot.Type, interner), candidate.Substitution.Apply(candidate.Member.Type, interner))).Member is { } property)
+                    && SlotSignatures.AgreeForClrDispatch(
+                        substitution.Apply(slot.Type, interner), candidate.Substitution.Apply(candidate.Member.Type, interner))).Member is { } property)
                 {
                     yield return new NativeFill(new SlotMember(property), slot.Name, new SlotMember(slot));
                 }

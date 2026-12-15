@@ -1,4 +1,6 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -23,9 +25,21 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class SlotSignatures
 {
+    private enum TypeComparison
+    {
+        Structural,
+        Nominal,
+        ClrDispatch,
+    }
+
     public static bool Agree(IMistType slot, IMistType filler)
     {
-        return Agree(slot, filler, nominal: false);
+        return Agree(slot, filler, TypeComparison.Structural);
+    }
+
+    public static bool AgreeForClrDispatch(IMistType slot, IMistType filler)
+    {
+        return Agree(slot, filler, TypeComparison.ClrDispatch);
     }
 
     public static bool Answers(Method slot, Method filler, TypeSubstitution substitution, TypeInterner interner)
@@ -36,6 +50,19 @@ internal static class SlotSignatures
     public static bool Answers(
         Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner)
     {
+        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.Structural);
+    }
+
+    public static bool AnswersForClrDispatch(
+        Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner interner)
+    {
+        return Answers(slot, filler, slotSubstitution, fillerSubstitution, interner, TypeComparison.ClrDispatch);
+    }
+
+    private static bool Answers(
+        Method slot, Method filler, TypeSubstitution slotSubstitution, TypeSubstitution fillerSubstitution, TypeInterner? interner,
+        TypeComparison comparison)
+    {
         if(slot.TypeParametersList.Count != filler.TypeParametersList.Count || !SameReturnPassing(slot.Modifiers, filler.Modifiers))
         {
             return false;
@@ -43,9 +70,9 @@ internal static class SlotSignatures
 
         var closing = Closing(slot, filler, slotSubstitution);
 
-        return Agree(closing.Apply(slot.ReturnType, interner), fillerSubstitution.Apply(filler.ReturnType, interner))
+        return Agree(closing.Apply(slot.ReturnType, interner), fillerSubstitution.Apply(filler.ReturnType, interner), comparison)
             && ParametersAgree(
-                ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner);
+                ValuePack.Expand(slot.ParametersList, closing, interner), TypeSubstitution.Empty, filler.ParametersList, fillerSubstitution, interner, comparison);
     }
 
     public static bool Answers(
@@ -53,7 +80,7 @@ internal static class SlotSignatures
     {
         return SameReturnPassing(slot.Modifiers, filler.Modifiers)
             && Agree(slotSubstitution.Apply(slot.Type, interner), fillerSubstitution.Apply(filler.Type, interner))
-            && ParametersAgree(slot.ParametersList, slotSubstitution, filler.ParametersList, fillerSubstitution, interner);
+            && ParametersAgree(slot.ParametersList, slotSubstitution, filler.ParametersList, fillerSubstitution, interner, TypeComparison.Structural);
     }
 
     public static TypeSubstitution Closing(Method slot, Method filler, TypeSubstitution substitution)
@@ -139,11 +166,17 @@ internal static class SlotSignatures
         return $"this[{parameters}]";
     }
 
-    private static bool Agree(IMistType slot, IMistType filler, bool nominal)
+    private static bool Agree(IMistType slot, IMistType filler, TypeComparison comparison)
     {
-        if(nominal && (IsNamed(slot) || IsNamed(filler)))
+        if(comparison == TypeComparison.Nominal && (IsNamed(slot) || IsNamed(filler)))
         {
             return slot.FullyQualifiedName == filler.FullyQualifiedName;
+        }
+
+        if(comparison == TypeComparison.ClrDispatch)
+        {
+            slot = WithoutClrReferenceOptional(slot);
+            filler = WithoutClrReferenceOptional(filler);
         }
 
         slot = Structural(slot);
@@ -154,30 +187,57 @@ internal static class SlotSignatures
             return true;
         }
 
+        if(comparison == TypeComparison.ClrDispatch
+            && OptionalUnion.InnerType(slot) is { } slotPayload && OptionalUnion.InnerType(filler) is { } fillerPayload)
+        {
+            return Agree(slotPayload, fillerPayload, comparison);
+        }
+
+        var componentComparison = comparison == TypeComparison.ClrDispatch ? comparison : TypeComparison.Nominal;
         return (slot, filler) switch
         {
             (PackElementType left, PackElementType right) => ReferenceEquals(left.Pack, right.Pack) && left.Index == right.Index,
             (TypeParameter, _) or (_, TypeParameter) => false,
-            (ConstructedType left, ConstructedType right) => Agree(left.Definition, right.Definition, nominal)
-                && AgreeEach(left.TypeArguments, right.TypeArguments, nominal)
-                && AgreeEnclosing(left.Enclosing, right.Enclosing, nominal),
-            (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, nominal: true),
+            (ConstructedType left, ConstructedType right) => Agree(left.Definition, right.Definition, comparison)
+                && AgreeEach(left.TypeArguments, right.TypeArguments, comparison)
+                && AgreeEnclosing(left.Enclosing, right.Enclosing, comparison),
+            (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, componentComparison),
+            // Wider unions use distinct CLR carriers even when their constituents have equivalent CLR signatures.
             (UnionType left, UnionType right) => left.Constituents.Count == right.Constituents.Count
-                && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, nominal: true))),
+                && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, TypeComparison.Nominal))),
             (FunctionType left, FunctionType right) => left.IsPure == right.IsPure
-                && Agree(left.ReturnType, right.ReturnType, nominal: true)
-                && AgreeEach(left.ParameterTypes, right.ParameterTypes, nominal: true),
-            (SpreadType left, SpreadType right) => Agree(left.Operand, right.Operand, nominal),
-            (LiftedType { Value: TypePackValue left }, LiftedType { Value: TypePackValue right }) => AgreeEach(left.Elements, right.Elements, nominal),
+                && Agree(left.ReturnType, right.ReturnType, componentComparison)
+                && AgreeEach(left.ParameterTypes, right.ParameterTypes, componentComparison),
+            (SpreadType left, SpreadType right) => Agree(left.Operand, right.Operand, comparison),
+            (LiftedType { Value: TypePackValue left }, LiftedType { Value: TypePackValue right }) => AgreeEach(left.Elements, right.Elements, comparison),
             (ConstructedType or TupleType or UnionType or FunctionType or SpreadType, _) => false,
             (_, ConstructedType or TupleType or UnionType or FunctionType or SpreadType) => false,
             _ => slot.FullyQualifiedName == filler.FullyQualifiedName,
         };
     }
 
+    private static IMistType WithoutClrReferenceOptional(IMistType type)
+    {
+        return OptionalUnion.InnerType(Requirement.Unrefined(type)) is { } inner && IsClrReferenceOptionalPayload(inner)
+            ? inner
+            : type;
+    }
+
+    private static bool IsClrReferenceOptionalPayload(IMistType type)
+    {
+        return Requirement.Unrefined(type) switch
+        {
+            ClassType or AbstractType or FunctionType or UnknownType => true,
+            ConstructedType constructed => IsClrReferenceOptionalPayload(constructed.Definition),
+            TypeParameter parameter => !parameter.ConstraintsList.Exists(
+                constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
+            _ => false,
+        };
+    }
+
     private static bool ParametersAgree(
         IReadOnlyList<Parameter> slot, TypeSubstitution slotSubstitution, IReadOnlyList<Parameter> filler, TypeSubstitution fillerSubstitution,
-        TypeInterner? interner)
+        TypeInterner? interner, TypeComparison comparison)
     {
         if(slot.Count != filler.Count)
         {
@@ -187,7 +247,7 @@ internal static class SlotSignatures
         for(var i = 0; i < slot.Count; i++)
         {
             if(slot[i].Modifier.Direction != filler[i].Modifier.Direction
-                || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner)))
+                || !Agree(slotSubstitution.Apply(slot[i].Type, interner), fillerSubstitution.Apply(filler[i].Type, interner), comparison))
             {
                 return false;
             }
@@ -201,14 +261,14 @@ internal static class SlotSignatures
         return slot.IsRef == filler.IsRef && slot.ReturnsReadonlyRef == filler.ReturnsReadonlyRef;
     }
 
-    private static bool AgreeEach(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> filler, bool nominal)
+    private static bool AgreeEach(IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> filler, TypeComparison comparison)
     {
-        return slot.Count == filler.Count && slot.Zip(filler).All(pair => Agree(pair.First, pair.Second, nominal));
+        return slot.Count == filler.Count && slot.Zip(filler).All(pair => Agree(pair.First, pair.Second, comparison));
     }
 
-    private static bool AgreeEnclosing(ConstructedType? slot, ConstructedType? filler, bool nominal)
+    private static bool AgreeEnclosing(ConstructedType? slot, ConstructedType? filler, TypeComparison comparison)
     {
-        return slot is null || filler is null ? slot is null && filler is null : Agree(slot, filler, nominal);
+        return slot is null || filler is null ? slot is null && filler is null : Agree(slot, filler, comparison);
     }
 
     private static string Display(ByRefDirection direction, IMistType type)

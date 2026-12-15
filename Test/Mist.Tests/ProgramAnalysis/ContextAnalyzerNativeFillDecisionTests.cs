@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -94,25 +95,87 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void StaticInterfaceMethodSelectsTheMatchingStaticOverload(bool matchingReads)
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, true, false, false)]
+    public void StaticInterfaceFillUsesClrReturnType(bool property, bool valueType, bool optionalFiller, bool refused)
     {
         var f = new NativeSlotFragments();
         var contract = new AbstractType("IRead", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
         var concrete = f.Source("Hook", null);
         concrete.BaseAbstractTypes.Add(contract);
-        contract.MethodsList.Add(new Method("Run", f.Int, [new Parameter("value", f.Int)], new MemberModifiers { IsStatic = true })
+        var interner = f.Built.Interner;
+        MistType payload = valueType ? HandBuiltModel.Struct("Count") : f.Text;
+        var optional = interner.GetOrCreateUnionType([payload, f.Void]);
+        var slotType = optionalFiller ? payload : optional;
+        var fillerType = optionalFiller ? optional : payload;
+        var slotModifiers = new MemberModifiers { IsStatic = true, IsClrProjected = true, ClrResultIsNonNull = optionalFiller };
+        var node = HandBuiltModel.Node();
+        var methods = new Dictionary<object, MemberSignature>();
+        var getters = new Dictionary<object, MemberSignature>();
+        var name = property ? "Label" : "Find";
+        if(property)
+        {
+            contract.PropertiesList.Add(new Property(name, slotType, slotModifiers)
+            {
+                Getter = new PropertyAccessor { IsClrStaticInterfaceSlot = true },
+            });
+            var getter = new Property(name, fillerType, new MemberModifiers { IsStatic = true }) { DeclarationNode = node, Getter = new PropertyAccessor() };
+            concrete.PropertiesList.Add(getter);
+            getters.Add(getter, ReadingSignature());
+        }
+        else
+        {
+            contract.MethodsList.Add(new Method(name, slotType, [], slotModifiers) { IsClrStaticInterfaceSlot = true });
+            var method = new Method(name, fillerType, [], new MemberModifiers { IsStatic = true }) { DeclarationNode = node };
+            concrete.MethodsList.Add(method);
+            methods.Add(method, ReadingSignature());
+        }
+
+        var signatures = new Lazy<Signatures>(() => new Signatures(methods, getters, new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, interner, signatures, []).ToList();
+        if(refused)
+        {
+            AssertRead(Assert.Single(findings), node, name, name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void StaticInterfaceMethodSelectsTheMatchingStaticOverload(bool matchingReads, bool optionalElement, bool optionalStruct)
+    {
+        var f = new NativeSlotFragments();
+        var contract = new AbstractType("IRead", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var concrete = f.Source("Hook", null);
+        concrete.BaseAbstractTypes.Add(contract);
+        var interner = f.Built.Interner;
+        ConcreteType sequence = optionalStruct ? HandBuiltModel.Struct("Sequence<>") : NativeSlotFragments.Projected("Sequence<>");
+        sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence));
+        var slotType = parameterType(f.Text);
+        var element = optionalElement ? interner.GetOrCreateUnionType([f.Text, f.Void]) : f.Text;
+        var fillerType = parameterType(element);
+        contract.MethodsList.Add(new Method("Run", f.Int, [new Parameter("value", slotType)], new MemberModifiers { IsStatic = true })
         {
             IsClrStaticInterfaceSlot = true,
         });
-        var overload = f.Member(concrete, "Run", f.Int, isStatic: true, parameters: f.Text);
-        var filler = f.Member(concrete, "Run", f.Int, isStatic: true, parameters: f.Int);
+        var overload = f.Member(concrete, "Run", f.Int, isStatic: true, parameters: parameterType(f.Int));
+        var filler = f.Member(concrete, "Run", f.Int, isStatic: true, parameters: fillerType);
         var signatures = new Lazy<Signatures>(() => new Signatures(
             new Dictionary<object, MemberSignature> { [matchingReads ? filler : overload] = ReadingSignature() },
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
 
-        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, interner, signatures, []).ToList();
         if(matchingReads)
         {
             AssertRead(Assert.Single(findings), filler.DeclarationNode!, "Run", "Run");
@@ -120,6 +183,12 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
         else
         {
             Assert.Empty(findings);
+        }
+
+        IMistType parameterType(IMistType type)
+        {
+            var constructed = interner.GetOrCreateConstructedType(sequence, [type]);
+            return optionalStruct ? interner.GetOrCreateUnionType([constructed, f.Void]) : constructed;
         }
     }
 

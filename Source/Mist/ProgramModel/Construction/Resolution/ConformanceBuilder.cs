@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Contracts.Types;
@@ -134,7 +135,7 @@ internal sealed class ConformanceBuilder
         TypeMemberLookup.Gather(conformer, LookupRequest.Member(sourceName, MemberVisibility.InstanceAndStatic, node), candidates);
         var source = candidates.Resolve(conformer, nativeSlotInterner: context.ProgramModel.TypeInterner);
 
-        var resolved = Pair(slots, source);
+        var resolved = Pair(conformer, slots, source);
 
         if(resolved.Count == 0)
         {
@@ -144,7 +145,7 @@ internal sealed class ConformanceBuilder
         return resolved;
     }
 
-    private List<MemberMapping> Pair(IReadOnlyList<Slot> slots, LookupResult source)
+    private List<MemberMapping> Pair(ConcreteType conformer, IReadOnlyList<Slot> slots, LookupResult source)
     {
         var mappings = new List<MemberMapping>();
         var interner = context.ProgramModel.TypeInterner;
@@ -179,9 +180,12 @@ internal sealed class ConformanceBuilder
                     return [];
                 }
 
-                if(matching.Count == 1)
+                if(matching is [var method])
                 {
-                    mappings.Add(new MethodMapping(matching[0], methodSlot, slot.Declarer));
+                    mappings.Add(new MethodMapping(method, methodSlot, slot.Declarer)
+                    {
+                        DispatchReceiver = NativeSlotFills.DispatchReceiver(conformer, method, interner),
+                    });
                 }
             }
         }

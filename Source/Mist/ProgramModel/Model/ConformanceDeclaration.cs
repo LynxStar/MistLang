@@ -55,6 +55,8 @@ internal sealed class MethodMapping(Method source, Method target, IMistType decl
     public Method Source { get; } = source;
 
     public Method Target { get; } = target;
+
+    public IMistType? DispatchReceiver { get; init; }
 }
 
 internal sealed class PropertyMapping(Property source, Property target, IMistType declarer)

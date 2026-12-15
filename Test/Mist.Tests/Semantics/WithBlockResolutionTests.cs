@@ -83,9 +83,11 @@ public sealed class WithBlockResolutionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AProjectedRefOverridePreservesAnInterveningInOverload(bool generic)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ARefOverridePreservesAnInterveningInOverload(bool generic, bool mistOverride)
     {
         var integer = fragment.Built.Type("Int32");
         var interner = fragment.Built.Interner;
@@ -98,11 +100,12 @@ public sealed class WithBlockResolutionTests
         middle.BaseType = interner.GetOrCreateConstructedType(root, [middleElement]);
         var input = ByRefMethod(middle, "Compare", integer, middleElement, ByRefDirection.In, isNewSlot: true);
 
-        var leaf = NativeSlotFragments.Projected(generic ? "Leaf<>" : "Leaf");
-        IMistType leafElement = generic ? DeclarationFragments.Parameter(leaf, leaf.Scope, "V") : integer;
+        var leaf = mistOverride ? HandBuiltModel.Class("Leaf") : NativeSlotFragments.Projected(generic ? "Leaf<>" : "Leaf");
+        IMistType leafElement = generic && !mistOverride ? DeclarationFragments.Parameter(leaf, leaf.Scope, "V") : integer;
         leaf.BaseType = generic ? interner.GetOrCreateConstructedType(middle, [leafElement]) : middle;
         var mutable = ByRefMethod(leaf, "Compare", integer, leafElement, ByRefDirection.Ref);
-        var conformer = HandBuiltModel.Class("Ints", generic ? interner.GetOrCreateConstructedType(leaf, [integer]) : leaf);
+        var conformer = mistOverride ? leaf
+            : HandBuiltModel.Class("Ints", generic ? interner.GetOrCreateConstructedType(leaf, [integer]) : leaf);
         fragment.Register(conformer);
 
         var contract = new AbstractType("IOrder", "Probe", fragment.Types, null, null);
@@ -110,7 +113,7 @@ public sealed class WithBlockResolutionTests
         _ = ByRefMethod(contract, "CheckMutable", integer, integer, ByRefDirection.Ref);
         fragment.Register(contract);
 
-        var declaration = Block("Ints", contract.Name, "Compare", "CheckInput");
+        var declaration = Block(conformer.Name, contract.Name, "Compare", "CheckInput");
         declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
         {
             SourceName = BindingFragments.Token("Compare"),
@@ -122,7 +125,14 @@ public sealed class WithBlockResolutionTests
         var mappings = Assert.Single(conformer.ConformancesList).Mappings;
         Assert.Collection(mappings,
             mapping => Assert.Same(input, Assert.IsType<MethodMapping>(mapping).Source),
-            mapping => Assert.Same(mutable, Assert.IsType<MethodMapping>(mapping).Source));
+            mapping =>
+            {
+                var method = Assert.IsType<MethodMapping>(mapping);
+                Assert.Same(mutable, method.Source);
+                var receiver = Assert.IsType<ConstructedType>(method.DispatchReceiver);
+                Assert.Same(root, receiver.Definition);
+                Assert.Same(integer, Assert.Single(receiver.TypeArguments));
+            });
     }
 
     [Fact]
@@ -210,13 +220,14 @@ public sealed class WithBlockResolutionTests
     private static Method ByRefMethod(
         MemberType owner, string name, IMistType returns, IMistType type, ByRefDirection direction, bool isNewSlot = false)
     {
-        var projected = owner is ConcreteType;
+        var projected = owner.Assembly.Kind == MistAssemblyKind.Ambient;
         var modifier = new ParameterModifier(direction == ByRefDirection.In, IsRef: true, OwnershipKind.Unrestricted, direction);
         var method = new Method(name, returns, [new Parameter("value", type, modifier)],
             DeclarationFragments.Public with { IsClrProjected = projected, ClrResultIsNonNull = true })
         {
             DeclaringType = owner,
             Scope = owner.Scope,
+            DeclarationNode = owner is ConcreteType && !projected ? HandBuiltModel.Node() : null,
             SlotKind = projected ? NativeSlotKind.Defaulted : NativeSlotKind.None,
             IsNativeNewSlot = isNewSlot,
         };

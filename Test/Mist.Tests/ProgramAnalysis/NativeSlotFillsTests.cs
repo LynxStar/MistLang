@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -44,6 +45,24 @@ public sealed class NativeSlotFillsTests
 
         Assert.Same(required, slot.Member);
         Assert.Same(clr, ancestor);
+    }
+
+    [Fact]
+    public void AnInOverloadDoesNotAnswerARequiredRefSlot()
+    {
+        var f = new NativeSlotFragments();
+        var root = NativeSlotFragments.Projected("RequiredBase");
+        var required = NativeSlotFragments.Slot(root, "Check", NativeSlotKind.Required, f.Int);
+        required.ParametersList.Add(new Parameter("value", f.Int,
+            new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref)));
+        var middle = NativeSlotFragments.Projected("Middle", root);
+        var overload = NativeSlotFragments.Slot(middle, "Check", NativeSlotKind.Defaulted, f.Int);
+        overload.ParametersList.Add(new Parameter("value", f.Int,
+            new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)));
+
+        var unfilled = Assert.Single(NativeSlotFills.Unfilled(f.Source("Mine", middle), f.Built.Interner));
+
+        Assert.Same(required, unfilled.Slot.Member);
     }
 
     [Theory]

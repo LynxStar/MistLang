@@ -71,6 +71,7 @@ internal static class OverloadSignature
 
         return mine.Count == theirs.Count
             && mine.Zip(theirs).All(pair => pair.First.Modifier.IsRef == pair.Second.Modifier.IsRef
+                && (!slot || !pair.First.Modifier.IsRef || pair.First.Modifier.Direction == pair.Second.Modifier.Direction)
                 && ((slot && StandsForObject(pair.First.Type, pair.Second.Type))
                     || (Render(pair.First.Type, later.TypeParametersList) is { } type
                         && type == Render(pair.Second.Type, earlier.TypeParametersList))));

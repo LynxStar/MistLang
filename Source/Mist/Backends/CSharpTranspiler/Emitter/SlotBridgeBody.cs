@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,12 +24,13 @@ internal static class SlotBridgeBody
     }
 
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,
-        string member, string arguments, string aliased = "")
+        string member, string arguments, string aliased = "", IMistType? dispatchReceiver = null)
     {
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
         if(completion.Length == 0 || source is null || !AsyncStructReceiver.NeedsCell(source))
         {
-            writer.WriteLine($"{signature} => {aliased}this.{member}({arguments}){completion};");
+            var target = dispatchReceiver is null ? "this" : $"(({TypeNameEmitter.Emit(dispatchReceiver)})this)";
+            writer.WriteLine($"{signature} => {aliased}{target}.{member}({arguments}){completion};");
             return;
         }
 

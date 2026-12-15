@@ -149,11 +149,12 @@ internal static class InheritedDefaultBridges
     {
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
-        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay);
+        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
+            isRelay ? mapping.DispatchReceiver : null);
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,
-        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false)
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, IMistType? dispatchReceiver = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
         var aliased = slot.Modifiers.IsRef ? "ref " : "";
@@ -161,7 +162,8 @@ internal static class InheritedDefaultBridges
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);
-        SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, aliased);
+        SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments,
+            arguments, aliased, dispatchReceiver);
     }
 
     private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)

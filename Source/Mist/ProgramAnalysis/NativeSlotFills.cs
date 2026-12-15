@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -75,6 +76,31 @@ internal static class NativeSlotFills
         }
 
         return null;
+    }
+
+    public static IMistType? DispatchReceiver(ConcreteType conformer, Method method, TypeInterner interner)
+    {
+        if(method.Modifiers is not { Accessibility: Accessibility.Public, IsStatic: false }
+            || !method.ParametersList.Exists(parameter => parameter.Modifier.Direction == ByRefDirection.Ref)
+            || method.DeclaringType is not ConcreteType declaring)
+        {
+            return null;
+        }
+
+        var slot = IsProjected(declaring) ? method
+            : Of(declaring, interner).FirstOrDefault(fill => ReferenceEquals(fill.Filler.Member, method))?.Slot.Member as Method;
+        if(slot is null)
+        {
+            return null;
+        }
+
+        // C# can bind a ref argument to an in overload before it considers the declaration that introduced the virtual slot.
+        while(OverriddenMethod(slot, interner) is { } overridden)
+        {
+            slot = overridden;
+        }
+
+        return ConformanceAnalyzer.ReceiverChain(conformer).FirstOrDefault(link => ReferenceEquals(link.Type, slot.DeclaringType)).Reached;
     }
 
     public static IEnumerable<(SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance)> Unfilled(
@@ -167,8 +193,8 @@ internal static class NativeSlotFills
         }
 
         return earlier.Overload is not { } slot || later.Overload is not { } member
-            || (OverloadSignature.Of(member, laterInheritance, interner) is { } signature
-                && signature == OverloadSignature.Of(slot, earlierInheritance, interner));
+            || (OverloadSignature.Of(member, laterInheritance, interner, exactPassing: true) is { } signature
+                && signature == OverloadSignature.Of(slot, earlierInheritance, interner, exactPassing: true));
     }
 
     private static (string Mismatch, string Declared)? Mismatch(

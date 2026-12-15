@@ -68,6 +68,36 @@ public sealed class ArgumentCloneSequencingTests
             """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
+    [Theory]
+    [InlineData(ByRefDirection.Ref, "ref", "ref")]
+    [InlineData(ByRefDirection.In, "ref readonly", "in")]
+    public void ASequencedClonePreservesTheEscapeScopeOfARefArgument(ByRefDirection direction, string alias, string argument)
+    {
+        var modifiers = new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = direction == ByRefDirection.In };
+        var get = new Method("Get", number, [], modifiers) { DeclaringType = owner };
+        var location = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get), [], number, get, []);
+        var keep = new Method("Keep", number,
+            [new Parameter("copy", box), new Parameter("slot", number, new ParameterModifier(false, true, default, direction)),
+                new Parameter("value", number)], modifiers)
+        {
+            DeclaringType = owner,
+        };
+        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), keep),
+            [new CloneExpression(Node(), LocalBox()), location, Call("Bump", number)], number, keep, [box, number, number]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(new ReturnStatement(call, number, isRef: true), writer, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal($"""
+            {alias} int __e1 = ref Get();
+            int __e2 = Bump();
+            return ref Keep(source.Clone(), {argument} __e1, __e2);
+            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
     [Fact]
     public void AnInitializerRunsTheWrittenCallsAfterConstruction()
     {

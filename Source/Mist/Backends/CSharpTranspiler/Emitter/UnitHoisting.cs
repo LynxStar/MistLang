@@ -297,27 +297,28 @@ internal static partial class UnitHoisting
             for(var i = Math.Max(cloneBoundary, Math.Max(last - 1, bindThrough)); i >= 0; i--)
             {
                 var operand = operands[i];
+                var sequencesClones = i <= cloneBoundary;
                 var following = operands.Skip(i + 1);
                 var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
-                if(i <= cloneBoundary && sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer)
+                if(sequencesClones && sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer)
                 {
                     continue;
                 }
 
-                if(i <= cloneBoundary && ArgumentClone(operand.Expression) is { } clone)
+                if(sequencesClones && ArgumentClone(operand.Expression) is { } clone)
                 {
                     Steps.InsertRange(starts[i + 1], SpillCloneSource(clone.Source));
                 }
                 else if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
-                    var value = i <= cloneBoundary && operand.Expression is SpreadExpression spread
+                    var value = sequencesClones && operand.Expression is SpreadExpression spread
                         ? operand with { Expression = spread.Operand }
                         : operand;
-                    Steps.InsertRange(starts[i + 1], Spills(value, captureLocal || i <= cloneBoundary, acrossAwait));
+                    Steps.InsertRange(starts[i + 1], Spills(value, captureLocal || sequencesClones, acrossAwait, scopedLocation: !sequencesClones));
                 }
-                else if(!sequenced && SpillSlotOperand(operand, slotCall.Invocation, i - firstArgument) is { } step)
+                else if(!sequenced && SpillSlotOperand(operand, slotCall.Invocation, i - firstArgument, scopedLocation: !sequencesClones) is { } step)
                 {
                     Steps.Insert(starts[i + 1], step);
                 }
@@ -433,7 +434,7 @@ internal static partial class UnitHoisting
             return expression is ResultPropagationExpression || Operands(expression).Any(operand => ContainsPropagation(operand.Expression));
         }
 
-        private Step? SpillSlotOperand(Operand operand, InvocationExpression invocation, int index)
+        private Step? SpillSlotOperand(Operand operand, InvocationExpression invocation, int index, bool scopedLocation = true)
         {
             var expression = operand.Expression;
             if(operand.Conditional || BodyEmitter.IsBoundCallOperand(expression) || !spilled.Add(expression))
@@ -456,7 +457,7 @@ internal static partial class UnitHoisting
             {
                 BodyEmitter.SlotBindingKind.Location or BodyEmitter.SlotBindingKind.ReadonlyLocation => new Step(expression, StepKind.SpillLocation,
                     ReadOnly: operand.Reading == Reading.ReadonlyLocation || kind == BodyEmitter.SlotBindingKind.ReadonlyLocation,
-                    ResumableLocation: operand.ResumableLocation),
+                    ResumableLocation: operand.ResumableLocation, ScopedLocation: scopedLocation),
                 BodyEmitter.SlotBindingKind.Value => new Step(expression, StepKind.Spill,
                     Argument: SlotOperandArgument(invocation, index, expression), InferType: index < 0 && expression is LocalReferenceExpression),
                 _ => null,
@@ -479,7 +480,7 @@ internal static partial class UnitHoisting
             return target is null ? null : new ArgumentBinding(target, parameter, call.Method);
         }
 
-        private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false, bool acrossAwait = false)
+        private IEnumerable<Step> Spills(Operand operand, bool captureLocal = false, bool acrossAwait = false, bool scopedLocation = true)
         {
             var expression = operand.Expression;
             var captureLocalRead = (captureLocal || operand.CaptureValue) && expression switch
@@ -517,12 +518,13 @@ internal static partial class UnitHoisting
             if(IsLocationReading(operand.Reading))
             {
                 _ = spilled.Add(expression);
-                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation, ResumableLocation: operand.ResumableLocation)];
+                return [new Step(expression, StepKind.SpillLocation, ReadOnly: operand.Reading == Reading.ReadonlyLocation,
+                    ResumableLocation: operand.ResumableLocation, ScopedLocation: scopedLocation)];
             }
 
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
             {
-                return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal))];
+                return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal, scopedLocation: scopedLocation))];
             }
 
             if(operand.Reading is Reading.Value || (operand.Reading is Reading.Receiver && IsCopy(expression)))
@@ -560,7 +562,7 @@ internal static partial class UnitHoisting
 
     internal sealed record Step(
         Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
-        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false);
+        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false, bool ScopedLocation = true);
 
     internal sealed record ArgumentBinding(IMistType Type, Parameter? Parameter, Method? Method);
 

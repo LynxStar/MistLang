@@ -162,7 +162,9 @@ internal static partial class BodyEmitter
                 }
 
                 var location = TemporaryName();
-                writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
+                // C# infers the alias's escape scope from its initializer when the call can return the reference.
+                var scope = step.ScopedLocation ? "scoped " : "";
+                writer.Write($"{scope}{RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();

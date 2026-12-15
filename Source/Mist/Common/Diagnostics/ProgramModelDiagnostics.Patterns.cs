@@ -90,6 +90,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic InvalidUnknownRefinementPredicate = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Invalid refinement predicate over unknown",
+        Template: "The predicate of refinement '{refinement}' is not valid for base type 'unknown'.",
+        Description: "The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("refinement", SlotKind.Type)]);
+
     public static readonly MistDiagnostic ReceiverNotSliceable = new(
         DiagnosticNumber.Mint("MIST0353"),
         Title: "Receiver not sliceable",

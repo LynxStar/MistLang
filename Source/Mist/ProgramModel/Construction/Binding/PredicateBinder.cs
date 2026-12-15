@@ -33,10 +33,9 @@ internal static class PredicateBinder
 
             if(type is TypeAlias { AliasedType: { } aliased } alias)
             {
-                foreach(var refined in Refinements(aliased).Where(refined => refined.Predicate is null))
+                foreach(var refined in Refinements(aliased).Where(refined => refined is { Predicate: null, PredicateScope: null }))
                 {
-                    refined.Predicate = PatternBinder.BindRefinement(refined, Context(alias.Scope), context);
-                    refined.PredicateScope = alias.Scope;
+                    BindAliasPredicate(refined, alias.Scope, context);
                 }
             }
 
@@ -67,6 +66,21 @@ internal static class PredicateBinder
                 BindTypeParameters(method.TypeParametersList, method.Scope, context);
                 BindParameters(method.ParametersList, method.Scope, context);
             }
+        }
+    }
+
+    private static void BindAliasPredicate(RefinedType refined, Scope scope, BuilderContext context)
+    {
+        var diagnostics = context.Diagnostics;
+        var priorCount = diagnostics.Admitted.Count;
+        refined.Predicate = PatternBinder.BindRefinement(refined, Context(scope), context);
+        refined.PredicateScope = scope;
+
+        if(refined is { Predicate: null, BaseType: UnknownType }
+            && !diagnostics.Admitted.Skip(priorCount).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidUnknownRefinementPredicate, refined.PredicateNode, null,
+                DiagnosticSnapshot.Type(refined, refined.Name));
         }
     }
 

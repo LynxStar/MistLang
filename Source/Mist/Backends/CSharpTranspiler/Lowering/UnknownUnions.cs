@@ -40,8 +40,9 @@ internal static class UnknownUnions
         {
             var name = $"__part{i}";
             var binding = new LocalVariable(name, constituent);
-            var tested = new TypeTestPattern(pattern.Node, constituent, binding,
-                refinement: constituent is RefinedType refined ? refined.Predicate : null);
+            var testedType = Unaliased(constituent);
+            var tested = new TypeTestPattern(pattern.Node, testedType, binding,
+                refinement: RefinementPattern.Compose(testedType, pattern.Node, static refined => refined.Predicate));
             var entry = UnionEntry.Factory(constituent, union) is { } factory
                 ? $"{factory}({name})"
                 : $"(({carrier})({name}))";

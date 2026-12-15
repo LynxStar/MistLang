@@ -89,6 +89,36 @@ public sealed class UnknownUnionEmissionTests
     }
 
     [Fact]
+    public void RetestingUnknownAgainstAUnion_ChecksBothRefinementsBeforeRebuildingTheCarrier()
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Positive");
+        var small = h.Refine(positive, ComparisonKind.LessThan, 10L, "SmallPositive");
+        var union = new UnionType([small, model.Type("String")]);
+
+        var actual = Test(Local("x", Unknown), union, "k");
+
+        Assert.Contains("(__payload is int and > 0 and < 10 and var __part0) ? ((Union_Int32_String)(__part0))", actual);
+        Assert.Contains("(__payload is string __part1) ? ((Union_Int32_String)(__part1))", actual);
+    }
+
+    [Fact]
+    public void RetestingUnknownAgainstAUnion_RefusesAnUnboundInheritedRefinement()
+    {
+        var h = new HandBuiltRefinements();
+        var unbound = HandBuiltModel.Refined(h.Int, "Unbound");
+        var small = h.Refine(unbound, ComparisonKind.LessThan, 10L, "Small");
+        var union = new UnionType([small, model.Type("String")]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Local("x", Unknown),
+            new TypeTestPattern(HandBuiltModel.Node(), union, null), h.Bool);
+        var diagnostics = new DiagnosticBag();
+
+        _ = BodyEmitter.Render(test, diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundRefinementPredicate.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Fact]
     public void PlainWideningOptionalsUnionConversionsAndDirectTests_KeepTheirRepresentation()
     {
         var integer = model.Type("Int32");

@@ -214,7 +214,9 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return RefinementClosings.Refuse(target, null, node, context.Diagnostics) ? new ErrorExpression(node) : new DefaultExpression(node, target);
+        return RefinementClosings.Refuse(target, null, node, context.Diagnostics)
+            ? new ErrorExpression(node)
+            : new DefaultExpression(node, target) { IsTargetTyped = true };
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

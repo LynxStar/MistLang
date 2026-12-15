@@ -108,6 +108,33 @@ public sealed class RefStructPositionSiteTests
         AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypedDeconstructionLeavesTheRefusalAtTheWrittenTupleType(bool throughSwitch)
+    {
+        var integer = model.Type("Int32");
+        var literal = Literal("tuple", isTargetTyped: true, offset: 50);
+        var pair = new LocalVariable("pair", literal.Type);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, integer], HandBuiltModel.Node(37));
+        var declaration = new LocalDeclarationStatement(pair, literal);
+        Expression initializer = FrameFragments.Ref(pair, 70);
+        if(throughSwitch)
+        {
+            var boolean = model.Type("Boolean");
+            var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), boolean, null), null, initializer);
+            initializer = new SwitchExpression(HandBuiltModel.Node(60), HandBuiltModel.Literal(boolean), [arm], literal.Type);
+        }
+
+        var deconstruction = new TupleDeconstructionStatement(
+            [new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
+        {
+            HasExplicitTypes = true,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block(declaration, deconstruction)), "MIST0249");
+    }
+
     [Fact]
     public void ADeconstructionOfAnOrdinaryTypedTupleIsAdmitted()
     {
@@ -167,7 +194,7 @@ public sealed class RefStructPositionSiteTests
         var integer = model.Type("Int32");
         var tupleType = model.Interner.GetOrCreateTupleType([cursor, integer]);
         var site = HandBuiltModel.Node(37);
-        Expression initializer = new DefaultExpression(site, tupleType);
+        Expression initializer = new DefaultExpression(site, tupleType) { IsTargetTyped = true };
         if(coalescing)
         {
             var left = Literal("tuple", isTargetTyped: true, offset: 50);
@@ -175,6 +202,21 @@ public sealed class RefStructPositionSiteTests
             initializer = new CoalesceExpression(site, left, right, tupleType);
         }
 
+        var root = new TupleDeconstructionStatement([new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
+        {
+            HasExplicitTypes = true,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
+    }
+
+    [Fact]
+    public void ATypedDeconstructionLeavesTheRefusalAtAnExplicitDefaultsWrittenType()
+    {
+        var integer = model.Type("Int32");
+        var tupleType = model.Interner.GetOrCreateTupleType([cursor, integer]);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, integer], HandBuiltModel.Node(37));
+        var initializer = new DefaultExpression(HandBuiltModel.Node(29), tupleType);
         var root = new TupleDeconstructionStatement([new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
         {
             HasExplicitTypes = true,
@@ -212,7 +254,7 @@ public sealed class RefStructPositionSiteTests
             DeclarationNode = HandBuiltModel.Node(37),
         };
 
-        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0644");
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0645");
     }
 
     [Fact]

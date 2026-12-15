@@ -108,12 +108,14 @@ internal static class RespelledGroups
     {
         var method = reference.Method;
         var arguments = Enumerable.Range(0, ((IFunctionType)reference.Type).ParameterTypes.Count).Select(i => $"__arg{i}").ToList();
-        var callArguments = Arguments(reference, arguments, method.Modifiers.IsStatic ? null : captured ?? ReceiverSpelling.This, receiverType, absorbingArguments);
-        var target = captured ?? (method.Modifiers.IsStatic
-            ? method.DeclaringType is { } declaring
-                ? TypeNameEmitter.Emit(StaticOwner(declaring, receiverType))
-                : null
-            : ReceiverSpelling.This);
+        var hasInstanceReceiver = !method.Modifiers.IsStatic && (method.DeclaringType is not null || method.DeclaringBlock is not null);
+        var callArguments = Arguments(reference, arguments, hasInstanceReceiver ? captured ?? ReceiverSpelling.This : null, receiverType, absorbingArguments);
+        var target = captured ?? method switch
+        {
+            { Modifiers.IsStatic: true, DeclaringType: { } declaring } => TypeNameEmitter.Emit(StaticOwner(declaring, receiverType)),
+            _ when hasInstanceReceiver => ReceiverSpelling.This,
+            _ => null,
+        };
 
         if(BodyEmitter.CopiedStaticReceiver(method, reference.Receiver) is { } copied)
         {
@@ -125,7 +127,7 @@ internal static class RespelledGroups
         }
 
         var carrier = ExtensionCalls.Carrier(method);
-        if(carrier is null && !method.Modifiers.IsStatic && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
+        if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
             && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing)
                 ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
         {

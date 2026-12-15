@@ -133,7 +133,7 @@ internal static partial class PurityJudge
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true));
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
             foreach(var value in ended)
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))

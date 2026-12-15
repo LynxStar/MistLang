@@ -16,6 +16,8 @@ internal enum DiscardedLifetime
     Scope,
 }
 
+internal readonly record struct DiscardedEnd(Expression Value, bool WhenSelected = false);
+
 internal static class EndedValues
 {
     public static Expression? DiscardedBy(object site)
@@ -42,25 +44,30 @@ internal static class EndedValues
     }
 
     /// <summary>
-    /// A discarded switch hands each arm its own end, because its arms run as statements; a coalesce of
-    /// temporaries is ended whole, since its left operand is also the test of which operand is the value, and one
-    /// whose left operand is named ends only its right one, which runs only where the left is absent. A loop's
-    /// step, a lambda's body and a setter's have no scope to bind a task into, so they end one where it stands.
+    /// A discarded coalesce ends a fresh left payload only when it passes the presence test.
+    /// A loop step, lambda body or setter has no scope to bind a task into.
     /// </summary>
-    public static IEnumerable<Expression> Ending(Expression discarded, bool scopeless = false)
+    public static IEnumerable<DiscardedEnd> Ending(Expression discarded, bool scopeless = false)
     {
         var lifetime = Discard(discarded);
         if(lifetime is DiscardedLifetime.Statement || (scopeless && lifetime is DiscardedLifetime.Scope))
         {
-            return [discarded];
+            return [new DiscardedEnd(discarded)];
         }
 
         return lifetime is DiscardedLifetime.None ? Operands.Unwrapped(discarded) switch
         {
             SwitchExpression choice => choice.Arms.SelectMany(arm => Ending(arm.Result, scopeless)),
-            CoalesceExpression coalesce when !Operands.Selected(coalesce.Left).All(IsTemporary) => Ending(coalesce.Right, scopeless),
+            CoalesceExpression coalesce => SelectedEnds(coalesce.Left).Concat(Ending(coalesce.Right, scopeless)),
             _ => [],
         } : [];
+    }
+
+    private static IEnumerable<DiscardedEnd> SelectedEnds(Expression left)
+    {
+        return Operands.Selected(left)
+            .Where(leaf => IsTemporary(leaf) && (TaskResult.Awaits(leaf.Type) || EndsAtScopeExit(leaf.Type)))
+            .Select(leaf => new DiscardedEnd(leaf, WhenSelected: true));
     }
 
     public static DiscardedLifetime Discard(Expression expression)

@@ -59,8 +59,8 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case TupleDeconstructionStatement { HasExplicitTypes: true, Initializer: { Type: ITupleType sourceTuple } initializer }
-                    when initializer is not TupleLiteralExpression { IsTargetTyped: false }
-                        && sourceTuple.ElementTypes.FirstOrDefault(RefStructs.Is) is { } elementType:
+                    when sourceTuple.ElementTypes.FirstOrDefault(RefStructs.Is) is { } elementType
+                        && FormsTargetTypedTuple(initializer):
                     Report(context, CompositeKind.Tuple, elementType, initializer.Node, [initializer]);
                     break;
 
@@ -86,6 +86,17 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     break;
             }
         }
+    }
+
+    private static bool FormsTargetTypedTuple(Expression expression)
+    {
+        return expression switch
+        {
+            TupleLiteralExpression { IsTargetTyped: true } or DefaultExpression { IsTargetTyped: true } => true,
+            SwitchExpression switched => switched.Arms.Any(arm => FormsTargetTypedTuple(arm.Result)),
+            CoalesceExpression coalesce => FormsTargetTypedTuple(coalesce.Left) || FormsTargetTypedTuple(coalesce.Right),
+            _ => false,
+        };
     }
 
     private static void JudgeTypeTests(AnalysisContext context, Expression scrutinee, Pattern pattern)

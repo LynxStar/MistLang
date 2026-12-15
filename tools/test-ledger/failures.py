@@ -6,14 +6,14 @@
 The classifier recognises the signatures recorded in Carbonek project MIST, so a mass failure
 is named by its shape rather than by 400 messages read one at a time.
 
-A trx is written only when its assembly finishes, so a stopped run leaves none for the assembly
-it was in. Those assemblies are named from test.log, and any failure the console printed before
-the stop is recovered from test.log into failures.txt.
+A stopped run can leave missing or unreadable TRX files. Unfinished assemblies are named from
+test.log, and any failure the console printed before the stop is recovered into failures.txt.
 """
 import collections
 import datetime
 import functools
 import glob
+import ntpath
 import os
 import re
 import sys
@@ -27,7 +27,10 @@ UNDEFINED_NAME = re.compile(r"(MIST_UNDEFINED_\w+)[^'\n]*'([^'\n]+)'")
 ERROR_SENTINEL = re.compile(r"ErrorType has no TypeKind")
 
 OUTCOME = re.compile(r"^outcome: (.*)$|^(test exit \d+ after \d+s)$", re.M)
-STARTED = re.compile(r"^Test run for (.+?\.dll) ", re.M)
+STARTED = re.compile(r"^Test run for (.+?\.dll) ", re.I)
+COMPLETED = re.compile(
+    r"^(?:Passed|Failed)!\s*-\s*Failed:\s*\d+,\s*Passed:\s*\d+,\s*Skipped:\s*\d+,"
+    r"\s*Total:\s*\d+(?:,\s*Duration:.*?)?\s+-\s+(.+?\.dll)(?:\s|$)", re.I)
 CONSOLE_RESULT = re.compile(r"^  (Failed|Passed|Skipped) (.+) \[[^\]]*\]$")
 CONSOLE_FRAME = re.compile(
     r"^(Test run for |A total of |Starting test execution|VSTest version|Results File:|Passed!|Failed!|\[xUnit\.net )")
@@ -46,7 +49,7 @@ def read_trx(path):
     times = root.find("t:Times", NS)
     counters = root.find("t:ResultSummary/t:Counters", NS)
     storage = root.find("t:TestDefinitions/t:UnitTest", NS)
-    assembly = os.path.basename(storage.get("storage")) if storage is not None else os.path.basename(path)
+    assembly = ntpath.basename(storage.get("storage")) if storage is not None else os.path.basename(path)
     results = []
     for result in root.iterfind("t:Results/t:UnitTestResult", NS):
         message = result.findtext("t:Output/t:ErrorInfo/t:Message", default="", namespaces=NS)
@@ -100,6 +103,32 @@ def outcome(ledger):
     return current or legacy
 
 
+def read_trx_results(paths):
+    runs = []
+    unreadable = []
+    for path in paths:
+        try:
+            runs.append(read_trx(path))
+        except (ET.ParseError, OSError) as error:
+            unreadable.append((path, str(error)))
+    return runs, unreadable
+
+
+def unfinished_assemblies(log, written):
+    pending = collections.defaultdict(list)
+    for line in log.splitlines():
+        started = STARTED.match(line)
+        if started:
+            name = ntpath.basename(started.group(1))
+            pending[name.lower()].append(name)
+        completed = COMPLETED.match(line)
+        if completed:
+            name = ntpath.basename(completed.group(1)).lower()
+            if pending.get(name):
+                pending[name].pop()
+    return [names[0] for name, names in pending.items() if names and name not in written]
+
+
 def console_failures(log):
     blocks = []
     current = None
@@ -136,12 +165,11 @@ def provenance(name, repo):
 def main():
     ledger = sys.argv[1]
     repo = sys.argv[2] if len(sys.argv) > 2 else None
-    runs = [read_trx(path) for path in sorted(glob.glob(os.path.join(ledger, "trx", "*.trx")))]
+    runs, unreadable = read_trx_results(sorted(glob.glob(os.path.join(ledger, "trx", "*.trx"))))
     log = read_text(os.path.join(ledger, "test.log"))
 
     written = {run["assembly"].lower() for run in runs}
-    started = [os.path.basename(path) for path in STARTED.findall(log)]
-    unfinished = [name for name in started if name.lower() not in written] if len(runs) < len(started) else []
+    unfinished = unfinished_assemblies(log, written)
 
     in_trx = {r["name"] for run in runs for r in run["results"] if r["outcome"] == "Failed"}
     console_only = [(name, block) for name, block in console_failures(log) if name not in in_trx]
@@ -166,6 +194,8 @@ def main():
             out.write(block + "\n\n")
 
     lines = [f"outcome: {outcome(ledger)}"]
+    for path, error in unreadable:
+        lines.append(f"unreadable trx: {os.path.relpath(path, ledger)}: {error}")
     for name in unfinished:
         lines.append(f"no trx: {name} started and never finished")
     if unfinished:

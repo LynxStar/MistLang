@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -17,8 +18,40 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool blockingAwaits;
 
+    private static void EmitLocalReceiverLambda(
+        LocalVariable local, LambdaExpression lambda, LocalReceiverLambdas receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var owner = RespelledGroups.OpenOwner(receiver.Owner);
+        var result = ((IFunctionType)local.Type).ReturnType;
+        var returnType = OptionalUnion.IsVoid(result) ? "void" : TypeNameEmitter.Emit(result);
+        var signature = ($"{returnType} {LocalNames.Identifier(local)}", $"{receiver.Passing} {TypeNameEmitter.Emit(owner)} {ReceiverSpelling.Carrier}");
+
+        using var mutability = ReceiverSpelling.WithReadonly(receiver.Passing == "in");
+        using var carried = ReceiverSpelling.Enter(owner, qualifiesEveryMember: true);
+        EmitLambda(lambda, writer, diagnostics, signature);
+    }
+
+    private static bool EmitLocalReceiverLambdaCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(LocalReceiverLambdas.Callee(call) is not { } callee)
+        {
+            return false;
+        }
+
+        writer.Append($"{LocalNames.Identifier(callee.Local)}({callee.Passing} this");
+        if(HasArguments(call.Arguments, call.Parameters))
+        {
+            writer.Append(", ");
+        }
+
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
     private static void EmitLambda(
-        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
+        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics,
+        (string Function, string Receiver)? localFunction = null)
     {
         using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
@@ -32,7 +65,7 @@ internal static partial class BodyEmitter
                 writer.Append($"({TypeNameEmitter.Emit(arm)})(");
             }
 
-            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics));
+            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics, localFunction));
 
             if(lambda.UnionCarrierDelegateType is not null)
             {
@@ -64,14 +97,21 @@ internal static partial class BodyEmitter
     /// implicit one.
     /// </summary>
     private static void EmitLambdaBody(
-        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics)
+        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics, (string Function, string Receiver)? localFunction)
     {
         var parameters = lambda.Parameters.Select(
             parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Identifier(parameter)}");
 
-        writer.Append(lambda.IsAsync ? "async " : "");
-        writer.Append(lambda.IsStatic && !ReadsHiddenValues(lambda) ? "static (" : "(");
-        writer.Append($"{string.Join(", ", parameters)}) =>");
+        if(localFunction is { } local)
+        {
+            writer.Append($"{local.Function}({string.Join(", ", parameters.Prepend(local.Receiver))})");
+        }
+        else
+        {
+            writer.Append(lambda.IsAsync ? "async " : "");
+            writer.Append(lambda.IsStatic && !ReadsHiddenValues(lambda) ? "static (" : "(");
+            writer.Append($"{string.Join(", ", parameters)}) =>");
+        }
 
         if(lambda.Result is { } result)
         {
@@ -85,7 +125,7 @@ internal static partial class BodyEmitter
 
             var keeps = KeepsWithin(result);
 
-            if(!lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
+            if(localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
                 && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
                 writer.Append(" ");

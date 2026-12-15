@@ -11,6 +11,8 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// </summary>
 internal sealed class DefaultExpression(SyntaxNode node, IMistType type) : Expression(node)
 {
+    public bool IsTargetTyped { get; init; }
+
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public override IMistType Type { get; } = type;

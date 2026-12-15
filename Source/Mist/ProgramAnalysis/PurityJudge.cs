@@ -95,6 +95,7 @@ internal static partial class PurityJudge
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<TypeInitializer> initialized = new(ReferenceEqualityComparer.Instance);
+        private readonly List<IndexExpression> deferredViewReads = [];
 
         public List<Finding> Findings { get; } = [];
 
@@ -134,6 +135,8 @@ internal static partial class PurityJudge
             {
                 JudgeNode(node);
             }
+
+            JudgeDeferredViewReads();
 
             foreach(var exit in ExitDrops(root, origins.Member, nodes))
             {

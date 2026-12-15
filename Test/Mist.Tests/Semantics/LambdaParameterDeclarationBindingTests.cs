@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -93,6 +94,17 @@ public sealed class LambdaParameterDeclarationBindingTests
         Assert.Equal(new NameValue(name), Assert.Single(diagnostic.Arguments));
         Assert.Equal(offset + 1, diagnostic.Position().Start.Column);
         Assert.Same(f.Scope, f.Binding.Scope);
+    }
+
+    [Fact]
+    public void AnUnstatedParameterStaysQuietWhenItsTargetAlreadyFailed()
+    {
+        var f = new BindingFragments();
+        using var target = f.Binding.PushTargetType(ErrorType.Instance, isFailed: true);
+
+        _ = Assert.IsType<ErrorExpression>(LambdaBinder.Bind(Lambda(Implicit("x", 40), Read("x")), f.Binding, f.Builder));
+
+        Assert.Empty(f.Diagnostics.Admitted);
     }
 
     [Fact]

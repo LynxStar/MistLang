@@ -181,6 +181,7 @@ internal static class TextFreezeTable
         ["ParserDiagnostics.RemovedTraitKeyword"] = "The 'trait' keyword has been removed. Use 'abstract' with nominal typing (': AbstractType') or a 'with' block for retroactive conformance.",
         ["ParserDiagnostics.AbstractPropertyDefault"] = "Property slots cannot have default implementations. Only methods can have defaults.",
         ["ParserDiagnostics.MultipleAccessModifiers"] = "A declaration cannot have multiple access modifiers. Mist supports four standalone levels (public, private, protected, internal) and no combined levels. Use exactly one.",
+        ["ParserDiagnostics.MixedLambdaParameterTyping"] = "Lambda parameters must either all have explicit types or all omit their types.",
         ["ProgramAnalysisDiagnostics.AsyncOwnedResult"] = "The result of arg0 is the owned value type 'arg1': its task may be awaited more than once, and every await would hand out the same value, which can have only one owner.",
         ["ProgramAnalysisDiagnostics.PendingTaskEscapes"] = "Cannot arg0 arg1: it holds a lease of 'arg2' until it is awaited, and the lease ends where 'arg2' does, so the task cannot leave the scope that awaits it. arg3.",
         ["ProgramAnalysisDiagnostics.PendingTaskEscapes|absent:reading"] = "Cannot arg0 arg1: it holds a lease of 'arg2' until it is awaited, and the lease ends where 'arg2' does, so the task cannot leave the scope that awaits it.",

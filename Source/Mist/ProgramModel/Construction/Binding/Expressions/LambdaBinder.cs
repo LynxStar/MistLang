@@ -432,7 +432,10 @@ internal static class LambdaBinder
 
             if(type is null)
             {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaParameterNeedsAType, declared[i].Node, null, new NameValue(declared[i].Name));
+                if(!ctx.TargetTypeIsFailed)
+                {
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaParameterNeedsAType, declared[i].Node, null, new NameValue(declared[i].Name));
+                }
 
                 return null;
             }

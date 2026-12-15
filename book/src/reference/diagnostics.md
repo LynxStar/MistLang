@@ -26,6 +26,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0343 | Field keyword outside accessor | The contextual keyword 'field' appears where no property accessor encloses it, so there is no backing storage for it to name; the grammar admits it in any expression and the model refuses the placement rather than leave a backend with nothing to emit. Move the expression into a property accessor or name a real variable. | Error | Fixed | None | None |
 | MIST0357 | Multiple slices in list pattern | A list pattern contains more than one '..' slice. A single slice decides which elements count from the front and which from the back, so two slices leave the split undetermined and the pattern would state no length constraint at all; keep one slice. | Error | Fixed | None | None |
 | MIST0416 | Unnamed anonymous type member | An anonymous type projects an expression that ends in no name, such as a call, so the member has nothing to be called; a projection names its member only by borrowing the name it ends in. Write 'Name = expression', or project a field, property or variable. | Error | Fixed | None | None |
+| MIST0643 | Mixed typing in lambda parameters | A lambda parameter list mixes parameters with explicit types and parameters without them. Write a type for every parameter or omit every type and let the target supply them. | Error | Fixed | None | None |
 
 ## NAM
 

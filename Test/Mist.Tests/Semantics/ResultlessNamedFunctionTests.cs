@@ -1,0 +1,52 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Semantics;
+
+[Trait("Tier", "2")]
+public sealed class ResultlessNamedFunctionTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StandardFuncWithoutArgumentsFailsOnce(bool pure)
+    {
+        var f = new BindingFragments();
+        var definition = f.Built.Type("Func<,>");
+        definition.TypeParametersList.Add(new TypeParameter("TArgs", 0, definition.Scope, definition)
+        {
+            PackKind = TypePackKind.Unbracketed,
+            Domain = HandBuiltModel.Class("TypeArray"),
+        });
+        definition.TypeParametersList.Add(new TypeParameter("TResult", 1, definition.Scope, definition));
+        f.Register(definition);
+        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
+        node.Name = BindingFragments.Name("Func");
+        node.Pure = pure ? BindingFragments.Token("pure") : null;
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
+
+        Assert.True(resolution.IsFailed);
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.Same(ProgramModelDiagnostics.FunctionTypeNeedsAResult, Assert.Single(f.Diagnostics.Admitted).Descriptor);
+    }
+
+    [Fact]
+    public void AnotherTypeNamedFuncCanBeUsedWithoutArguments()
+    {
+        var f = new BindingFragments();
+        var definition = HandBuiltModel.Class("Func");
+        f.Register(definition);
+        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
+        node.Name = BindingFragments.Name("Func");
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
+
+        Assert.False(resolution.IsFailed);
+        Assert.Same(definition, resolution.Type);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+}

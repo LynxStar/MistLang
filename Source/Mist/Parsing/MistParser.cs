@@ -84,6 +84,8 @@ public sealed class MistParser : IParser
         Generated.ExpressionNode? assignmentValue = null)
     {
         root.Origin ??= origin;
+        ParserSyntaxRefusals.Check(root, diagnostics);
+
         if(root is Generated.IHasModifiersNode hasModifiers)
         {
             CheckModifiers(hasModifiers, diagnostics);

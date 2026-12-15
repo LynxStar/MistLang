@@ -112,12 +112,6 @@ internal sealed partial class ScopeResolver
     {
         var typeArguments = ResolveTypeArguments(arguments, scope);
 
-        if(typeArguments.Count == 0)
-        {
-            ReportResolutionFailure(ProgramModelDiagnostics.FunctionTypeNeedsAResult, node, null);
-            return ErrorType.Instance;
-        }
-
         context.ProgramModel.CompositeApplications.Record(CompositeKind.Function, typeArguments, node, scope);
         var function = context.ProgramModel.TypeInterner.GetOrCreateFunctionType(
             [.. typeArguments.Take(typeArguments.Count - 1)], typeArguments[^1]);
@@ -303,6 +297,12 @@ internal sealed partial class ScopeResolver
 
         if(baseType is ErrorType)
         {
+            return ErrorType.Instance;
+        }
+
+        if(arity == 0 && baseType.FullyQualifiedName == WellKnownTypes.Func.FullyQualifiedName)
+        {
+            ReportResolutionFailure(ProgramModelDiagnostics.FunctionTypeNeedsAResult, node, null);
             return ErrorType.Instance;
         }
 

@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -17,8 +18,9 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var identities = new ClosingIdentity();
         var visited = new Dictionary<int, bool>();
         var arrayPaths = new Dictionary<ArrayPath, int>();
+        var mayExposeArrayElement = new Dictionary<IMistType, bool>(ReferenceEqualityComparer.Instance);
         var rootLabels = new ClosingRootLabels();
-        var expanded = new Dictionary<(object Definition, string Roots, string? ArrayForms), bool>();
+        var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly, string ArrayForms), bool>();
         var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
@@ -74,14 +76,20 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                // Equal specializations can expose the element's discipline at different steps of their written paths.
-                var written = current switch
+                // A written path matters when substitution can introduce a forbidden element discipline.
+                var trackPath = current.Substitution.Bindings.Values.Any(canExposeArrayElement);
+                var path = new ArrayPath(0, identity, null, null);
+                if(trackPath)
                 {
-                    { Open: { } open } => (int?)identities.Of(open),
-                    { Scope: not null, Written: { } call } => identities.Of(call),
-                    _ => null,
-                };
-                var path = new ArrayPath(current.Parent?.ArrayPathId ?? 0, identity, current.DeclarationScope, written);
+                    var written = current switch
+                    {
+                        { Open: { } open } => (int?)identities.Of(open),
+                        { Scope: not null, Written: { } call } => identities.Of(call),
+                        _ => null,
+                    };
+                    path = new ArrayPath(current.Parent?.ArrayPathId ?? 0, identity, current.DeclarationScope, written);
+                }
+
                 if(!arrayPaths.TryAdd(path, arrayPaths.Count + 1) && current.ArrayElementOnly)
                 {
                     continue;
@@ -98,8 +106,8 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     var positions = PositionsOf(current);
                     var fresh = Growing(current, positions, identities)
                         ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument), current.ArrayElementOnly)), current.HoldsStorage)
-                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)),
-                            current.ArrayElementOnly ? arrayForwardingForms(current) : null)], current.HoldsStorage);
+                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)), current.ArrayElementOnly,
+                            current.ArrayElementOnly && trackPath ? arrayForwardingForms(current) : "")], current.HoldsStorage);
                     if(!fresh)
                     {
                         if(current.Scope is { } scope)
@@ -122,6 +130,18 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     add(dependency, current.Substitution, current.Seed, current);
                 }
             }
+        }
+
+        bool canExposeArrayElement(IMistType argument)
+        {
+            if(!mayExposeArrayElement.TryGetValue(argument, out var possible))
+            {
+                possible = OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
+                    || Parts(argument).Any(canExposeArrayElement);
+                mayExposeArrayElement.Add(argument, possible);
+            }
+
+            return possible;
         }
 
         string arrayForwardingForms(Visit current)

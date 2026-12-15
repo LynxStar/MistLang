@@ -275,9 +275,15 @@ internal static partial class BodyEmitter
         }
 
         var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray();
-        var storage = bindings.Length == 0 ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
+        var located = BorrowsPatternReceiver(test.Pattern);
+        var storage = bindings.Length == 0 && !located ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
-        if(storage?.Selection is { } selection)
+        if(located && storage is not null)
+        {
+            var condition = RenderLocatedPattern(test.Pattern, storage.Location, test.Scrutinee.Type, diagnostics);
+            writer.Append(storage.Selection is { } select ? $"({select} && {condition})" : condition);
+        }
+        else if(storage?.Selection is { } selection)
         {
             writer.Append($"({selection} && {RenderPatternCondition(test.Pattern, storage.Location, diagnostics)})");
         }

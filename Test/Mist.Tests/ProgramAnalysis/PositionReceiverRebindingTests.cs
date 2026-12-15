@@ -491,6 +491,67 @@ public sealed class PositionReceiverRebindingTests
         }
     }
 
+    [Theory]
+    [InlineData("count", true)]
+    [InlineData("indexer", true)]
+    [InlineData("readonly", false)]
+    [InlineData("discarded item", false)]
+    [InlineData("bare slice", false)]
+    [InlineData("constructor", false)]
+    public void AListPatternChecksTheStorageItsAccessorsBorrow(string use, bool refused)
+    {
+        var one = HandBuiltModel.Literal(f.Int32, 1);
+        var result = new ReturnStatement(one, f.Int32);
+        var update = Run(Assign(Access(This(token), id), one));
+        var countBody = use is "count" or "bare slice" ? HandBuiltModel.Block(update, result) : HandBuiltModel.Block(result);
+        var itemResult = new ReturnStatement(Access(This(token), id), f.Int32);
+        var itemBody = use is "readonly" or "count" ? HandBuiltModel.Block(itemResult)
+            : HandBuiltModel.Block(Run(Assign(Access(This(token), id), one)), itemResult);
+
+        var count = new Property("Length", f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            Getter = new PropertyAccessor { Body = countBody },
+        };
+        token.PropertiesList.Add(count);
+        var indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            Getter = new PropertyAccessor { Body = itemBody },
+        };
+        token.IndexersList.Add(indexer);
+        Pattern item = use == "discarded item" ? new CatchAllPattern(HandBuiltModel.Node(40), f.Int32, null)
+            : new ComparisonPattern(HandBuiltModel.Node(40), f.Int32, ComparisonKind.Equal, one);
+        var element = use == "bare slice" ? new ListPatternElement(null, true, null) : new ListPatternElement(item, false, f.Int32);
+        var pattern = new ListPattern(HandBuiltModel.Node(30), [element], token)
+        {
+            Reads = new CountedIndexer(indexer, f.Int32, count),
+        };
+        var owner = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("G", token, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var lease = Local("e", token);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(lease), pattern, f.Model.Type("Boolean"));
+        var body = HandBuiltModel.Block(Match(Access(This(owner), field), lease, Run(test)));
+        object member = use == "constructor"
+            ? new Constructor("Holder", owner, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body }
+            : new Method("Poke", f.Void, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), [Root(body, member), Root(countBody, count), Root(itemBody, indexer)], types: [token]);
+
+        if(refused)
+        {
+            var diagnostic = Assert.Single(findings);
+            Assert.Equal("MIST0262", diagnostic.Number.Value);
+            Assert.Contains("'G'", diagnostic.Message, StringComparison.Ordinal);
+            Assert.Equal(DiagnosticHelper.ResolveLocation(use == "count" ? pattern.Node : item.Node).Location, diagnostic.Location);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
     private IfStatement Match(Expression lender, LocalVariable lease, Statement use)
     {
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), lease.Type, lease);

@@ -27,7 +27,7 @@ internal sealed class OwnershipResults
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> patternLenders = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<PropertySubpattern, Expression> writablePatternReceivers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Expression> writablePatternReceivers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
@@ -77,8 +77,8 @@ internal sealed class OwnershipResults
 
                         break;
 
-                    case PropertySubpattern access when UsesTable.WritablePatternReceiver(access, found.View) is { } receiver:
-                        writablePatternReceivers[access] = receiver;
+                    case PropertySubpattern or ListPattern or ListPatternElement when UsesTable.WritablePatternReceiver(node, found.View) is { } receiver:
+                        writablePatternReceivers[node] = receiver;
                         break;
                 }
             }
@@ -116,7 +116,7 @@ internal sealed class OwnershipResults
         return patternLenders.GetValueOrDefault(local);
     }
 
-    public Expression? WritablePatternReceiverOf(PropertySubpattern access)
+    public Expression? WritablePatternReceiverOf(object access)
     {
         return writablePatternReceivers.GetValueOrDefault(access);
     }

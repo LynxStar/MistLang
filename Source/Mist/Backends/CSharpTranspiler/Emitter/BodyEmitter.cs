@@ -2396,14 +2396,7 @@ internal static partial class BodyEmitter
     {
         using var elements = Subject(null);
 
-        if(list.Slice is { Method: { } promoted } && AsyncPromotion.IsPromoted(promoted))
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedImplicitSlice, list.Node, null,
-                DiagnosticSnapshot.Type(list.NarrowedType), DiagnosticSnapshot.Symbol(promoted, promoted.Name), new EnumValue("it waits on a task a list pattern has no place to wait for"));
-        }
-
-        ReportUnreachedSlice(list.Slice, list.NarrowedType, list.Node, diagnostics);
+        CheckListSlice(list, diagnostics);
 
         writer.Append("[");
 

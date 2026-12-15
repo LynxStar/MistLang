@@ -151,8 +151,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     JudgeAccessor(context, (Expression)node, check, storage);
                     break;
 
-                case PropertySubpattern access when check.Value.WritablePatternReceiverOf(access) is { } patternReceiver:
-                    JudgeLocationLend(context, patternReceiver, storage, access);
+                case PropertySubpattern or ListPattern or ListPatternElement when check.Value.WritablePatternReceiverOf(node) is { } patternReceiver:
+                    JudgeLocationLend(context, patternReceiver, storage, node);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
@@ -277,9 +277,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, PropertySubpattern? access = null)
+    private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, object? access = null)
     {
-        var member = ReadonlyStorage.MemberOf(context, (object?)access ?? source);
+        var member = ReadonlyStorage.MemberOf(context, access ?? source);
         var clones = context.Model.Clones;
         if(Operands.Unwrapped(source) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, PositionDecision.ExtensionReceiver(member))
             && OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) && OwnedTypes.IsOwnedType(self.Type, clones))
@@ -287,7 +287,14 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             return;
         }
 
-        storage(source, use: access)?.Report(context, "lent by location", access?.Node);
+        var at = access switch
+        {
+            PropertySubpattern property => property.Node,
+            ListPattern list => list.Node,
+            ListPatternElement element => element.Subpattern?.Node,
+            _ => null,
+        };
+        storage(source, use: access)?.Report(context, "lent by location", at);
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)

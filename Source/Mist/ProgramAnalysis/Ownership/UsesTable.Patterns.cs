@@ -193,7 +193,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingMember(PropertySubpattern node, BodyView view)
     {
-        if(!TestsOrBinds(node.Pattern) || view.Taker(node) is not PropertyPattern parent)
+        if(!PatternCalls.TestsOrBinds(node.Pattern) || view.Taker(node) is not PropertyPattern parent)
         {
             return [];
         }
@@ -214,16 +214,21 @@ internal static partial class UsesTable
         return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, ResultAt(node));
     }
 
-    internal static Expression? WritablePatternReceiver(PropertySubpattern node, BodyView view)
+    internal static Expression? WritablePatternReceiver(object node, BodyView view)
     {
-        if(node.IsMemberFailed || node.Member is not (PropertyResult or ExtensionPropertyResult)
-            || view.Taker(node) is not PropertyPattern parent
-            || !OwnedTypes.IsValue(Requirement.Unrefined(parent.NarrowedType)) || !view.IsOwnedValue(parent.NarrowedType))
+        var parent = node switch
+        {
+            PropertySubpattern { IsMemberFailed: false, Member: PropertyResult or ExtensionPropertyResult } => view.Taker(node) as PropertyPattern,
+            ListPattern list => (Pattern)list,
+            ListPatternElement => view.Taker(node) as ListPattern,
+            _ => null,
+        };
+        if(parent is null || !OwnedTypes.IsValue(Requirement.Unrefined(parent.NarrowedType)) || !view.IsOwnedValue(parent.NarrowedType))
         {
             return null;
         }
 
-        var calls = ReadingMember(node, view);
+        var calls = Of(new FlowStep(FlowStepKind.Run, node), view);
         return calls.IsEmpty ? null : PatternLocation(calls[^1].Uses.FirstOrDefault(use => use is { Role: UseRole.Receiver, Action: UseAction.Borrow }).At, view);
     }
 
@@ -266,14 +271,19 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingElement(TupleElement node, BodyView view)
     {
-        return TestsOrBinds(node.Tuple.Elements[node.Index]) ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view)) : [];
+        return PatternCalls.TestsOrBinds(node.Tuple.Elements[node.Index]) ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view)) : [];
     }
 
     private static ImmutableArray<Call> Counting(ListPattern node, BodyView view)
     {
+        if(node.Elements is [{ IsSlice: true, Subpattern: null }])
+        {
+            return [];
+        }
+
         var holder = Reached(node, view);
 
-        return (node.Reads?.Count ?? node.Count ?? node.Slice?.Count) is { } count
+        return PatternCalls.CountOf(node) is { } count
             ? Counted(new CallReceiver(holder.Stands, holder.At, node.NarrowedType), count, null, [], node, view)
             : node.Indexer is null ? Supplied(holder, node, view) : [];
     }
@@ -295,7 +305,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingItem(ListPatternElement node, BodyView view)
     {
-        if(node.Subpattern is not { } subpattern || !TestsOrBinds(subpattern) || view.Taker(node) is not ListPattern list)
+        if(node.Subpattern is not { } subpattern || !PatternCalls.TestsOrBinds(subpattern) || view.Taker(node) is not ListPattern list)
         {
             return [];
         }
@@ -331,17 +341,6 @@ internal static partial class UsesTable
         }
 
         return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];
-    }
-
-    private static bool TestsOrBinds(Pattern pattern)
-    {
-        return pattern switch
-        {
-            CatchAllPattern { Binding: null } => false,
-            TuplePattern { TestedType: null, OpenPack: null, Binding: null, MovesScrutinee: false } tuple => tuple.Elements.Any(TestsOrBinds),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(TestsOrBinds),
-            _ => true,
-        };
     }
 
     private static ImmutableArray<Call> Made(ImmutableArray<Use> uses)

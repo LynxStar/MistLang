@@ -2700,14 +2700,14 @@ internal static partial class BodyEmitter
     {
         var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
 
-        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
-        {
-            return answered;
-        }
-
         if(AbstractDispatch.RouteName(method, receiverExpression) is { } route)
         {
             return route;
+        }
+
+        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
+        {
+            return answered;
         }
 
         if(AbstractDispatch.RestatedCallName(method, receiverExpression is ThisExpression ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)

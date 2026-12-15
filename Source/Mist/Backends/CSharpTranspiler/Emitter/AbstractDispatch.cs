@@ -70,13 +70,14 @@ internal static partial class AbstractDispatch
 
     public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
     {
-        if(Closing(method, receiver, enclosing) is not { } closing || Answer(method, Held(receiver, enclosing)) is not null)
+        var route = RouteName(method, receiver);
+        if(Closing(method, receiver, enclosing) is not { } closing || (route is null && Answer(method, Held(receiver, enclosing)) is not null))
         {
             return [];
         }
 
         var read = bound ?? (receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag()));
-        var kept = RouteName(method, receiver) is null || routing is not { } routes ? [] : Kept(method, routes.Closing);
+        var kept = route is null || routing is not { } routes ? [] : routes.Kept[method.SourceDeclaration ?? method];
         var factories = routing is { } routed ? KeptFactories(kept, routed.Closing) : [];
         return [.. kept.Select(parameter => $"default({TypeNameEmitter.Emit(parameter)})!"), .. ConstructorWitnesses.Arguments(factories, closing),
             .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
@@ -246,7 +247,7 @@ internal static partial class AbstractDispatch
                 .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
             var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
-            var routes = hosted ? new Routes(spelled, emitted.ConvertAll(each => each.Member), closings[0]) : null;
+            var routes = hosted ? new Routes(spelled, closings[0], KeptByRoute(emitted, closings[0])) : null;
 
             foreach(var each in emitted)
             {
@@ -383,8 +384,8 @@ internal static partial class AbstractDispatch
     {
         var declared = method?.SourceDeclaration ?? method;
 
-        return routing is { } routes && receiver is null or ThisExpression && routes.Members.Exists(member => ReferenceEquals(member, declared))
-            ? RouteName(declared!, routes.Spelled)
+        return routing is { } routes && receiver is null or ThisExpression && declared is not null && routes.Kept.ContainsKey(declared)
+            ? RouteName(declared, routes.Spelled)
             : null;
     }
 
@@ -400,7 +401,7 @@ internal static partial class AbstractDispatch
     {
         var (member, answers) = (answering.Member, answering.Answers);
         var hosted = routes is not null;
-        var kept = hosted ? Kept(member, answers[0].Closing) : [];
+        var kept = routes?.Kept[member] ?? [];
         var factories = KeptFactories(kept, answers[0].Closing);
         string signature;
         string route;
@@ -453,8 +454,7 @@ internal static partial class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({MethodEmitter.ForwardingArguments(member, answer)})"
-                        + $"{(AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "")};"
+                    ? $"{returning}{ForwardAnswer(member, answer, groups[i].First().Closing, kept)};"
                     : member.Body is not null && hosted
                         ? $"{returning}{copy}({Joined([.. kept.Select(KeptName), .. ConstructorWitnesses.Names(factories)], DefaultArguments(member))});"
                     : member.Body is not null
@@ -500,7 +500,7 @@ internal static partial class AbstractDispatch
     {
         var parameters = closing.Definition is AbstractType definition ? definition.TypeParametersList : [];
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
-        var kept = Kept(member, closing);
+        var kept = routes.Kept[member];
         var factories = KeptFactories(kept, closing);
         var types = TypeSubstitution.ForParameters(parameters, [.. parameters.Select(parameter =>
             slots.Contains(parameter) || kept.Contains(parameter) || parameter.Ordinal >= closing.TypeArguments.Count ? null : closing.TypeArguments[parameter.Ordinal])]);
@@ -576,7 +576,7 @@ internal static partial class AbstractDispatch
         return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private sealed record Routes(string Spelled, List<Method> Members, ConstructedType Closing);
+    private sealed record Routes(string Spelled, ConstructedType Closing, Dictionary<Method, List<TypeParameter>> Kept);
 
     private sealed record Answering(Method Member, List<(ConstructedType Closing, Method? Answer)> Answers, bool Shadowed)
     {

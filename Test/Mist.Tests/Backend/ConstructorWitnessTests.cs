@@ -218,12 +218,14 @@ public sealed class ConstructorWitnessTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [InlineData("direct", false)]
+    [InlineData("factory", false)]
+    [InlineData("direct", true)]
+    [InlineData("factory", true)]
+    [InlineData("sibling default", true)]
+    [InlineData("sibling implementation", true)]
     [Trait("Tier", "2")]
-    public void MultiplyClosedClass_RoutesItsDefaultWithTheClosedConstructorInputs(bool forwarded, bool sealedProduct)
+    public void MultiplyClosedClass_RoutesItsDefaultWithTheClosedConstructorInputs(string construction, bool sealedProduct)
     {
         var owner = new AbstractType("Factory<,>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
         var item = new TypeParameter("A", 0, owner.Scope, owner);
@@ -232,13 +234,38 @@ public sealed class ConstructorWitnessTests
         owner.TypeParametersList.Add(new TypeParameter("N", 1, owner.Scope, owner) { IsDependent = true, Domain = shapes.Integer });
         TypeParameterDomainResolver.ProjectValues(owner);
         var value = owner.TypeParametersList[1];
-        var creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        var forwarded = construction == "factory";
+        var throughSibling = construction is "sibling default" or "sibling implementation";
+        var implemented = construction == "sibling implementation";
+        var direct = new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        var first = new LocalVariable("first", item);
+        Expression creation = forwarded ? ThroughFactory(item) : direct;
+        if(throughSibling)
+        {
+            var parameter = new Parameter("value", item);
+            var construct = new Method("Construct", item, implemented ? [parameter] : [], new MemberModifiers())
+            {
+                DeclaringType = owner,
+                Scope = owner.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(implemented ? LifetimeFragments.Ref(parameter) : creation, item)),
+            };
+            owner.MethodsList.Add(construct);
+            creation = ValueRouteProbes.Call(construct, [], implemented ? [LifetimeFragments.Ref(first)] : [], implemented ? [item] : []);
+        }
+
+        var statements = new List<Statement>();
+        if(implemented)
+        {
+            statements.Add(new LocalDeclarationStatement(first, direct));
+        }
+
+        statements.Add(new LocalDeclarationStatement(new LocalVariable("made", item), creation));
+        statements.Add(new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), value), shapes.Integer));
         var method = new Method("Make", shapes.Integer, [], new MemberModifiers())
         {
             DeclaringType = owner,
             Scope = owner.Scope,
-            Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", item), creation),
-                new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), value), shapes.Integer)),
+            Body = HandBuiltModel.Block([.. statements]),
         };
         var bounded = new TypeParameter("T", 0, owner.Scope, null) { DeclaringMethod = method };
         bounded.ConstraintsList.Add(new TypeConstraint(item));
@@ -251,6 +278,16 @@ public sealed class ConstructorWitnessTests
         var product = Construct(box, shapes.String);
         conformer.BaseAbstractTypes.Add(slots.Closed(owner, product, slots.Literal(1)));
         conformer.BaseAbstractTypes.Add(slots.Closed(owner, product, slots.Literal(2)));
+        if(implemented)
+        {
+            var parameter = new Parameter("value", product);
+            conformer.MethodsList.Add(new Method("Construct", product, [parameter], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = conformer,
+                Scope = conformer.Scope,
+                Body = HandBuiltModel.Block(new ReturnStatement(LifetimeFragments.Ref(parameter), product)),
+            });
+        }
 
         using var routes = SlotRoutes.Enter([value]);
         using var store = SlotPredicates.Enter(new SlotRefinements());
@@ -262,7 +299,18 @@ public sealed class ConstructorWitnessTests
         if(sealedProduct)
         {
             Assert.Contains("System.Func<A> __construct_A_0", text, StringComparison.Ordinal);
-            Assert.Contains(forwarded ? "Maker.Create<A>(__construct_A_0)" : "made = __construct_A_0();", text, StringComparison.Ordinal);
+            if(throughSibling)
+            {
+                Assert.Contains("private A ConstructǀDispatch", text, StringComparison.Ordinal);
+                var arguments = implemented ? "__N, first" : "__N";
+                Assert.Matches($@"made = ConstructǀDispatch[^(]+\(default\(A\)!, __construct_A_0, {arguments}\);", text);
+                Assert.Contains(implemented ? "return (A)(object)(this.Construct((Probe.Box<string>)(object)(value!))!);" : "return __construct_A_0();",
+                    text, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Contains(forwarded ? "Maker.Create<A>(__construct_A_0)" : "made = __construct_A_0();", text, StringComparison.Ordinal);
+            }
         }
     }
 

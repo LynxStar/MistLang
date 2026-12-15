@@ -9,26 +9,28 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis;
 
 internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, string Name, string? Kind, Field? Field = null)
 {
-    public void Report(AnalysisContext context, string action)
+    public void Report(AnalysisContext context, string action, SyntaxNode? use = null)
     {
+        var at = use ?? At.Node;
         if(Field is { } field)
         {
             context.Report(
-                Descriptor, At.Node, [At],
+                Descriptor, at, [At],
                 new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
         }
         else if(Kind is { } kind)
         {
-            context.Report(Descriptor, At.Node, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
+            context.Report(Descriptor, at, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
         }
         else
         {
-            context.Report(Descriptor, At.Node, [At], new NameValue(Name), new EnumValue(action));
+            context.Report(Descriptor, at, [At], new NameValue(Name), new EnumValue(action));
         }
     }
 }
@@ -63,7 +65,8 @@ internal static class ReadonlyStorage
         return nested;
     }
 
-    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null, bool holdsPart = false)
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null,
+        bool holdsPart = false, Func<LocalVariable, Expression?>? patternLender = null)
     {
         var current = Operands.Unwrapped(location);
         var whole = !holdsPart;
@@ -81,6 +84,17 @@ internal static class ReadonlyStorage
                 current = Operands.Unwrapped(receiver);
                 whole = false;
                 continue;
+            }
+
+            if(current is LocalReferenceExpression { Local: var local } && patternLender?.Invoke(local) is { } lender)
+            {
+                foreach(var source in Operands.Selected(lender))
+                {
+                    if(Of(source, member, clones, level, holdsPart: !whole, patternLender) is { Field: not null } restricted)
+                    {
+                        return restricted with { At = location };
+                    }
+                }
             }
 
             return null;

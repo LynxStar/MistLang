@@ -2277,14 +2277,7 @@ internal static partial class BodyEmitter
     {
         using var elements = Subject(null);
 
-        if(list.Slice is { Method: { } promoted } && AsyncPromotion.IsPromoted(promoted))
-        {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedImplicitSlice, list.Node, null,
-                DiagnosticSnapshot.Type(list.NarrowedType), DiagnosticSnapshot.Symbol(promoted, promoted.Name), new EnumValue("it waits on a task a list pattern has no place to wait for"));
-        }
-
-        ReportUnreachedSlice(list.Slice, list.NarrowedType, list.Node, diagnostics);
+        CheckListSlice(list, diagnostics);
 
         writer.Append("[");
 
@@ -2376,7 +2369,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var bound = DeferPatternCopy(property.Binding, hoisted) ?? (property.Binding is { } whole ? LocalNames.Of(whole) : null);
+        var bound = DeferPatternCopy(property.Binding, hoisted) ?? (property.Binding is { } whole ? LocalNames.Designation(whole) : null);
         if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged)
         {
             var compared = Compared(merged.NarrowedType);
@@ -2385,7 +2378,11 @@ internal static partial class BodyEmitter
             {
                 ReportUnstatedElements(merged.NarrowedType, merged.Node, diagnostics);
                 writer.Append($"{TypeNameEmitter.EmitAsPatternType(merged.NarrowedType)} ");
-                bound ??= compared ? TemporaryName() : null;
+                if(compared && bound is null or "_")
+                {
+                    bound = TemporaryName();
+                }
+
                 EmitPropertyClause(property, shape, bound, hoisted, writer, diagnostics);
                 if(compared && hoisted is null)
                 {

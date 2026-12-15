@@ -112,7 +112,7 @@ internal static partial class BodyEmitter
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
         var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held)).ToArray();
-        if(bindings.Length == 0)
+        if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)))
         {
             return null;
         }
@@ -166,7 +166,8 @@ internal static partial class BodyEmitter
     internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live)
     {
         var storage = SwitchPatternStorage(choice, diagnostics);
-        live = storage?.Selection is not null || RetestsLocation(choice, storage);
+        live = storage?.Selection is not null || RetestsLocation(choice, storage)
+            || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)));
         if(live)
         {
             writer.Append(storage!.Selection is { } selection ? $"({selection})" : "true");
@@ -183,13 +184,25 @@ internal static partial class BodyEmitter
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
         bool live = false, string guardLead = " when ", bool includeGuard = true)
     {
+        BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
+        if(storage is not null && BorrowsPatternReceiver(arm.Pattern))
+        {
+            var condition = RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
+            writer.Append($"var _{guardLead}{condition}");
+            if(includeGuard && arm.Guard is { } guard)
+            {
+                writer.Append($" && {RenderAt(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
+            }
+
+            return;
+        }
+
         if(live)
         {
             writer.Append($"var _ when {storage!.Location} is ");
             guardLead = " && ";
         }
 
-        BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
         var (_, copyBindings, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
         EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, guardLead, includeGuard,
             copyBindings: !live && (guardLead == " when " ? copyBindings : copyOptional), retainOptional: !live && retainOptional);

@@ -364,10 +364,7 @@ public class BorrowedRecipientDemo
 
 // ─── Truth-table state demonstrations ─────────────────────────────────────────
 
-// PROOF: Live state permits read, write, live view (readonly ref), freeze, borrow, move.
-// PROOF: LentReadonly (owner has lent a readonly ref) permits read, write, live view, freeze.
-// PROOF: LentFrozen (owner has lent a frozen) permits read, live view, freeze — write is blocked
-//        only while the frozen lease is outstanding; after it returns the owner can write again.
+// PROOF: The owner lends the engine as readonly ref and then as frozen, and writes after both calls return.
 public class TruthTableDemo
 {
     public static void View(readonly ref Engine e) { Console.WriteLine($"[truth-table] view={e.GetRpm()}"); }
@@ -463,8 +460,7 @@ public owned class Vault
     }
 }
 
-// PROOF: owned type satisfies field-type restriction (String is IClonable, int is value type)
-// PROOF: owned type cooperation contract still enforced
+// PROOF: Vault can hold string and int fields because both types are unchangeable.
 public class OwnedTypeFieldRestrictionDemo
 {
     public static void Run()
@@ -514,7 +510,7 @@ public owned class Account
     }
 }
 
-// PROOF: Method with inferred this-tier=borrowed requires owned/borrowed binding at call site
+// PROOF: The compiler infers a borrowed this-tier for Deposit from its field write. The owner can supply that access.
 // PROOF: Explicit 'with frozen' annotation works at call site
 // PROOF: 'with owned' consumes the receiver (caller's binding is dead after call)
 public class ThisTierDemo

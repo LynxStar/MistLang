@@ -30,6 +30,77 @@ public sealed class RefAliasRefusalTests
     }
 
     [Theory]
+    [InlineData(false, false, "owner.V")]
+    [InlineData(false, true, "owner.V")]
+    [InlineData(true, false, "owner.Item2")]
+    public void AWritableAliasOfACopyableSlotIsRefusedBeforeItCanSurviveAMove(bool element, bool byCall, string place)
+    {
+        var integer = f.F.Int32;
+        var pair = OwnedSlotFragments.Tuple(f.Gauge, integer);
+        Expression initial = element
+            ? OwnedSlotFragments.Literal(pair, Fresh(f.Gauge), HandBuiltModel.Literal(integer, 1L))
+            : Fresh(f.Gauge);
+        var owner = new LocalVariable("owner", initial.Type) { Ownership = OwnershipKind.Owned };
+        var alias = new LocalVariable("alias", integer) { IsRef = true };
+        var slot = Access(Ref(owner), element ? pair.PositionalFields[1] : f.V, 37);
+        var take = f.Static("Take", f.F.Void, UsesFragments.Taking("owned", owner.Type));
+        Statement move = byCall
+            ? Run(Call(take, null, 41, Ref(owner, 41)))
+            : Declare(new LocalVariable("next", owner.Type) { Ownership = OwnershipKind.Owned }, Ref(owner, 41));
+        var write = Run(StoreFragments.Assign(Ref(alias, 45), HandBuiltModel.Literal(integer, 9L)));
+        var body = HandBuiltModel.Block(Declare(owner, initial), Declare(alias, slot), move, write);
+
+        AssertRefusal(Assert.Single(Analyze(body)), place);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadonlyFieldViewPreventsAMoveThroughTheEndOfItsScope(bool scopeEndsBeforeMove)
+    {
+        var integer = f.F.Int32;
+        var owner = new LocalVariable("owner", f.Gauge) { Ownership = OwnershipKind.Owned };
+        var alias = new LocalVariable("alias", integer) { IsRef = true, IsReadonly = true };
+        var view = Declare(alias, Access(Ref(owner), f.V, 37));
+        var read = Run(Call(f.Static("Read", f.F.Void, new Parameter("value", integer)), null, 39, Ref(alias, 39)));
+        var take = Run(Call(f.Static("Take", f.F.Void, UsesFragments.Taking("owned", owner.Type)), null, 41, Ref(owner, 41)));
+        var declare = Declare(owner, Fresh(f.Gauge));
+        var body = scopeEndsBeforeMove
+            ? HandBuiltModel.Block(declare, HandBuiltModel.Block(view, read), take)
+            : HandBuiltModel.Block(declare, view, read, take);
+        var diagnostics = Analyze(body);
+
+        if(scopeEndsBeforeMove)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Same(ProgramAnalysisDiagnostics.LeaseViolation, diagnostic.Descriptor);
+        Assert.Equal(41, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Fact]
+    public void AWritableArrayElementAliasSurvivesPassingAnOrdinaryArrayByValue()
+    {
+        var integer = f.F.Int32;
+        var model = f.F.Model;
+        var array = model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [integer, model.Interner.GetOrCreateUnknownValue(integer)]);
+        var owner = new LocalVariable("items", array);
+        var alias = new LocalVariable("alias", integer) { IsRef = true };
+        var slot = new IndexExpression(HandBuiltModel.Node(37), Ref(owner), HandBuiltModel.Literal(integer, 0L), integer);
+        var use = f.Static("Use", f.F.Void, new Parameter("items", array));
+        var body = HandBuiltModel.Block(
+            Declare(owner, new ArrayCreationExpression(HandBuiltModel.Node(), integer, HandBuiltModel.Literal(integer, 1L), array)),
+            Declare(alias, slot),
+            Run(Call(use, null, 41, Ref(owner, 41))),
+            Run(StoreFragments.Assign(Ref(alias, 45), HandBuiltModel.Literal(integer, 9L))));
+
+        Assert.Empty(Analyze(body));
+    }
+
+    [Theory]
     [InlineData("implicit", "Inner")]
     [InlineData("explicit", "this.Inner")]
     [InlineData("parameter", "owner.Inner")]

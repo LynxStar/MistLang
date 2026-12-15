@@ -16,7 +16,8 @@ internal static partial class UnitHoisting
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
             InvocationExpression invocation => [.. Callee(invocation), .. CallArguments(invocation)],
-            NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor), .. creation.Initializer.Select(entry => new Operand(entry.Value))],
+            NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor),
+                .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],

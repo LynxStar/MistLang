@@ -2,8 +2,11 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -46,7 +49,8 @@ internal static partial class BodyEmitter
 
     private static bool ResumesConditionalReceiver(Expression receiver)
     {
-        return (receiver is LocalReferenceExpression { IsNarrowed: false, Local: { IsRef: false } local } && !HasSuspendedStorage(local))
+        return (LenderStorage.Of(receiver) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } local }
+                && receiver is not LocalReferenceExpression { IsNarrowed: true } && !HasSuspendedStorage(local))
             || ResumableLocationRoot(receiver) is not null
             || !PlanLocation(receiver).MayHoldSource;
     }
@@ -98,6 +102,8 @@ internal static partial class BodyEmitter
                 {
                     emitPresent();
                 }
+
+                EmitSkippedArgumentReleases(present, writer);
             }
         }
 
@@ -112,6 +118,40 @@ internal static partial class BodyEmitter
             else
             {
                 EmitSequenced(present, lead, writer, diagnostics, slot: slot);
+            }
+        }
+    }
+
+    private static void EmitSkippedArgumentReleases(InvocationExpression call, CSharpWriter writer)
+    {
+        var parameters = call.Parameters;
+        var releases = new List<(string Name, IMistType Type)>();
+        for(var i = call.Arguments.Count - 1; i >= 0; i--)
+        {
+            var argument = call.Arguments[i];
+            var slot = parameters is null ? -1 : ValuePack.SlotOf(parameters, call.Arguments.Count, i);
+            var parameter = parameters is not null && slot >= 0 && slot < parameters.Count ? parameters[slot] : null;
+            if(parameter?.Modifier is { IsRef: true } or { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen }
+                || !(LocalLifetimes.IsTracked(argument.Type) || (parameter?.Modifier.Ownership == OwnershipKind.Owned && LocalLifetimes.IsScoped(argument.Type)))
+                || UnitHoisting.Substitution(argument) is not { } name)
+            {
+                continue;
+            }
+
+            releases.Add((name, argument.Type));
+        }
+
+        if(releases.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteLine("else");
+        using(writer.Block())
+        {
+            foreach(var (name, type) in releases)
+            {
+                EmitRelease(name, type, writer);
             }
         }
     }

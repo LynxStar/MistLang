@@ -89,7 +89,8 @@ internal static partial class UnitHoisting
     {
         var planner = new Planner(null, branchTaken: false);
         var operands = CallArguments(present).ToList();
-        _ = planner.VisitAll(operands, owner: present, suspensionIndex: operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression)));
+        _ = planner.VisitAll(operands, owner: present, suspensionIndex: operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression)),
+            captureAll: true);
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
 
@@ -112,6 +113,13 @@ internal static partial class UnitHoisting
             || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
             || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
+    }
+
+    private static bool HasSuspendingConditionalCall(Expression expression)
+    {
+        return Substitution(expression) is null
+            && ((expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
+                || Operands(expression).Any(operand => HasSuspendingConditionalCall(operand.Expression)));
     }
 
     private static int SuspensionIndex(List<Operand> operands)
@@ -271,7 +279,8 @@ internal static partial class UnitHoisting
             return true;
         }
 
-        public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null, int? suspensionIndex = null)
+        public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null, int? suspensionIndex = null,
+            bool captureAll = false)
         {
             var suspension = suspensionIndex ?? SuspensionIndex(operands);
             var starts = new int[operands.Count + 1];
@@ -287,7 +296,7 @@ internal static partial class UnitHoisting
                 }
             }
 
-            if(last < 0)
+            if(last < 0 && !captureAll)
             {
                 return false;
             }
@@ -298,12 +307,13 @@ internal static partial class UnitHoisting
             var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
-            for(var i = Math.Max(last - 1, bindThrough); i >= 0; i--)
+            var spillThrough = captureAll ? operands.Count - 1 : Math.Max(last - 1, bindThrough);
+            for(var i = spillThrough; i >= 0; i--)
             {
                 var operand = operands[i];
                 var following = operands.Skip(i + 1);
                 var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
-                var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                var captureLocal = captureAll || preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
                     Steps.InsertRange(starts[i + 1], Spills(operand, captureLocal, acrossAwait));
@@ -321,6 +331,12 @@ internal static partial class UnitHoisting
         private bool VisitOperand(Operand operand, int index, int suspension)
         {
             var expression = operand.Expression;
+            if(operand.Initializer && HasSuspendingConditionalCall(expression) && !ContainsPropagation(expression))
+            {
+                Steps.Add(new Step(expression, StepKind.Defer));
+                return false;
+            }
+
             if(index <= suspension && operand.ResumableLocation is null && NeedsPreparation(operand, index < suspension))
             {
                 _ = spilled.Add(expression);
@@ -547,7 +563,8 @@ internal static partial class UnitHoisting
 
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null,
+        bool CaptureValue = false, bool Initializer = false);
 
     internal sealed class Body : IDisposable
     {

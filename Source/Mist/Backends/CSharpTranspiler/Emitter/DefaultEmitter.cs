@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -166,8 +167,7 @@ internal static class DefaultEmitter
 
             if(value is not null)
             {
-                using var lifetimes = LifetimeLowering.EnterSwitchFields([value]);
-                BodyEmitter.EmitSequenced(value, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics);
+                EmitValue(value, $"this.{BackingStorage.Slot(slot)}", writer, diagnostics);
                 continue;
             }
 
@@ -191,10 +191,16 @@ internal static class DefaultEmitter
 
         foreach(var nested in binding.NestedEntries.OfType<DefaultValueEntry>())
         {
-            BodyEmitter.EmitSequenced(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)} = ", writer, diagnostics);
+            EmitValue(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)}", writer, diagnostics);
         }
 
         writer.WriteLine($"this.{BackingStorage.Slot(field)} = {local};");
+    }
+
+    private static void EmitValue(Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var lifetimes = LifetimeLowering.EnterSwitchFields([value]);
+        BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics);
     }
 
     private static void SeparateMember(CSharpWriter writer, ref bool anyEmitted)

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using Mist.ProgramModel.Contracts.Types;
@@ -210,6 +211,9 @@ internal static class NameResolution
             };
         }
 
+        // The emitter receives these types from the ambient provider's MetadataLoadContext.
+        [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+        [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = MetadataOnlyReflection.Justification)]
         private static IEnumerable<string> ClrMembers(Type clr)
         {
             const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance

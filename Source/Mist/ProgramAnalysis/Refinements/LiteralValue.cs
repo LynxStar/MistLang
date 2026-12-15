@@ -22,7 +22,8 @@ internal sealed record LiteralValue(object Value, string TypeName)
                 => new LiteralValue(Integral(number, type), type.FullyQualifiedName),
             LocalReferenceExpression local => held?.Invoke(local.Local),
             CloneExpression clone => Of(clone.Source, held),
-            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true }, Operand: var operand } => Of(operand, held)?.Negated(),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true } } unary
+                => Of(unary.Operand, held)?.Negated(unary.Type),
             _ => null,
         };
     }
@@ -80,17 +81,22 @@ internal sealed record LiteralValue(object Value, string TypeName)
         }
     }
 
-    private LiteralValue? Negated()
+    private LiteralValue? Negated(IMistType resultType)
     {
         if(TypeName == WellKnownTypes.UInt32.FullyQualifiedName || TypeName == WellKnownTypes.UInt64.FullyQualifiedName)
         {
             return null;
         }
 
+        if(IntegralConstant.Of(Value) is { } integer)
+        {
+            var type = Requirement.Unrefined(resultType);
+            var negated = -integer;
+            return IntegralConstant.Fits(negated, type) ? new LiteralValue(Integral(negated, type), type.FullyQualifiedName) : null;
+        }
+
         return Value switch
         {
-            long number when number != long.MinValue => new LiteralValue(-number, TypeName),
-            int number when number != int.MinValue => new LiteralValue(-number, TypeName),
             float number => new LiteralValue(-number, TypeName),
             double number => new LiteralValue(-number, TypeName),
             decimal number => new LiteralValue(-number, TypeName),

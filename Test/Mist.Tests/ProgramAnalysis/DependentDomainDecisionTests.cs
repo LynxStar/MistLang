@@ -289,6 +289,23 @@ public sealed class DependentDomainDecisionTests
     }
 
     [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "MIST0279")]
+    public void AReportedDomainResolutionFailureOwnsTheForwardingRefusal(bool reported, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var target = Dependent("Int32");
+        target.Refinement = h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, 1L);
+        var forwarded = new TypeParameter("M", 0, new Scope(null), null)
+        {
+            IsDependent = true,
+            DomainResolutionFailed = reported,
+        };
+
+        Assert.Equal(expected, RefinementAnalyzer.DependentFinding(target, forwarded)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData(0L, "MIST0278")]
     [InlineData(1L, null)]
     [InlineData(10L, null)]

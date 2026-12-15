@@ -90,6 +90,7 @@ public sealed class CompilerDriver : ICompilerDriver
         }
 
         var compilation = loadResult.Compilation;
+        var rootPackages = options.Packages;
         options = ProjectDependencyUnion.Apply(options, loadResult.ReferencedConfigurations);
 
         var resolutionDiagnostics = new ResolutionDiagnostics(allDiagnostics.ToImmutableArray().Length, resolutionListener, operation);
@@ -118,7 +119,16 @@ public sealed class CompilerDriver : ICompilerDriver
             loadResult.ExternalAssemblies, loadResult.ComposedProjects,
             RidGraph.FallbackOrder(ridGraph, runtimeIdentifier), packages.RuntimeAssets);
 
-        return resolutionDiagnostics.JoinInto(pipeline.Execute(pipelineInput));
+        var result = resolutionDiagnostics.JoinInto(pipeline.Execute(pipelineInput));
+        if(options.WarnOnMissingTestFrameworkPackage && result.Succeeded && TestFrameworkDetection.ShouldWarn(compilation.Units, rootPackages))
+        {
+            var warnings = new DiagnosticBag(operation);
+            var manifest = Path.Combine(options.ProjectFolder, ProjectFileParser.FileName);
+            warnings.ReportTyped(DriverDiagnostics.TestFrameworkPackageMissing, new ProjectLocation(manifest, null));
+            result = result with { Diagnostics = result.Diagnostics.AddRange(warnings.Admitted) };
+        }
+
+        return result;
     }
 
     private sealed record LoadResult(

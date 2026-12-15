@@ -59,6 +59,16 @@ internal static partial class ConversionClassifier
         return ImplicitKind(Normalized(from, interner), Normalized(to, interner), interner) != ConversionKind.None;
     }
 
+    public static ConversionKind ClassifyBuiltInCast(IMistType from, IMistType to, TypeInterner interner)
+    {
+        from = Normalized(from, interner);
+        to = Normalized(to, interner);
+
+        var kind = ImplicitKind(from, to, interner, directOnly: true);
+
+        return kind == ConversionKind.None && ExplicitByDeclaration(from, to) ? ConversionKind.Explicit : kind;
+    }
+
     public static bool IsFree(IMistType from, IMistType to, TypeInterner? interner)
     {
         from = Normalized(from, interner);
@@ -72,7 +82,7 @@ internal static partial class ConversionClassifier
         return Normalize(interner is null ? type : AliasTransparency.Expand(type, interner));
     }
 
-    private static ConversionKind ImplicitKind(IMistType from, IMistType to, TypeInterner? interner)
+    private static ConversionKind ImplicitKind(IMistType from, IMistType to, TypeInterner? interner, bool directOnly = false)
     {
         if(IsSentinel(from) || IsSentinel(to))
         {
@@ -89,7 +99,8 @@ internal static partial class ConversionClassifier
             return ConversionKind.None;
         }
 
-        return ResultTypes.Of(to)?.Select(from, interner) is not null || Within(from, to, []) || CastOperatorSelection.Implicit(from, to, interner).Count > 0
+        return Within(from, to, []) || (!directOnly
+            && (ResultTypes.Of(to)?.Select(from, interner) is not null || CastOperatorSelection.Implicit(from, to, interner).Count > 0))
             ? ConversionKind.Implicit
             : ConversionKind.None
             ;

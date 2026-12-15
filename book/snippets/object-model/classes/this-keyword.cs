@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -15,13 +15,13 @@ public class Point
         this.y = y;
     }
 
-    public global::Snippet.Point Translate(int dx, int dy)
+    public Point Translate(int dx, int dy)
     {
-        return new global::Snippet.Point(this.x + dx, this.y + dy);
+        return new Point(this.x + dx, this.y + dy);
     }
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Point({this.x}, {this.y})");
+        return System.FormattableString.Invariant($"Point({this.x}, {this.y})");
     }
 }

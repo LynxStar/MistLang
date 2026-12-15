@@ -66,6 +66,21 @@ public sealed class ElementComparisonReachTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ContainsJudgesEqualsInEitherTupleOrder(bool itemIsStruct, bool pairFirst)
+    {
+        ConcreteType type = itemIsStruct ? DeclaredStruct("Loud") : DeclaredClass("Item");
+        var item = Answering(type, "IEquatable<>", "Equals");
+        var pair = Holding(DeclaredStruct("Pair"), item);
+        var tuple = model.Interner.GetOrCreateTupleType(pairFirst ? [pair, item] : [item, pair]);
+
+        AssertJudged(ListCall("Contains", tuple), "whose comparison calls 'Equals'");
+    }
+
+    [Theory]
     [InlineData("IndexOf", "whose comparison calls 'Equals'")]
     [InlineData("Remove", "whose comparison calls 'Equals'")]
     [InlineData("RemoveAt", null)]

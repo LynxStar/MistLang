@@ -236,6 +236,7 @@ internal sealed partial class CSharpEmitterV2
         string outputDir,
         GeneratedFiles files)
     {
+        MethodEmitter.ReportReadonlyRefReturns(unit.Types, diagnostics);
         var emittableTypes = WrittenDeclarations(unit);
         var emittableBlocks = unit.Extensions;
 

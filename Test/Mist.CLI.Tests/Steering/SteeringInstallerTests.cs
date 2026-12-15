@@ -1,3 +1,4 @@
+using System.Text;
 using Mist.CLI.Steering;
 using Mist.Common.Diagnostics;
 
@@ -78,6 +79,26 @@ public sealed class SteeringInstallerTests : IDisposable
         var bundled = File.ReadAllText(Path.Combine(sourceRoot, "mist-language.md"));
         Assert.Equal(bundled, installed);
         Assert.Contains("the language reference body", installed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InstallFrom_MixedEndings_PreservesUtf8PreambleInBothInstructionFiles()
+    {
+        WriteBundled("mist-language.md");
+        byte[] prefix = [0xEF, 0xBB, 0xBF, .. "# Rules\r\nmore\n"u8];
+        const string suffix = "\r\nuser text\n";
+        const string oldBlock = "<!-- BEGIN MIST-MANAGED -->\nold\n<!-- END MIST-MANAGED -->";
+        var existing = prefix.Concat(Encoding.UTF8.GetBytes(oldBlock + suffix)).ToArray();
+        File.WriteAllBytes(AgentsMd, existing);
+        File.WriteAllBytes(ClaudeMd, existing);
+
+        var result = SteeringInstaller.InstallFrom(projectFolder, sourceRoot);
+
+        Assert.True(result.Succeeded, result.Error);
+        var currentBlock = ManagedBlock.BeginMarker + "\n" + BlockBody + "\n" + ManagedBlock.EndMarker;
+        var expected = prefix.Concat(Encoding.UTF8.GetBytes(currentBlock + suffix)).ToArray();
+        Assert.Equal(expected, File.ReadAllBytes(AgentsMd));
+        Assert.Equal(expected, File.ReadAllBytes(ClaudeMd));
     }
 
     [Fact]

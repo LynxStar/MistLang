@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Storm.SourceGenerator.Diagnostics;
 using Storm.SourceGenerator.Emit;
 using Storm.SourceGenerator.IR;
@@ -114,11 +115,39 @@ public class MistGrammarIntegrationTests
     }
 
     [Fact]
-    public void MistGrammar_ArgumentListNode_ContainsImmutableArrayOfExpressionNode()
+    public void MistGrammar_ArgumentListNode_HasOrderedArgumentNodes()
     {
-        var output = AstOutput.Value;
+        var declarations = CSharpSyntaxTree.ParseText(AstOutput.Value).GetRoot()
+            .DescendantNodes().OfType<ClassDeclarationSyntax>().ToArray();
 
-        Assert.Contains("ImmutableArray<ExpressionNode>", output);
+        ClassDeclarationSyntax findClass(string name)
+        {
+            return Assert.Single(declarations, declaration => declaration.Identifier.ValueText == name);
+        }
+
+        var list = findClass("ArgumentListNode");
+        var properties = list.Members.OfType<PropertyDeclarationSyntax>().ToArray();
+        var head = Assert.Single(properties, property => property.Identifier.ValueText == "Argument");
+        var tail = Assert.Single(properties, property => property.Identifier.ValueText == "Arguments");
+        Assert.Equal("ArgumentNode", head.Type.ToString());
+        Assert.Equal("ImmutableArray<ArgumentNode>", tail.Type.NormalizeWhitespace().ToString());
+
+        var children = Assert.Single(list.Members.OfType<MethodDeclarationSyntax>(),
+            method => method.Identifier.ValueText == "Children");
+        Assert.NotNull(children.Body);
+        Assert.Collection(children.Body.Statements,
+            statement => Assert.Equal("Argument", Assert.IsType<YieldStatementSyntax>(statement).Expression?.ToString()),
+            statement =>
+            {
+                var loop = Assert.IsType<ForEachStatementSyntax>(statement);
+                Assert.Equal("Arguments", loop.Expression.ToString());
+                var body = Assert.IsType<BlockSyntax>(loop.Statement);
+                var item = Assert.IsType<YieldStatementSyntax>(Assert.Single(body.Statements));
+                Assert.Equal(loop.Identifier.ValueText, item.Expression?.ToString());
+            });
+
+        Assert.Equal("ArgumentNode", findClass("RefArgumentArgumentNode").BaseList?.Types.FirstOrDefault()?.ToString());
+        Assert.Equal("ArgumentNode", findClass("ValueArgumentArgumentNode").BaseList?.Types.FirstOrDefault()?.ToString());
     }
 
     [Fact]

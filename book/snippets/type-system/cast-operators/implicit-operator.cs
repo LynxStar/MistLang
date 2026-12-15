@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,9 +17,9 @@ public class Celsius
         return this.degrees;
     }
 
-    public static implicit operator global::Snippet.Fahrenheit(global::Snippet.Celsius c)
+    public static implicit operator Fahrenheit(Celsius c)
     {
-        return new global::Snippet.Fahrenheit(c.GetDegrees() * 1.8 + 32.0);
+        return new Fahrenheit(c.GetDegrees() * 1.8 + 32.0);
     }
 }
 
@@ -35,6 +35,6 @@ public class Fahrenheit
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"{this.degrees} F");
+        return System.FormattableString.Invariant($"{this.degrees} F");
     }
 }

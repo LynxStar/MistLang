@@ -1,6 +1,8 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -12,6 +14,48 @@ namespace Mist.Tests.Semantics;
 
 public sealed partial class StorageWriteSummaryTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnfinishedConstructorUsesTheTrialChainAndRestoresItsPriorState(bool writesStorage)
+    {
+        var box = InSource(new Generic("Box", "T"));
+        var slot = box.ValueOf(This(box.Type));
+        var target = box.Constructor([new Parameter("value", Int32)], writesStorage ? Body(Assign(slot, slot)) : Body());
+        fragments.Builder.StorageWrites.MarkComplete(target);
+
+        var chain = BindingFragments.At<ThisChainConstructorChainNode>();
+        chain.Arguments = BindingFragments.Arguments(Zero());
+        var body = HandBuiltModel.Block();
+        var parkedStatements = body.Statements;
+        var parkedArgument = Local("prior", box.T);
+        IReadOnlyList<IMistType> parkedTypes = [box.T];
+        IReadOnlyList<bool> parkedRefs = [true];
+        var previouslySelected = writesStorage ? null : new Constructor(
+            box.Type.Name, box.Type, [new Parameter("value", box.T)], DeclarationFragments.Public)
+        { DeclaringType = box.Type };
+        var chained = new Constructor(box.Type.Name, box.Type, [], DeclarationFragments.Public)
+        {
+            DeclaringType = box.Type,
+            Scope = new MethodScope(box.Type.Scope),
+            Body = body,
+            ChainKind = ConstructorChainKind.This,
+            ChainNode = chain,
+            ChainedConstructor = previouslySelected,
+            ChainParameterTypes = parkedTypes,
+            ChainWrittenRef = parkedRefs,
+        };
+        chained.ChainArgumentsList.Add(parkedArgument);
+        box.Type.ConstructorsList.Add(chained);
+
+        Assert.Equal(writesStorage ? Set(box.T) : Set(), Writes(chained, StorageAccess.Read));
+        Assert.Same(parkedStatements, body.Statements);
+        Assert.Same(previouslySelected, chained.ChainedConstructor);
+        Assert.Same(parkedArgument, Assert.Single(chained.ChainArgumentsList));
+        Assert.Same(parkedTypes, chained.ChainParameterTypes);
+        Assert.Same(parkedRefs, chained.ChainWrittenRef);
+    }
+
     /// <summary>
     /// Neither direction's signature mentions T, so T can only come from the bodies the trial binds out
     /// of the syntax the declaration builder parked; the real binding later finds that parked form again.

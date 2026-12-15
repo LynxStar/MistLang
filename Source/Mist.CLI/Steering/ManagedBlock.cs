@@ -18,6 +18,7 @@ public static class ManagedBlock
 
     private const string BeginPrefix = "<!-- BEGIN MIST-MANAGED";
     private const string EndPrefix = "<!-- END MIST-MANAGED";
+    private const string CommentClose = "-->";
 
     public static ManagedBlockMerge Merge(string? existing, string body)
     {
@@ -63,14 +64,17 @@ public static class ManagedBlock
                 $"found {beginCount} BEGIN and {endCount} END MIST-MANAGED markers; expected one of each, BEGIN first");
         }
 
-        var blockNewline = text[beginLine][^1] == '\r' ? "\r\n" : "\n";
-        var suffixStart = endLine.End.GetOffset(text.Length);
-        if(suffixStart < text.Length && text[suffixStart - 1] == '\r')
+        var beginText = text[beginLine];
+        var endCommentClose = text[endLine].IndexOf(CommentClose, StringComparison.Ordinal);
+        if(endCommentClose < 0 || !beginText.Contains(CommentClose, StringComparison.Ordinal))
         {
-            suffixStart--;
+            return new(ManagedBlockOutcome.Malformed, existing, "expected each MIST-MANAGED marker to close on the line where it starts");
         }
 
-        var merged = string.Concat(text[..beginLine.Start], Render(body, blockNewline), text[suffixStart..]);
+        var blockStart = beginLine.Start.GetOffset(text.Length) + (beginText.Length - beginText.TrimStart().Length);
+        var blockEnd = endLine.Start.GetOffset(text.Length) + endCommentClose + CommentClose.Length;
+        var blockNewline = beginText[^1] == '\r' ? "\r\n" : "\n";
+        var merged = string.Concat(text[..blockStart], Render(body, blockNewline), text[blockEnd..]);
         var outcome = merged == existing ? ManagedBlockOutcome.Unchanged : ManagedBlockOutcome.Replaced;
         return new(outcome, merged, null);
     }

@@ -106,9 +106,38 @@ public sealed class ManagedBlockTests
     }
 
     [Theory]
+    [InlineData("\n", "\r\n")]
+    [InlineData("\r\n", "\n")]
+    public void Merge_MixedEndings_PreservesTextImmediatelyAfterEndMarker(string blockNewline, string otherNewline)
+    {
+        var prefix = "before" + otherNewline + "more" + blockNewline;
+        var suffix = " keep this user text  " + otherNewline + "last" + blockNewline;
+        var existing = prefix + ManagedBlock.BeginMarker + blockNewline + "old" + blockNewline + ManagedBlock.EndMarker + suffix;
+
+        var merge = ManagedBlock.Merge(existing, Body);
+
+        Assert.Equal(ManagedBlockOutcome.Replaced, merge.Outcome);
+        Assert.Equal(prefix + Block(blockNewline) + suffix, merge.Text);
+    }
+
+    [Fact]
+    public void Merge_IndentedBegin_PreservesWhitespaceBeforeMarker()
+    {
+        const string prefix = "before\r\n  ";
+        var existing = prefix + ManagedBlock.BeginMarker + "\nold\n" + ManagedBlock.EndMarker;
+
+        var merge = ManagedBlock.Merge(existing, Body);
+
+        Assert.Equal(ManagedBlockOutcome.Replaced, merge.Outcome);
+        Assert.Equal(prefix + Block(), merge.Text);
+    }
+
+    [Theory]
     [InlineData("<!-- BEGIN MIST-MANAGED -->\nbody\n")]
     [InlineData("# Rules\n  <!-- BEGIN MIST-MANAGED -->\nbody\n")]
     [InlineData("# Rules\r\nmore\n<!-- BEGIN MIST-MANAGED -->\nbody\n")]
+    [InlineData("<!-- BEGIN MIST-MANAGED\r\nbody\n<!-- END MIST-MANAGED -->")]
+    [InlineData("<!-- BEGIN MIST-MANAGED -->\r\nbody\n<!-- END MIST-MANAGED\nuser text")]
     [InlineData("body\n<!-- END MIST-MANAGED -->\n")]
     [InlineData("<!-- END MIST-MANAGED -->\nbody\n<!-- BEGIN MIST-MANAGED -->\n")]
     [InlineData("<!-- BEGIN MIST-MANAGED -->\n<!-- END MIST-MANAGED -->\n<!-- BEGIN MIST-MANAGED -->\n<!-- END MIST-MANAGED -->\n")]

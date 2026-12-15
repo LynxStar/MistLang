@@ -123,6 +123,12 @@ internal static partial class BodyEmitter
 
         foreach(var step in hoisting.Steps)
         {
+            if(step.Kind == UnitHoisting.StepKind.Inline)
+            {
+                hoisting.Bind(step.Expression, RenderInlineSequence(step, diagnostics));
+                continue;
+            }
+
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
                 hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
@@ -210,16 +216,47 @@ internal static partial class BodyEmitter
             else
             {
                 var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
-                var text = CloneDemand.PrivateCopy(step.Expression) is { } copy
-                    ? RenderPrivateCopy(step.Expression, copy, diagnostics)
-                    : Render(step.Expression, diagnostics);
-                writer.WriteLine($"{type} {temporary} = {text};");
+                writer.WriteLine($"{type} {temporary} = {RenderSpill(step.Expression, diagnostics)};");
             }
 
             hoisting.Bind(step.Expression, temporary, isLocation: true, entered: step.Argument is not null);
         }
 
         return hoisting;
+    }
+
+    private static string RenderInlineSequence(UnitHoisting.Step sequence, DiagnosticBag diagnostics)
+    {
+        using var bindings = new UnitHoisting.Hoisting([], []);
+        var writer = new CSharpWriter();
+        var count = 0;
+        foreach(var step in sequence.InlineSteps!)
+        {
+            if(step.Kind == UnitHoisting.StepKind.Inline)
+            {
+                bindings.Bind(step.Expression, RenderInlineSequence(step, diagnostics));
+                continue;
+            }
+
+            var local = TemporaryName();
+            var type = TypeNameEmitter.EmitInferable(step.Expression.Type);
+            var value = RenderSpill(step.Expression, diagnostics);
+            var input = type == "var" ? $"({value})" : $"(({type})({value}))";
+            writer.Append($"({input} switch {{ var {local} => ");
+            bindings.Bind(step.Expression, local, isLocation: true);
+            count++;
+        }
+
+        EmitExpression(sequence.Expression, writer, diagnostics);
+        writer.Append(string.Concat(Enumerable.Repeat(" })", count)));
+        return writer.ToString();
+    }
+
+    private static string RenderSpill(Expression expression, DiagnosticBag diagnostics)
+    {
+        return CloneDemand.PrivateCopy(expression) is { } copy
+            ? RenderPrivateCopy(expression, copy, diagnostics)
+            : Render(expression, diagnostics);
     }
 
     private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -66,6 +66,33 @@ public sealed class NestedUnionSpecializationTests
         AssertCarrier(emitted, integer, boolean, "Union_Boolean_Int32");
     }
 
+    [Fact]
+    public void ACarrierForAnImplicitlyEnclosedTypeRequiresTheEnclosingArguments()
+    {
+        var outer = Declare("Outer<>");
+        _ = AddParameter(outer, "A");
+        var inner = Declare("Inner<>", outer);
+        var parameter = AddParameter(inner, "T");
+        var text = built.Type("String");
+        AddUnionField(inner, parameter, text);
+        var innerReference = built.Interner.GetOrCreateConstructedType(inner, [integer]);
+        var openUnion = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([innerReference, text]));
+        AddUnionField(outer, innerReference, text);
+        var closing = built.Interner.GetOrCreateConstructedType(outer, [boolean]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var emitted = Emit(outer, diagnostics);
+
+        Assert.True(CSharpEmitterV2.IsOpen(openUnion));
+        var closedUnion = Assert.Single(built.Interner.UnionTypes, union => union.Constituents.Any(
+            type => type is ConstructedType nested && ReferenceEquals(nested.Definition, inner) && nested.Enclosing == closing));
+        Assert.False(CSharpEmitterV2.IsOpen(closedUnion));
+        Assert.StartsWith("public class Outer__Standard_Boolean", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+        Assert.Contains($"public {TypeNameEmitter.Emit(closedUnion)} Value;", emitted, StringComparison.Ordinal);
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null)
     {
         var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };

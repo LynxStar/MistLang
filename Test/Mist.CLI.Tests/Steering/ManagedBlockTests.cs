@@ -88,8 +88,27 @@ public sealed class ManagedBlockTests
     }
 
     [Theory]
+    [InlineData("\n", "\r\n")]
+    [InlineData("\r\n", "\n")]
+    public void Merge_MixedEndings_ReplacesOneBlockAndPreservesSurroundingText(string blockNewline, string otherNewline)
+    {
+        var prefix = "before  " + otherNewline + "more" + blockNewline;
+        var suffix = otherNewline + "after  " + otherNewline + "final note";
+        var existing = prefix + ManagedBlock.BeginMarker + blockNewline + "old" + blockNewline + ManagedBlock.EndMarker + suffix;
+
+        var first = ManagedBlock.Merge(existing, Body);
+        var second = ManagedBlock.Merge(first.Text, Body);
+
+        Assert.Equal(ManagedBlockOutcome.Replaced, first.Outcome);
+        Assert.Equal(prefix + Block(blockNewline) + suffix, first.Text);
+        Assert.Equal(ManagedBlockOutcome.Unchanged, second.Outcome);
+        Assert.Equal(first.Text, second.Text);
+    }
+
+    [Theory]
     [InlineData("<!-- BEGIN MIST-MANAGED -->\nbody\n")]
     [InlineData("# Rules\n  <!-- BEGIN MIST-MANAGED -->\nbody\n")]
+    [InlineData("# Rules\r\nmore\n<!-- BEGIN MIST-MANAGED -->\nbody\n")]
     [InlineData("body\n<!-- END MIST-MANAGED -->\n")]
     [InlineData("<!-- END MIST-MANAGED -->\nbody\n<!-- BEGIN MIST-MANAGED -->\n")]
     [InlineData("<!-- BEGIN MIST-MANAGED -->\n<!-- END MIST-MANAGED -->\n<!-- BEGIN MIST-MANAGED -->\n<!-- END MIST-MANAGED -->\n")]

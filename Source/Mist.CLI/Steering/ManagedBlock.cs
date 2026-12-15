@@ -21,35 +21,56 @@ public static class ManagedBlock
 
     public static ManagedBlockMerge Merge(string? existing, string body)
     {
-        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var blockLines = Render(body, newline);
-
         if(existing is null)
         {
-            return new(ManagedBlockOutcome.Created, string.Join(newline, blockLines) + newline, null);
+            return new(ManagedBlockOutcome.Created, Render(body, "\n") + "\n", null);
         }
 
-        var lines = existing.Split(newline);
-        var begins = IndicesStartingWith(lines, BeginPrefix);
-        var ends = IndicesStartingWith(lines, EndPrefix);
-
-        if(begins.Count == 0 && ends.Count == 0)
+        var text = existing.AsSpan();
+        var beginLine = default(Range);
+        var endLine = default(Range);
+        var beginCount = 0;
+        var endCount = 0;
+        foreach(var lineRange in text.Split('\n'))
         {
-            var block = string.Join(newline, blockLines) + newline;
+            var line = text[lineRange].TrimStart();
+            if(line.StartsWith(BeginPrefix, StringComparison.Ordinal))
+            {
+                beginLine = lineRange;
+                beginCount++;
+            }
+            else if(line.StartsWith(EndPrefix, StringComparison.Ordinal))
+            {
+                endLine = lineRange;
+                endCount++;
+            }
+        }
+
+        if(beginCount == 0 && endCount == 0)
+        {
+            var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var block = Render(body, newline) + newline;
             var appended = string.IsNullOrWhiteSpace(existing) ? block : existing.TrimEnd() + newline + newline + block;
             return new(ManagedBlockOutcome.Appended, appended, null);
         }
 
         // Ambiguous fences risk deleting user text, so merging refuses them.
-        if(begins.Count != 1 || ends.Count != 1 || begins[0] > ends[0])
+        if(beginCount != 1 || endCount != 1 || beginLine.Start.GetOffset(text.Length) > endLine.Start.GetOffset(text.Length))
         {
             return new(
                 ManagedBlockOutcome.Malformed,
                 existing,
-                $"found {begins.Count} BEGIN and {ends.Count} END MIST-MANAGED markers; expected one of each, BEGIN first");
+                $"found {beginCount} BEGIN and {endCount} END MIST-MANAGED markers; expected one of each, BEGIN first");
         }
 
-        var merged = string.Join(newline, [.. lines[..begins[0]], .. blockLines, .. lines[(ends[0] + 1)..]]);
+        var blockNewline = text[beginLine][^1] == '\r' ? "\r\n" : "\n";
+        var suffixStart = endLine.End.GetOffset(text.Length);
+        if(suffixStart < text.Length && text[suffixStart - 1] == '\r')
+        {
+            suffixStart--;
+        }
+
+        var merged = string.Concat(text[..beginLine.Start], Render(body, blockNewline), text[suffixStart..]);
         var outcome = merged == existing ? ManagedBlockOutcome.Unchanged : ManagedBlockOutcome.Replaced;
         return new(outcome, merged, null);
     }
@@ -60,23 +81,8 @@ public static class ManagedBlock
             .Any(token => token is "@AGENTS.md" or "@./AGENTS.md");
     }
 
-    private static string[] Render(string body, string newline)
+    private static string Render(string body, string newline)
     {
-        var bodyLines = body.Trim().ReplaceLineEndings(newline).Split(newline);
-        return [BeginMarker, .. bodyLines, EndMarker];
-    }
-
-    private static List<int> IndicesStartingWith(string[] lines, string prefix)
-    {
-        var indices = new List<int>();
-        for(var i = 0; i < lines.Length; i++)
-        {
-            if(lines[i].TrimStart().StartsWith(prefix, StringComparison.Ordinal))
-            {
-                indices.Add(i);
-            }
-        }
-
-        return indices;
+        return BeginMarker + newline + body.Trim().ReplaceLineEndings(newline) + newline + EndMarker;
     }
 }

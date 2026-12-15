@@ -170,6 +170,39 @@ public sealed class CloneRenamingRepeatedBindingTests
         Assert.Same(first, Assert.Single(renamed.TypeArguments));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnionOfTheSameTupleShapeMatchesTheSingleTuple(bool unionFirst)
+    {
+        var scope = RepeatedPair();
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var union = new UnionType([
+            new NamedTupleType(tuple, ["count", "label"]), new NamedTupleType(tuple, ["number", "text"])]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(
+            scope, scope.Source, unionFirst ? [union, tuple] : [tuple, union], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(unionFirst ? union : tuple, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnionOfDifferentTupleShapesCannotMatchASingleTuple(bool unionFirst)
+    {
+        var scope = RepeatedPair();
+        var integer = Plain("Int32");
+        var tuple = new TupleType([integer, Plain("String")]);
+        var otherTuple = new TupleType([integer, integer]);
+        var union = new UnionType([
+            new NamedTupleType(tuple, ["count", "label"]), new NamedTupleType(otherTuple, ["number", "text"])]);
+
+        Assert.Null(CloneRenaming.Rename(
+            scope, scope.Source, unionFirst ? [union, tuple] : [tuple, union], new TypeInterner()));
+    }
+
     [Fact]
     public void DifferentTupleLabelsInVariadicArgumentsSelectTheClone()
     {

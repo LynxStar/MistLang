@@ -84,6 +84,7 @@ internal static class CloneRenaming
 
         return (left, right) switch
         {
+            (IUnionType, _) or (_, IUnionType) => SameUnionConstituents(left, right),
             (TypeParameter, _) or (_, TypeParameter) => false,
             (ConstructedType leftConstruction, ConstructedType rightConstruction) =>
                 ReferenceEquals(leftConstruction.Definition, rightConstruction.Definition)
@@ -94,13 +95,19 @@ internal static class CloneRenaming
                 leftFunction.IsPure == rightFunction.IsPure
                 && SameTypes(leftFunction.ParameterTypes, rightFunction.ParameterTypes)
                 && Same(leftFunction.ReturnType, rightFunction.ReturnType),
-            (IUnionType leftUnion, IUnionType rightUnion) =>
-                leftUnion.Constituents.All(item => rightUnion.Constituents.Any(other => Same(item, other)))
-                && rightUnion.Constituents.All(item => leftUnion.Constituents.Any(other => Same(item, other))),
             (LiftedType { Value: TypePackValue leftPack } leftLifted, LiftedType { Value: TypePackValue rightPack } rightLifted) =>
                 Same(leftLifted.Type, rightLifted.Type) && SameTypes(leftPack.Elements, rightPack.Elements),
             _ => left.FullyQualifiedName == right.FullyQualifiedName,
         };
+    }
+
+    private static bool SameUnionConstituents(IMistType left, IMistType right)
+    {
+        var leftConstituents = left is IUnionType leftUnion ? leftUnion.Constituents : [left];
+        var rightConstituents = right is IUnionType rightUnion ? rightUnion.Constituents : [right];
+
+        return leftConstituents.All(item => rightConstituents.Any(other => Same(item, other)))
+            && rightConstituents.All(item => leftConstituents.Any(other => Same(item, other)));
     }
 
     private static bool SameTypes(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)

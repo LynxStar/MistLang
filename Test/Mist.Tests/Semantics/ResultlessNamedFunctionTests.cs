@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -72,6 +73,25 @@ public sealed class ResultlessNamedFunctionTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.Same(standard ? ProgramModelDiagnostics.FunctionTypeNeedsAResult : ParserDiagnostics.ParseIncomplete,
             Assert.Single(f.Diagnostics.Admitted).Descriptor);
+    }
+
+    [Fact]
+    public void EmptyFunctionListInAnArrayRetainsTheArrayShape()
+    {
+        var f = new BindingFragments();
+        RegisterStandardFunc(f);
+        f.Register(f.Built.Type("Array<,>"));
+        var node = new ResultlessFuncSingleTypeRefSingleTypeRefNode
+        {
+            ResultlessFunctionType = new EmptyNamedFunctionTypeResultlessFunctionTypeNode { Close = BindingFragments.Token(">") },
+            ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") },
+        };
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
+
+        Assert.True(resolution.IsFailed);
+        Assert.Same(ErrorType.Instance, Indexability.ArrayElement(resolution.Type));
+        Assert.Same(ProgramModelDiagnostics.FunctionTypeNeedsAResult, Assert.Single(f.Diagnostics.Admitted).Descriptor);
     }
 
     private static void RegisterStandardFunc(BindingFragments f)

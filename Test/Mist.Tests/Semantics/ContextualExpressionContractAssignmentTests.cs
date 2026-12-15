@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -216,6 +217,31 @@ public sealed class ContextualExpressionContractAssignmentTests
 
         _ = Assert.IsType<ErrorExpression>(assignment.Value);
         Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, Assert.Single(f.Diagnostics.Admitted).Descriptor);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnArrayElementNeedsAReportedElementTypeFailureToSuppressLambdaInference(bool reported, bool failedElement)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        IMistType elementType = failedElement ? ErrorType.Instance : f.Built.Type("Int32");
+        _ = f.Local("slots", f.Builder.Resolver.ConstructArray(elementType, length: 1), failed: reported);
+        var target = BindingFragments.Expression(BindingFragments.Identifier("slots"), new IndexSuffixPostfixSuffixNode { Index = Number() });
+
+        var bound = Assert.IsType<AssignmentExpression>(ExpressionBinder.BindExpression(Assign(target, ImplicitLambda()), f.Binding, f.Builder));
+
+        _ = Assert.IsType<ErrorExpression>(bound.Value);
+        if(reported && failedElement)
+        {
+            Assert.Empty(f.Diagnostics.Admitted);
+        }
+        else
+        {
+            Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, Assert.Single(f.Diagnostics.Admitted).Descriptor);
+        }
     }
 
     private static ExpressionNode ImplicitLambda()

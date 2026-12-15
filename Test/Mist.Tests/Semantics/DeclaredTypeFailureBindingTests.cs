@@ -113,6 +113,42 @@ public sealed class DeclaredTypeFailureBindingTests
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, "MIST0360")]
+    [InlineData(true, "MIST0296")]
+    public void AFailedCompositeTargetStillReportsTheIndependentLiteralElement(bool array, string expectedDiagnostic)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var error = ErrorType.Instance;
+        var integer = f.Built.Type("Int32");
+        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        var missing = BindingFragments.Expression(BindingFragments.Identifier("missing"));
+        if(array)
+        {
+            var literal = new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = lambda, Expressions = [missing] } };
+            using(f.Binding.PushTargetType(f.Builder.Resolver.ConstructArray(error, length: 2), isFailed: true))
+            {
+                _ = f.Bind(literal);
+            }
+        }
+        else
+        {
+            var sibling = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+            var literal = new TupleLiteralExpressionPrimaryNode
+            {
+                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = lambda },
+                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = sibling },
+            };
+            using(f.Binding.PushTargetType(f.Built.Interner.GetOrCreateTupleType([error, integer]), isFailed: true))
+            {
+                _ = f.Bind(literal);
+            }
+        }
+
+        Assert.Equal(expectedDiagnostic, Assert.Single(f.Diagnostics.Admitted).Number.Value);
+    }
+
     [Fact]
     public void AReportedAliasTargetSurvivesLaterReferencesWithoutAnotherDiagnostic()
     {

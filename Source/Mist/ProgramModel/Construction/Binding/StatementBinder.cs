@@ -398,7 +398,7 @@ internal static class StatementBinder
         var targetType = interner.GetOrCreateTupleType(declaredTypes);
 
         Expression initializer;
-        using(ctx.PushTargetType(targetType))
+        using(ctx.PushTargetType(targetType, tupleElements: resolutions))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }

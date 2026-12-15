@@ -22,9 +22,10 @@ internal static class IndexBinder
     {
         var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
 
-        if(PriorFailure.Of(receiver) || PriorFailure.Of(index))
+        var elementTypeIsFailed = AssignmentTargets.HasFailedArrayElementType(receiver);
+        if(elementTypeIsFailed || PriorFailure.Of(receiver) || PriorFailure.Of(index))
         {
-            return new ErrorExpression(node, [receiver, index]);
+            return new ErrorExpression(node, [receiver, index]) { StorageTypeIsFailed = elementTypeIsFailed };
         }
 
         var isRange = Indexability.IsRange(index.Type);

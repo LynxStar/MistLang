@@ -22,6 +22,8 @@ internal sealed class ErrorExpression(
 
     public ClosingAmbiguity? ClosingAmbiguity { get; init; }
 
+    public bool StorageTypeIsFailed { get; init; }
+
     public bool IsReported => DeferredDiagnostic is null && ClosingAmbiguity is null;
 
     public override IMistType Type { get; } = ErrorType.Instance;

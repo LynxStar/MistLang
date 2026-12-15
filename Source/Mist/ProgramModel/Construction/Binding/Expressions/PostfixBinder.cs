@@ -16,12 +16,14 @@ internal static partial class PostfixBinder
         Expression result;
         IReadOnlyList<SlotCapture> owed = [];
         var increment = Array.FindIndex([.. node.Suffix], suffix => suffix is IncrementSuffixPostfixSuffixNode);
-        var primaryTarget = node.Suffix.Length == 0 ? ctx.TargetType : ResultPropagationBinder.ProjectionTarget(node, ctx);
+        var bare = node.Suffix.Length == 0;
+        var primaryTarget = bare ? ctx.TargetType : ResultPropagationBinder.ProjectionTarget(node, ctx);
         using(increment >= 0
             ? ctx.PushWriteTarget(AssignmentTargets.AccessNodeBefore(node, increment), StorageAccess.ReadWrite)
             : ctx.PushWriteTarget(ctx.WriteTargetNode, ctx.WriteAccess))
         {
-            using(ctx.PushTargetType(increment >= 0 ? null : primaryTarget, node.Suffix.Length == 0 && ctx.TargetTypeIsFailed))
+            using(ctx.PushTargetType(increment >= 0 ? null : primaryTarget,
+                bare && ctx.TargetTypeIsFailed, bare ? ctx.TupleTargetElements : null))
             {
                 result = node is { Target: GenericTypeMemberAccessExpressionPrimaryNode closed, Suffix: [InvocationSuffixPostfixSuffixNode, ..] }
                     ? GenericTypeMemberBinder.BindCallee(closed, ctx, context, out owed)
@@ -36,7 +38,8 @@ internal static partial class PostfixBinder
                     continue;
                 }
 
-                using(ctx.PushTargetType(i == node.Suffix.Length - 1 ? ctx.TargetType : null, i == node.Suffix.Length - 1 && ctx.TargetTypeIsFailed))
+                var last = i == node.Suffix.Length - 1;
+                using(ctx.PushTargetType(last ? ctx.TargetType : null, last && ctx.TargetTypeIsFailed, last ? ctx.TupleTargetElements : null))
                 {
                     result = BindPostfixSuffix(node.Suffix[i], result, ctx, context, i == 0 ? owed : []);
                 }

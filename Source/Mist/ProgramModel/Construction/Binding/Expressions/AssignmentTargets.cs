@@ -24,9 +24,16 @@ internal static class AssignmentTargets
             BackingFieldReferenceExpression { Property.TypeIsFailed: true } => true,
             ExtensionPropertyAccessExpression { Property.TypeIsFailed: true } => true,
             IndexExpression { Indexer.TypeIsFailed: true } => true,
+            ErrorExpression { StorageTypeIsFailed: true } => true,
             MemberAccessExpression access => HasFailedMemberType(access.Member),
             _ => false,
         };
+    }
+
+    public static bool HasFailedArrayElementType(Expression receiver)
+    {
+        return Indexability.ArrayElement(receiver.Type) is ErrorType
+            && (receiver is LocalReferenceExpression { Local.IsFailed: true } || HasFailedType(receiver));
     }
 
     public static bool HasFailedMemberType(LookupResult? member)

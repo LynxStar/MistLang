@@ -22,6 +22,7 @@ internal sealed partial class ScopeResolver
             NestedGenericSingleTypeRefSingleTypeRefNode nested => nested.ArrayRank,
             ParenthesizedTypeRefSingleTypeRefNode pr => pr.ArrayRank,
             FuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
+            ResultlessFuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
             _ => null,
         };
     }

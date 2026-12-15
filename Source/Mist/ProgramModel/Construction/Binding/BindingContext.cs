@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -33,6 +34,8 @@ internal sealed class BindingContext
     public IMistType? TargetType { get; set; }
 
     public bool TargetTypeIsFailed { get; private set; }
+
+    public IReadOnlyList<TypeResolution>? TupleTargetElements { get; private set; }
 
     public bool IsErrorPattern { get; set; }
 
@@ -155,9 +158,9 @@ internal sealed class BindingContext
         InLambda = enclosing.InLambda;
     }
 
-    public TargetTypeScope PushTargetType(IMistType? type, bool isFailed = false)
+    public TargetTypeScope PushTargetType(IMistType? type, bool isFailed = false, IReadOnlyList<TypeResolution>? tupleElements = null)
     {
-        return new TargetTypeScope(this, type, isFailed);
+        return new TargetTypeScope(this, type, isFailed, tupleElements);
     }
 
     public MethodGroupSettlementScope PushMethodGroupSettlement(PostfixNode? settled)
@@ -171,20 +174,24 @@ internal sealed class BindingContext
         private readonly IMistType? previous;
 
         private readonly bool previousFailure;
+        private readonly IReadOnlyList<TypeResolution>? previousTupleElements;
 
-        public TargetTypeScope(BindingContext ctx, IMistType? type, bool isFailed)
+        public TargetTypeScope(BindingContext ctx, IMistType? type, bool isFailed, IReadOnlyList<TypeResolution>? tupleElements)
         {
             this.ctx = ctx;
             previous = ctx.TargetType;
             previousFailure = ctx.TargetTypeIsFailed;
+            previousTupleElements = ctx.TupleTargetElements;
             ctx.TargetType = type;
             ctx.TargetTypeIsFailed = isFailed;
+            ctx.TupleTargetElements = tupleElements;
         }
 
         public void Dispose()
         {
             ctx.TargetType = previous;
             ctx.TargetTypeIsFailed = previousFailure;
+            ctx.TupleTargetElements = previousTupleElements;
         }
     }
 

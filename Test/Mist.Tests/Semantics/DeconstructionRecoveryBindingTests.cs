@@ -140,6 +140,47 @@ public sealed class DeconstructionRecoveryBindingTests
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void OnlyTheLambdaInTheFailedDeclarationSlotLosesItsInferenceDiagnostic(bool failedSecond, bool siblingLambda)
+    {
+        var f = new BindingFragments();
+        var syntax = Declaration(typed: true, "ignored");
+        var typed = Assert.IsType<TypedTupleDeconstructionVariableDeclarationStatementNode>(syntax.VariableDeclaration);
+        (failedSecond ? typed.Rest : typed.First).Type = BindingFragments.TypeName("MissingType");
+        var failed = LambdaElement("affected");
+        var sibling = siblingLambda
+            ? LambdaElement("independent")
+            : new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = BindingFragments.Expression(BindingFragments.Identifier("good")) };
+        _ = f.Local("good", f.Built.Type(failedSecond ? "Int32" : "String"));
+        typed.Initializer = BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
+        {
+            First = failedSecond ? sibling : failed,
+            Rest = failedSecond ? failed : sibling,
+        });
+
+        _ = Assert.IsType<UnsupportedStatement>(Bind(f, syntax));
+
+        var diagnostics = f.Diagnostics.ToImmutableArray();
+        string[] expected = siblingLambda ? ["MIST0298", "MIST0360"] : ["MIST0298"];
+        Assert.Equal(expected, diagnostics.Select(d => d.Number.Value));
+        if(siblingLambda)
+        {
+            Assert.Equal(new NameValue("independent"), Assert.Single(diagnostics[1].Arguments));
+        }
+
+        Assert.Null(f.Binding.TupleTargetElements);
+    }
+
+    private static UnnamedTupleLiteralElementTupleLiteralElementNode LambdaElement(string parameter)
+    {
+        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(parameter)));
+        ((SingleImplicitParamLambdaParameterListNode)lambda.Params!).Name = BindingFragments.Token(parameter);
+        return new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = new LambdaFormExpressionNode { Lambda = lambda } };
+    }
+
     private static void ReadAndCall(BindingFragments f, string name, bool failed)
     {
         var read = Assert.IsType<LocalReferenceExpression>(f.Bind(BindingFragments.Identifier(name)));

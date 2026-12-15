@@ -171,12 +171,15 @@ internal static class LiteralBinder
                 continue;
             }
 
-            using(ctx.PushTargetType(targets?[i]))
+            var slot = targets?[i];
+            var slotFailed = targets is not null
+                && (ctx.TupleTargetElements?[i].IsFailed ?? (ctx.TargetTypeIsFailed && slot is ErrorType));
+            using(ctx.PushTargetType(slot, slotFailed))
             {
                 var bound = BindLiteralElement(value, ctx, context, ref recoveredThrough, bindElement);
                 elements.Add(TupleArgumentConversion.IsDeferred(bound)
                     ? bound
-                    : ImplicitConversions.At(bound, targets?[i], interner, (ctx.Scope, context)));
+                    : ImplicitConversions.At(bound, slot, interner, (ctx.Scope, context)));
             }
         }
 
@@ -274,7 +277,7 @@ internal static class LiteralBinder
         // from its own elements instead of inheriting an unrelated one.
         if(node.Elements is { } list)
         {
-            using(ctx.PushTargetType(targetElementType))
+            using(ctx.PushTargetType(targetElementType, targetElementType is ErrorType && ctx.TargetTypeIsFailed))
             {
                 foreach(var expression in list.Expressions.Prepend(list.First))
                 {

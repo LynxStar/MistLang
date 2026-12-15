@@ -15,7 +15,8 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
     {
         var pending = new Queue<Visit>();
         var identities = new ClosingIdentity();
-        var visited = new Dictionary<(int Identity, bool ArrayElementOnly), bool>();
+        var visited = new Dictionary<int, bool>();
+        var arrayVisits = new HashSet<int>();
         var rootLabels = new ClosingRootLabels();
         var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly), bool>();
         var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
@@ -27,30 +28,44 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             .ThenBy(use => use.Node!.Span.Start))
         {
             seedParameters = dependencies.ParametersInScope(seed.BoundIn);
+            arrayVisits.Clear();
             expanded.Clear();
             grown.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
             while(pending.TryDequeue(out var current))
             {
-                var arrayElement = current.ArrayElementOnly && current.Type is ConstructedType arrayOnly && OwnedTypeArguments.IsArray(arrayOnly.Definition);
-                if(current.Type is { } immediate && (immediate is UnionType or ITupleType || arrayElement))
+                if(current.Type is UnionType or ITupleType)
                 {
-                    yield return reached(current, immediate);
+                    yield return reached(current, current.Type);
                     continue;
                 }
 
                 var identity = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
-                var key = (identity, current.ArrayElementOnly);
-                if(visited.TryGetValue(key, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
+                if(!current.ArrayElementOnly && visited.TryGetValue(identity, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
                 {
-                    // Distinct declaration uses can first expose a refusal for the same resulting array type.
-                    if(current is { Parent: not null, Type: ConstructedType array, Open: ConstructedType open }
-                        && !ReferenceEquals(array, open) && OwnedTypeArguments.IsArray(array.Definition))
+                    if(current.Parent is null)
+                    {
+                        continue;
+                    }
+
+                    // A shared dependency can expose an array independently for each originating closing.
+                    current = current with { ArrayElementOnly = true, HoldsStorage = false };
+                }
+
+                if(current.ArrayElementOnly && current.Type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition))
+                {
+                    if(current.Open is ConstructedType { TypeArguments: [var openElement, ..] }
+                        && array.TypeArguments is [var element, ..] && !ReferenceEquals(element, openElement) && Settled(element, seedParameters))
                     {
                         yield return reached(current, array);
                     }
 
+                    continue;
+                }
+
+                if(current.ArrayElementOnly && arrayVisits.Contains(identity))
+                {
                     continue;
                 }
 
@@ -64,7 +79,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                visited[key] = current.HoldsStorage;
+                _ = arrayVisits.Add(identity);
+                if(!current.ArrayElementOnly)
+                {
+                    visited[identity] = current.HoldsStorage;
+                }
+
                 if(Recursive(current))
                 {
                     var positions = PositionsOf(current);
@@ -105,8 +125,34 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                 earlier.Add(form);
             }
 
+            var arrayClosing = type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition) && visit.Parent is not null
+                ? arrayClosingAt(visit)
+                : null;
             return new ClosedTypeUse(type, visit.Seed.Node!, visit.Seed.BoundIn, visit.Route, visit.Open, visit.HoldsStorage,
-                earlier, visit.Parent is not null, visit.DeclarationScope, visit.Parent?.Substitution, visit.ArrayElementOnly);
+                earlier, visit.Parent is not null, visit.DeclarationScope, arrayClosing);
+        }
+
+        ArrayClosing arrayClosingAt(Visit visit)
+        {
+            var bindings = new Dictionary<TypeParameter, IMistType>();
+            var unbound = new HashSet<TypeParameter>();
+            for(var level = visit; level.Parent is { } enclosing; level = enclosing)
+            {
+                unbound.UnionWith(dependencies.ParametersInScope(level.DeclarationScope));
+                foreach(var (parameter, argument) in enclosing.Substitution.Bindings)
+                {
+                    if(!Settled(argument, seedParameters))
+                    {
+                        _ = unbound.Add(parameter);
+                        continue;
+                    }
+
+                    _ = bindings.TryAdd(parameter, argument);
+                }
+            }
+
+            unbound.ExceptWith(bindings.Keys);
+            return new ArrayClosing(bindings, unbound);
         }
 
         void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent, bool expandDependencies = true)
@@ -155,7 +201,8 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     {
                         pending.Enqueue(new Visit(target, null, null, callable.Closing.Substitution, target,
                             [.. parameters.Select(parameter => closing.Bindings.GetValueOrDefault(parameter) ?? parameter)],
-                            closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage, ArrayElementOnly: arrayElementOnly));
+                            closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage,
+                            DeclarationScope: callable.BoundIn, ArrayElementOnly: arrayElementOnly));
                     }
 
                     break;
@@ -172,19 +219,17 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
             switch(type)
             {
-                case ConstructedType construction when arrayElementOnly && open is ConstructedType { TypeArguments: [var openElement, ..] }
-                    && construction.TypeArguments is [var element, ..] && !ReferenceEquals(element, openElement)
-                    && OwnedTypeArguments.IsArray(construction.Definition) && Settled(element, seedParameters):
-                    pending.Enqueue(new Visit(construction.Definition, construction, open, null, null, [construction],
-                        TypeSubstitution.Empty, seed, parent, route, HoldsStorage: false, ExpandDependencies: false,
-                        DeclarationScope: declarationScope, ArrayElementOnly: true));
-                    break;
+                case ConstructedType construction:
+                    var settled = Settled(construction, seedParameters);
+                    if(!settled && (parent is null || ReferenceEquals(construction, open)))
+                    {
+                        break;
+                    }
 
-                case ConstructedType construction when Settled(construction, seedParameters)
-                    && (!arrayElementOnly || !OwnedTypeArguments.IsArray(construction.Definition)):
+                    var arraysOnly = arrayElementOnly || !settled;
                     var written = open is ConstructedType form && ReferenceEquals(form.Definition, construction.Definition) ? TypeSubstitution.ForReceiver(form) : null;
                     pending.Enqueue(new Visit(construction.Definition, construction, open, written, null, [construction],
-                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage, expandDependencies, declarationScope, arrayElementOnly));
+                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage && !arraysOnly, expandDependencies, declarationScope, arraysOnly));
                     break;
 
                 case UnionType or ITupleType when !arrayElementOnly && IsClosed(type):
@@ -337,10 +382,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
 
 internal sealed record ClosedTypeUse(
     IMistType Type, SyntaxNode Node, Scope? BoundIn, string Route, IMistType? Open, bool HoldsStorage, IReadOnlyList<IMistType>? Earlier = null, bool Derived = false,
-    Scope? DeclarationScope = null, TypeSubstitution? DeclarationClosing = null, bool ArrayElementOnly = false)
+    Scope? DeclarationScope = null, ArrayClosing? ArrayClosing = null)
 {
     public IEnumerable<IMistType> Forms => Open is null ? [] : [Open, .. Earlier ?? []];
 }
+
+internal sealed record ArrayClosing(IReadOnlyDictionary<TypeParameter, IMistType> Bindings, IReadOnlySet<TypeParameter> Unbound);
 
 internal abstract record ClosingUse(SyntaxNode? Node, Scope? BoundIn);
 

@@ -102,7 +102,7 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
         var diagnostic = ProgramAnalysisDiagnostics.ArrayElementDiscipline;
         var identities = new ClosingIdentity();
         // A later method closing may revisit an element already exposed by closing its enclosing declaration.
-        var partialClosings = new Dictionary<(Scope Scope, int OpenElement, int ClosedElement), List<TypeSubstitution>>();
+        var partialClosings = new Dictionary<(Scope Scope, int OpenElement, int ClosedElement), List<ArrayClosing>>();
         foreach(var use in context.Model.ClosedTypes)
         {
             if(use is not
@@ -124,17 +124,17 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(use is { DeclarationScope: { } scope, DeclarationClosing: { } closing })
+            if(use is { DeclarationScope: { } scope, ArrayClosing: { } closing })
             {
                 var key = (scope, identities.Of(openElement), identities.Of(element));
                 var earlier = partialClosings.GetValueOrDefault(key);
-                if(earlier is not null && earlier.Exists(partial => partial.Bindings.All(pair =>
-                    closing.Bindings.TryGetValue(pair.Key, out var argument) && identities.Same(pair.Value, argument))))
+                if(earlier is not null && earlier.Exists(partial => partial.Unbound.Overlaps(closing.Bindings.Keys)
+                    && partial.Bindings.All(pair => closing.Bindings.TryGetValue(pair.Key, out var argument) && identities.Same(pair.Value, argument))))
                 {
                     continue;
                 }
 
-                if(use.ArrayElementOnly)
+                if(closing.Unbound.Count > 0)
                 {
                     if(earlier is null)
                     {

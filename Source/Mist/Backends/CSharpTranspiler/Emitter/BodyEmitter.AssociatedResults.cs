@@ -3,26 +3,33 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static bool RestoresCallResult(Expression expression)
+    private static bool RestoresAssociatedResult(Expression expression)
     {
-        return CallResult(expression) is not null;
+        return ResultToRestore(expression) is not null;
     }
 
-    private static AssociatedResult? CallResult(Expression expression)
+    private static AssociatedResult? ResultToRestore(Expression expression)
     {
-        return expression is InvocationExpression { Method: { Modifiers.IsRef: false } method }
-            ? AssociatedResult.For((method.SourceDeclaration ?? method).ReturnType, TypeNameEmitter.Closed(expression.Type))
-            : null;
+        var declared = expression switch
+        {
+            InvocationExpression { Method: { Modifiers.IsRef: false } method } => (method.SourceDeclaration ?? method).ReturnType,
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsRef: false } property } }
+                when !IsLocated(expression) => property.Type,
+            _ => null,
+        };
+
+        return declared is null ? null : AssociatedResult.For(declared, TypeNameEmitter.Closed(expression.Type));
     }
 
-    private static bool EmitRestoredCallResult(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool EmitRestoredAssociatedResult(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(CallResult(expression) is not { } result)
+        if(ResultToRestore(expression) is not { } result)
         {
             return false;
         }

@@ -949,7 +949,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!EmitRestoredCallResult(expression, writer, diagnostics))
+        if(!EmitRestoredAssociatedResult(expression, writer, diagnostics))
         {
             EmitUnmarkedValue(expression, writer, diagnostics);
         }
@@ -1328,7 +1328,9 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    using var element = LocatingElement(assignment.Target);
+                    using var element = assignment.Target is MemberAccessExpression { Member: PropertyResult }
+                        ? Locating(assignment.Target)
+                        : LocatingElement(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 

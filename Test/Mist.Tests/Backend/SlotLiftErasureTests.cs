@@ -5,6 +5,7 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -93,6 +94,31 @@ public sealed class SlotLiftErasureTests
 
         Assert.Equal(new[] { application, anotherArgument }, AppliedSlotLifts.Through(first));
         Assert.Same(anotherReceiver, Assert.Single(AppliedSlotLifts.Through(second)));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.None, false)]
+    [InlineData(ByRefDirection.Ref, true)]
+    [InlineData(ByRefDirection.In, true)]
+    public void AScalarAppliedParameterLiftsWhenPassedByReference(ByRefDirection direction, bool expected)
+    {
+        var application = ParameterizedSlot();
+        var method = MethodWithReturn(built.Type("Void"), application.Receiver);
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, default, direction);
+        method.ParametersList.Add(new Parameter("item", application, modifier));
+
+        Assert.Equal(expected ? [application] : Array.Empty<AssociatedType>(), AppliedSlotLifts.Through(application.Receiver));
+    }
+
+    [Fact]
+    public void AScalarRefReturnLiftsItsAppliedSlot()
+    {
+        var application = ParameterizedSlot();
+        var method = new Method("ReferTo", application, [], new MemberModifiers { IsRef = true });
+        method.TypeParametersList.Add(application.Receiver);
+        application.Receiver.DeclaringMethod = method;
+
+        Assert.Same(application, Assert.Single(AppliedSlotLifts.Through(application.Receiver)));
     }
 
     [Fact]

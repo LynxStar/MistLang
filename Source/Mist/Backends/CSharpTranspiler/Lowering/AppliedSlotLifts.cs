@@ -16,11 +16,13 @@ internal static class AppliedSlotLifts
         }
 
         var slots = new List<AssociatedType>();
-        foreach(var type in method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType))
+        var signature = method.ParametersList.Select(parameter => (parameter.Type, parameter.Modifier.IsRef))
+            .Append((method.ReturnType, method.Modifiers.IsRef));
+        foreach(var (type, isRef) in signature)
         {
-            // Erasing a slot inside a container changes the container's CLR type and can lose its storage identity.
+            // By-ref signatures require the exact storage type, as do invariant containers.
             var shape = OptionalUnion.InnerType(type) ?? type;
-            if(shape is TypeParameter)
+            if(!isRef && shape is TypeParameter)
             {
                 continue;
             }

@@ -21,7 +21,7 @@ namespace Mist.ProgramAnalysis;
 /// other members reached on that path can still be readonly.
 /// </summary>
 internal sealed partial class ReadonlyInference(
-    Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null)
+    Func<object, Promise>? inferred = null, FormattingCallbacks? callbacks = null, CloneDerivation? clones = null, Func<object, bool>? keepsReceiver = null)
 {
     private readonly Dictionary<object, bool> settled = new(ReferenceEqualityComparer.Instance);
     private readonly FormattingCallbacks formatting = callbacks ?? new();
@@ -128,8 +128,10 @@ internal sealed partial class ReadonlyInference(
             }
 
             var callees = new List<object>();
+            var roots = Roots(member).ToList();
+            var contracts = keepsReceiver ?? ThisEscapes.ConstructorContracts(roots);
 
-            if(Writes(member, callees))
+            if(Writes(member, roots, contracts, callees))
             {
                 settled[root] = false;
                 return false;
@@ -151,11 +153,11 @@ internal sealed partial class ReadonlyInference(
         return true;
     }
 
-    private bool Writes(object member, List<object> callees)
+    private bool Writes(object member, IReadOnlyList<object> roots, Func<object, bool> contracts, List<object> callees)
     {
-        foreach(var root in Roots(member))
+        foreach(var root in roots)
         {
-            var origins = new Origins(root, member, ScopeKind.Readonly, promiseOf: inferred);
+            var origins = new Origins(root, member, ScopeKind.Readonly, keepsReceiver: contracts);
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root))
             {

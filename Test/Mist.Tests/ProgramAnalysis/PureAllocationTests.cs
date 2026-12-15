@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -57,6 +58,23 @@ public sealed class PureAllocationTests
         {
             Assert.Empty(findings);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllocationUsesOnlyThePublishedReceiverContract(bool retainsReceiver)
+    {
+        var constructor = new Constructor(box.Name, box, [], default)
+        {
+            DeclaringType = box,
+            Body = HandBuiltModel.Block(),
+        };
+        var allocation = new NewExpression(HandBuiltModel.Node(), box, [], constructor, [], []);
+        var body = HandBuiltModel.Block(new ExpressionStatement(allocation));
+        var origins = new Origins(body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, constructor) && retainsReceiver);
+
+        Assert.Equal(retainsReceiver ? Origin.Own : Origin.External, origins.Of(allocation));
     }
 
     [Theory]

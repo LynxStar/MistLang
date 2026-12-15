@@ -25,6 +25,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var inference = new PurityInference(context);
+        inference.Prepare();
         var promises = new FormatPromises();
 
         foreach(var root in context.Bodies)

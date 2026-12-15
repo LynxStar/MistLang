@@ -42,7 +42,8 @@ internal enum ScopeKind
 internal sealed partial class Origins
 {
     private readonly Origins? enclosing;
-    private readonly Func<object, Promise>? promiseOf;
+    private readonly Func<object, bool>? keepsReceiver;
+    private readonly bool assumeExternalThis;
     private readonly Signatures? signatures;
     private readonly bool capturesAreInputs;
     private readonly IMistType? thisType;
@@ -60,12 +61,13 @@ internal sealed partial class Origins
     private readonly Dictionary<object, Origin> captures = new(ReferenceEqualityComparer.Instance);
 
     public Origins(object root, object? member, ScopeKind kind, Origins? enclosing = null, bool capturesAreInputs = false,
-        Func<object, Promise>? promiseOf = null, Signatures? signatures = null)
+        Func<object, bool>? keepsReceiver = null, Signatures? signatures = null, bool assumeExternalThis = false)
     {
         Kind = kind;
         Member = member;
         this.enclosing = enclosing;
-        this.promiseOf = promiseOf ?? enclosing?.promiseOf;
+        this.keepsReceiver = keepsReceiver ?? enclosing?.keepsReceiver;
+        this.assumeExternalThis = assumeExternalThis;
         this.signatures = signatures ?? enclosing?.signatures;
         this.capturesAreInputs = capturesAreInputs;
         IsClosure = enclosing is not null && root is LambdaExpression or LocalFunctionStatement;
@@ -148,10 +150,7 @@ internal sealed partial class Origins
 
     private bool KeepsAllocation(NewExpression allocation)
     {
-        var constructor = allocation.Constructor ?? (object?)PurityJudge.ImplicitConstructorOf(allocation);
-
-        // A pure constructor can retain its receiver within its own storage.
-        return constructor is null || promiseOf?.Invoke(constructor).Pure == true || !ThisEscapes.Leaks(constructor);
+        return PurityJudge.ConstructorOf(allocation) is not { } constructor || keepsReceiver?.Invoke(constructor) == true;
     }
 
     public static Origin Through(Origin holder, Field field, IMistType? holderType)
@@ -466,7 +465,7 @@ internal sealed partial class Origins
         return (Kind, Member) switch
         {
             (ScopeKind.Pure, Constructor or ConcreteType) => Origin.Own,
-            (ScopeKind.Pure, Method method) when ReceiverLevel(method, signatures) == ThisTier.Frozen => Origin.Frozen,
+            (ScopeKind.Pure, Method method) when !assumeExternalThis && ReceiverLevel(method, signatures) == ThisTier.Frozen => Origin.Frozen,
             _ => Origin.External,
         };
     }

@@ -121,6 +121,44 @@ public sealed class PurityOwnedTypeTests
         Assert.Equal(expected, findings.Count == 0 ? null : Assert.Single(findings).Descriptor.Number.Value);
     }
 
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, CallsImpure)]
+    public void BorrowedReceiverMayCallAnInferredFrozenMemberThatReadsStableStorage(bool stable, string? expected)
+    {
+        var field = new Field("Seed", integer, OwnershipKind.Unrestricted, Public with { IsReadonly = stable }) { DeclaringType = hoard };
+        var held = new LocalVariable("held", hoard) { Ownership = OwnershipKind.Frozen };
+        var peek = new Method("Peek", integer, [], Public with { IsPure = true })
+        {
+            DeclaringType = hoard,
+            Body = HandBuiltModel.Block(
+                new LocalDeclarationStatement(held, new ThisExpression(HandBuiltModel.Node(), hoard)),
+                new ReturnStatement(new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), field.Name, integer, member: new FieldResult(field, hoard, [])), integer)),
+        };
+        var twice = new Method("Twice", integer, [], Public with { IsPure = true })
+        {
+            DeclaringType = hoard,
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], integer, peek, []), integer)),
+        };
+        var signatures = new Signatures(new Dictionary<object, MemberSignature>
+        {
+            [peek] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
+            [twice] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
+        }, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
+        var inference = new PurityInference(new AnalysisScope([hoard],
+            [new SourceRoot(peek.Body, hoard, MistAssembly.Synthetic, peek), new SourceRoot(twice.Body, hoard, MistAssembly.Synthetic, twice)], [], []),
+            model.Interner, signatures: signatures);
+        var borrowed = Input("borrowed", hoard, OwnershipKind.Borrowed);
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), Ref(borrowed), twice.Name, integer);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [], integer, twice, []);
+        var caller = HandBuiltModel.Block(new ReturnStatement(call, integer));
+        var origins = new Origins(caller, null, ScopeKind.Pure, signatures: signatures);
+        var findings = PurityJudge.Judge(caller, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, twice), origins, inference.Of).ToList();
+
+        Assert.Equal(expected, findings.Count == 0 ? null : Assert.Single(findings).Descriptor.Number.Value);
+    }
+
     private static string? Single(IReadOnlyList<Diagnostic> findings)
     {
         return findings.Count == 0 ? null : Assert.Single(findings).Number.Value;

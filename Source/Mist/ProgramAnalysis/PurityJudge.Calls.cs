@@ -127,6 +127,11 @@ internal static partial class PurityJudge
         };
     }
 
+    public static object? ConstructorOf(NewExpression allocation)
+    {
+        return allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
+    }
+
     public static ConcreteType? ImplicitConstructorOf(NewExpression allocation)
     {
         return allocation.Constructor is null && DefinitionOf(allocation.Type) is ConcreteType { IsIntrinsic: false } type ? type : null;
@@ -174,7 +179,7 @@ internal static partial class PurityJudge
             var receiver = ReceiverOrigin(invocation, method);
             var name = IsAwait(invocation, method) ? "await a task" : $"call '{method.Name}'";
             var promise = JudgeCall(method, receiver, name, invocation.Node, [invocation]);
-            JudgeFrozenReceiver(invocation, method, receiver);
+            JudgeFrozenReceiver(invocation, method, receiver, promise);
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
             JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
@@ -219,11 +224,12 @@ internal static partial class PurityJudge
             };
         }
 
-        private void JudgeFrozenReceiver(InvocationExpression invocation, Method method, Origin receiver)
+        private void JudgeFrozenReceiver(InvocationExpression invocation, Method method, Origin receiver, Promise promise)
         {
             var through = Operands.ReceiverOf(invocation);
 
             if(method is not { Modifiers.IsStatic: false, DeclaringType: { } declaring } || origins.LevelOf(method) != ThisTier.Frozen
+                || (method.DeclaredThisTier is null && !promise.RequiresFrozenReceiver)
                 || silenced.Contains(invocation)
                 || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))
@@ -233,7 +239,7 @@ internal static partial class PurityJudge
 
             Refuse(
                 ProgramAnalysisDiagnostics.PureScopeCallsImpure, invocation.Node, [invocation],
-                new NameValue($"call '{method.Name}'"), new NameValue(scope.Text), new EnumValue($"{promiseOf(method).Display} only while its receiver is frozen, and the receiver is {Describe(receiver)}"),
+                new NameValue($"call '{method.Name}'"), new NameValue(scope.Text), new EnumValue($"{promise.Display} only while its receiver is frozen, and the receiver is {Describe(receiver)}"),
                 new EnumValue(kind is ScopeKind.Pure ? "an owned or frozen receiver" : "an owned receiver"));
         }
 
@@ -367,7 +373,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var constructor = allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
+            var constructor = ConstructorOf(allocation);
 
             if(constructor is null)
             {

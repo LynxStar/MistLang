@@ -187,9 +187,9 @@ public sealed class OriginsEscapeTests
         Assert.Equal(Origin.External, Survey(Run(failed)).Of(failed));
     }
 
-    private static Origins Survey(params Statement[] statements)
+    private Origins Survey(params Statement[] statements)
     {
-        return new Origins(HandBuiltModel.Block(statements), null, ScopeKind.Pure);
+        return new Origins(HandBuiltModel.Block(statements), null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box));
     }
 
     private Method Static(string name, Parameter parameter)

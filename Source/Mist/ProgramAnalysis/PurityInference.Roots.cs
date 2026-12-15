@@ -177,6 +177,21 @@ internal sealed partial class PurityInference
     {
         switch(node)
         {
+            case NewExpression allocation:
+                switch(PurityJudge.ConstructorOf(allocation))
+                {
+                    case Constructor { Body: { } body } constructor when !inferred.ContainsKey(constructor.SourceDeclaration ?? constructor):
+                        var declared = constructor.SourceDeclaration as Constructor ?? constructor;
+                        _ = Discover(declared, declared.Body ?? body);
+                        break;
+
+                    case ConcreteType type when !roots.ContainsKey(type):
+                        _ = Discover(type);
+                        break;
+                }
+
+                break;
+
             case PropertyReferenceExpression reference:
                 Note(reference.Property);
                 break;

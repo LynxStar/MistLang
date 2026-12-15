@@ -37,9 +37,9 @@ public sealed class ReplaceOriginTests
         Expression exchange = form == "swapped"
             ? new SwapExpression(HandBuiltModel.Node(), Read(local), Read(parameter), model.Type("Void"))
             : new ReplaceExpression(HandBuiltModel.Node(), Read(local), Read(parameter), counter);
-        var fresh = new Origins(HandBuiltModel.Block(new LocalDeclarationStatement(local, New())), null, ScopeKind.Readonly);
+        var fresh = new Origins(HandBuiltModel.Block(new LocalDeclarationStatement(local, New())), null, ScopeKind.Readonly, keepsReceiver: member => ReferenceEquals(member, counter));
         var exchanged = new Origins(
-            HandBuiltModel.Block(new LocalDeclarationStatement(local, New()), new ExpressionStatement(exchange)), null, ScopeKind.Readonly);
+            HandBuiltModel.Block(new LocalDeclarationStatement(local, New()), new ExpressionStatement(exchange)), null, ScopeKind.Readonly, keepsReceiver: member => ReferenceEquals(member, counter));
 
         Assert.Equal(Origin.Own, fresh.Of(Read(local)));
         Assert.NotEqual(Origin.Own, exchanged.Of(Read(local)));

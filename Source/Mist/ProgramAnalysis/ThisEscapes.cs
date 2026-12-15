@@ -36,37 +36,88 @@ internal static class ThisEscapes
         return KnownThroughReceiver.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
     }
 
+    // Publish receiver retention before purity checking, so allocating a type consumes a signature without opening its constructor.
+    public static Func<object, bool> ConstructorContracts(IEnumerable<object> roots, IEnumerable<MistType>? types = null)
+    {
+        var constructors = (types ?? []).OfType<ConcreteType>().SelectMany(ConstructorsOf)
+            .Concat(roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<NewExpression>()
+                .Select(PurityJudge.ConstructorOf).OfType<object>())
+            .Select(Declared).ToHashSet(ReferenceEqualityComparer.Instance);
+        var leaking = LeakingMembers(constructors.Select(constructor => new ReceiverUse(constructor, null)));
+
+        return constructor =>
+        {
+            var declared = Declared(constructor);
+            return constructors.Contains(declared) && !leaking.Contains(new ReceiverUse(declared, null));
+        };
+    }
+
+    private static IEnumerable<object> ConstructorsOf(ConcreteType type)
+    {
+        var explicitConstructors = type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic).ToList();
+        return explicitConstructors.Count == 0 ? [type] : explicitConstructors;
+    }
+
     private static bool Walk(object start, LocalVariable? receiver)
     {
-        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<ReceiverUse>();
-        pending.Push(new ReceiverUse(start, receiver));
+        var entry = new ReceiverUse(Declared(start), receiver);
+        return LeakingMembers([entry]).Contains(entry);
+    }
 
-        while(pending.TryPop(out var next))
+    private static HashSet<ReceiverUse> LeakingMembers(IEnumerable<ReceiverUse> entries)
+    {
+        var dependents = new Dictionary<ReceiverUse, List<ReceiverUse>>();
+        var leaking = new HashSet<ReceiverUse>();
+        var known = new HashSet<ReceiverUse>();
+        var pending = new Stack<ReceiverUse>(entries);
+        var changed = new Queue<ReceiverUse>();
+
+        while(pending.TryPop(out var member))
         {
-            var member = Declared(next.Member);
-
-            if(!visited.Add(member))
+            if(!known.Add(member))
             {
                 continue;
             }
 
-            var summary = next.Self is { } self && member is PropertyAccessor accessor
+            var summary = member is { Self: { } self, Member: PropertyAccessor accessor }
                 ? SummariesThroughReceiver.GetValue(accessor, key => Summarize(key, self))
-                : Summaries.GetValue(member, key => Summarize(key, ReceiverOf(key)));
+                : Summaries.GetValue(member.Member, key => Summarize(key, ReceiverOf(key)));
 
             if(summary.Leaks)
             {
-                return true;
+                _ = leaking.Add(member);
+                changed.Enqueue(member);
             }
 
-            foreach(var call in summary.Calls)
+            foreach(var use in summary.Calls)
             {
-                pending.Push(call);
+                var callee = use with { Member = Declared(use.Member) };
+
+                if(!dependents.TryGetValue(callee, out var callers))
+                {
+                    dependents.Add(callee, callers = []);
+                }
+
+                callers.Add(member);
+                pending.Push(callee);
             }
         }
 
-        return false;
+        while(changed.TryDequeue(out var member))
+        {
+            if(dependents.TryGetValue(member, out var callers))
+            {
+                foreach(var caller in callers)
+                {
+                    if(leaking.Add(caller))
+                    {
+                        changed.Enqueue(caller);
+                    }
+                }
+            }
+        }
+
+        return leaking;
     }
 
     private static ReceiverSummary Summarize(object member, LocalVariable? receiver)
@@ -94,7 +145,12 @@ internal static class ThisEscapes
 
     private static object Declared(object member)
     {
-        return member is Method { ClosedBlock: not null, SourceDeclaration: { } declaration } ? declaration : member;
+        return member switch
+        {
+            Constructor { SourceDeclaration: Constructor declaration } => declaration,
+            Method { ClosedBlock: not null, SourceDeclaration: { } declaration } => declaration,
+            _ => member,
+        };
     }
 
     private static LocalVariable? ReceiverOf(object member)

@@ -11,7 +11,7 @@ internal sealed partial class ReadonlyAnalyzer
     {
         public static Frame For(SourceRoot root, PurityInference inference)
         {
-            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly, promiseOf: inference.Of);
+            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly, keepsReceiver: inference.KeepsAllocation);
             var modifiers = ModifiersOf(root);
 
             return root.Member switch

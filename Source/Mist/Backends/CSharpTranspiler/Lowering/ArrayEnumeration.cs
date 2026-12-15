@@ -20,6 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class ArrayEnumeration
 {
     public const string StructName = "MistArrayEnumerator";
+    private const string FactoryName = "__MistGetArrayEnumerator";
 
     [ThreadStatic]
     private static bool used;
@@ -63,13 +64,18 @@ internal static class ArrayEnumeration
             && callee.DeclaringType?.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
     }
 
-    public static string Rewrite(string receiver, IMistType receiverType)
+    public static string Rewrite(string receiver, IMistType receiverType, bool conditional)
     {
+        used = true;
+        if(conditional)
+        {
+            return $"{receiver}?.{FactoryName}()";
+        }
+
         var element = receiverType is ConstructedType { TypeArguments: [{ } first, ..] }
             ? TypeNameEmitter.Emit(first)
             : "object";
 
-        used = true;
         return $"new {StructName}<{element}>({receiver})";
     }
 
@@ -123,6 +129,19 @@ internal static class ArrayEnumeration
             writer.WriteLine("public void Dispose()");
             using(writer.Block())
             {
+            }
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine("internal static class MistArrayEnumeratorExtensions");
+
+        using(writer.Block())
+        {
+            writer.WriteLine($"internal static {StructName}<T> {FactoryName}<T>(this T[] array)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return new {StructName}<T>(array);");
             }
         }
     }

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -30,12 +31,16 @@ public sealed class NestedIntrinsicTypeEmissionTests
         Assert.Equal(expected, TypeNameEmitter.Emit(closedEnumerator));
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "2")]
-    public void AnArrayEnumeratorLocalIsTheBackendsStruct()
+    [InlineData(false, "MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);")]
+    [InlineData(true, "MistArrayEnumerator<int>? e = xs?.__MistGetArrayEnumerator();")]
+    public void AnArrayEnumeratorLocalPreservesConditionalAccess(bool conditional, string expected)
     {
         ArrayEnumeration.Reset();
-        var integer = new HandBuiltModel().Type("Int32");
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var absence = model.Type("Void");
         var array = new ClassType("Array<,>", "Standard", null, null, null);
         var enumerator = new StructType("Enumerator", "Standard", null, array, null);
         var closedArray = new ConstructedType(array, [integer, new UnknownValueType(integer)]);
@@ -44,16 +49,21 @@ public sealed class NestedIntrinsicTypeEmissionTests
         {
             DeclaringType = array,
         };
-        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("xs", closedArray));
-        var member = new MemberAccessExpression(HandBuiltModel.Node(), receiver, getEnumerator.Name, closedEnumerator);
-        var call = new InvocationExpression(HandBuiltModel.Node(), member, [], closedEnumerator, getEnumerator, []);
+        IMistType receiverType = conditional ? new UnionType([closedArray, absence]) : closedArray;
+        IMistType resultType = conditional ? new UnionType([closedEnumerator, absence]) : closedEnumerator;
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("xs", receiverType));
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), receiver, getEnumerator.Name, resultType, isConditional: conditional)
+        {
+            BoundReceiverType = closedArray,
+        };
+        var call = new InvocationExpression(HandBuiltModel.Node(), member, [], resultType, getEnumerator, []);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
-        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("e", closedEnumerator), call), writer, diagnostics);
+        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("e", resultType), call), writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
         Assert.True(ArrayEnumeration.Used());
     }
 

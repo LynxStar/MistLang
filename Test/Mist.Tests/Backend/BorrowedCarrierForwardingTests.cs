@@ -65,6 +65,45 @@ public sealed class BorrowedCarrierForwardingTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ARefReturningMethodCanReadALiveGenericLoanAndReturnAnIndependentLocation(bool optional, bool readOnlyResult)
+    {
+        var carrier = Carrier(optional);
+        var input = Borrowed(carrier);
+        var generic = new TypeParameter("T", 0, f.Sink.Scope, f.Sink);
+        var source = Readonly("view", generic);
+        var observed = f.Local("observed", generic);
+        var field = new Field("Sentinel", f.Int32, default, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var node = HandBuiltModel.Node();
+        var read = new Method("Read", f.Int32, [source],
+            new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = readOnlyResult })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(Declare(observed, Ref(source)),
+                new ReturnStatement(new FieldReferenceExpression(node, field), f.Int32, isRef: true)),
+        };
+        read.TypeParametersList.Add(generic);
+        generic.DeclaringMethod = read;
+        var reference = new MethodReferenceExpression(node, read, [carrier]);
+        var call = new InvocationExpression(node, reference, [Ref(input)], f.Int32, read, [carrier]);
+        var result = new LocalVariable("result", f.Int32) { IsRef = true, IsReadonly = readOnlyResult };
+        var forward = f.Function("Forward", HandBuiltModel.Block(Declare(result, call)), input);
+
+        Assert.Equal("scoped MistGenericReadonlyLoan<T> view", ParameterEmitter.Emit([source], new DiagnosticBag(), method: read));
+        var resultSpecifier = readOnlyResult ? "ref readonly int" : "ref int";
+        Assert.Equal(resultSpecifier, MethodEmitter.EmitReturnType(read));
+        var emittedBody = EmittedMethod(read);
+        Assert.Contains("observed = view.Value;", emittedBody);
+        Assert.Contains("return ref Sink.Sentinel;", emittedBody);
+        var emittedCall = EmittedMethod(forward);
+        Assert.Contains($"{resultSpecifier} result = ref ", emittedCall);
+        Assert.Contains("(input.AsGenericLoan());", emittedCall);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AGenericReadonlyRefResultCarriesTheLoanIntoAnAlias(bool optional)

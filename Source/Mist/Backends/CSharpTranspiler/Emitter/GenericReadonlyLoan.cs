@@ -15,7 +15,7 @@ internal static class GenericReadonlyLoan
     public static bool Applies(Parameter parameter, Method? method)
     {
         method = method?.SourceDeclaration ?? method;
-        return method is not null && (!method.Modifiers.IsRef || CanReturn(parameter, method))
+        return method is not null && CanUseLoanSignature(method)
             && BorrowedCarrier.IsReadonly(parameter) && IsGeneric(parameter.Type);
     }
 
@@ -32,11 +32,15 @@ internal static class GenericReadonlyLoan
 
     public static bool CanReturn(Parameter parameter, Method method)
     {
-        return method.Modifiers is { ReturnsReadonlyRef: true, IsClrProjected: false, IsIntrinsic: false }
-            && !NativeSlotFills.Fills(method)
+        return method.Modifiers.ReturnsReadonlyRef && CanUseLoanSignature(method)
             && BorrowedCarrier.IsReadonly(parameter)
             && (IsGeneric(parameter.Type) || BorrowedCarrier.Supports(parameter.Type))
             && BodyEmitter.SameLocationType(parameter.Type, method.ReturnType);
+    }
+
+    private static bool CanUseLoanSignature(Method method)
+    {
+        return method.Modifiers is { IsClrProjected: false, IsIntrinsic: false } && !NativeSlotFills.Fills(method);
     }
 
     public static string RefPrefix(Method method)

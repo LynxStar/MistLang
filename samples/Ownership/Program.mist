@@ -62,7 +62,6 @@ public owned class Engine
 }
 
 // PROOF: Owned type in owned binding has full mutable method access
-// PROOF: Mutable methods ARE callable (unlike non-owned types)
 // PROOF: Cooperation contract enables full access without restriction
 public class OwnedTypeBindingDemo
 {
@@ -86,6 +85,7 @@ public class OwnedTypeBindingDemo
 
 public owned class Container
 {
+    // WOULD FAIL if Container were an ordinary class because a shared parent cannot hold an owned Engine.
     Engine Inner;
 
     public Container(owned Engine inner)
@@ -464,7 +464,6 @@ public owned class Vault
 }
 
 // PROOF: owned type satisfies field-type restriction (String is IClonable, int is value type)
-// PROOF: owned type methods require owned binding at call site (all fields implicitly owned)
 // PROOF: owned type cooperation contract still enforced
 public class OwnedTypeFieldRestrictionDemo
 {
@@ -516,7 +515,6 @@ public owned class Account
 }
 
 // PROOF: Method with inferred this-tier=borrowed requires owned/borrowed binding at call site
-// PROOF: Method with inferred this-tier=readonly ref is callable from any binding
 // PROOF: Explicit 'with frozen' annotation works at call site
 // PROOF: 'with owned' consumes the receiver (caller's binding is dead after call)
 public class ThisTierDemo

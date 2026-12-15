@@ -26,42 +26,49 @@ internal sealed partial class ScopeResolver
         Storm.Runtime.SyntaxNode node)
     {
         var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var definition = ResolveGenericDefinition(stem, GetTypeArgumentArity(outerArgs), scope, node);
+        var arity = GetTypeArgumentArity(outerArgs);
+        var current = TryResolveDottedType(stem, outerArgs, arity, scope, node, isQualifier: true)
+            ?? ResolveGenericQualifier(stem, outerArgs, arity, scope, node);
+
+        return current is ErrorType
+            ? current
+            : ResolveNestedPath(current, [nested.IDENTIFIER.Lexeme, .. nested.IDENTIFIERs.Select(segment => segment.Lexeme)],
+                typeArgs, scope, node);
+    }
+
+    private IMistType ResolveGenericQualifier(string stem, TypeArgumentListNode typeArgs, int arity, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var definition = ResolveGenericDefinition(stem, arity, scope, node);
 
         if(definition is ErrorType)
         {
             return ErrorType.Instance;
         }
 
-        var interner = context.ProgramModel.TypeInterner;
-        var arguments = BindPack(definition, ResolveTypeArguments(outerArgs, scope, definition), node);
-        IMistType current;
-
+        var arguments = BindPack(definition, ResolveTypeArguments(typeArgs, scope, definition), node);
         if(definition is TypeAlias alias)
         {
-            current = ExpandAlias(alias, arguments, node, scope, isQualifier: true);
-        }
-        else
-        {
-            var enclosing = EnclosingConstruction(definition, scope);
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, enclosing, scope, isQualifier: true);
-            current = interner.GetOrCreateConstructedType(definition, arguments, enclosing);
+            return ExpandAlias(alias, arguments, node, scope, isQualifier: true);
         }
 
-        return ResolveNestedPath(current, [nested.IDENTIFIER.Lexeme, .. nested.IDENTIFIERs.Select(segment => segment.Lexeme)],
-            typeArgs, scope, node);
+        var enclosing = EnclosingConstruction(definition, scope);
+        context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, enclosing, scope, isQualifier: true);
+        return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, arguments, enclosing);
     }
 
-    private IMistType? TryResolveDottedType(string stem, TypeArgumentListNode? typeArgs, int arity, Scope scope, Storm.Runtime.SyntaxNode node)
+    private IMistType? TryResolveDottedType(
+        string stem, TypeArgumentListNode? typeArgs, int arity, Scope scope, Storm.Runtime.SyntaxNode node, bool isQualifier = false)
     {
+        var lastDot = stem.LastIndexOf('.');
         var name = arity > 0 ? BuildArityName(stem, arity) : stem;
-        if(scope.Lookup(new LookupRequest(name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) is not NotFoundResult
+        if(lastDot <= 0
+            || scope.Lookup(new LookupRequest(name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) is not NotFoundResult
             || FindByArity(name, stem, arity, scope) is not null)
         {
             return null;
         }
 
-        for(var split = stem.LastIndexOf('.'); split > 0; split = stem.LastIndexOf('.', split - 1))
+        for(var split = lastDot; split > 0; split = stem.LastIndexOf('.', split - 1))
         {
             if(TryLookupType(stem[..split], scope) is not DeclaredType qualifier)
             {
@@ -74,13 +81,15 @@ internal sealed partial class ScopeResolver
                 TypeAlias alias => ExpandAlias(alias, null, node, scope, isQualifier: true),
                 _ => EnclosingConstruction(qualifier, scope) is { } enclosing ? Construct(qualifier, [], scope, enclosing) : qualifier,
             };
-            return ResolveNestedPath(receiver, stem[(split + 1)..].Split('.'), typeArgs, scope, node);
+            return ResolveNestedPath(receiver, stem[(split + 1)..].Split('.'), typeArgs, scope, node, isQualifier);
         }
 
         return null;
     }
 
-    private IMistType ResolveNestedPath(IMistType current, IReadOnlyList<string> segments, TypeArgumentListNode? typeArgs, Scope scope, Storm.Runtime.SyntaxNode node)
+    private IMistType ResolveNestedPath(
+        IMistType current, IReadOnlyList<string> segments, TypeArgumentListNode? typeArgs, Scope scope, Storm.Runtime.SyntaxNode node,
+        bool isQualifier = false)
     {
         var interner = context.ProgramModel.TypeInterner;
         for(var i = 0; i < segments.Count; i++)
@@ -105,7 +114,8 @@ internal sealed partial class ScopeResolver
 
             if(generic || enclosing is not null || member is TypeAlias)
             {
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: i < segments.Count - 1);
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope,
+                    isQualifier: isQualifier || i < segments.Count - 1);
             }
 
             current = member is TypeAlias aliasMember

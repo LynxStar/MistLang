@@ -23,7 +23,7 @@ public sealed class NewtypeSourceTests
         middle.NestedTypes.Add(inner);
         AddParameter(inner, "U");
 
-        var alias = Alias("Alias", "Outer", fragments.Types, null, TypeArguments("T"));
+        var alias = Alias("Alias<>", "Outer", fragments.Types, null, TypeArguments("T"));
         alias.TypeParametersList.Add(new TypeParameter("T", 0, alias.Scope, alias));
         fragments.Register(alias);
 
@@ -44,6 +44,44 @@ public sealed class NewtypeSourceTests
     }
 
     [Fact]
+    public void AClosedAliasBeforeAGenericQualifierPreservesBothEnclosingArguments()
+    {
+        var fragments = new BindingFragments();
+        var outer = new ClassType("Outer<>", "Probe", fragments.Types, null, Body("Outer"));
+        AddParameter(outer, "T");
+        fragments.Register(outer);
+        var inner = new ClassType("Inner<>", "Probe", outer.Scope, outer, Body("Inner"));
+        AddParameter(inner, "U");
+        outer.NestedTypes.Add(inner);
+        var leaf = new StructType("Leaf", "Probe", inner.Scope, inner, Body("Leaf"));
+        inner.NestedTypes.Add(leaf);
+        var alias = Alias("OuterInt", "Outer", fragments.Types, null, TypeArguments("Int32"));
+        fragments.Register(alias);
+        var source = new TypeReferenceNode
+        {
+            First = new NestedGenericSingleTypeRefSingleTypeRefNode
+            {
+                Outer = new QualifiedIdentifierNode { IDENTIFIER = Token("OuterInt"), IDENTIFIERs = [Token("Inner")] },
+                OuterArgs = TypeArguments("String"),
+                Nested = Name("Leaf"),
+            },
+        };
+        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+
+        discovery.Discover(() => Assert.Same(leaf, discovery.Find(source, fragments.Types)));
+
+        var resolver = fragments.Builder.Resolver;
+        alias.AliasedType = resolver.Resolve(alias.DeclarationNode.Type.First.Type, alias.Scope);
+        var bound = Assert.IsType<ConstructedType>(resolver.Resolve(source, fragments.Types));
+        Assert.Same(leaf, bound.Definition);
+        var enclosing = Assert.IsType<ConstructedType>(bound.Enclosing);
+        Assert.Same(inner, enclosing.Definition);
+        Assert.Same(fragments.Built.Type("String"), Assert.Single(enclosing.TypeArguments));
+        Assert.Same(outer, enclosing.Enclosing!.Definition);
+        Assert.Same(fragments.Built.Type("Int32"), Assert.Single(enclosing.Enclosing.TypeArguments));
+    }
+
+    [Fact]
     public void AnInheritedAliasIsDiscoveredBeforeTheBaseLinkIsBound()
     {
         var fragments = new BindingFragments();
@@ -61,11 +99,13 @@ public sealed class NewtypeSourceTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void ANewtypeSourceResolvesThroughAForwardDeclaredClonedBase(bool qualified, bool generic)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public void ANewtypeSourceResolvesThroughAForwardDeclaredClonedBase(bool qualified, bool generic, bool intermediateGeneric)
     {
         var fragments = new BindingFragments();
         var model = fragments.Built.Model;
@@ -78,12 +118,31 @@ public sealed class NewtypeSourceTests
             originalBody.TypeBody.BaseList!.First.TypeArgs = TypeArguments("Int32");
         }
 
-        var point = new StructType("Point", "Probe", grand.Scope, grand, Body("Point"));
-        grand.NestedTypes.Add(point);
+        var pointOwner = grand;
+        if(intermediateGeneric)
+        {
+            pointOwner = new ClassType("Path<>", "Probe", grand.Scope, grand, Body("Path"));
+            AddParameter(pointOwner, "U");
+            grand.NestedTypes.Add(pointOwner);
+        }
+
+        var point = new StructType("Point", "Probe", pointOwner.Scope, pointOwner, Body("Point"));
+        pointOwner.NestedTypes.Add(point);
         var original = new ClassType("Original", "Probe", fragments.Types, null, originalBody);
         var derived = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "BaseCopy"));
         var source = TypeName("Point");
-        if(qualified)
+        if(intermediateGeneric)
+        {
+            source.First = new NestedGenericSingleTypeRefSingleTypeRefNode
+            {
+                Outer = qualified
+                    ? new QualifiedIdentifierNode { IDENTIFIER = Token("BaseCopy"), IDENTIFIERs = [Token("Path")] }
+                    : Name("Path"),
+                OuterArgs = TypeArguments("String"),
+                Nested = Name("Point"),
+            };
+        }
+        else if(qualified)
         {
             ((NamedSingleTypeRefSingleTypeRefNode)source.First).Name =
                 new QualifiedIdentifierNode { IDENTIFIER = Token("BaseCopy"), IDENTIFIERs = [Token("Point")] };
@@ -118,6 +177,13 @@ public sealed class NewtypeSourceTests
             var bound = Assert.IsType<ConstructedType>(spotClone.CloneSourceType);
             Assert.Same(point, bound.Definition);
             var enclosing = Assert.IsType<ConstructedType>(bound.Enclosing);
+            if(intermediateGeneric)
+            {
+                Assert.Same(pointOwner, enclosing.Definition);
+                Assert.Same(fragments.Built.Type("String"), Assert.Single(enclosing.TypeArguments));
+                enclosing = Assert.IsType<ConstructedType>(enclosing.Enclosing);
+            }
+
             Assert.Same(grand, enclosing.Definition);
             Assert.Same(fragments.Built.Type("Int32"), Assert.Single(enclosing.TypeArguments));
         }
@@ -297,7 +363,7 @@ public sealed class NewtypeSourceTests
                 },
             },
         };
-        return new TypeAlias(arguments is null ? name : $"{name}<>", "Probe", scope, declaringType, declaration);
+        return new TypeAlias(name, "Probe", scope, declaringType, declaration);
     }
 
     private static void AddParameter(MemberType owner, string name)

@@ -44,17 +44,38 @@ public sealed class SlotLiftErasureTests
     [Fact]
     public void AnErasedReturnNeedsRestorationWhenTheCallHasAConcreteFiller()
     {
-        var owner = Abstract("IHolder");
-        var held = Slot(owner, "Held<>", "T");
-        held.ConstraintsList.Add(new TypeConstraint(Abstract("IShow")));
-        var argument = built.Type("Int32");
-        var receiver = new TypeParameter("T", 0, owner.Scope, null);
-        var projected = new AssociatedType(receiver, held, owner, [argument]);
+        var projected = ParameterizedSlot();
         var filler = HandBuiltModel.Class("Item");
 
-        Assert.True(SlotLift.RestoresResult(projected, filler));
-        Assert.False(SlotLift.RestoresResult(projected, projected));
-        Assert.False(SlotLift.RestoresResult(filler, filler));
+        Assert.Equal(new AssociatedResult(filler), AssociatedResult.For(projected, filler));
+        Assert.Null(AssociatedResult.For(projected, projected));
+        Assert.Null(AssociatedResult.For(filler, filler));
+    }
+
+    [Fact]
+    public void OptionalResultRestoresTheFillerAndPreservesItsAbsence()
+    {
+        var projected = new UnionType([ParameterizedSlot(), built.Type("Void")]);
+        var concrete = new UnionType([HandBuiltModel.Struct("Item"), built.Type("Void")]);
+
+        Assert.Equal(new AssociatedResult(concrete), AssociatedResult.For(projected, concrete));
+        Assert.Null(AssociatedResult.For(projected, projected));
+    }
+
+    [Fact]
+    public void ArrayResultRestoresItsElementsAndPreservesTheOuterType()
+    {
+        var definition = built.Type("Array<,>");
+        var projected = new ConstructedType(definition, [ParameterizedSlot(), UnknownType.Instance]);
+        var filler = HandBuiltModel.Class("Item");
+        var concrete = new ConstructedType(definition, [filler, UnknownType.Instance]);
+        var optionalProjected = new UnionType([projected, built.Type("Void")]);
+        var optionalConcrete = new UnionType([concrete, built.Type("Void")]);
+
+        Assert.Equal(new AssociatedResult(concrete, new AssociatedResult(filler)), AssociatedResult.For(projected, concrete));
+        Assert.Equal(new AssociatedResult(optionalConcrete, new AssociatedResult(filler)),
+            AssociatedResult.For(optionalProjected, optionalConcrete));
+        Assert.Null(AssociatedResult.For(projected, projected));
     }
 
     [Fact]
@@ -145,6 +166,15 @@ public sealed class SlotLiftErasureTests
         var keyed = Generic("IKeyedBag<>", "K");
         _ = Slot(keyed, "Element");
         return keyed;
+    }
+
+    private AssociatedType ParameterizedSlot()
+    {
+        var owner = Abstract("IHolder");
+        var held = Slot(owner, "Held<>", "T");
+        held.ConstraintsList.Add(new TypeConstraint(Abstract("IShow")));
+        var receiver = new TypeParameter("T", 0, owner.Scope, null);
+        return new AssociatedType(receiver, held, owner, [built.Type("Int32")]);
     }
 
     private static AbstractType Abstract(string name)

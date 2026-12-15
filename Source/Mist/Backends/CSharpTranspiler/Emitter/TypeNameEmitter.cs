@@ -261,7 +261,7 @@ internal static class TypeNameEmitter
             return $"{TypeNames.Of("MistContext")}.Optional<{name}>";
         }
 
-        return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
+        return valueKind || (!oblivious && IsReferenceKind(SlotLift.Erased(type) ?? type)) ? $"{name}?" : name;
     }
 
     /// <summary>

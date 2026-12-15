@@ -104,6 +104,23 @@ public sealed class SlotLiftFillerTests
     }
 
     [Fact]
+    public void AGenericCallUsesTheSuppliedArgumentForEachReceiversShadowedSlot()
+    {
+        var unrelated = Abstract("IUnrelated", "Output");
+        var parent = Abstract("IParent", "Output");
+        var derived = Abstract("IDerived", "Output", parent);
+        var first = Constrained("T", 0, unrelated, derived);
+        var second = Constrained("U", 1, parent);
+        var requiredFirst = Constrained("A", 0, parent);
+        var requiredSecond = Constrained("B", 1, parent);
+
+        var fillers = SlotLift.Fillers([first, second], [requiredFirst, requiredSecond]).Cast<AssociatedType>().ToList();
+
+        Assert.Equal(new[] { first, second }, fillers.Select(type => type.Receiver));
+        Assert.Equal(new[] { derived.TypeSlotsList[0], parent.TypeSlotsList[0] }, fillers.Select(type => type.Slot));
+    }
+
+    [Fact]
     public void ABaseWithAnyUnfilledSlot_IsLeftAsWritten_RatherThanPartiallyFilled()
     {
         var pair = Abstract("IPair", "Key", null, "Value");

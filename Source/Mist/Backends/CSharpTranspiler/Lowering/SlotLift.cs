@@ -1,5 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -84,15 +83,21 @@ internal static class SlotLift
             var available = Through(contract).ToList();
             foreach(var slot in Through(answer))
             {
-                var supplied = available.Find(type => ReferenceEquals(type.Slot, slot.Slot));
-                if(supplied is null && InheritedArgument(contract, slot.Slot) is { } lifted)
-                {
-                    supplied = available.Find(type => ReferenceEquals(type.Slot, lifted));
-                }
-
-                yield return supplied ?? slot;
+                var index = SuppliedIndex(contract, slot.Slot, available);
+                yield return index >= 0 ? available[index] : slot;
             }
         }
+    }
+
+    private static int SuppliedIndex(TypeParameter receiver, TypeSlot slot, List<AssociatedType> available)
+    {
+        var index = available.FindIndex(type => ReferenceEquals(type.Slot, slot));
+        if(index < 0 && InheritedArgument(receiver, slot) is { } lifted)
+        {
+            return available.FindIndex(type => ReferenceEquals(type.Slot, lifted));
+        }
+
+        return index;
     }
 
     private static TypeSlot? InheritedArgument(TypeParameter contract, TypeSlot slot)
@@ -113,18 +118,9 @@ internal static class SlotLift
 
     public static string Name(AssociatedType type)
     {
-        var index = 0;
-        foreach(var other in Through(type.Receiver))
-        {
-            if(ReferenceEquals(type.Slot, other.Slot))
-            {
-                break;
-            }
-
-            index++;
-        }
-
-        var name = $"__associated_{type.Receiver.Ordinal}_{index}";
+        var available = Through(type.Receiver).ToList();
+        var index = SuppliedIndex(type.Receiver, type.Slot, available);
+        var name = $"__associated_{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
         var methodParameters = type.Receiver.DeclaringMethod?.TypeParametersList ?? [];
         var outerParameters = (type.Receiver.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
         while(methodParameters.Concat(outerParameters).Any(parameter => DependentCarrierNames.Parameter(parameter) == name))
@@ -166,11 +162,23 @@ internal static class SlotLift
         {
             foreach(var type in Through(typeParameters[index]))
             {
-                fillers.Add(index < typeArguments.Count ? TypeSlots.Close(type, typeArguments[index], [], interner: null) ?? type.Slot : type.Slot);
+                fillers.Add(index < typeArguments.Count ? CloseArgument(type, typeArguments[index]) ?? type.Slot : type.Slot);
             }
         }
 
         return fillers;
+    }
+
+    private static IMistType? CloseArgument(AssociatedType type, IMistType receiver)
+    {
+        if(receiver is not TypeParameter parameter)
+        {
+            return TypeSlots.Close(type, receiver, [], interner: null);
+        }
+
+        var available = Through(parameter).ToList();
+        var index = SuppliedIndex(parameter, type.Slot, available);
+        return index >= 0 ? available[index] : null;
     }
 
     private static IEnumerable<AssociatedType> Through(TypeParameter receiver)
@@ -258,11 +266,6 @@ internal static class SlotLift
         return TypeSubstitution
             .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
             .Apply(bound, interner: null);
-    }
-
-    public static bool RestoresResult(IMistType declared, IMistType result)
-    {
-        return Erased(declared) is not null && Erased(OptionalUnion.InnerType(result) ?? result) is null;
     }
 
     /// <summary>

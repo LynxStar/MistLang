@@ -484,7 +484,8 @@ internal sealed partial class RefinementAnalyzer
         {
             LiftedType lifted when Known(lifted) is { } values && !values.IsSubsetOf(required.Values)
                 => ProgramAnalysisDiagnostics.DependentArgumentViolated,
-            TypeParameter forwarded when !(Demanded(forwarded)?.Values ?? Admitted.Everything).IsSubsetOf(required.Values)
+            TypeParameter { DomainResolutionFailed: false } forwarded
+                when !(Demanded(forwarded)?.Values ?? Admitted.Everything).IsSubsetOf(required.Values)
                 => ProgramAnalysisDiagnostics.DependentForwardUnproven,
             _ => null,
         };

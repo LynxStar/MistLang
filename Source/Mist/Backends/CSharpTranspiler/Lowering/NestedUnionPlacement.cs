@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -70,7 +71,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var properties = definition.PropertiesList.Where(property => property.Modifiers.Accessibility != Accessibility.Private);
         var indexers = definition.IndexersList.Where(indexer => indexer.Modifiers.Accessibility != Accessibility.Private);
         var types = definition.BaseAbstractTypes.Cast<IMistType>()
-            .Concat(methods.SelectMany(MethodEmitter.SignatureTypes))
+            .Concat(methods.SelectMany(method => method is Constructor
+                ? method.ParametersList.Select(parameter => parameter.Type) : MethodEmitter.SignatureTypes(method)))
             .Concat(properties.Select(property => property.Type))
             .Concat(indexers.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type)))
             .Concat(definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList)

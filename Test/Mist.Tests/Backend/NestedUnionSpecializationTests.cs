@@ -217,6 +217,7 @@ public sealed class NestedUnionSpecializationTests
         {
             DeclaringType = inner,
         });
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public) { DeclaringType = inner });
         var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
 
         var diagnostics = new DiagnosticBag();

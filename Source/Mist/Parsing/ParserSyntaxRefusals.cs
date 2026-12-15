@@ -10,7 +10,7 @@ internal static class ParserSyntaxRefusals
     {
         switch(node)
         {
-            case ResultlessFunctionTypeNode:
+            case BareKeywordFunctionTypeResultlessFunctionTypeNode or EmptyKeywordFunctionTypeResultlessFunctionTypeNode:
                 diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionTypeNeedsAResult, node, null);
                 break;
             case LambdaParamListNode parameters:

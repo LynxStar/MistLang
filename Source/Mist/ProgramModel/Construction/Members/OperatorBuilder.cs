@@ -33,7 +33,7 @@ internal sealed class OperatorBuilder
         var operatorScope = new MethodScope(memberType.Scope);
         var generic = new Operator(MapOperatorSymbol(opDecl.Symbol), ErrorType.Instance, [], default);
         TypeParameterPopulator.Populate(generic, operatorScope, memberType, opDecl.TypeParams, context.Diagnostics, context.Domains);
-        var returnType = scopeResolver.Resolve(opDecl.ReturnType, operatorScope);
+        var declaredReturn = scopeResolver.ResolveWithFailure(opDecl.ReturnType, operatorScope);
         var common = delegateResolver.ResolveDelegate(opDecl, operatorScope, memberType, "operator");
         operatorScope.IsStatic = common.Modifiers.IsStatic;
 
@@ -51,8 +51,9 @@ internal sealed class OperatorBuilder
 
         ValidateParameterCount(kind, common.Parameters.Count, opDecl);
 
-        var op = new Operator(kind, returnType, common.Parameters, common.Modifiers)
+        var op = new Operator(kind, declaredReturn.Type, common.Parameters, common.Modifiers)
         {
+            ReturnTypeIsFailed = declaredReturn.IsFailed,
             Body = common.Body,
             Scope = operatorScope,
             DeclaringType = memberType,

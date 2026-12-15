@@ -70,6 +70,37 @@ public sealed class ConstructorStorageDefaultsDecisionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OwnerDefault_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HolderWithTypeFailure(failed);
+
+        Assert.Equal(failed, Defaultability.StorageHasDefault(owner, Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConstructorEntry_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HolderWithTypeFailure(failed);
+
+        Assert.Equal(failed, StorageDefaults.HasConstructorDefault(Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RefinementZero_RecoversOnlyFromARecordedStorageTypeFailure(bool failed)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", Shaped("positive"), OwnershipKind.Unrestricted, Public) { TypeIsFailed = failed });
+
+        Assert.Equal(!failed, StorageDefaults.ZeroRefused(owner, Assert.Single(InstanceStorage.Of(owner))));
+    }
+
+    [Theory]
     [InlineData("nondefaultable", false)]
     [InlineData("nondefaultable", true)]
     [InlineData("positive", false)]
@@ -102,6 +133,13 @@ public sealed class ConstructorStorageDefaultsDecisionTests
 
         Assert.True(Defaultability.StorageHasDefault(owner, slot));
         Assert.False(StorageDefaults.HasConstructorDefault(slot));
+    }
+
+    private static ClassType HolderWithTypeFailure(bool failed)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", ErrorType.Instance, OwnershipKind.Unrestricted, Public) { TypeIsFailed = failed });
+        return owner;
     }
 
     private IMistType Shaped(string shape)

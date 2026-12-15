@@ -180,6 +180,7 @@ internal sealed partial class ScopeResolver
             FuncSingleTypeRefSingleTypeRefNode { Pure: not null } funcRef => PureFunctionReference.Apply(
                 ResolveFunction(funcRef.TypeArgs, scope, funcRef), funcRef, context, MarkResolutionFailure),
             FuncSingleTypeRefSingleTypeRefNode funcRef => ResolveFunction(funcRef.TypeArgs, scope, funcRef),
+            ResultlessFuncSingleTypeRefSingleTypeRefNode resultless => ResolveResultlessFunction(resultless.ResultlessFunctionType, scope),
             SpreadSingleTypeRefSingleTypeRefNode spread => ResolveSpread(spread, scope),
             _ => ReportUnsupported(singleRef),
         };

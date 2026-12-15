@@ -56,10 +56,10 @@ internal sealed class MethodBuilder
         // `async` is a RETURN-TYPE TRANSFORM rather than a marker on the body: `async int` declares a
         // method producing Task<int>, and every caller sees that type. The body still returns the
         // int -- see BodyBinder.BindDelegate, which unwraps this again for the body's own target.
-        var declaredReturn = scopeResolver.ResolveReturnType(methodDecl.ReturnType, methodScope, common.Parameters);
+        var declaredReturn = scopeResolver.ResolveReturnTypeWithFailure(methodDecl.ReturnType, methodScope, common.Parameters);
         var returnType = modifiers.IsAsync
-            ? scopeResolver.ConstructTask(declaredReturn)
-            : declaredReturn
+            ? scopeResolver.ConstructTask(declaredReturn.Type)
+            : declaredReturn.Type
             ;
         var returnOwnership = MemberTypeBuilder.ResolveOwnership(methodDecl.ReturnOwnership);
 
@@ -71,6 +71,7 @@ internal sealed class MethodBuilder
             DeclarationNode = methodDecl,
             Body = common.Body,
             ReturnOwnership = returnOwnership,
+            ReturnTypeIsFailed = declaredReturn.IsFailed,
             Scope = methodScope,
         };
 

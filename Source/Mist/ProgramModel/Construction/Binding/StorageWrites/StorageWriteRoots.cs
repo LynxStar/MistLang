@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -116,12 +117,12 @@ internal static class StorageWriteRoots
 
         foreach(var property in type.PropertiesList)
         {
-            GatherAccessors(property, property.Getter, property.Setter, property.Type, [], property.Modifiers.IsStatic, property, type, typeScope, context, complete, roots);
+            GatherAccessors(property, property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [], property.Modifiers.IsStatic, property, type, typeScope, context, complete, roots);
         }
 
         foreach(var indexer in type.IndexersList)
         {
-            GatherAccessors(indexer, indexer.Getter, indexer.Setter, indexer.Type, indexer.ParametersList, indexer.Modifiers.IsStatic, owningProperty: null, type, typeScope, context, complete, roots);
+            GatherAccessors(indexer, indexer.Getter, indexer.Setter, new(indexer.Type, indexer.TypeIsFailed), indexer.ParametersList, indexer.Modifiers.IsStatic, owningProperty: null, type, typeScope, context, complete, roots);
         }
 
         if(type is not ConcreteType concrete)
@@ -131,12 +132,12 @@ internal static class StorageWriteRoots
 
         foreach(var field in concrete.FieldsList)
         {
-            GatherInitializer(field, field.Initializer, field.Type, concrete, typeScope, context, complete, roots);
+            GatherInitializer(field, field.Initializer, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
 
         foreach(var property in type.PropertiesList)
         {
-            GatherInitializer(property, property.Initializer, property.Type, concrete, typeScope, context, complete, roots);
+            GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
     }
 
@@ -162,7 +163,7 @@ internal static class StorageWriteRoots
 
         foreach(var property in block.PropertiesList)
         {
-            GatherAccessors(property, property.Getter, property.Setter, property.Type, [], property.Modifiers.IsStatic, property, owner: null, blockScope, context, complete, roots, block.Scope);
+            GatherAccessors(property, property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [], property.Modifiers.IsStatic, property, owner: null, blockScope, context, complete, roots, block.Scope);
         }
     }
 
@@ -214,7 +215,7 @@ internal static class StorageWriteRoots
     private static void GatherInitializer(
         object member,
         Expression? parked,
-        IMistType memberType,
+        TypeResolution memberType,
         ConcreteType owner,
         HashSet<TypeParameter> scope,
         BuilderContext context,
@@ -226,7 +227,7 @@ internal static class StorageWriteRoots
             return;
         }
 
-        var bound = complete.Contains(member) ? parked : BodyBinder.BindInitializer(parked, memberType, owner.Scope, context);
+        var bound = complete.Contains(member) ? parked : BodyBinder.BindInitializer(parked, memberType.Type, owner.Scope, context, memberType.IsFailed);
 
         if(bound is null)
         {
@@ -247,7 +248,7 @@ internal static class StorageWriteRoots
         object member,
         PropertyAccessor? getter,
         PropertyAccessor? setter,
-        IMistType valueType,
+        TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
         bool isStatic,
         Property? owningProperty,

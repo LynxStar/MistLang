@@ -14,7 +14,7 @@ internal static class StorageDefaults
 {
     public static bool HasConstructorDefault(InstanceStorage slot)
     {
-        return slot.Initializer is not null
+        return slot.TypeIsFailed || slot.Initializer is not null
             || (Defaultability.HasDefault(Requirement.Unrefined(slot.Type)) && RefinedZero.IsAdmitted(slot.Type));
     }
 
@@ -25,7 +25,7 @@ internal static class StorageDefaults
 
     public static bool ZeroRefused(ConcreteType owner, InstanceStorage slot)
     {
-        return Defaultability.StartsFromZero(owner, slot) && !RefinedZero.IsAdmitted(slot.Type);
+        return !slot.TypeIsFailed && Defaultability.StartsFromZero(owner, slot) && !RefinedZero.IsAdmitted(slot.Type);
     }
 
     public static IEnumerable<(object Member, IMistType Type, SyntaxNode? Node)> StaticWithoutRefinementValue(ConcreteType owner)

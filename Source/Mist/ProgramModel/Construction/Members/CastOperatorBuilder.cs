@@ -28,7 +28,7 @@ internal sealed class CastOperatorBuilder
         castScope.IsStatic = common.Modifiers.IsStatic;
 
         var isImplicit = castOpDecl.CastKind is ImplicitCastCastOperatorKindNode;
-        var targetType = scopeResolver.Resolve(castOpDecl.TargetType, castScope);
+        var targetType = scopeResolver.ResolveWithFailure(castOpDecl.TargetType, castScope);
 
         if(!common.Modifiers.IsStatic)
         {
@@ -53,8 +53,9 @@ internal sealed class CastOperatorBuilder
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.CastOperatorTooManyParameters, castOpDecl, null);
         }
 
-        var castOperator = new CastOperator(targetType, sourceParameter, isImplicit, common.Modifiers)
+        var castOperator = new CastOperator(targetType.Type, sourceParameter, isImplicit, common.Modifiers)
         {
+            ReturnTypeIsFailed = targetType.IsFailed,
             Body = common.Body,
             Scope = castScope,
             DeclaringType = typeDef,

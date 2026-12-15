@@ -18,6 +18,8 @@ internal class Method(
 
     public IMistType ReturnType { get; } = returnType;
 
+    internal bool ReturnTypeIsFailed { get; init; }
+
     public List<Parameter> ParametersList { get; } = parameters;
 
     public MemberModifiers Modifiers { get; } = modifiers;

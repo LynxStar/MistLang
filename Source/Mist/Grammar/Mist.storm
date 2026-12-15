@@ -437,8 +437,8 @@ rule NamedArrayLength = LEFT_BRACKET QualifiedIdentifier RIGHT_BRACKET;
 rule ResultlessFunctionType
     = PURE? FUNC !LESS_THAN                            as BareKeywordFunctionType
     | PURE? FUNC LESS_THAN GREATER_THAN                as EmptyKeywordFunctionType
-    | PURE? "Func" LESS_THAN GREATER_THAN              as EmptyNamedFunctionType
-    | PURE? "Standard" DOT "Func" LESS_THAN GREATER_THAN as EmptyQualifiedFunctionType
+    | PURE? "Func" LESS_THAN close:GREATER_THAN              as EmptyNamedFunctionType
+    | PURE? "Standard" DOT "Func" LESS_THAN close:GREATER_THAN as EmptyQualifiedFunctionType
     ;
 
 // TypeReference without ArrayRankSuffix, so the brackets in `new int[3]` are always the size, never a

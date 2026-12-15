@@ -15,14 +15,7 @@ public sealed class ResultlessNamedFunctionTests
     public void StandardFuncWithoutArgumentsFailsOnce(bool pure)
     {
         var f = new BindingFragments();
-        var definition = f.Built.Type("Func<,>");
-        definition.TypeParametersList.Add(new TypeParameter("TArgs", 0, definition.Scope, definition)
-        {
-            PackKind = TypePackKind.Unbracketed,
-            Domain = HandBuiltModel.Class("TypeArray"),
-        });
-        definition.TypeParametersList.Add(new TypeParameter("TResult", 1, definition.Scope, definition));
-        f.Register(definition);
+        RegisterStandardFunc(f);
         var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>();
         node.Name = BindingFragments.Name("Func");
         node.Pure = pure ? BindingFragments.Token("pure") : null;
@@ -48,5 +41,48 @@ public sealed class ResultlessNamedFunctionTests
         Assert.False(resolution.IsFailed);
         Assert.Same(definition, resolution.Type);
         Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(null, false, true)]
+    [InlineData("Func", false, false)]
+    [InlineData("Func<>", false, false)]
+    [InlineData("Func<,,,>", false, false)]
+    [InlineData("Func<,>", true, true)]
+    public void EmptyFunctionListUsesTheVisibleTypeFamily(string? shadow, bool qualified, bool standard)
+    {
+        var f = new BindingFragments();
+        RegisterStandardFunc(f);
+        if(shadow is not null)
+        {
+            f.Register(HandBuiltModel.Class(shadow));
+        }
+
+        var close = BindingFragments.Token(">");
+        var node = new ResultlessFuncSingleTypeRefSingleTypeRefNode
+        {
+            ResultlessFunctionType = qualified
+                ? new EmptyQualifiedFunctionTypeResultlessFunctionTypeNode { Close = close }
+                : new EmptyNamedFunctionTypeResultlessFunctionTypeNode { Close = close },
+        };
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(node, f.Scope);
+
+        Assert.True(resolution.IsFailed);
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.Same(standard ? ProgramModelDiagnostics.FunctionTypeNeedsAResult : ParserDiagnostics.ParseIncomplete,
+            Assert.Single(f.Diagnostics.Admitted).Descriptor);
+    }
+
+    private static void RegisterStandardFunc(BindingFragments f)
+    {
+        var definition = f.Built.Type("Func<,>");
+        definition.TypeParametersList.Add(new TypeParameter("TArgs", 0, definition.Scope, definition)
+        {
+            PackKind = TypePackKind.Unbracketed,
+            Domain = HandBuiltModel.Class("TypeArray"),
+        });
+        definition.TypeParametersList.Add(new TypeParameter("TResult", 1, definition.Scope, definition));
+        f.Register(definition);
     }
 }

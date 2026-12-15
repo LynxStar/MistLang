@@ -611,6 +611,8 @@ internal static class ExpressionBinder
                 context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
             FuncElementTypeRefElementTypeRefNode funcRef => context.Resolver.ResolveFunction(
                 funcRef.TypeArgs, ctx.Scope, funcRef),
+            ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
+                resultless.ResultlessFunctionType, ctx.Scope),
             _ => ErrorType.Instance,
         };
 

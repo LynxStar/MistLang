@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -61,6 +62,7 @@ internal static class BodyBinder
             new BindingContext(bodyScope, returnType)
             {
                 IsAsyncContext = isAsync,
+                ReturnTypeIsFailed = method.ReturnTypeIsFailed,
                 EnclosingMethod = method,
                 ExitCodeType = method.IsTopLevelProgram ? context.Resolver.LookupWellKnown(WellKnownTypes.Int32) : null,
                 AssignedLocals = OperandFacts.AssignedNames(method.Body!.Node),
@@ -120,7 +122,7 @@ internal static class BodyBinder
     /// </para>
     /// </summary>
     public static Expression? BindInitializer(
-        Expression? parked, IMistType? memberType, Scope typeScope, BuilderContext context)
+        Expression? parked, IMistType? memberType, Scope typeScope, BuilderContext context, bool memberTypeIsFailed = false)
     {
         // Matched rather than cast so that a future caller parking something other than an
         // ExpressionNode leaves the initializer unbound instead of throwing.
@@ -132,7 +134,7 @@ internal static class BodyBinder
         var scope = new BodyScope(typeScope as InitializerScope ?? new InitializerScope(typeScope));
         var bindingCtx = new BindingContext(scope, returnType: null);
 
-        using(bindingCtx.PushTargetType(memberType))
+        using(bindingCtx.PushTargetType(memberType, memberTypeIsFailed))
         {
             var interner = context.ProgramModel.TypeInterner;
 
@@ -155,7 +157,7 @@ internal static class BodyBinder
     public static void BindAccessors(
         PropertyAccessor? getter,
         PropertyAccessor? setter,
-        IMistType valueType,
+        TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
         bool isStatic,
         Property? owningProperty,
@@ -168,7 +170,7 @@ internal static class BodyBinder
 
     private static void BindAccessor(
         PropertyAccessor? accessor,
-        IMistType valueType,
+        TypeResolution valueType,
         IReadOnlyList<Parameter> parameters,
         bool isStatic,
         bool isSetter,
@@ -193,14 +195,15 @@ internal static class BodyBinder
 
         if(isSetter)
         {
-            bodyScope.DeclareLocal(new LocalVariable(ValueParameterName, valueType), accessorNode, context.Diagnostics);
+            bodyScope.DeclareLocal(new LocalVariable(ValueParameterName, valueType.Type), accessorNode, context.Diagnostics);
         }
 
         // A getter's `return` carries the value; a setter's body returns nothing, and its expression
         // body is a side effect whose type nothing constrains.
         if(accessor.Body is { } body)
         {
-            BindBody(body, bodyScope, isSetter ? context.Resolver.LookupWellKnown(WellKnownTypes.Void) : valueType, context, owningProperty);
+            BindBody(body, bodyScope, isSetter ? context.Resolver.LookupWellKnown(WellKnownTypes.Void) : valueType.Type,
+                context, owningProperty, returnTypeIsFailed: !isSetter && valueType.IsFailed);
             return;
         }
 
@@ -211,7 +214,7 @@ internal static class BodyBinder
     private const string ValueParameterName = "value";
 
     private static Expression? BindAccessorExpression(
-        Expression? parked, IMistType? targetType, BodyScope scope, Property? owningProperty, BuilderContext context)
+        Expression? parked, TypeResolution? target, BodyScope scope, Property? owningProperty, BuilderContext context)
     {
         if(parked?.Node is not ExpressionNode expressionNode)
         {
@@ -220,28 +223,30 @@ internal static class BodyBinder
 
         var bindingCtx = new BindingContext(scope, returnType: null) { EnclosingProperty = owningProperty };
 
-        if(targetType is null)
+        if(target is not { } targetType)
         {
             return ExpressionBinder.BindExpression(expressionNode, bindingCtx, context);
         }
 
-        using(bindingCtx.PushTargetType(targetType))
+        using(bindingCtx.PushTargetType(targetType.Type, targetType.IsFailed))
         {
             var interner = context.ProgramModel.TypeInterner;
 
             return ImplicitConversions.At(
-                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType, interner)!,
-                targetType,
+                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType.Type, interner)!,
+                targetType.Type,
                 interner, (scope, context));
         }
     }
 
     public static void BindBody(
-        Block body, BodyScope scope, IMistType? returnType, BuilderContext context, Property? enclosingProperty = null)
+        Block body, BodyScope scope, IMistType? returnType, BuilderContext context,
+        Property? enclosingProperty = null, bool returnTypeIsFailed = false)
     {
         BindStatements(body, new BindingContext(scope, returnType)
         {
             EnclosingProperty = enclosingProperty,
+            ReturnTypeIsFailed = returnTypeIsFailed,
             AssignedLocals = OperandFacts.AssignedNames(body.Node),
         }, context);
     }

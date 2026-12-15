@@ -25,6 +25,11 @@ internal sealed partial class ScopeResolver
 
     private (ArrayRankSuffixNode Rank, IReadOnlyList<Parameter> Parameters)? returnLength;
 
+    public TypeResolution ResolveReturnTypeWithFailure(TypeReferenceNode node, Scope scope, IReadOnlyList<Parameter> parameters)
+    {
+        return ResolveWithFailure(() => ResolveReturnType(node, scope, parameters));
+    }
+
     public IMistType ResolveReturnType(TypeReferenceNode node, Scope scope, IReadOnlyList<Parameter> parameters)
     {
         var enclosing = returnLength;

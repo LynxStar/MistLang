@@ -135,7 +135,25 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && NeedsHeldLocation(source)) || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+        return (acrossAwait && (NeedsHeldLocation(source) || NeedsResumableSelection(source)))
+            || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+    }
+
+    internal static bool NeedsResumableSelection(Expression argument)
+    {
+        var source = LocationOperand(argument);
+        return !blockingAwaits && source is CoalesceExpression or SwitchExpression
+            && !LendingConvention.AllowsCopy(source.Type) && !SelectionOwnsScrutinee(source);
+    }
+
+    private static bool SelectionOwnsScrutinee(Expression source)
+    {
+        return LocationOperand(source) switch
+        {
+            SwitchExpression choice => SwitchOwns(choice) || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+            CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
+            _ => false,
+        };
     }
 
     private static bool NeedsPrivateStorage(Expression source, LentLocation location, bool acrossAwait)

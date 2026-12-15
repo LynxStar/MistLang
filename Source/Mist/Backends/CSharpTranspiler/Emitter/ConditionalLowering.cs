@@ -225,7 +225,7 @@ internal static class ConditionalLowering
         }
     }
 
-    private static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var patterns = LocalNames.EnterPatterns();
         if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression))

@@ -55,7 +55,7 @@ internal static partial class UnitHoisting
         };
     }
 
-    internal static IEnumerable<Expression> LocationsBeforeAwait(Block block)
+    internal static IEnumerable<Expression> LocationsBeforeAwait(Block block, bool includeResumableSelections = true)
     {
         foreach(var expression in BodyWalker.DescendantsAndSelf(block).OfType<Expression>())
         {
@@ -78,7 +78,8 @@ internal static partial class UnitHoisting
             for(var i = operands.Count - 1; i >= 0; i--)
             {
                 var operand = operands[i];
-                if(awaits && (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference))
+                if(awaits && (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference)
+                    && (includeResumableSelections || operand.Reading != Reading.Location || !BodyEmitter.NeedsResumableSelection(operand.Expression)))
                 {
                     yield return operand.Expression;
                 }

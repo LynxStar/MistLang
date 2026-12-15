@@ -311,6 +311,20 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     private static bool HasConstructor(IMistType argument, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
+        if(signature.Count == 0)
+        {
+            argument = WithoutRefinement(argument);
+            if(OptionalUnion.InnerType(argument) is { } inner)
+            {
+                argument = WithoutRefinement(inner);
+                // A Mist enum is a record with named instances, so its optional has no value-type wrapper.
+                if(argument is not EnumType && IsValueShape(argument))
+                {
+                    return true;
+                }
+            }
+        }
+
         var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
 
         if(definition is ITupleType tuple)
@@ -321,17 +335,31 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         if(definition is not ConcreteType concrete)
         {
-            return signature.Count == 0 && definition is not (AbstractType or IFunctionType);
+            return signature.Count == 0 && definition switch
+            {
+                UnionType or UnknownType or EnumType { Assembly.Kind: MistAssemblyKind.Ambient } => true,
+                TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is ConstructorConstraint { ParameterTypes.Count: 0 }),
+                _ => false,
+            };
+        }
+
+        if(signature.Count == 0 && HasImplicitParameterlessConstructor(argument, concrete))
+        {
+            return true;
         }
 
         var substitution = TypeSubstitution.ForReceiver(argument as ConstructedType);
+        return ConstructorConstraintSelection.Find(concrete, substitution, signature, interner) is not null;
+    }
 
-        if(signature.Count == 0 && !Defaultability.NeedsSentinel(concrete))
+    private static bool HasImplicitParameterlessConstructor(IMistType argument, ConcreteType definition)
+    {
+        if(definition.IsIntrinsic || definition.Assembly.Kind == MistAssemblyKind.Ambient)
         {
-            return Defaultability.HasImplicitConstructor(argument);
+            return definition is StructType || TaskResult.IsValueTask(argument);
         }
 
-        return ConstructorConstraintSelection.Find(concrete, substitution, signature, interner) is not null;
+        return !definition.Modifiers.IsStatic && Defaultability.HasImplicitConstructor(argument);
     }
 
 }

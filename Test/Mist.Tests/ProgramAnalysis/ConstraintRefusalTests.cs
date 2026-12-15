@@ -159,6 +159,74 @@ public sealed class ConstraintRefusalTests
     }
 
     [Theory]
+    [InlineData("string", "MIST0179")]
+    [InlineData("refined string", "MIST0179")]
+    [InlineData("optional string", "MIST0179")]
+    [InlineData("Mist enum", "MIST0179")]
+    [InlineData("optional Mist enum", "MIST0179")]
+    [InlineData("ambient enum", null)]
+    [InlineData("ambient class without a public constructor", "MIST0179")]
+    [InlineData("ambient struct with a parameterized constructor", null)]
+    [InlineData("int", null)]
+    [InlineData("refined int", null)]
+    [InlineData("optional int", null)]
+    [InlineData("optional Mist struct with a parameterized constructor", null)]
+    [InlineData("optional reference with a public constructor", null)]
+    [InlineData("optional reference without a public constructor", "MIST0179")]
+    [InlineData("union carrier", null)]
+    [InlineData("unresolved optional payload", null)]
+    public void ParameterlessConstructorChecksTheClosedArgumentShape(string shape, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var text = built.Type("String");
+        text.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        var number = new StructType("Int32", "Standard", new Scope(null), null, null)
+        {
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var token = HandBuiltModel.Enum("Token", number);
+        var day = HandBuiltModel.Enum("Day", number);
+        day.Assembly = MistAssembly.Ambient;
+        var native = HandBuiltModel.Class("Native");
+        native.Assembly = MistAssembly.Ambient;
+        var date = HandBuiltModel.Struct("Date");
+        date.Assembly = MistAssembly.Ambient;
+        _ = GenericDefaultShapes.Constructor(date, number);
+        var point = HandBuiltModel.Struct("Point");
+        _ = GenericDefaultShapes.Constructor(point, number);
+        var widget = HandBuiltModel.Class("Widget");
+        _ = GenericDefaultShapes.Constructor(widget);
+        var noDefault = HandBuiltModel.Class("NoDefault");
+        _ = GenericDefaultShapes.Constructor(noDefault, number);
+
+        IMistType argument = shape switch
+        {
+            "string" => text,
+            "refined string" => HandBuiltModel.Refined(text),
+            "optional string" => new UnionType([text, absent]),
+            "Mist enum" => token,
+            "optional Mist enum" => new UnionType([token, absent]),
+            "ambient enum" => day,
+            "ambient class without a public constructor" => native,
+            "ambient struct with a parameterized constructor" => date,
+            "int" => number,
+            "refined int" => HandBuiltModel.Refined(number),
+            "optional int" => new UnionType([number, absent]),
+            "optional Mist struct with a parameterized constructor" => new UnionType([point, absent]),
+            "optional reference with a public constructor" => new UnionType([widget, absent]),
+            "optional reference without a public constructor" => new UnionType([noDefault, absent]),
+            "union carrier" => new UnionType([number, text]),
+            "unresolved optional payload" => new UnionType([ErrorType.Instance, absent]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData(0, null)]
     [InlineData(1, "MIST0179")]
     [InlineData(2, null)]

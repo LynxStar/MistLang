@@ -149,6 +149,11 @@ internal static class SlotSignatures
         slot = Structural(slot);
         filler = Structural(filler);
 
+        if(slot is AssociatedType && filler is AssociatedType)
+        {
+            return ConversionRelation.IsIdentity(slot, filler);
+        }
+
         if(ReferenceEquals(slot, filler) || IsIndeterminate(slot) || IsIndeterminate(filler))
         {
             return true;

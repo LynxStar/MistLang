@@ -36,6 +36,23 @@ public sealed class SlotSignatureDecisionTests
     private IMistType Text => built.Type("String");
 
     [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void OptionalSlotProjectionsAgreeByReceiverAndArguments(bool sameReceiver, bool sameArgument, bool expected)
+    {
+        var held = new TypeSlot("Held<>", 0, shape.Scope, shape);
+        held.TypeParametersList.Add(Owned("Item", shape));
+        var receiver = Owned("T", thing);
+        var other = sameReceiver ? receiver : Owned("T", thing);
+        var left = new AssociatedType(receiver, held, shape, [Int]);
+        var right = new AssociatedType(other, held, shape, [sameArgument ? Int : Text]);
+        var absence = built.Type("Void");
+
+        Assert.Equal(expected, SlotSignatures.Agree(new UnionType([left, absence]), new UnionType([right, absence])));
+    }
+
+    [Theory]
     [InlineData(ByRefDirection.Ref, ByRefDirection.Ref, true)]
     [InlineData(ByRefDirection.In, ByRefDirection.In, true)]
     [InlineData(ByRefDirection.None, ByRefDirection.None, true)]

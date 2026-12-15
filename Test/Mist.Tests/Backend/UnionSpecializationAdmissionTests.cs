@@ -28,6 +28,48 @@ public sealed class UnionSpecializationAdmissionTests
 
     private readonly HandBuiltModel built = new();
 
+    [Theory]
+    [InlineData(ByRefDirection.None, false, false, null, false)]
+    [InlineData(ByRefDirection.Ref, false, false, null, true)]
+    [InlineData(ByRefDirection.In, false, false, null, true)]
+    [InlineData(ByRefDirection.None, true, false, null, true)]
+    [InlineData(ByRefDirection.Ref, false, true, null, true)]
+    [InlineData(ByRefDirection.None, false, true, null, true)]
+    [InlineData(ByRefDirection.Ref, false, false, TypeParameterConstraintKind.Struct, false)]
+    [InlineData(ByRefDirection.Ref, false, false, TypeParameterConstraintKind.Class, false)]
+    public void OptionalAssociatedStorageSpecializesWhenItsSignatureNeedsTheFillersKind(
+        ByRefDirection direction, bool refReturn, bool nested, TypeParameterConstraintKind? kind, bool expected)
+    {
+        var helpers = HandBuiltModel.Class("Helpers");
+        var boxer = new AbstractType("IBoxer", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Held<>", 0, boxer.Scope, boxer);
+        slot.TypeParametersList.Add(new TypeParameter("Item", 0, slot.Scope, slot));
+        slot.ConstraintsList.Add(new TypeConstraint(new AbstractType("IValue", "Probe", new Scope(null), null, null)));
+        if(kind is { } known)
+        {
+            slot.ConstraintsList.Add(new KeywordConstraint(known));
+        }
+
+        boxer.TypeSlotsList.Add(slot);
+        var receiver = new TypeParameter("T", 0, helpers.Scope, null);
+        receiver.ConstraintsList.Add(new TypeConstraint(boxer));
+        var application = new AssociatedType(receiver, slot, boxer, [built.Type("Int32")]);
+        var optional = built.Interner.GetOrCreateUnionType([application, built.Type("Void")]);
+        var shape = nested ? new TupleType([built.Type("Int32"), optional]) : optional;
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, default, direction);
+        var method = new Method("Use", refReturn ? optional : built.Type("Void"), [new Parameter("held", shape, modifier)],
+            Public with { IsRef = refReturn })
+        { DeclaringType = helpers };
+        method.TypeParametersList.Add(receiver);
+        receiver.DeclaringMethod = method;
+        helpers.MethodsList.Add(method);
+        Register(helpers, boxer);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(expected, UnionSpecialization.Specializes(method));
+    }
+
     [Fact]
     public void AMethodInstanceInASpecializedType_ClosesItsTypesAtEveryInstanceOfThatTypeAlreadyKnown()
     {

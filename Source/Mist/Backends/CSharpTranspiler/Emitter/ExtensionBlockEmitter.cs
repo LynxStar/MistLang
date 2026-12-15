@@ -41,6 +41,17 @@ internal static class ExtensionBlockEmitter
 
             foreach(var method in block.MethodsList.Where(method => !ClrCatch.Is(method)))
             {
+                if(UnionSpecialization.Specializes(method))
+                {
+                    foreach(var arguments in UnionSpecialization.InstancesOf(method))
+                    {
+                        using var specializing = TypeEmitter.Specializing(method, arguments);
+                        EmitMember(method, block, receiver, writer, diagnostics, ref first);
+                    }
+
+                    continue;
+                }
+
                 foreach(var monomorph in MonomorphSet.MethodSpecializations(method, uses ?? new VariadicUseRegistry()))
                 {
                     using(monomorph.Enter())
@@ -79,11 +90,21 @@ internal static class ExtensionBlockEmitter
             AsyncLentLocations.RefuseReceiver(method, diagnostics);
         }
 
-        var declared = Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
+        var specialized = UnionSpecialization.CurrentMethod();
+        var declared = specialized is not null
+            ? method.TypeParametersList.Where(SlotRoutes.IsValueRouted).ToList()
+            : Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
         var typeParameters = block.TypeParametersList.Concat(declared).ToList();
-        var name = Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
-            ? MonomorphSet.SpecializedName(method.Name, monomorph.Widths)
-            : OverloadNames.Spelled(method);
+        var name = OverloadNames.Spelled(method);
+        if(specialized is not null)
+        {
+            name = UnionSpecialization.Name(method, specialized.Arguments);
+        }
+        else if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+        {
+            name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
+        }
+
         var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters)).ToList();
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));

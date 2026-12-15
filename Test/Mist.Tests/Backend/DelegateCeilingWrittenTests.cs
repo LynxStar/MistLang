@@ -79,6 +79,39 @@ public sealed class DelegateCeilingWrittenTests
         Assert.Equal(4, refusals.Select(refusal => Subject(refusal).Identity).Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(true, 4, 14)]
+    [InlineData(false, 9, 19)]
+    public void DefaultEntries_ReportOncePerFieldUnderItsQualifiedIdentity(bool oversizedField, int firstLine, int secondLine)
+    {
+        var first = new ClassType("Box", "First", new Scope(null), null, null);
+        var second = new ClassType("Box", "Second", new Scope(null), null, null);
+        unit.Types.AddRange([first, second]);
+        var fieldType = oversizedField ? wide : wide.ReturnType;
+
+        foreach(var (owner, signatureLine, valueLine) in new[] { (first, 4, 9), (second, 14, 19) })
+        {
+            owner.FieldsList.Add(new Field("f", fieldType, OwnershipKind.Unrestricted, Public)
+            {
+                DeclaringType = owner,
+                DeclarationNode = AtLine(signatureLine),
+            });
+
+            Expression value = new LiteralExpression(AtLine(valueLine), null, wide);
+            if(!oversizedField)
+            {
+                var arguments = wide.ParameterTypes.Select(type => new LiteralExpression(AtLine(valueLine), 0L, type)).ToArray();
+                value = new InvocationExpression(AtLine(valueLine), value, arguments, fieldType, null, wide.ParameterTypes);
+            }
+
+            owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("f", value)], At<DefaultBlockDeclarationNode>(valueLine - 1));
+        }
+
+        Assert.Collection(Judge(),
+            refusal => AssertField(refusal, firstLine, "First.Box.f"),
+            refusal => AssertField(refusal, secondLine, "Second.Box.f"));
+    }
+
     [Fact]
     public void AWrittenFunctionWithNoDeclarationToPointAt_IsLeftForEmissionToRefuse()
     {
@@ -185,6 +218,12 @@ public sealed class DelegateCeilingWrittenTests
     private static SymbolValue Subject(Diagnostic refusal)
     {
         return Assert.IsType<SymbolValue>(refusal.Arguments[0]);
+    }
+
+    private static void AssertField(Diagnostic refusal, int line, string field)
+    {
+        Assert.Equal(("MIST0028", line), (refusal.Number.Value, refusal.Position().Start.Line));
+        Assert.EndsWith($":{field}", Subject(refusal).Identity.Split('|')[1]);
     }
 
     private static SyntaxNode AtLine(int line)

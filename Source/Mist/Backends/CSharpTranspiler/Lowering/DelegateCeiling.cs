@@ -218,7 +218,7 @@ internal sealed class DelegateCeiling
 
         foreach(var root in SourceBodies.Of(model))
         {
-            var member = root.Member ?? root.Root;
+            var member = root.Member ?? root.Initializes ?? root.Root;
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {

@@ -157,9 +157,14 @@ internal sealed partial class ReadonlyInference(
         {
             var origins = new Origins(root, member, ScopeKind.Readonly);
 
-            foreach(var node in BodyWalker.DescendantsAndSelf(root))
+            var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null),
+                static (node, previous) => (previous.Current, node));
+            foreach(var (node, position) in visited)
             {
-                if(Writes(node, origins, member, callees))
+                var readsTarget = position.Parent is not AssignmentExpression assignment
+                    || !ReferenceEquals(node, assignment.Target)
+                    || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
+                if(Writes(node, readsTarget, origins, member, callees))
                 {
                     return true;
                 }
@@ -182,7 +187,7 @@ internal sealed partial class ReadonlyInference(
         };
     }
 
-    private bool Writes(object node, Origins origins, object member, List<object> callees)
+    private bool Writes(object node, bool readsTarget, Origins origins, object member, List<object> callees)
     {
         return Triggers(node, member, callees) || node switch
         {
@@ -193,7 +198,7 @@ internal sealed partial class ReadonlyInference(
             ObjectInitializerAssignment { IsTargetFailed: false } entry => StoresUnowned(origins, entry, cloneDerivation) || EntryWrites(entry, callees),
             IndexExpression { Indexer: { } indexer } indexed =>
                 CountWrites(indexed.FromEnd, origins.Of(indexed.Receiver), callees)
-                || (!OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver))
+                || (readsTarget && !OwnLocalCallee(indexer.Getter, indexer.Modifiers, origins.Of(indexed.Receiver))
                     && UnprovenGetter(indexer.Getter, indexer.Modifiers, indexer.DeclaringType, callees)),
             IndexExpression { FromEnd: { } counted } indexed => CountWrites(counted, origins.Of(indexed.Receiver), callees),
             IndexExpression { Slice: { } slice } sliced => SliceWrites(slice, origins.Of(sliced.Receiver), callees),
@@ -218,11 +223,11 @@ internal sealed partial class ReadonlyInference(
             DefaultExpression fallback when PurityJudge.DefaultsTypeParameter(fallback) => true,
             NewExpression allocation when PurityJudge.AllocatesTypeParameter(allocation) => true,
             NewExpression allocation => PurityJudge.ImplicitConstructorOf(allocation) is { } type && Unproven(type, callees),
-            PropertyReferenceExpression { Property: { } read } => UnprovenGetter(read.Getter, read.Modifiers, read.DeclaringType, callees),
-            MemberAccessExpression { Member: PropertyResult { Property: { } accessed } } access =>
+            PropertyReferenceExpression { Property: { } read } when readsTarget => UnprovenGetter(read.Getter, read.Modifiers, read.DeclaringType, callees),
+            MemberAccessExpression { Member: PropertyResult { Property: { } accessed } } access when readsTarget =>
                 !OwnLocalCallee(accessed.Getter, accessed.Modifiers, HolderOf(origins, access))
                 && UnprovenGetter(accessed.Getter, accessed.Modifiers, accessed.DeclaringType, callees),
-            ExtensionPropertyAccessExpression { Property: { } extended } extension =>
+            ExtensionPropertyAccessExpression { Property: { } extended } extension when readsTarget =>
                 !OwnLocalCallee(extended.Getter, extended.Modifiers, origins.Of(extension.Receiver))
                 && UnprovenGetter(extended.Getter, extended.Modifiers, extended.DeclaringType, callees),
             PropertySubpattern subpattern when PatternCalls.GetterOf(subpattern) is { } tested =>
@@ -526,9 +531,9 @@ internal sealed partial class ReadonlyInference(
         }
     }
 
-    public static string? IndexedWriteTargetName(Expression target)
+    public static string? IndexedWriteTargetName(IndexExpression index)
     {
-        return target is IndexExpression index ? Rooted(index.Receiver) : null;
+        return Rooted(index.Receiver);
     }
 
     private static string? Rooted(Expression receiver)

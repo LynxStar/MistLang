@@ -10,7 +10,7 @@ internal sealed record MovingPatternSite(Pattern Pattern, LocalVariable Binding,
 {
     public object HolderScope { get; init; } = Scope;
 
-    public bool ResumingSwitch { get; init; }
+    public bool SwitchCustody { get; init; }
 
     public bool ResumesOnFailure { get; init; }
 }
@@ -69,17 +69,17 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     }
 
     private IEnumerable<MovingPatternSite> OfArm(
-        SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool resumes, bool hasLaterTest)
+        SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool switchCustody, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
-        var pattern = moving ?? (implicitOwners ? Binding(arm.Pattern, includeCatchAll: resumes) : null)
+        var pattern = moving ?? (implicitOwners || switchCustody ? Binding(arm.Pattern, includeCatchAll: switchCustody) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
         {
             yield return new MovingPatternSite(pattern, binding, scrutinee, arm, arm)
             {
                 HolderScope = holderScope,
-                ResumingSwitch = resumes,
+                SwitchCustody = switchCustody,
                 ResumesOnFailure = hasLaterTest && moving is null && arm.Guard is not null,
             };
         }
@@ -123,10 +123,10 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
         if(node is SwitchExpression choice)
         {
-            var lastTest = LastTestOfResumingSwitch(choice);
-            var resumes = lastTest >= 0;
+            var (lastTest, resumes) = TemporaryCustody(choice);
             var implicitOwners = resumes || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
-            foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(arm, choice.Scrutinee, scope, implicitOwners, resumes, index < lastTest)))
+            foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(
+                arm, choice.Scrutinee, scope, implicitOwners, resumes || index == lastTest, resumes && index < lastTest)))
             {
                 yield return site;
             }
@@ -146,40 +146,46 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal bool HoldsScrutinee(SwitchExpression choice)
     {
-        return Temporary(choice.Scrutinee) || ResumesTemporary(choice);
+        return Temporary(choice.Scrutinee) || TemporaryCustody(choice).LastTest >= 0;
     }
 
     internal bool ResumesTemporary(SwitchExpression choice)
     {
-        return LastTestOfResumingSwitch(choice) >= 0;
+        return TemporaryCustody(choice).Resumes;
     }
 
-    private int LastTestOfResumingSwitch(SwitchExpression choice)
+    private (int LastTest, bool Resumes) TemporaryCustody(SwitchExpression choice)
     {
         if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))
         {
-            return -1;
+            return (-1, false);
         }
 
         var lastTest = -1;
+        var finalGuardOwns = false;
         for(var index = choice.Arms.Count - 1; index >= 0; index--)
         {
             var arm = choice.Arms[index];
-            if(lastTest >= 0 && arm.Guard is not null && Moving(arm.Pattern) is null
-                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding
-                && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
-                && guardCanFail(arm))
-            {
-                return SelectsTemporary(choice.Scrutinee) ? lastTest : -1;
-            }
-
             if(lastTest < 0 && arm.Pattern is not CatchAllPattern { Binding: null })
             {
                 lastTest = index;
             }
+
+            if(arm.Guard is not null && Moving(arm.Pattern) is null
+                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding
+                && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
+                && guardCanFail(arm))
+            {
+                if(index < lastTest)
+                {
+                    return SelectsTemporary(choice.Scrutinee) ? (lastTest, true) : (-1, false);
+                }
+
+                finalGuardOwns = LocalLifetimes.IsTracked(binding.Type);
+            }
         }
 
-        return -1;
+        return finalGuardOwns && SelectsTemporary(choice.Scrutinee) ? (lastTest, false) : (-1, false);
     }
 
     private bool SelectsTemporary(Expression scrutinee)

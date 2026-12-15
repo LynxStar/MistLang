@@ -678,9 +678,10 @@ it, so that testing never consumes by accident.
    fails, the arm does not run, and a later arm MAY test or bind the scrutinee.
    - When an arm with a pattern variable runs, a temporary scrutinee SHALL end with that variable
      (criterion 2).
-   - When a plain pattern binds a temporary scrutinee and its guard fails, the switch SHALL retain
-     the value if a later arm can test or bind it. If only discard arms follow, the value SHALL end
-     with the binding at the end of the failed guard, before evaluating any discard guard or result.
+   - When a plain pattern, including `var name`, binds a temporary scrutinee and its guard fails,
+     the switch SHALL retain the value if a later arm can test or bind it. If only discard arms
+     follow, the value SHALL end with the binding at the end of the failed guard, before evaluating
+     any discard guard or result.
    - A temporary scrutinee still held by the switch when an arm runs without binding it SHALL end
      at switch exit, after evaluation of that arm's result.
 

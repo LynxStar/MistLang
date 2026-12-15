@@ -27,7 +27,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class MethodGroupConversion
 {
-    private sealed record Match(Method Method, TypeSubstitution Substitution, IMistType ReturnType, ClrCatchAdapter? Adapter);
+    private sealed record Match(
+        Method Method, TypeSubstitution Substitution, IReadOnlyList<Parameter> Parameters, IMistType ReturnType, ClrCatchAdapter? Adapter);
 
     /// <summary>
     /// A group in a slot expecting a function type resolves to the one overload whose signature IS that
@@ -38,10 +39,9 @@ internal static class MethodGroupConversion
     /// argument would widen at a call. A GENERIC method takes the type arguments stated after its name, or
     /// else reads them off the target's positions (<see cref="TypeArgumentInference.FromSignature"/>), and
     /// is then held to the same identity; one the target leaves open is declined, and yields to a plain
-    /// overload of the same signature as it does at a call, unless arguments are stated, which only a
-    /// method of that arity can take. Two overloads the receiver's arguments make one signature are
-    /// ordered as a call orders them, by <see cref="OverloadResolution.MoreSpecificSignature"/>
-    /// (method-overloading Requirement 3.12); a pair no position separates is ambiguous.
+    /// overload of the same signature as it does at a call. Overloads matching the target use the
+    /// call's signature preference (method-overloading Requirement 3.12); an explicit type argument
+    /// list also lets a fixed arity break a tie with a pack closed at a different arity.
     /// </para>
     /// </summary>
     internal static Expression? Convert(
@@ -69,7 +69,7 @@ internal static class MethodGroupConversion
             return ambiguous ? DefaultOverloads.Refusal(group.Node, group, preferred.ConvertAll(each => each.Method), []) : null;
         }
 
-        List<IMistType> closedParameters = [.. ValuePack.Expand(match.Method.ParametersList, match.Substitution, interner).Select(parameter => parameter.Type)];
+        List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
 
         return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, target)
@@ -123,13 +123,19 @@ internal static class MethodGroupConversion
             closed = closedBy(proof: true);
         }
 
-        var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner);
+        var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner)
+            .ConvertAll(candidate => closed[candidate]);
 
-        return matches
-            .Where(candidate => !matches.Exists(other => !ReferenceEquals(other, candidate)
-                && OverloadResolution.MoreSpecificSignature(other, candidate, parameterTypes.Count)))
-            .Select(candidate => closed[candidate])
-            .ToList();
+        return matches.FindAll(candidate => !matches.Exists(other => !ReferenceEquals(other, candidate)
+            && BeatsOnSignature(other, candidate, group.StatedTypeArguments?.Count, returnType is not null)));
+    }
+
+    private static bool BeatsOnSignature(Match left, Match right, int? statedTypeArity, bool matchReturn)
+    {
+        return OverloadResolution.MoreSpecificSignature(left.Method, right.Method, left.Parameters.Count)
+            || (OverloadResolution.PrefersFixedTypeArity(left.Method, right.Method, statedTypeArity, left.Parameters.Count)
+                && (!matchReturn || IsTheSame(left.ReturnType, right.ReturnType))
+                && left.Parameters.Zip(right.Parameters).All(pair => IsTheSame(pair.First.Type, pair.Second.Type)));
     }
 
     internal static Expression? Convert(
@@ -250,7 +256,8 @@ internal static class MethodGroupConversion
             substitution = substitution.Extend(TypeSubstitution.ForMethod(candidate, closing));
         }
 
-        if(!ParametersMatch(candidate, parameterTypes, substitution, interner, proof))
+        var parameters = ValuePack.Expand(candidate.ParametersList, substitution, interner);
+        if(candidate.Modifiers.IsRef || !ParametersMatch(parameters, parameterTypes, proof))
         {
             return null;
         }
@@ -261,15 +268,14 @@ internal static class MethodGroupConversion
         var (effectiveReturn, adapter) = ClrCatch.Adapt(candidate, substitution.Apply(candidate.ReturnType, interner), constructTask, interner);
 
         return returnType is null || IsTheSame(effectiveReturn, returnType) || (proof && ConversionClassifier.AgreesUpToProof(effectiveReturn, returnType))
-            ? new Match(candidate, substitution, effectiveReturn, adapter)
+            ? new Match(candidate, substitution, parameters, effectiveReturn, adapter)
             : null;
     }
 
     private static bool ParametersMatch(
-        Method candidate, IReadOnlyList<IMistType> parameterTypes, TypeSubstitution substitution, TypeInterner interner, bool proof)
+        IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType> parameterTypes, bool proof)
     {
-        var parameters = ValuePack.Expand(candidate.ParametersList, substitution, interner);
-        if(candidate.Modifiers.IsRef || parameters.Count != parameterTypes.Count || parameters.Any(parameter => parameter.Modifier.IsRef))
+        if(parameters.Count != parameterTypes.Count || parameters.Any(parameter => parameter.Modifier.IsRef))
         {
             return false;
         }

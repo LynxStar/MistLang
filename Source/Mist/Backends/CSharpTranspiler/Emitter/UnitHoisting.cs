@@ -294,7 +294,8 @@ internal static partial class UnitHoisting
                 var operand = operands[i];
                 var sequencesClones = i <= cloneBoundary;
                 var following = operands.Skip(i + 1);
-                var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
+                var acrossAwait = operand.Reading is Reading.Location or Reading.Receiver
+                    && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
                 if(sequencesClones && sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer)
@@ -305,6 +306,10 @@ internal static partial class UnitHoisting
                 if(sequencesClones && ArgumentClone(operand.Expression) is { } clone)
                 {
                     Steps.InsertRange(starts[i + 1], SpillCloneSource(clone.Source));
+                }
+                else if(sequencesClones && i == 0 && CopiesReadonlyRefReceiver(owner, operand.Expression))
+                {
+                    Steps.InsertRange(starts[i + 1], Spills(new Operand(operand.Expression), captureLocal: true));
                 }
                 else if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
@@ -519,13 +524,19 @@ internal static partial class UnitHoisting
 
             if(operand.Reading == Reading.Receiver && BodyEmitter.LocationResult(expression) is { } result)
             {
+                if(acrossAwait)
+                {
+                    // An arbitrary ref return cannot be carried through suspension. Acquire it at dispatch.
+                    return [];
+                }
+
                 _ = spilled.Add(expression);
                 return [new Step(expression, StepKind.SpillLocation, ReadOnly: result.ReturnsReadonlyRef, ScopedLocation: false)];
             }
 
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
             {
-                return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal, scopedLocation: scopedLocation))];
+                return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal, acrossAwait, scopedLocation))];
             }
 
             if(operand.Reading is Reading.Value || (operand.Reading is Reading.Receiver && expression is not FieldReferenceExpression))

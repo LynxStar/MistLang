@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -99,17 +100,15 @@ public sealed class ArgumentCloneSequencingTests
     }
 
     [Theory]
-    [InlineData(false, "ref")]
-    [InlineData(true, "ref readonly")]
-    public void ASequencedCloneKeepsTheReceiverLocationSelectedBeforeTheArguments(bool readOnly, string alias)
+    [InlineData(false, false, "ref Counter __e1 = ref Get();")]
+    [InlineData(true, true, "ref readonly Counter __e1 = ref Get();")]
+    [InlineData(true, false, "Counter __e1 = Get();")]
+    public void ASequencedCloneCapturesTheReceiverBeforeTheArguments(bool readonlyRef, bool readonlyMethod, string capture)
     {
         var counter = new StructType("Counter", "P", null, null, null);
-        var get = new Method("Get", counter, [], new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = readOnly })
-        {
-            DeclaringType = owner,
-        };
-        var receiver = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get), [], counter, get, []);
-        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", number)], default)
+        var receiver = RefReceiver(counter, readonlyRef);
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", number)],
+            new MemberModifiers { IsReadonly = readonlyMethod })
         {
             DeclaringType = counter,
         };
@@ -124,10 +123,53 @@ public sealed class ArgumentCloneSequencingTests
 
         Assert.Empty(diagnostics.Admitted);
         Assert.Equal($"""
-            {alias} Counter __e1 = ref Get();
+            {capture}
             int __e2 = Bump();
             __e1.Keep(source.Clone(), __e2);
             """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
+    [Theory]
+    [InlineData(true, "await Mark();", "Standard.Void.Instance")]
+    [InlineData(false, "int __e1 = await Mark();", "__e1")]
+    public void ASequencedCloneKeepsARefReceiverOnTheResumedSideOfAnAwait(bool unitResult, string suspension, string argument)
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        IMistType result = unitResult ? new HandBuiltModel().Type("Void") : number;
+        var task = new ClassType("Task<>", "Standard", new Scope(null), null, null);
+        var parameter = new TypeParameter("T", 0, task.Scope, task);
+        task.TypeParametersList.Add(parameter);
+        var started = Call("Mark", new ConstructedType(task, [result]));
+        var drop = new Method("Drop", parameter, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+        var access = new MemberAccessExpression(Node(), started, drop.Name, result);
+        var awaited = new InvocationExpression(Node(), access, [], result, drop, []);
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", result)], default)
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), RefReceiver(counter, readonlyRef: false), keep.Name, number);
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), awaited],
+            number, keep, [box, result]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(new ExpressionStatement(call), writer, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal($"""
+            {suspension}
+            Get().Keep(source.Clone(), {argument});
+            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
+    private InvocationExpression RefReceiver(StructType counter, bool readonlyRef)
+    {
+        var get = new Method("Get", counter, [], new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = readonlyRef })
+        {
+            DeclaringType = owner,
+        };
+        return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get), [], counter, get, []);
     }
 
     [Fact]

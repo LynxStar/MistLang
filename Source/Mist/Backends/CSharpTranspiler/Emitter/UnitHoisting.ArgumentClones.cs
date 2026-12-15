@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -86,6 +87,35 @@ internal static partial class UnitHoisting
             && (clone.CopiesOwnedFields || clone.IsLifted || !IntrinsicCalls.ClonesAsItself(clone.Source.Type))
             ? clone
             : null;
+    }
+
+    private static bool CopiesReadonlyRefReceiver(Expression? owner, Expression operand)
+    {
+        if(owner is not InvocationExpression
+            {
+                Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver },
+                Method: { } method,
+            } || !ReferenceEquals(operand, receiver))
+        {
+            return false;
+        }
+
+        method = method.SourceDeclaration ?? method;
+        return method is { DeclaringType: StructType { IsReadonly: false } structure, Modifiers.IsStatic: false }
+            && !AsyncStructReceiver.NeedsCell(method)
+            && ReadsReadonlyRef(receiver)
+            && !ReadonlyEmission.For(structure).OnMethod(method);
+    }
+
+    private static bool ReadsReadonlyRef(Expression receiver)
+    {
+        return receiver switch
+        {
+            LocalReferenceExpression { Local: { IsRef: true, IsReadonly: true } } => true,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
+                when Receiver(owner).Reading == Reading.Receiver => ReadsReadonlyRef(owner),
+            _ => BodyEmitter.LocationResult(receiver)?.ReturnsReadonlyRef == true,
+        };
     }
 
     private static bool HasOperandEffect(Expression expression)

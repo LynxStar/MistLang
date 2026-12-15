@@ -80,11 +80,19 @@ internal static class CloneRenaming
         if(left is ConstructedType leftConstruction && right is ConstructedType rightConstruction)
         {
             return ReferenceEquals(leftConstruction.Definition, rightConstruction.Definition)
-                && leftConstruction.TypeArguments.Count == rightConstruction.TypeArguments.Count
-                && Enumerable.Range(0, leftConstruction.TypeArguments.Count)
-                    .All(i => Same(leftConstruction.TypeArguments[i], rightConstruction.TypeArguments[i]));
+                && SameTypes(leftConstruction.TypeArguments, rightConstruction.TypeArguments);
+        }
+
+        if(left is ITupleType leftTuple && right is ITupleType rightTuple)
+        {
+            return SameTypes(leftTuple.ElementTypes, rightTuple.ElementTypes);
         }
 
         return left is not TypeParameter && right is not TypeParameter && left.FullyQualifiedName == right.FullyQualifiedName;
+    }
+
+    private static bool SameTypes(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
+    {
+        return left.Count == right.Count && left.Zip(right).All(pair => Same(pair.First, pair.Second));
     }
 }

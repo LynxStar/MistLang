@@ -30,33 +30,60 @@ public sealed class CloneRenamingRepeatedBindingTests
         Assert.Null(CloneRenaming.Rename(scope, scope.Source, [integer, text], new TypeInterner()));
     }
 
-    [Fact]
-    public void StructurallyEqualNonidenticalConstructionsSelectTheClone()
+    [Theory]
+    [InlineData("count", "label")]
+    [InlineData("number", "text")]
+    [InlineData(null, null)]
+    public void EqualTupleShapesInsideGenericArgumentsSelectTheClone(string? firstName, string? secondName)
     {
         var scope = RepeatedPair();
-        var interner = new TypeInterner();
         var box = Generic("Box<>", "U");
-        var tuple = interner.GetOrCreateTupleType([Plain("Int32"), Plain("String")]);
-        var first = interner.GetOrCreateConstructedType(box, [new NamedTupleType(tuple, ["count", "label"])]);
-        var second = interner.GetOrCreateConstructedType(box, [new NamedTupleType(tuple, ["count", "label"])]);
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var first = new ConstructedType(box, [new NamedTupleType(tuple, ["count", "label"])]);
+        var second = new ConstructedType(box, [firstName is null ? tuple : new NamedTupleType(tuple, [firstName, secondName])]);
 
-        Assert.NotSame(first, second);
-        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], interner));
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
 
         Assert.Same(scope.Clone, renamed.Definition);
         Assert.Same(first, Assert.Single(renamed.TypeArguments));
     }
 
     [Fact]
+    public void DifferentLabelsInsideNestedTuplesSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var integer = Plain("Int32");
+        var tuple = new TupleType([integer, Plain("String")]);
+        var first = new TupleType([integer, new NamedTupleType(tuple, ["count", "label"])]);
+        var second = new TupleType([integer, new NamedTupleType(tuple, ["number", "text"])]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(first, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void DifferentTupleElementTypesInsideGenericArgumentsCannotSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var box = Generic("Box<>", "U");
+        var integer = Plain("Int32");
+        var first = new ConstructedType(box, [new NamedTupleType(new TupleType([integer, Plain("String")]), ["count", "label"])]);
+        var second = new ConstructedType(box, [new NamedTupleType(new TupleType([integer, integer]), ["count", "label"])]);
+
+        Assert.Null(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+    }
+
+    [Fact]
     public void DifferentNestedArgumentsCannotSelectTheClone()
     {
         var scope = RepeatedPair();
-        var interner = new TypeInterner();
         var box = Generic("Box<>", "U");
-        var first = interner.GetOrCreateConstructedType(box, [interner.GetOrCreateConstructedType(box, [Plain("Int32")])]);
-        var second = interner.GetOrCreateConstructedType(box, [interner.GetOrCreateConstructedType(box, [Plain("String")])]);
+        var first = new ConstructedType(box, [new ConstructedType(box, [Plain("Int32")])]);
+        var second = new ConstructedType(box, [new ConstructedType(box, [Plain("String")])]);
 
-        Assert.Null(CloneRenaming.Rename(scope, scope.Source, [first, second], interner));
+        Assert.Null(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
     }
 
     private static CloneScope RepeatedPair()

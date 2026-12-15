@@ -50,6 +50,30 @@ internal sealed partial class PurityFragments
         };
     }
 
+    public IReadOnlyList<Diagnostic> CompoundAssignmentWithStaticInitializer(bool impureInitializer)
+    {
+        var noisy = HandBuiltModel.Struct("Noisy");
+        var initializerBody = impureInitializer ? HandBuiltModel.Block(WriteStatic(ticks)) : HandBuiltModel.Block();
+        noisy.ConstructorsList.Add(new Constructor(noisy.Name, noisy, [], Static) { DeclaringType = noisy, Body = initializerBody });
+
+        var a = Input("a", noisy);
+        var plus = new Operator(OperatorKind.Plus, noisy, [a.Parameter!, new Parameter("b", noisy)], PureStatic)
+        {
+            DeclaringType = noisy,
+            Body = Returning(Ref(a)),
+        };
+        noisy.OperatorsList.Add(plus);
+
+        var input = Input("a", noisy);
+        var total = new LocalVariable("t", noisy);
+        var assignment = new CompoundAssignmentExpression(Node(37), Ref(total), BinaryOperatorKind.Add, Ref(input), noisy, plus, IncrementForm.None);
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(total, Ref(input)),
+            new ExpressionStatement(assignment),
+            new ReturnStatement(Literal(integer, 0L), integer));
+        return Judge(new PurityAnalyzer(), Method(probe, "Accumulate", integer, PureStatic, body, input), noisy);
+    }
+
     public bool FormatsByType(string shape)
     {
         var clr = HandBuiltModel.Class("Lazy");

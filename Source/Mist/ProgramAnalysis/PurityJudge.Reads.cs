@@ -177,6 +177,7 @@ internal static partial class PurityJudge
                 FieldReferenceExpression field => $"read '{field.Field.Name}'",
                 PropertyReferenceExpression property => $"read '{property.Property.Name}'",
                 BinaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
+                CompoundAssignmentExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 UnaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 CastExpression { Operator: null } cast => $"convert to '{TypeDisplay.Mist(cast.TargetType)}'",
                 CastExpression cast => $"call the conversion to '{TypeDisplay.Mist(cast.TargetType)}'",

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -49,6 +50,34 @@ public sealed class ClrCatchArgumentPreparationTests
                     Assert.True(input.Spread);
                 });
         }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ForwardedPackPreparesItsOperandOnceWithTheMonomorphizedWidth(int width)
+    {
+        var number = Struct("Number");
+        var pack = new TypeParameter("TArgs", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var spreadType = new SpreadType(pack);
+        var tuple = new TupleType([spreadType]);
+        var operation = Local("operation", new FunctionType([spreadType], number));
+        var operand = Local("args", tuple);
+        var call = Call(operation, new SpreadExpression(Node(), operand, tuple));
+
+        using var monomorph = Monomorph.For([pack], [width])!.Enter();
+        var prepared = ClrCatchArguments.Prepare(call);
+
+        Assert.Collection(prepared,
+            input => AssertOrdinary(input, operation),
+            input =>
+            {
+                Assert.Same(operand, input.Value);
+                Assert.Same(tuple, input.Type);
+                Assert.Equal(width, input.Width);
+                Assert.True(input.Spread);
+            });
     }
 
     [Fact]

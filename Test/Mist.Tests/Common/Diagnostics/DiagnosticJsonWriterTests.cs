@@ -33,7 +33,10 @@ public sealed class DiagnosticJsonWriterTests
         Assert.Equal([3, 1, 1, 1, 2], counts.EnumerateObject().Select(p => p.Value.GetInt32()));
         var diagnostics = root.GetProperty("diagnostics");
         Assert.Equal([false, false, true], diagnostics.EnumerateArray().Select(d => d.GetProperty("visible").GetBoolean()));
-        Assert.Equal("exact/../file.mist", diagnostics[0].GetProperty("location").GetProperty("path").GetString());
+        var fileOnly = diagnostics[0].GetProperty("location");
+        Assert.Equal(["kind", "path"], Keys(fileOnly));
+        Assert.Equal("fileOnly", fileOnly.GetProperty("kind").GetString());
+        Assert.Equal("exact/../file.mist", fileOnly.GetProperty("path").GetString());
         Assert.Equal(["warning", "hidden", "error"], root.GetProperty("native").EnumerateArray().Select(d => d.GetProperty("severity").GetString()));
     }
 
@@ -146,6 +149,9 @@ public sealed class DiagnosticJsonWriterTests
         Assert.Equal(["kind", "path", "keySpan"], Keys(keyed));
         Assert.Equal("sourceRange", keyed.GetProperty("keySpan").GetProperty("kind").GetString());
         Assert.Equal([2, 1, 2, 5, 10, 4], Numbers(keyed.GetProperty("keySpan")));
+        Assert.Equal(["kind", "path", "keySpan"], Keys(unkeyed));
+        Assert.Equal("project", unkeyed.GetProperty("kind").GetString());
+        Assert.Equal("mist.toml", unkeyed.GetProperty("path").GetString());
         Assert.Equal(JsonValueKind.Null, unkeyed.GetProperty("keySpan").ValueKind);
         Assert.Equal(["kind", "path", "line", "column", "endLine", "endColumn", "mapped"], Keys(mapped));
         Assert.Equal("out/a.cs", mapped.GetProperty("path").GetString());
@@ -202,10 +208,10 @@ public sealed class DiagnosticJsonWriterTests
         Assert.Equal("withholding", frames[2].GetProperty("kind").GetString());
         Assert.Equal("Item", frames[2].GetProperty("member").GetProperty("spelling").GetString());
         Assert.Equal("System.Span`1.Item", frames[2].GetProperty("member").GetProperty("identity").GetString());
-        // Requirement 11.6 asks for lower-case enum tokens, but this frame passes the producer's spelling through; the casing is left to that decision.
-        Assert.Equal("unresolvableType", frames[2].GetProperty("reason").GetString(), ignoreCase: true);
+        Assert.Equal("unresolvableType", frames[2].GetProperty("reason").GetString());
         Assert.Equal("Span<T>", frames[2].GetProperty("offending").GetProperty("spelling").GetString());
         Assert.Equal("System.Span`1", frames[2].GetProperty("offending").GetProperty("identity").GetString());
+        Assert.Equal("nonPublic", frames[3].GetProperty("reason").GetString());
         Assert.Equal(JsonValueKind.Null, frames[3].GetProperty("offending").ValueKind);
     }
 

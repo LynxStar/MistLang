@@ -694,6 +694,8 @@ internal static class TypeEmitter
 
     internal static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
     {
+        // A copied body must preserve the generic instantiations of the open default.
+        using var closing = owner is null ? null : TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
         if(method.Modifiers.IsAsync)
         {
             BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics, owner: owner);

@@ -164,6 +164,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
+            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
             foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
             {
                 context.Report(
@@ -188,6 +189,13 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 ReportUnanswered(context, concrete, at, abstractType, mappings, name, "this[]", fillers.Any(filler => filler.Indexer is not null));
                 continue;
+            }
+
+            var location = answer.DeclarationNode ?? at;
+            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, "this[]", location);
+            foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
+            {
+                _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
             foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))

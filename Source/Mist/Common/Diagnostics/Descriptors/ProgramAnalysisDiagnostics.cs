@@ -15,7 +15,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic AbstractRefViewMismatch = new(
-        DiagnosticNumber.Mint("MIST0646"),
+        DiagnosticNumber.Mint("MIST0650"),
         Title: "Reference type differs from abstract slot",
         Template: "Method '{method}' cannot implement the abstract slot by reference because the slot requires the exact construction '{type}'.",
         Description: "The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction.",
@@ -34,15 +34,15 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
-    public static readonly MistDiagnostic AbstractCompositeViewMismatch = new(
+    public static readonly MistDiagnostic AbstractSignatureViewMismatch = new(
         DiagnosticNumber.Mint("MIST0648"),
-        Title: "Composite type differs from abstract slot",
-        Template: "Method '{method}' uses an unknown view inside the composite type '{type}' required by the abstract slot.",
-        Description: "The abstract slot and its implementation must agree on the element types of an array or tuple. An unknown view embedded in the implementation's signature cannot provide the exact construction required by the slot.",
+        Title: "Signature type differs from abstract slot",
+        Template: "Member '{member}' uses an unknown view where the abstract slot requires the exact type '{type}'.",
+        Description: "The abstract slot and its implementation must agree on the runtime types used in their signatures. An unknown view in the implementation's signature cannot provide the exact construction required by the slot.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic SwitchNotExhaustive = new(
         DiagnosticNumber.Mint("MIST0148"),

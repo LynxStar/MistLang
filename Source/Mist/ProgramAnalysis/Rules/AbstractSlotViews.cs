@@ -22,33 +22,40 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
         var interner = context.Model.TypeInterner;
         foreach(var (declared, supplied) in slot.ParametersList.Zip(member.ParametersList))
         {
-            if(CompositeMismatch(declared.Type, supplied.Type, answer.Target, interner) is { } parameter)
-            {
-                Report(ProgramAnalysisDiagnostics.AbstractCompositeViewMismatch, member, at, parameter, []);
-            }
+            _ = CheckSignature(declared.Type, supplied.Type, answer.Target, member.Name, at);
         }
 
-        if(CompositeMismatch(slot.ReturnType, member.ReturnType, answer.Target, interner) is { } composite)
-        {
-            Report(ProgramAnalysisDiagnostics.AbstractCompositeViewMismatch, member, at, composite, []);
-        }
-        else if(!member.Modifiers.IsRef && IsDirectView(member.ReturnType)
+        if(!CheckSignature(slot.ReturnType, member.ReturnType, answer.Target, member.Name, at)
+            && !member.Modifiers.IsRef && IsDirectView(member.ReturnType)
             && NominalReturn(slot, answer, interner) is { } target)
         {
             CheckReturns(member, at, target);
         }
     }
 
-    internal static IMistType? CompositeMismatch(IMistType declared, IMistType supplied, TypeSubstitution target, TypeInterner? interner)
+    public bool CheckSignature(IMistType declared, IMistType supplied, TypeSubstitution target, string member, SyntaxNode at, bool includeDirectView = false)
+    {
+        if(SignatureMismatch(declared, supplied, target, context.Model.TypeInterner, includeDirectView) is not { } mismatch)
+        {
+            return false;
+        }
+
+        Report(ProgramAnalysisDiagnostics.AbstractSignatureViewMismatch, member, at, mismatch, []);
+        return true;
+    }
+
+    internal static IMistType? SignatureMismatch(IMistType declared, IMistType supplied, TypeSubstitution target, TypeInterner? interner, bool includeDirectView = false)
     {
         var elements = Elements(supplied);
-        if(elements.Count == 0)
+        var direct = includeDirectView && IsDirectView(supplied);
+        if(elements.Count == 0 && !direct)
         {
             return null;
         }
 
         var closed = target.Apply(declared, interner);
-        return ElementsMismatch(declared, elements, Elements(closed)) ? closed : null;
+        return (direct && AbstractCallTypes.RequiresNominalConstruction(declared, closed))
+            || ElementsMismatch(declared, elements, Elements(closed)) ? closed : null;
     }
 
     private static bool ElementsMismatch(IMistType declared, IReadOnlyList<IMistType> supplied, IReadOnlyList<IMistType> closed)
@@ -72,14 +79,16 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
         return Ancestry.Unwrap(type) switch
         {
             ITupleType tuple => tuple.ElementTypes,
+            IFunctionType function => [.. function.ParameterTypes, function.ReturnType],
             ConstructedType { TypeArguments: [var element, _] } array when IsArray(array) => [element],
+            ConstructedType task when TaskResult.Of(task) is { } result => [result],
             _ => [],
         };
     }
 
     private static bool IsDirectView(IMistType type)
     {
-        return Ancestry.Unwrap(type) is ConstructedType construction && !IsArray(construction)
+        return Ancestry.Unwrap(type) is ConstructedType construction && !IsArray(construction) && !TaskResult.IsTask(construction)
             && AbstractCallTypes.IsConstructedView(construction);
     }
 
@@ -100,7 +109,7 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
     {
         if((member.SourceDeclaration ?? member).Body is not { } body)
         {
-            Report(ProgramAnalysisDiagnostics.AbstractReturnNeedsExactType, member, at, target, []);
+            Report(ProgramAnalysisDiagnostics.AbstractReturnNeedsExactType, member.Name, at, target, []);
             return;
         }
 
@@ -108,16 +117,16 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
         {
             if(returned.Value is { } value && !values.Value.ProvesExact(value, target))
             {
-                Report(ProgramAnalysisDiagnostics.AbstractReturnNeedsExactType, member, value.Node, target, [value]);
+                Report(ProgramAnalysisDiagnostics.AbstractReturnNeedsExactType, member.Name, value.Node, target, [value]);
             }
         }
     }
 
-    private void Report(MistDiagnostic descriptor, Method member, SyntaxNode at, IMistType target, IReadOnlyList<Expression> about)
+    private void Report(MistDiagnostic descriptor, string member, SyntaxNode at, IMistType target, IReadOnlyList<Expression> about)
     {
         if(reported.Add((at, descriptor, target.FullyQualifiedName)))
         {
-            context.Report(descriptor, at, about, new NameValue(member.Name), DiagnosticSnapshot.Type(target));
+            context.Report(descriptor, at, about, new NameValue(member), DiagnosticSnapshot.Type(target));
         }
     }
 }

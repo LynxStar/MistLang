@@ -71,7 +71,7 @@ public sealed class AbstractArgumentAssignabilityTests
         var supplied = composite(UnknownType.Instance);
         var closing = TypeSubstitution.Empty.With(parameter, UnknownType.Instance);
 
-        Assert.Equal(mismatch, AbstractSlotViews.CompositeMismatch(declared, supplied, closing, interner: null) is not null);
+        Assert.Equal(mismatch, AbstractSlotViews.SignatureMismatch(declared, supplied, closing, interner: null) is not null);
 
         IMistType composite(IMistType argument)
         {
@@ -79,6 +79,51 @@ public sealed class AbstractArgumentAssignabilityTests
             return tuple
                 ? new TupleType([element, UnknownType.Instance])
                 : new ConstructedType(built.Type("Array<,>"), [element, UnknownType.Instance]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    public void AFunctionAnswerMustKeepTheSlotParameterAndResultConstructions(bool inResult, bool closesParameter, bool mismatch)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var declared = functionOf(closesParameter ? parameter : UnknownType.Instance);
+        var supplied = functionOf(UnknownType.Instance);
+        var closing = TypeSubstitution.Empty.With(parameter, UnknownType.Instance);
+
+        Assert.Equal(mismatch, AbstractSlotViews.SignatureMismatch(declared, supplied, closing, interner: null) is not null);
+
+        FunctionType functionOf(IMistType argument)
+        {
+            var construction = new ConstructedType(box, [argument]);
+            return inResult ? new FunctionType([integer], construction) : new FunctionType([construction], integer);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATaskInAFunctionSignatureKeepsItsOwnTypeAndChecksTheResult(bool constructedResult)
+    {
+        var built = new HandBuiltModel();
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var declared = functionOf(parameter);
+        var supplied = functionOf(UnknownType.Instance);
+        var closing = TypeSubstitution.Empty.With(parameter, UnknownType.Instance);
+
+        Assert.Equal(constructedResult, AbstractSlotViews.SignatureMismatch(declared, supplied, closing, interner: null) is not null);
+
+        FunctionType functionOf(IMistType argument)
+        {
+            var result = constructedResult ? new ConstructedType(box, [argument]) : argument;
+            var task = new ConstructedType(built.Type("Task<>"), [result]);
+            return new FunctionType([task], built.Type("Int32"));
         }
     }
 }

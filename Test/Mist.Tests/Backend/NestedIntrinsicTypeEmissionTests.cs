@@ -33,9 +33,10 @@ public sealed class NestedIntrinsicTypeEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, "MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);")]
-    [InlineData(true, "MistArrayEnumerator<int>? e = xs?.__MistGetArrayEnumerator();")]
-    public void AnArrayEnumeratorLocalPreservesConditionalAccess(bool conditional, string expected)
+    [InlineData(false, false, "MistArrayEnumerator<int> e = new MistArrayEnumerator<int>(xs);")]
+    [InlineData(true, false, "MistArrayEnumerator<int>? e = xs?.__MistGetArray\u03bbEnumerator();")]
+    [InlineData(true, true, "bool? e = xs?.__MistGetArray\u03bbEnumerator()?.MoveNext();")]
+    public void AnArrayEnumeratorLocalPreservesConditionalAccess(bool conditional, bool chained, string expected)
     {
         ArrayEnumeration.Reset();
         var model = new HandBuiltModel();
@@ -57,6 +58,21 @@ public sealed class NestedIntrinsicTypeEmissionTests
             BoundReceiverType = closedArray,
         };
         var call = new InvocationExpression(HandBuiltModel.Node(), member, [], resultType, getEnumerator, []);
+        if(chained)
+        {
+            var boolean = model.Type("Boolean");
+            var moveNext = new Method("MoveNext", boolean, [], new MemberModifiers { IsIntrinsic = true })
+            {
+                DeclaringType = enumerator,
+            };
+            resultType = new UnionType([boolean, absence]);
+            var next = new MemberAccessExpression(HandBuiltModel.Node(), call, moveNext.Name, resultType, isConditional: true)
+            {
+                BoundReceiverType = closedEnumerator,
+            };
+            call = new InvocationExpression(HandBuiltModel.Node(), next, [], resultType, moveNext, []);
+        }
+
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
@@ -78,5 +94,17 @@ public sealed class NestedIntrinsicTypeEmissionTests
         Assert.Contains("internal struct MistArrayEnumerator<T> : System.Collections.Generic.IEnumerator<T>", runtime, StringComparison.Ordinal);
         Assert.Contains("public bool MoveNext()", runtime, StringComparison.Ordinal);
         Assert.Contains("public T Current", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void TheGeneratedFactoryHasAReservedNameAndReturnsAnOptionalEnumerator()
+    {
+        var writer = new CSharpWriter();
+        ArrayEnumeration.Emit(writer);
+        var runtime = writer.ToString();
+
+        Assert.Contains("internal static class __MistArray\u03bbEnumeratorExtensions", runtime, StringComparison.Ordinal);
+        Assert.Contains("internal static MistArrayEnumerator<T>? __MistGetArray\u03bbEnumerator<T>(this T[] array)", runtime, StringComparison.Ordinal);
     }
 }

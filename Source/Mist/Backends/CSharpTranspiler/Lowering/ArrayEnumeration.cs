@@ -20,7 +20,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class ArrayEnumeration
 {
     public const string StructName = "MistArrayEnumerator";
-    private const string FactoryName = "__MistGetArrayEnumerator";
+    private static string ExtensionName { get; } = IdentifierSpelling.Generated("__MistArray", "EnumeratorExtensions");
+    private static string FactoryName { get; } = IdentifierSpelling.Generated("__MistGetArray", "Enumerator");
 
     [ThreadStatic]
     private static bool used;
@@ -134,11 +135,12 @@ internal static class ArrayEnumeration
 
         writer.WriteBlankLine();
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine("internal static class MistArrayEnumeratorExtensions");
+        writer.WriteLine($"internal static class {ExtensionName}");
 
         using(writer.Block())
         {
-            writer.WriteLine($"internal static {StructName}<T> {FactoryName}<T>(this T[] array)");
+            // A following ?. in the same C# chain sees this declared return type before the outer access lifts it.
+            writer.WriteLine($"internal static {StructName}<T>? {FactoryName}<T>(this T[] array)");
             using(writer.Block())
             {
                 writer.WriteLine($"return new {StructName}<T>(array);");

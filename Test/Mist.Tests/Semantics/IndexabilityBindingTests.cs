@@ -15,20 +15,60 @@ namespace Mist.Tests.Semantics;
 public sealed class IndexabilityBindingTests
 {
     [Theory]
-    [InlineData("Span<,>")]
-    [InlineData("ReadOnlySpan<,>")]
-    public void ARangeIntoASizedSpanKeepsItsKindAndElement_ButNotItsLength(string kind)
+    [InlineData("Span<,>", false)]
+    [InlineData("ReadOnlySpan<,>", false)]
+    [InlineData("Span<,>", true)]
+    [InlineData("ReadOnlySpan<,>", true)]
+    public void ARangeIntoASizedSpanKeepsItsKindAndElement_ButNotItsLength(string kind, bool refined)
     {
         var f = new Fixture();
         var span = f.Built.Type(kind);
         f.Fragments.Register(span);
         var interner = f.Built.Interner;
         var sized = interner.GetOrCreateConstructedType(span, [f.String, new LiftedType(f.Int32, 5)]);
+        var receiver = refined ? (IMistType)HandBuiltModel.Refined(sized, "NonEmpty") : sized;
 
-        var sliced = Assert.IsType<IndexExpression>(f.Access(sized, "window"));
+        var sliced = Assert.IsType<IndexExpression>(f.Access(receiver, "window"));
 
         Assert.Empty(f.Errors());
         Assert.Same(interner.GetOrCreateConstructedType(span, [f.String, interner.GetOrCreateUnknownValue(f.Int32)]), sliced.Type);
+    }
+
+    [Theory]
+    [InlineData("position", "Char")]
+    [InlineData("window", "String")]
+    public void ARefinedStringUsesTheBaseOperation(string argument, string result)
+    {
+        var f = new Fixture();
+        var character = f.Built.Type("Char");
+        f.String.IndexersList.Add(new Indexer(character, [new Parameter("index", f.Int32)], DeclarationFragments.Public with { IsIntrinsic = true })
+        {
+            DeclaringType = f.String,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+        var receiver = HandBuiltModel.Refined(f.String, "LongText");
+
+        var read = Assert.IsType<IndexExpression>(f.Access(receiver, argument));
+
+        Assert.Empty(f.Errors());
+        Assert.Same(f.Built.Type(result), read.Type);
+        Assert.Same(receiver, read.Receiver.Type);
+        Assert.Null(read.Indexer);
+    }
+
+    [Theory]
+    [InlineData("position", "MIST0354")]
+    [InlineData("window", "MIST0353")]
+    public void ARefinementOfANonIndexableTypeIsStillRefused(string argument, string diagnostic)
+    {
+        var f = new Fixture();
+
+        var read = f.Access(HandBuiltModel.Refined(f.Type("Shape"), "RefinedShape"), argument);
+
+        _ = Assert.IsType<ErrorExpression>(read);
+        var error = Assert.Single(f.Errors());
+        Assert.Equal(diagnostic, error.Number.Value);
+        Assert.Contains("'RefinedShape'", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -81,8 +121,10 @@ public sealed class IndexabilityBindingTests
         Assert.Same(indexer.ProjectedSlice, sliced.Slice);
     }
 
-    [Fact]
-    public void AnElementReadThroughAConstructedConstraintIsClosedByThatConstraint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnElementReadThroughAConstructedTypeClosesTheIndexer(bool refined)
     {
         var f = new Fixture();
         var labelled = f.Type("Labelled");
@@ -95,9 +137,11 @@ public sealed class IndexabilityBindingTests
         };
         labelled.IndexersList.Add(indexer);
         var parameter = new TypeParameter("T", 0, f.Fragments.Scope, null);
-        parameter.ConstraintsList.Add(new TypeConstraint(f.Built.Interner.GetOrCreateConstructedType(labelled, [f.String])));
+        var constructed = f.Built.Interner.GetOrCreateConstructedType(labelled, [f.String]);
+        parameter.ConstraintsList.Add(new TypeConstraint(constructed));
+        var receiver = refined ? (IMistType)HandBuiltModel.Refined(constructed, "NamedLabel") : parameter;
 
-        var read = Assert.IsType<IndexExpression>(f.Access(parameter, "position"));
+        var read = Assert.IsType<IndexExpression>(f.Access(receiver, "position"));
 
         Assert.Empty(f.Errors());
         Assert.Same(indexer, read.Indexer);

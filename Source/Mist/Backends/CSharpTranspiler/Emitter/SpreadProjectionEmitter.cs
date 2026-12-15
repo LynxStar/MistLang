@@ -29,7 +29,10 @@ internal static class SpreadProjectionEmitter
 
         foreach(var (field, held, modifiers) in fields.Where(field => StaticHolders.IsHeld(field.Item1, type) == inHolder))
         {
-            EmitFamily(field.Name, field.Type, held, Placed(modifiers, inHolder), item => $"set => {IdentifierSpelling.Of(field.Name)}.{item} = value;", writer, ref anyEmitted);
+            Func<string, string>? write = FieldEmitter.IsReadonly(field, type.IsReadonly)
+                ? null
+                : item => $"set => {IdentifierSpelling.Of(field.Name)}.{item} = value;";
+            EmitFamily(field.Name, field.Type, held, Placed(modifiers, inHolder), write, writer, ref anyEmitted);
         }
 
         foreach(var property in (flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList).Where(property => StaticHolders.IsHeld(property, type) == inHolder))

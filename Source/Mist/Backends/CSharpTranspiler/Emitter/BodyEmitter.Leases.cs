@@ -27,6 +27,7 @@ internal static partial class BodyEmitter
             var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
+                || LocalReceiverLambdas.Of(declaration.Local) is not null
                 || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0)
             {
                 using(writer.Block())

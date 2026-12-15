@@ -1,9 +1,9 @@
-using global::Standard;
-using global::System.Collections.ObjectModel;
+using Standard;
+using System.Collections.ObjectModel;
 
 namespace Snippet;
 
-public class Loud : global::System.Collections.ObjectModel.Collection<int>
+public class Loud : Collection<int>
 {
     public int inserts;
 
@@ -17,11 +17,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Loud loud = new global::Snippet.Loud();
+        Loud loud = new Loud();
         loud.Add(1);
-        global::System.Collections.ObjectModel.Collection<int> collection = loud;
+        Collection<int> collection = loud;
         collection.Add(2);
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"inserts={loud.inserts} count={loud.Count}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"inserts={loud.inserts} count={loud.Count}"));
     }
 
     public Program()

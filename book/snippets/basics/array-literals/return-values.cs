@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -12,7 +12,7 @@ public class Program
     public static void Main(string[] args)
     {
         int[] values = GetDefaults();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Count: {values.Length}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Count: {values.Length}"));
     }
 
     public Program()

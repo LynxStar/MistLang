@@ -6,4 +6,7 @@ namespace Mist.ProgramModel.Contracts.Types;
 /// </summary>
 public sealed record StorageLayout(bool IsComplete, IReadOnlyList<StorageField> Fields, IMistType? BaseType = null);
 
-public sealed record StorageField(string Name, IMistType Type, IField? Field = null);
+public sealed record StorageField(string Name, IMistType Type, IField? Field = null)
+{
+    public int? TupleElementIndex { get; init; }
+}

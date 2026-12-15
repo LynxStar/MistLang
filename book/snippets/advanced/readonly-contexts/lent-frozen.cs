@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -27,23 +27,23 @@ public class Sensor
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Sensor({this.Id}, {this.Reading})");
+        return System.FormattableString.Invariant($"Sensor({this.Id}, {this.Reading})");
     }
 }
 
 public class LentFrozenDemo
 {
-    public static void WithFrozenRef(global::Snippet.Sensor s)
+    public static void WithFrozenRef(Sensor s)
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"frozen view={s.GetReading()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"frozen view={s.GetReading()}"));
     }
 
     public static void Main(string[] args)
     {
-        global::Snippet.Sensor s = new global::Snippet.Sensor(1, 100);
+        Sensor s = new Sensor(1, 100);
         WithFrozenRef(s);
         s.SetReading(200);
-        global::System.Console.WriteLine($"after thaw={s.Describe()}");
+        System.Console.WriteLine($"after thaw={s.Describe()}");
     }
 
     public LentFrozenDemo()

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class Resource
 
     public void Drop()
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Resource({this.Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Resource({this.Id}).Drop()"));
     }
 }
 
@@ -30,7 +30,7 @@ public class Token
 
     public void Drop()
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Token({this.Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Token({this.Id}).Drop()"));
     }
 }
 
@@ -54,7 +54,7 @@ public class Subscription
             return;
         }
         this.Dropped = true;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
     }
 }
 
@@ -82,15 +82,15 @@ public class Tally
 
 public class LinearHolder
 {
-    private global::Snippets.Resource Lin;
-    private global::Snippets.Token Aff;
-    private global::Snippets.Label Name;
+    private Resource Lin;
+    private Token Aff;
+    private Label Name;
 
     public LinearHolder()
     {
-        this.Lin = new global::Snippets.Resource(1);
-        this.Aff = new global::Snippets.Token(2);
-        this.Name = new global::Snippets.Label("holder");
+        this.Lin = new Resource(1);
+        this.Aff = new Token(2);
+        this.Name = new Label("holder");
     }
 
     public void Drop()
@@ -99,7 +99,7 @@ public class LinearHolder
         {
             try
             {
-                global::System.Console.WriteLine("LinearHolder.Drop()");
+                System.Console.WriteLine("LinearHolder.Drop()");
             }
             finally
             {
@@ -115,15 +115,15 @@ public class LinearHolder
 
 public class RelevantHolder
 {
-    private global::Snippets.Subscription Rel;
-    private global::Snippets.Tally Seen;
+    private Subscription Rel;
+    private Tally Seen;
     private bool Dropped;
 
     public RelevantHolder()
     {
         this.Dropped = default(bool);
-        this.Rel = new global::Snippets.Subscription(3);
-        this.Seen = new global::Snippets.Tally(0);
+        this.Rel = new Subscription(3);
+        this.Seen = new Tally(0);
         this.Dropped = false;
     }
 
@@ -136,7 +136,7 @@ public class RelevantHolder
                 return;
             }
             this.Dropped = true;
-            global::System.Console.WriteLine("RelevantHolder.Drop()");
+            System.Console.WriteLine("RelevantHolder.Drop()");
         }
         finally
         {
@@ -149,13 +149,13 @@ public class Program
 {
     public static void Main()
     {
-        global::Snippets.LinearHolder holder = new global::Snippets.LinearHolder();
+        LinearHolder holder = new LinearHolder();
         try
         {
-            global::Snippets.RelevantHolder feed = new global::Snippets.RelevantHolder();
+            RelevantHolder feed = new RelevantHolder();
             try
             {
-                global::System.Console.WriteLine("Each container holds what its discipline can promise:");
+                System.Console.WriteLine("Each container holds what its discipline can promise:");
             }
             finally
             {

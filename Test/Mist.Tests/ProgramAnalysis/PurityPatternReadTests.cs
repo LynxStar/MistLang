@@ -69,6 +69,36 @@ public sealed class PurityPatternReadTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false, true, "an element of 'w.Buf'", 38)]
+    [InlineData(true, true, "an element of 'Buf'", 38)]
+    [InlineData(false, false, "field 'Buf'", 20)]
+    public void ASpanFieldReadPointsAtTheOperationThatReadsMutableStorage(bool throughThis, bool isReadonly, string operation, int column)
+    {
+        var finding = Assert.Single(new PurityFragments().SpanFieldRead(throughThis, isReadonly));
+
+        Assert.Equal(ReadsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot read {operation}", finding.Message, StringComparison.Ordinal);
+        Assert.Equal("hand-built.mist", finding.Location.Path);
+        Assert.Equal(column, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("mutable-field", ReadsMutable, "read field 'Inner'", 12)]
+    [InlineData("impure-getter", CallsImpure, "read 'Inner'", 12)]
+    [InlineData("readonly-field", ReadsMutable, "read an element of 'w.Inner.Buf'", 38)]
+    public void ASpanElementReadPreservesARefusalInItsReceiverChain(string innerMember, string number, string operation, int column)
+    {
+        var finding = Assert.Single(new PurityFragments().NestedSpanFieldRead(innerMember));
+
+        Assert.Equal(number, finding.Number.Value);
+        Assert.Contains($"Cannot {operation}", finding.Message, StringComparison.Ordinal);
+        Assert.Equal("hand-built.mist", finding.Location.Path);
+        Assert.Equal(column, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("allocation", "call the constructor of 'Noisy'")]
     [InlineData("bare-static-field", "read 'Seed'")]
     [InlineData("bare-static-property", "read 'Level'")]
@@ -83,6 +113,24 @@ public sealed class PurityPatternReadTests
 
         Assert.Equal(CallsImpure, finding.Number.Value);
         Assert.Contains($"{operation}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARefusedStaticInitializerNamesTheCompoundAssignmentOperatorAtItsCallSite()
+    {
+        var finding = Assert.Single(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: true));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Equal(38, finding.Position().Start.Column);
+        Assert.Contains("call operator +, which runs the static initializers of 'Noisy', from pure method 'Accumulate'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACompoundAssignmentWithAPureOperatorAndStaticInitializerIsAdmitted()
+    {
+        Assert.Empty(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: false));
     }
 
     [Theory]

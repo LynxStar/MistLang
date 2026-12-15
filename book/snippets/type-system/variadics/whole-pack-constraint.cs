@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,16 +7,16 @@ public interface IShape
     int Area();
 }
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Circle : global::Snippet.IShape
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Circle : IShape
 {
-    private Circle(global::Mist.Emission.CSharp.__StructInit marker)
+    private Circle(Mist.Emission.CSharp.__StructInit marker)
     {
     }
 
-    internal static Circle __FromParts(global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Circle __FromParts(Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Circle(default(global::Mist.Emission.CSharp.__StructInit));
+        return new Circle(default(Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly int Area()
@@ -34,16 +34,16 @@ public struct Circle : global::Snippet.IShape
     }
 }
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Square : global::Snippet.IShape
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct Square : IShape
 {
-    private Square(global::Mist.Emission.CSharp.__StructInit marker)
+    private Square(Mist.Emission.CSharp.__StructInit marker)
     {
     }
 
-    internal static Square __FromParts(global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Square __FromParts(Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Square(default(global::Mist.Emission.CSharp.__StructInit));
+        return new Square(default(Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly int Area()
@@ -65,8 +65,8 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        global::Snippet.ShapePair_2<global::Snippet.Circle, global::Snippet.Square> pair = new global::Snippet.ShapePair_2<global::Snippet.Circle, global::Snippet.Square>((new global::Snippet.Circle(), new global::Snippet.Square()));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"area={pair.TotalArea()}"));
+        ShapePair_2<Circle, Square> pair = new ShapePair_2<Circle, Square>((new Circle(), new Square()));
+        System.Console.WriteLine(System.FormattableString.Invariant($"area={pair.TotalArea()}"));
     }
 
     public Program()

@@ -92,6 +92,17 @@ public sealed class AdmittedTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void WideningRetainsBothPreviouslyAdmittedBounds()
+    {
+        var narrower = Admitted.Between(1, 4);
+        Assert.Equal(Admitted.Between(0, 5), narrower.WidenedAgainst(Admitted.Between(0, 5)));
+        Assert.Equal(Admitted.AtMost(5), narrower.WidenedAgainst(Admitted.AtMost(5)));
+        Assert.Equal(Admitted.AtLeast(0), narrower.WidenedAgainst(Admitted.AtLeast(0)));
+        Assert.Equal(narrower, Admitted.Nothing.WidenedAgainst(narrower));
+    }
+
+    [Fact]
     public void DescribesItselfAsAPredicate()
     {
         Assert.Equal(">= 18", Admitted.AtLeast(18).ToString());

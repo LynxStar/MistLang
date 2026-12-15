@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,11 +7,11 @@ public interface IStrictProcessor
     string Process(int x);
 }
 
-internal class WeakerProcessor : global::Snippet.IStrictProcessor
+internal class WeakerProcessor : IStrictProcessor
 {
     public string Process(int x)
     {
-        return global::System.FormattableString.Invariant($"WeakerProcessor.Process({x}) accepted (weaker constraint >= 0)");
+        return System.FormattableString.Invariant($"WeakerProcessor.Process({x}) accepted (weaker constraint >= 0)");
     }
 
     public WeakerProcessor()
@@ -24,11 +24,11 @@ internal class WeakerProcessor : global::Snippet.IStrictProcessor
     }
 }
 
-internal class LenientProcessor : global::Snippet.IStrictProcessor
+internal class LenientProcessor : IStrictProcessor
 {
     public string Process(int x)
     {
-        return global::System.FormattableString.Invariant($"LenientProcessor.Process({x}) accepted (no constraint)");
+        return System.FormattableString.Invariant($"LenientProcessor.Process({x}) accepted (no constraint)");
     }
 
     public LenientProcessor()
@@ -45,10 +45,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.IStrictProcessor weaker = new global::Snippet.WeakerProcessor();
-        global::System.Console.WriteLine(weaker.Process(50));
-        global::Snippet.IStrictProcessor lenient = new global::Snippet.LenientProcessor();
-        global::System.Console.WriteLine(lenient.Process(50));
+        IStrictProcessor weaker = new WeakerProcessor();
+        System.Console.WriteLine(weaker.Process(50));
+        IStrictProcessor lenient = new LenientProcessor();
+        System.Console.WriteLine(lenient.Process(50));
     }
 
     public Program()

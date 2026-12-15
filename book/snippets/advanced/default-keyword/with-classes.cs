@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -25,8 +25,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Config cfg = global::Snippet.Config.__CreateDefault();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"MaxRetries={cfg.MaxRetries} Verbose={cfg.Verbose} Label={cfg.Label}"));
+        Config cfg = Config.__CreateDefault();
+        System.Console.WriteLine(System.FormattableString.Invariant($"MaxRetries={cfg.MaxRetries} Verbose={cfg.Verbose} Label={cfg.Label}"));
     }
 
     public Program()

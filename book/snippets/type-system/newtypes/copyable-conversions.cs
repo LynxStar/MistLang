@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -23,41 +23,41 @@ internal class Cash
 
     public int Amount { get; }
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator global::Snippet.Money?(global::Snippet.Cash? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static implicit operator Money?(Cash? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.Money)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Money));
+        var copy = (Money)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Money));
         __Snippet_Money_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
         return copy;
     }
 
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(global::Snippet.Cash target);
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Money_Amount_BackingField(global::Snippet.Money target);
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Cash_Amount_BackingField(Cash target);
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
+    private static extern ref int __Snippet_Money_Amount_BackingField(Money target);
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator global::Snippet.Cash?(global::Snippet.Money? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Cash?(Money? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.Cash)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Cash));
+        var copy = (Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Cash));
         __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Money_Amount_BackingField(value);
         return copy;
     }
 }
 
 #pragma warning disable CS0660, CS0661
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Meters : global::Standard.IClonable<global::Snippet.Meters>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+internal readonly struct Meters : IClonable<Meters>
 {
     public readonly double Value;
 
@@ -66,68 +66,68 @@ internal readonly struct Meters : global::Standard.IClonable<global::Snippet.Met
         Value = value;
     }
 
-    public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private Meters(double p0, global::Mist.Emission.CSharp.__StructInit marker)
+    private Meters(double p0, Mist.Emission.CSharp.__StructInit marker)
     {
         this.Value = p0;
     }
 
-    internal static Meters __FromParts(double p0, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Meters __FromParts(double p0, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Meters(p0, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Meters(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public global::Snippet.Meters Clone()
-        => new global::Snippet.Meters(Value);
+    public Meters Clone()
+        => new Meters(Value);
 
-    public static implicit operator double(global::Snippet.Meters value)
+    public static implicit operator double(Meters value)
         => value.Value;
 
-    public static explicit operator global::Snippet.Meters(double value)
-        => new global::Snippet.Meters(value);
+    public static explicit operator Meters(double value)
+        => new Meters(value);
 
-    public static global::Snippet.Meters operator +(global::Snippet.Meters a, global::Snippet.Meters b)
-        => new global::Snippet.Meters((a.Value + b.Value));
+    public static Meters operator +(Meters a, Meters b)
+        => new Meters((a.Value + b.Value));
 
-    public static global::Snippet.Meters operator -(global::Snippet.Meters a, global::Snippet.Meters b)
-        => new global::Snippet.Meters((a.Value - b.Value));
+    public static Meters operator -(Meters a, Meters b)
+        => new Meters((a.Value - b.Value));
 
-    public static global::Snippet.Meters operator *(global::Snippet.Meters a, global::Snippet.Meters b)
-        => new global::Snippet.Meters((a.Value * b.Value));
+    public static Meters operator *(Meters a, Meters b)
+        => new Meters((a.Value * b.Value));
 
-    public static global::Snippet.Meters operator /(global::Snippet.Meters a, global::Snippet.Meters b)
-        => new global::Snippet.Meters((a.Value / b.Value));
+    public static Meters operator /(Meters a, Meters b)
+        => new Meters((a.Value / b.Value));
 
-    public static global::Snippet.Meters operator %(global::Snippet.Meters a, global::Snippet.Meters b)
-        => new global::Snippet.Meters((a.Value % b.Value));
+    public static Meters operator %(Meters a, Meters b)
+        => new Meters((a.Value % b.Value));
 
-    public static bool operator <(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator <(Meters a, Meters b)
         => (a.Value < b.Value);
 
-    public static bool operator >(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator >(Meters a, Meters b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator <=(Meters a, Meters b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator >=(Meters a, Meters b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator ==(Meters a, Meters b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(global::Snippet.Meters a, global::Snippet.Meters b)
+    public static bool operator !=(Meters a, Meters b)
         => (a.Value != b.Value);
 
-    public static global::Snippet.Meters operator -(global::Snippet.Meters a)
-        => new global::Snippet.Meters((-a.Value));
+    public static Meters operator -(Meters a)
+        => new Meters((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
 #pragma warning disable CS0660, CS0661
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Feet : global::Standard.IClonable<global::Snippet.Feet>
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+internal readonly struct Feet : IClonable<Feet>
 {
     public readonly double Value;
 
@@ -136,62 +136,62 @@ internal readonly struct Feet : global::Standard.IClonable<global::Snippet.Feet>
         Value = value;
     }
 
-    public override string ToString() => Value.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
+    public override string ToString() => Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private Feet(double p0, global::Mist.Emission.CSharp.__StructInit marker)
+    private Feet(double p0, Mist.Emission.CSharp.__StructInit marker)
     {
         this.Value = p0;
     }
 
-    internal static Feet __FromParts(double p0, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Feet __FromParts(double p0, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Feet(p0, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Feet(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public global::Snippet.Feet Clone()
-        => new global::Snippet.Feet(Value);
+    public Feet Clone()
+        => new Feet(Value);
 
-    public static implicit operator double(global::Snippet.Feet value)
+    public static implicit operator double(Feet value)
         => value.Value;
 
-    public static explicit operator global::Snippet.Feet(double value)
-        => new global::Snippet.Feet(value);
+    public static explicit operator Feet(double value)
+        => new Feet(value);
 
-    public static global::Snippet.Feet operator +(global::Snippet.Feet a, global::Snippet.Feet b)
-        => new global::Snippet.Feet((a.Value + b.Value));
+    public static Feet operator +(Feet a, Feet b)
+        => new Feet((a.Value + b.Value));
 
-    public static global::Snippet.Feet operator -(global::Snippet.Feet a, global::Snippet.Feet b)
-        => new global::Snippet.Feet((a.Value - b.Value));
+    public static Feet operator -(Feet a, Feet b)
+        => new Feet((a.Value - b.Value));
 
-    public static global::Snippet.Feet operator *(global::Snippet.Feet a, global::Snippet.Feet b)
-        => new global::Snippet.Feet((a.Value * b.Value));
+    public static Feet operator *(Feet a, Feet b)
+        => new Feet((a.Value * b.Value));
 
-    public static global::Snippet.Feet operator /(global::Snippet.Feet a, global::Snippet.Feet b)
-        => new global::Snippet.Feet((a.Value / b.Value));
+    public static Feet operator /(Feet a, Feet b)
+        => new Feet((a.Value / b.Value));
 
-    public static global::Snippet.Feet operator %(global::Snippet.Feet a, global::Snippet.Feet b)
-        => new global::Snippet.Feet((a.Value % b.Value));
+    public static Feet operator %(Feet a, Feet b)
+        => new Feet((a.Value % b.Value));
 
-    public static bool operator <(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator <(Feet a, Feet b)
         => (a.Value < b.Value);
 
-    public static bool operator >(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator >(Feet a, Feet b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator <=(Feet a, Feet b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator >=(Feet a, Feet b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator ==(Feet a, Feet b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(global::Snippet.Feet a, global::Snippet.Feet b)
+    public static bool operator !=(Feet a, Feet b)
         => (a.Value != b.Value);
 
-    public static global::Snippet.Feet operator -(global::Snippet.Feet a)
-        => new global::Snippet.Feet((-a.Value));
+    public static Feet operator -(Feet a)
+        => new Feet((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
@@ -199,17 +199,17 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Position position = new global::Snippet.Position(1, 2);
-        global::Snippet.Point point = position;
+        Position position = new Position(1, 2);
+        Point point = position;
         point.X = 99;
-        global::Snippet.Position entered = ((global::Snippet.Position)(point));
-        global::Snippet.Position moved = entered.Moved(5);
-        global::Snippet.Money money = new global::Snippet.Cash(7);
-        global::Snippet.Cash cash = ((global::Snippet.Cash)(money));
-        global::Snippet.Feet feet = ((global::Snippet.Feet)(3.5));
-        global::Snippet.Meters meters = ((global::Snippet.Meters)((double)(feet)));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"position.X={position.X} point.X={point.X} moved.X={moved.X}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"money={money.Amount} cash={cash.Amount} meters={meters}"));
+        Position entered = ((Position)(point));
+        Position moved = entered.Moved(5);
+        Money money = new Cash(7);
+        Cash cash = ((Cash)(money));
+        Feet feet = ((Feet)(3.5));
+        Meters meters = ((Meters)((double)(feet)));
+        System.Console.WriteLine(System.FormattableString.Invariant($"position.X={position.X} point.X={point.X} moved.X={moved.X}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"money={money.Amount} cash={cash.Amount} meters={meters}"));
     }
 
     public Program()

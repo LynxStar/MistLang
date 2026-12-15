@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,11 +7,11 @@ public interface IReader
     int Read();
 }
 
-public class Reader : global::Snippet.IReader
+public class Reader : IReader
 {
-    public async global::System.Threading.Tasks.Task<int> Read()
+    public async System.Threading.Tasks.Task<int> Read()
     {
-        return await global::Snippet.Program.Fetch();
+        return await Program.Fetch();
     }
 
     public Reader()
@@ -23,25 +23,25 @@ public class Reader : global::Snippet.IReader
         return new Reader();
     }
 
-    int global::Snippet.IReader.Read() => this.Read().GetAwaiter().GetResult();
+    int IReader.Read() => this.Read().GetAwaiter().GetResult();
 }
 
 public class Program
 {
-    public static async global::System.Threading.Tasks.Task<int> Fetch()
+    public static async System.Threading.Tasks.Task<int> Fetch()
     {
         return 7;
     }
 
-    public static async global::System.Threading.Tasks.Task Main()
+    public static async System.Threading.Tasks.Task Main()
     {
-        global::Snippet.Reader reader = new global::Snippet.Reader();
-        global::Snippet.IReader view = reader;
-        global::Snippet.Reader? absent = null;
-        global::System.Console.WriteLine((await reader.Read()).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(view.Read().ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine((await global::Snippet.Int32Extensions_promotiondispatch_0.ReadExtension(2)).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(((absent is { } __e1 ? await __e1.Read() : default(int?)) ?? -1).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        Reader reader = new Reader();
+        IReader view = reader;
+        Reader? absent = null;
+        System.Console.WriteLine((await reader.Read()).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(view.Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine((await Int32Extensions_promotiondispatch_0.ReadExtension(2)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(((absent is { } __e1 ? await __e1.Read() : default(int?)) ?? -1).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()
@@ -56,8 +56,8 @@ public class Program
 
 public static class Int32Extensions_promotiondispatch_0
 {
-    public static async global::System.Threading.Tasks.Task<int> ReadExtension(this int self)
+    public static async System.Threading.Tasks.Task<int> ReadExtension(this int self)
     {
-        return await global::Snippet.Program.Fetch();
+        return await Program.Fetch();
     }
 }

@@ -120,7 +120,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0643", diagnostic.Number.Value);
+        Assert.Equal("MIST0645", diagnostic.Number.Value);
         Assert.Equal("'Operand' is not a type pack and cannot be spread.", diagnostic.Message);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(17, diagnostic.Position().Start.Column);
@@ -143,7 +143,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     }
 
     [Theory]
-    [InlineData("Probe", "Operand", "MIST0643", "'Probe.Operand' is not a type pack and cannot be spread.")]
+    [InlineData("Probe", "Operand", "MIST0645", "'Probe.Operand' is not a type pack and cannot be spread.")]
     [InlineData("Operand", "Missing", "MIST0298", "The type 'Operand.Missing' could not be found.")]
     public void AQualifiedSpreadOperandIsResolvedAsAWhole(string first, string last, string code, string message)
     {

@@ -107,7 +107,7 @@ internal static partial class UnitHoisting
 
     private static int SuspensionIndex(List<Operand> operands)
     {
-        if(!operands.Exists(operand => operand.Reading == Reading.Location))
+        if(!operands.Exists(operand => operand.Reading == Reading.Location || ReplaysPatternLocation(operand)))
         {
             return -1;
         }
@@ -115,7 +115,8 @@ internal static partial class UnitHoisting
         var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
         for(var i = 0; i <= lastAwait; i++)
         {
-            if(NeedsPreparation(operands[i], i < lastAwait))
+            var acrossAwait = i < lastAwait;
+            if(NeedsPreparation(operands[i], acrossAwait) || (acrossAwait && ReplaysPatternLocation(operands[i])))
             {
                 return lastAwait;
             }
@@ -127,7 +128,14 @@ internal static partial class UnitHoisting
     private static bool NeedsPreparation(Operand operand, bool acrossAwait)
     {
         return operand.Reading == Reading.Location && Substitution(operand.Expression) is null
+            && !(acrossAwait && ReplaysPatternLocation(operand))
             && BodyEmitter.NeedsLocationPreparation(operand.Expression, acrossAwait);
+    }
+
+    private static bool ReplaysPatternLocation(Operand operand)
+    {
+        return (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference)
+            && BodyEmitter.ReplaysHeldPatternLocation(operand.Expression);
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -285,7 +293,8 @@ internal static partial class UnitHoisting
             {
                 var operand = operands[i];
                 var following = operands.Skip(i + 1);
-                var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
+                var acrossAwait = (operand.Reading == Reading.Location || ReplaysPatternLocation(operand))
+                    && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
@@ -452,7 +461,8 @@ internal static partial class UnitHoisting
             };
             var stable = expression is ResultPropagationExpression || (IsStable(expression) && !captureLocalRead);
 
-            if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression))
+            if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression)
+                || (acrossAwait && ReplaysPatternLocation(operand)))
             {
                 return [];
             }

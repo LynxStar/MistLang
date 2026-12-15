@@ -35,7 +35,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("member", SlotKind.Name)]);
 
     public static readonly MistDiagnostic ExtensionReceiverShadowed = new(
-        DiagnosticNumber.Mint("MIST0645"),
+        DiagnosticNumber.Mint("MIST0646"),
         Title: "Extension receiver name shadowed",
         Template: "Extension member '{name}' shadows the receiver parameter of the same name.",
         Description: "An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names.",

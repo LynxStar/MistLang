@@ -8,6 +8,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -19,6 +20,50 @@ namespace Mist.Tests.Backend;
 public sealed class LocalLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AnInitializerKeepsItsStackOnlyReceiverInTheSynchronousRegion(bool loop, bool awaitFirst)
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = f.Lease };
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), f.Call(make), bump.Name, f.Int32);
+        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], f.Int32, bump, []);
+        var awaitPending = Drop(f.Local("pending", f.Task));
+        var value = awaitFirst
+            ? new BinaryExpression(HandBuiltModel.Node(), awaitPending, BinaryOperatorKind.Add, call, f.Int32)
+            : (Expression)call;
+        var initializer = Declare(f.Local("result", f.Int32), value);
+        var body = (loop, awaitFirst) switch
+        {
+            (true, _) => HandBuiltModel.Block(f.For(initializer, HandBuiltModel.Block(Run(awaitPending)))),
+            (_, true) => HandBuiltModel.Block(initializer),
+            _ => HandBuiltModel.Block(initializer, Run(awaitPending)),
+        };
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(body);
+
+        var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+        var bumpCall = emitted.IndexOf(".Bump()", StringComparison.Ordinal);
+        var cleanup = emitted.IndexOf("finally", StringComparison.Ordinal);
+        var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        Assert.True(storage >= 0 && storage < bumpCall && bumpCall < cleanup && cleanup < drop, emitted);
+        if(awaitFirst)
+        {
+            Assert.True(awaitSite >= 0 && awaitSite < storage, emitted);
+        }
+        else
+        {
+            var follows = loop ? emitted.IndexOf("for (", StringComparison.Ordinal) : awaitSite;
+            Assert.True(drop < follows && follows <= awaitSite, emitted);
+        }
+
+        Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void AReadonlyArgumentToALocalInitializerEndsBeforeTheFollowingStatement()

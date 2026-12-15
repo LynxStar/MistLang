@@ -15,6 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool CanScopeRefInitializer => awaitsCleanup && !blockingAwaits;
+
     private static void EmitFor(ForStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
@@ -62,8 +64,8 @@ internal static partial class BodyEmitter
         LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
-        using var evaluating = AtStatement(declaration.Initializer, writer, diagnostics);
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
@@ -145,11 +147,26 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"{declared};");
             }
         }
-        else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
+        else if(receivers.Count > 0 || LifetimeLowering.Active.Bound(declaration).Count > 0)
         {
-            var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {declared} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
-            EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
+            if(keyword.Length > 0)
+            {
+                writer.WriteLine($"scoped {declared} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
+            }
+            else if(type == "var" && receivers.Count > 0)
+            {
+                writer.WriteLine($"{declared} = {AnonymousReach.DefaultWitness(local.Type)};");
+            }
+            else
+            {
+                writer.WriteLine($"{declared};");
+            }
+
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+            {
+                using var preparing = receivers.Count > 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name), writer);
+            }, writer, diagnostics);
         }
         else
         {
@@ -199,6 +216,36 @@ internal static partial class BodyEmitter
             writer.Append(storage is null ? ";" : ");");
             writer.AppendLine();
         }
+    }
+
+    private static IDisposable? PrepareLocalInitializer(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        return AtStatement(declaration.Initializer, writer, diagnostics);
+    }
+
+    private static void EmitWithInitializerReceivers(LocalDeclarationStatement declaration, IReadOnlyList<Expression> receivers,
+        Action initialize, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(receivers.Count == 0)
+        {
+            initialize();
+            return;
+        }
+
+        var value = declaration.Initializer!;
+        using var prefix = !blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
+            && ContainsAwait(value) && declaration.Captures.Count == 0 && !EvaluatesCaptures(value)
+            ? EmitHoisted(UnitHoisting.BeforeInitializerReceivers(value, receivers), writer, diagnostics)
+            : null;
+        using(writer.Block())
+        {
+            List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))
+                .Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+            EmitWrapped(held, 0, initialize, writer);
+        }
+
+        LifetimeLowering.ForgetInitializerReceivers(receivers);
     }
 
     private static void EndInitializerLoans(Expression? initializer, CSharpWriter writer)

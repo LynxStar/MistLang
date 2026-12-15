@@ -36,12 +36,25 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        if(receivers.Count == 0)
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+        }
+
         writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
         if(declaration.Initializer is { } value)
         {
-            EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
-                () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+            {
+                if(receivers.Count > 0)
+                {
+                    EvaluateAhead(declaration.Captures, writer, diagnostics);
+                }
+
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+            }, writer, diagnostics);
         }
     }
 

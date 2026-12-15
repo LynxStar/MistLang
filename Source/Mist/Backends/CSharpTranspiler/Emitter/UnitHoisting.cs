@@ -85,6 +85,43 @@ internal static partial class UnitHoisting
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
 
+    internal static Hoisting BeforeInitializerReceivers(Expression initializer, IReadOnlyList<Expression> receivers)
+    {
+        var prefix = new List<Operand>();
+        FindReceiverPrefix(initializer, receivers, prefix);
+        var suspension = prefix.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
+        var planner = new Planner(initializer, branchTaken: false);
+        if(suspension >= 0)
+        {
+            _ = planner.VisitAll(prefix.GetRange(0, suspension + 1), suspensionIndex: suspension);
+        }
+
+        return new Hoisting(planner.Steps, planner.Unplaced);
+    }
+
+    private static void FindReceiverPrefix(Expression root, IReadOnlyList<Expression> receivers, List<Operand> prefix)
+    {
+        var operands = Operands(root);
+        var count = root is NewExpression creation ? creation.Arguments.Count : operands.Count;
+        for(var index = 0; index < count; index++)
+        {
+            var operand = operands[index];
+            if(operand.Conditional)
+            {
+                break;
+            }
+
+            if(BodyWalker.DescendantsAndSelf(operand.Expression).OfType<Expression>()
+                .Any(value => receivers.Contains(value, ReferenceEqualityComparer.Instance)))
+            {
+                FindReceiverPrefix(operand.Expression, receivers, prefix);
+                break;
+            }
+
+            prefix.Add(operand);
+        }
+    }
+
     private static bool YieldsNothing(InvocationExpression call)
     {
         return TaskResult.Dropped(call) is { } task

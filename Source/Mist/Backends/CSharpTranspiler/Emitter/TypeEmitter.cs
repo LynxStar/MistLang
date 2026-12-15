@@ -57,7 +57,8 @@ internal static class TypeEmitter
         VariadicUseRegistry uses,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, Declarations.NodeOf(type));
         using var emitting = DelegateCeiling.Emitting(Declarations.NodeOf(type), MistType.StripArity(type.Name), DiagnosticSnapshot.Type(type).Identity);
@@ -83,7 +84,7 @@ internal static class TypeEmitter
             case MemberType memberType:
                 SeparateMember(writer, ref anyEmitted);
                 UnspellableTypeGuard.Report(memberType, diagnostics);
-                EmitTypeBody(memberType, closures, uses, writer, diagnostics);
+                EmitTypeBody(memberType, closures, uses, writer, diagnostics, nestedWidths);
                 break;
 
             default:
@@ -101,7 +102,8 @@ internal static class TypeEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
@@ -452,7 +454,7 @@ internal static class TypeEmitter
 
             foreach(var nested in type.NestedTypes.OfType<DeclaredType>())
             {
-                Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
+                MonomorphEmitter.EmitNested(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
             AccessorHolder.WritePending(type, writer);

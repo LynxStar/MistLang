@@ -26,7 +26,7 @@ internal static class MonomorphSet
 {
     public static Monomorph? TypeSpecialization(MemberType type, IReadOnlyList<int> widths)
     {
-        return Monomorph.For(type.TypeParametersList, widths, ContainedParameters(type));
+        return Monomorph.For(type.TypeParametersList, widths, ContainedParameters(type).Concat(EnclosingParameters(type.DeclaringType)));
     }
 
     private static IEnumerable<TypeParameter> ContainedParameters(MistType type)
@@ -95,7 +95,15 @@ internal static class MonomorphSet
             }
         }
 
-        for(MistType? type = method.DeclaringType; type is not null; type = type.DeclaringType)
+        foreach(var parameter in EnclosingParameters(method.DeclaringType))
+        {
+            yield return parameter;
+        }
+    }
+
+    private static IEnumerable<TypeParameter> EnclosingParameters(MistType? type)
+    {
+        for(; type is not null; type = type.DeclaringType)
         {
             if(type is IHasTypeParameters generic)
             {

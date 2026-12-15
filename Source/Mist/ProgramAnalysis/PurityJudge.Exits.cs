@@ -119,7 +119,10 @@ internal static partial class PurityJudge
 
         var expressed = start as Expression;
         var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
-        foreach(var receiver in nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers))
+        var ownership = FlowGraphs.Shared.Check();
+        var switchOwners = nodes.OfType<SwitchExpression>().Select(choice => ownership?.SwitchFieldOwner(choice)).OfType<Expression>();
+        var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
+        foreach(var receiver in receivers.Concat(switchOwners).Distinct<Expression>(ReferenceEqualityComparer.Instance))
         {
             foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {

@@ -486,38 +486,8 @@ internal sealed partial class FlowGraphBuilder
                 }
 
             case SwitchExpression switchExpression:
-                {
-                    current = Expression(switchExpression.Scrutinee, current);
-                    var exits = new List<FlowBlock>();
-
-                    foreach(var arm in switchExpression.Arms)
-                    {
-                        current.Steps.Add(Run(arm));
-                        scopes.Push(End(arm));
-                        var (matched, unmatched) = Pattern(arm.Pattern, current);
-
-                        if(arm.Guard is { } guard)
-                        {
-                            var (held, failed) = Tested(guard, matched);
-                            if(Reachable(matched, failed))
-                            {
-                                _ = fallibleGuards.Add(arm);
-                            }
-
-                            matched = held;
-                            unmatched = Join(unmatched, failed);
-                        }
-
-                        unmatched.Steps.Add(End(arm) with { Holds = false });
-                        matched = Expression(arm.Result, matched);
-                        matched.Steps.Add(scopes.Pop() with { SelectionTarget = switchExpression });
-                        exits.Add(matched);
-                        current = unmatched;
-                    }
-
-                    current = Join(exits);
-                    break;
-                }
+                current = Selection(switchExpression, current);
+                break;
 
             case ResultPropagationExpression propagation:
                 {

@@ -116,13 +116,22 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held };
+        var ownership = FlowGraphs.Shared.Check();
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
             plan.DiscardAt(node);
-            if(node is SwitchExpression choice && owners.Bindings.HoldsScrutinee(choice))
+            if(node is SwitchExpression choice)
             {
-                plan.HoldSwitch(choice);
+                if(owners.Bindings.HoldsScrutinee(choice))
+                {
+                    plan.HoldSwitch(choice);
+                }
+
+                if(ownership?.SwitchFieldOwner(choice) is { } owner)
+                {
+                    plan.HoldSwitchFieldOwner(choice, owner);
+                }
             }
         }
 

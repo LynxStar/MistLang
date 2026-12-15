@@ -18,7 +18,7 @@ internal sealed partial class FactFlow
 
     private FactState Prepare(FactState state, FlowGraph graph, IReadOnlyList<Parameter> parameters)
     {
-        var steps = graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End)).ToList();
+        var steps = graph.Blocks.SelectMany(block => block.Steps).Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End or FlowStepKind.EndSelection)).ToList();
         var declared = steps.Select(step => step.Node is LocalDeclarationStatement declaration ? declaration.Local : step.Variable).OfType<LocalVariable>().ToHashSet();
         var reads = steps.Select(step => step.Node).OfType<LocalReferenceExpression>().Where(read => !declared.Contains(read.Local));
         foreach(var read in reads)

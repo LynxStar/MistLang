@@ -129,7 +129,7 @@ internal static class ConstructorEmitter
             using var substitutions = new UnitHoisting.Hoisting([], []);
             foreach(var argument in constructor.ChainArgumentsList)
             {
-                if(!BodyEmitter.NeedsStatements(argument, discarded: false))
+                if(!StatementHost.NeedsStatements(argument))
                 {
                     continue;
                 }

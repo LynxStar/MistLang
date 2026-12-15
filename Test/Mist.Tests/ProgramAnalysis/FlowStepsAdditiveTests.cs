@@ -7,7 +7,7 @@ using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Run and End steps are insertions only: with them removed, each graph is these blocks, steps and successors in creation order.
+// Run, End and EndSelection steps are insertions only: with them removed, each graph is these blocks, steps and successors in creation order.
 [Trait("Tier", "2")]
 public sealed class FlowStepsAdditiveTests
 {
@@ -114,7 +114,7 @@ public sealed class FlowStepsAdditiveTests
 
         foreach(var (block, (steps, successors)) in graph.Blocks.Zip(expected))
         {
-            Assert.Equal(steps, block.Steps.Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End)));
+            Assert.Equal(steps, block.Steps.Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End or FlowStepKind.EndSelection)));
             Assert.Equal(successors, block.Successors.Select(successor => successor.Ordinal));
         }
     }

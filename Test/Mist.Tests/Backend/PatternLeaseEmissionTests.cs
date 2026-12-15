@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -74,6 +75,66 @@ public sealed class PatternLeaseEmissionTests
         {
             Assert.Contains("switch (" + location + ")", emitted);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGuardBorrowsTheHeldOptionalPayloadAfterAwaitingAnArgument(bool receiver)
+    {
+        var gauge = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var field = OwnedSlotFragments.Hold(f.Token, "Slot", f.Optional(gauge));
+        var owner = f.Call(f.Make);
+        var source = OwnedSlotFragments.Access(owner, field);
+        var binding = f.Local("gauge", gauge, OwnershipKind.Borrowed);
+        var node = HandBuiltModel.Node();
+        var awaited = Drop(f.Local("pending", f.ValueTaskOf(f.Int32)));
+        var check = receiver
+            ? new Method("Check", f.Boolean, [new Parameter("limit", f.Int32)], default) { DeclaringType = gauge }
+            : new Method("Check", f.Boolean,
+                [new Parameter("before", f.Int32), Owned("value", gauge, OwnershipKind.Borrowed), new Parameter("limit", f.Int32)],
+                new MemberModifiers { IsStatic = true })
+            { DeclaringType = f.Sink };
+        var guard = receiver
+            ? new InvocationExpression(node, new MemberAccessExpression(node, Ref(binding), check.Name, f.Boolean),
+                [awaited], f.Boolean, check, [f.Int32])
+            : f.Call(check, f.Call(f.Risky), Ref(binding), awaited);
+        var later = f.Local("later", gauge, OwnershipKind.Borrowed);
+        var choice = PatternFragments.Switch(source, f.Int32,
+            PatternFragments.Arm(PatternFragments.Test(gauge, binding), HandBuiltModel.Literal(f.Int32, 1L), guard),
+            PatternFragments.Arm(PatternFragments.Test(gauge, later), f.Count(later)));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.HoldSwitchFieldOwner(choice, owner);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var active = LifetimeLowering.Enter(plan);
+
+        using var names = LocalNames.Enter(HandBuiltModel.Block(Return(choice)), []);
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitSequenced(choice, "return ", writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        var holderMatch = Regex.Match(emitted, @"(?<slot>__e\d+) = Sink\.Make\(\);");
+        Assert.True(holderMatch.Success, emitted);
+        var holder = holderMatch.Groups["slot"].Value;
+        var limit = Assert.Single(Regex.Matches(emitted, @"(?<slot>__e\d+) = await pending;"));
+        var payload = $"MistOwnership.PresentPayload(ref {holder}.Slot)[0]";
+        var argument = limit.Groups["slot"].Value;
+        if(receiver)
+        {
+            Assert.Contains($"{payload}.Check({argument})", emitted);
+        }
+        else
+        {
+            var before = Assert.Single(Regex.Matches(emitted, @"(?<slot>__e\d+) = Sink\.Risky\(\);"));
+            Assert.True(before.Index < limit.Index, emitted);
+            Assert.Contains($"Sink.Check({before.Groups["slot"].Value}, ref {payload}, {argument})", emitted);
+        }
+
+        Assert.True(limit.Index < emitted.IndexOf(payload, StringComparison.Ordinal), emitted);
+        Assert.Contains($"{payload}.Count", emitted);
     }
 
     [Fact]

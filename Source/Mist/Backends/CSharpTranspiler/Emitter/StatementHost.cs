@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +17,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class StatementHost
 {
+    public static bool NeedsStatements(Expression value)
+    {
+        return LifetimeLowering.HoldsSwitchField(value) || BodyEmitter.NeedsStatements(value, discarded: false);
+    }
+
     public static Hosted? Emit(
         Expression value,
         string name,
@@ -31,7 +37,8 @@ internal static class StatementHost
             return null;
         }
 
-        if(!BodyEmitter.NeedsStatements(value, discarded: false))
+        var plan = LifetimeLowering.SwitchFieldPlan([value]);
+        if(plan is null && !BodyEmitter.NeedsStatements(value, discarded: false))
         {
             BodyEmitter.EmitEntering(value, type, writer, diagnostics);
             return null;
@@ -40,7 +47,7 @@ internal static class StatementHost
         var read = Read(value, parameters);
 
         writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.For(parameter) + IdentifierSpelling.Of(parameter.Name)))})");
-        return new Hosted(name, value, type, read);
+        return new Hosted(name, value, type, read, plan);
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -53,6 +60,7 @@ internal static class StatementHost
 
             using(writer.Block())
             {
+                using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
                 BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type);
             }
         }
@@ -68,5 +76,5 @@ internal static class StatementHost
         return [.. parameters.Where(parameter => names.Contains(parameter.Name))];
     }
 
-    internal sealed record Hosted(string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters);
+    internal sealed record Hosted(string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters, LifetimePlan? Lifetimes);
 }

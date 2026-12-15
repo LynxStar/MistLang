@@ -12,6 +12,14 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool ReplaysHeldPatternLocation(Expression location)
+    {
+        // The selected payload stays in the switch's private owner, so reacquiring its address repeats no effects.
+        return !blockingAwaits && LocalNames.HasPatternLocations
+            && LenderStorage.Of(LocationOperand(location)) is { RequiresSelection: false, Place.Root: LocalVariable binding }
+            && LocalNames.ReplaysPatternLocation(binding);
+    }
+
     internal static bool ReplaysLocalCallLocation(Expression location, IEnumerable<Expression> following)
     {
         return !blockingAwaits && LenderStorage.Of(location) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } }

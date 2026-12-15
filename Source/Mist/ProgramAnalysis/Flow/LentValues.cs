@@ -212,11 +212,18 @@ internal static class LentValues
     private static List<Expression> In(IReadOnlyList<Expression> roots, bool receivers)
     {
         var lent = new List<Expression>();
+        var ownership = receivers ? FlowGraphs.Shared.Check() : null;
+        var switchOwners = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in Nodes(roots))
         {
             lent.AddRange(Of(node).Select(found => found.Value));
-            if(receivers && Receiver(node) is { } receiver && !lent.Contains(receiver))
+            if(node is SwitchExpression choice && ownership?.SwitchFieldOwner(choice) is { } owner)
+            {
+                _ = switchOwners.Add(owner);
+            }
+
+            if(receivers && Receiver(node) is { } receiver && !switchOwners.Contains(receiver) && !lent.Contains(receiver))
             {
                 lent.Add(receiver);
             }

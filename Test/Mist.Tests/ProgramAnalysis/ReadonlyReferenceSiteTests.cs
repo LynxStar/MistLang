@@ -65,6 +65,34 @@ public sealed class ReadonlyReferenceSiteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadonlyExtensionResultRejectsAWritableRefBinding(bool readonlyLocal)
+    {
+        var owner = HandBuiltModel.Class("Box");
+        var block = new ExtensionBlock("self", owner.NamespaceName, owner.Scope, null) { ResolvedReceiverType = owner };
+        var method = new Method("Cell", Integer, [], new MemberModifiers { IsRef = true, ReturnsReadonlyRef = true }) { DeclaringBlock = block };
+        var node = HandBuiltModel.Node(37);
+        var receiver = new LocalReferenceExpression(node, new LocalVariable("box", owner));
+        var group = new MethodGroupExpression(node, receiver, method.Name, [method], null);
+        var call = new InvocationExpression(node, group, [], Integer, method, []);
+        var root = new LocalDeclarationStatement(new LocalVariable("cell", Integer) { IsRef = true, IsReadonly = readonlyLocal }, call);
+
+        var findings = model.Analyze(new PositionAnalyzer(), root);
+
+        if(readonlyLocal)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var diagnostic = Assert.Single(findings);
+            Assert.Equal("MIST0208", diagnostic.Number.Value);
+            Assert.Equal(38, diagnostic.Position().Start.Column);
+        }
+    }
+
+    [Theory]
     [InlineData(false, "MIST0262")]
     [InlineData(true, null)]
     public void AReturnFromReadonlyStorageGrantsOnlyTheAccessInItsSignature(bool readonlyRef, string? expected)

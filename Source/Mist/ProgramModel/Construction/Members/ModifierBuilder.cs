@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -125,20 +126,21 @@ internal static class ModifierBuilder
     /// also builds a nested TYPE's modifiers, where the same parameter is the ENCLOSING type and
     /// none of these reaches through it.
     /// </summary>
-    public static MemberModifiers ForMember<TNode>(TNode node, DiagnosticBag diagnostics, MistType? declaringType)
+    public static MemberModifiers ForMember<TNode>(TNode node, DiagnosticBag diagnostics, IMethodHost host)
         where TNode : SyntaxNode, IHasModifiersNode
     {
-        var modifiers = Build(node, diagnostics, declaringType);
+        var modifiers = Build(node, diagnostics, host as MemberType);
 
-        if(declaringType is not MemberType type)
-        {
-            return modifiers;
-        }
-
-        if(type is ClassType && node is MethodDeclarationNode && modifiers.IsRef
+        if(node is MethodDeclarationNode && modifiers.IsRef
+            && (host is ClassType or ExtensionBlock || (host is StructType && modifiers.IsStatic))
             && Wrote<ReadonlyModifierModifierNode>(node.Modifiers))
         {
             modifiers = modifiers with { IsReadonly = false, ReturnsReadonlyRef = true };
+        }
+
+        if(host is not MemberType type)
+        {
+            return modifiers;
         }
 
         if(type.Modifiers.IsPure && node is not FieldDeclarationNode)

@@ -224,6 +224,14 @@ internal static partial class UnitHoisting
                 return Visit(converted, isValue, reading);
             }
 
+            if(expression is NewExpression creation && creation.Initializer.Any(entry => HasSuspendingConditionalCall(entry.Value))
+                && BodyEmitter.CanSequenceInitializer(creation))
+            {
+                _ = VisitAll([.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor)]);
+                Steps.Add(new Step(creation, StepKind.Initialize));
+                return true;
+            }
+
             var operands = Operands(expression, reading);
             var taken = branchTaken && ReferenceEquals(expression, root);
             if(taken)
@@ -310,13 +318,15 @@ internal static partial class UnitHoisting
             var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
+            var lastInitializer = Steps.FindLastIndex(step => step.Kind == StepKind.Initialize);
             var spillThrough = captureAll ? operands.Count - 1 : Math.Max(last - 1, bindThrough);
             for(var i = spillThrough; i >= 0; i--)
             {
                 var operand = operands[i];
                 var following = operands.Skip(i + 1);
                 var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
-                var captureLocal = captureAll || preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                var captureLocal = captureAll || preservesValues || i < suspension || acrossAwait || starts[i + 1] <= lastInitializer
+                    || following.Any(next => ContainsPropagation(next.Expression));
                 if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
                     Steps.InsertRange(starts[i + 1], Spills(operand, captureLocal, acrossAwait));
@@ -543,6 +553,7 @@ internal static partial class UnitHoisting
         SpillLocation,
         PrepareLocation,
         Defer,
+        Initialize,
     }
 
     private enum Reading

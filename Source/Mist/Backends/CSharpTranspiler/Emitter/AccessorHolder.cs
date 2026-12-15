@@ -85,7 +85,7 @@ internal sealed record AccessorHolder(string Name, MemberType Definition, IReadO
         }
     }
 
-    private void Write(string accessibility, CSharpWriter writer)
+    internal void Write(string accessibility, CSharpWriter writer)
     {
         writer.WriteLine($"{accessibility} static class {Name}<{string.Join(", ", Definition.TypeParametersList.Select(TypeNameEmitter.Emit))}>");
         ConstraintEmitter.Emit(Definition.TypeParametersList, writer);

@@ -129,6 +129,12 @@ internal static partial class BodyEmitter
 
         foreach(var step in hoisting.Steps)
         {
+            if(step.Kind == UnitHoisting.StepKind.Initialize && step.Expression is NewExpression creation)
+            {
+                hoisting.Bind(creation, EmitSequencedInitializer(creation, writer, diagnostics));
+                continue;
+            }
+
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
                 hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));

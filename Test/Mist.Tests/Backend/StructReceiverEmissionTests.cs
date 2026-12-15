@@ -195,6 +195,105 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AChainedConditionalCallSelectsTheOptionalFieldInPlace(bool extension, bool awaitsArgument)
+    {
+        var built = new HandBuiltModel();
+        var holder = HandBuiltModel.Class("Holder");
+        var call = ConditionalBump(built, extension, out var next, fieldOwner: holder, conditionalField: true);
+        if(awaitsArgument)
+        {
+            built.Model.TaskDrops.RecordDrop(next);
+        }
+
+        using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
+        using var promotion = AsyncPromotion.Enter(built.Model);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, "return ", writer, diagnostics);
+
+        if(awaitsArgument)
+        {
+            var present = extension ? "GaugeExtensions.Bump(ref __e2[0], __e4)" : "__e2[0].Bump(__e4)";
+            Assert.Equal($$"""
+                int? __e1 = default;
+                if (holder is { } __e3 && __e3.Item is not null)
+                {
+                    int __e4 = await Next();
+                    if (MistOwnership.PresentPayload(ref __e3.Item) is { IsEmpty: false } __e2)
+                    {
+                        __e1 = {{present}};
+                    }
+                }
+                return __e1;
+
+                """, writer.ToString());
+        }
+        else
+        {
+            var present = extension ? "GaugeExtensions.Bump(ref __e1[0], Next())" : "__e1[0].Bump(Next())";
+            Assert.Equal($"return (holder is {{ }} __e2 && MistOwnership.PresentPayload(ref __e2.Item) is {{ IsEmpty: false }} __e1 ? {present} : default(int?));\n",
+                writer.ToString());
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AChainedConditionalCallKeepsTheFieldInsideAnOptionalStruct(bool extension, bool awaitsArgument)
+    {
+        var built = new HandBuiltModel();
+        var holder = HandBuiltModel.OwnedStruct("Holder");
+        var call = ConditionalBump(built, extension, out var next, fieldOwner: holder, conditionalField: true);
+        if(awaitsArgument)
+        {
+            built.Model.TaskDrops.RecordDrop(next);
+        }
+
+        using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
+        using var promotion = AsyncPromotion.Enter(built.Model);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, "return ", writer, diagnostics);
+
+        if(awaitsArgument)
+        {
+            var slot = "MistOwnership.PresentPayload(ref holder)[0].Item";
+            Assert.Equal($$"""
+                int? __e1 = default;
+                if (holder is not null && {{slot}} is not null)
+                {
+                    int __e3 = await Next();
+                    var __e2 = holder is not null ? MistOwnership.PresentPayload(ref {{slot}}) : default;
+                    if (!__e2.IsEmpty)
+                    {
+                        __e1 = GaugeExtensions.Bump(ref __e2[0], __e3);
+                    }
+                }
+                return __e1;
+
+                """, writer.ToString());
+        }
+        else
+        {
+            Assert.Contains("MistOwnership.PresentPayload(ref holder) is { IsEmpty: false } __e2 && MistOwnership.PresentPayload(ref __e2[0].Item)",
+                writer.ToString(), StringComparison.Ordinal);
+            Assert.Contains("__e1[0].Bump(Next())", writer.ToString(), StringComparison.Ordinal);
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData(false, "__e2[0].Bump(__e3, __e4)")]
     [InlineData(true, "GaugeExtensions.Bump(ref __e2[0], __e3, __e4)")]
     public void AConditionalCallReacquiresTheLocalStructFieldAfterAllArgumentEffects(bool extension, string presentCall)
@@ -261,33 +360,63 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "__e3[0].Bump(__e4)")]
-    [InlineData(true, "GaugeExtensions.Bump(ref __e3[0], __e4)")]
-    public void AnAwaitingConditionalCallStaysAtItsInitializerEntry(bool extension, string presentCall)
+    [InlineData(false, false, "__e3[0].Bump(__e4, __e5)")]
+    [InlineData(true, false, "GaugeExtensions.Bump(ref __e3[0], __e4, __e5)")]
+    [InlineData(false, true, "__e3[0].Bump(__e4, __e5)")]
+    [InlineData(true, true, "GaugeExtensions.Bump(ref __e3[0], __e4, __e5)")]
+    public void AnAwaitingConditionalCallStaysAtItsInitializerEntry(bool extension, bool initOnly, string presentCall)
     {
         var built = new HandBuiltModel();
-        var call = ConditionalBump(built, extension, out var next);
-        built.Model.TaskDrops.RecordDrop(next);
+        var integer = built.Type("Int32");
+        var span = SizedSequenceTypes.SpanOf(integer, 1);
         var node = HandBuiltModel.Node();
-        var integer = next.ReturnType;
+        var scratch = CloneFragments.Ref(new LocalVariable("scratch", span));
+        var read = new IndexExpression(node, scratch, HandBuiltModel.Literal(integer, 0), integer);
+        var call = ConditionalBump(built, extension, out var next, firstArgument: read);
+        built.Model.TaskDrops.RecordDrop(next);
         var previous = new Method("Previous", integer, [], new MemberModifiers { IsStatic = true });
         var first = new InvocationExpression(node, new MethodReferenceExpression(node, previous), [], integer, previous, []);
-        var creation = new NewExpression(node, HandBuiltModel.Class("Result"), [], null,
+        var result = HandBuiltModel.Class("Result");
+        var second = new Property("Second", call.Type, default)
+        {
+            DeclaringType = result,
+            Setter = new PropertyAccessor { IsInit = initOnly },
+        };
+        var creation = new NewExpression(node, result, [], null,
         [
             new ObjectInitializerAssignment(node, "First", first, integer),
-            new ObjectInitializerAssignment(node, "Second", call, call.Type),
+            new ObjectInitializerAssignment(node, "Second", call, call.Type, member: new PropertyResult(second, result, [])),
         ], []);
         using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
         using var promotion = AsyncPromotion.Enter(built.Model);
         var diagnostics = new DiagnosticBag();
+        using var initializers = new InitializerAccessors(diagnostics);
         var writer = new CSharpWriter();
         BodyEmitter.ResetTemporaries();
 
         BodyEmitter.EmitSequenced(creation, "return ", writer, diagnostics);
 
-        var emitted = writer.ToString();
-        Assert.Contains($"__e2 = {presentCall};", emitted, StringComparison.Ordinal);
-        Assert.EndsWith("return new Result() { First = Previous(), Second = (await __e1()) };\n", emitted, StringComparison.Ordinal);
+        var writeSecond = initOnly ? "global::__MistInitializerAccess.__Initialize_Probe_Result_set_Second(__e1, __e2);" : "__e1.Second = __e2;";
+        Assert.Equal($$"""
+            Result __e1 = new Result();
+            __e1.First = Previous();
+            int? __e2 = default;
+            if (maybe is not null)
+            {
+                int __e4 = scratch[0];
+                int __e5 = await Next();
+                if (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e3)
+                {
+                    __e2 = {{presentCall}};
+                }
+            }
+            {{writeSecond}}
+            return __e1;
+
+            """, writer.ToString());
+        var files = new GeneratedFiles();
+        initializers.Emit("", files);
+        Assert.Equal(initOnly ? 1 : 0, files.Count);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -340,7 +469,8 @@ public sealed class StructReceiverEmissionTests
 
     private static InvocationExpression ConditionalBump(
         HandBuiltModel built, bool extension, out Method next, IMistType? result = null, bool temporaryReceiver = false,
-        MemberType? fieldOwner = null, IMistType? argumentType = null, Parameter? trailingParameter = null)
+        MemberType? fieldOwner = null, IMistType? argumentType = null, Parameter? trailingParameter = null,
+        bool conditionalField = false, Expression? firstArgument = null)
     {
         var type = HandBuiltModel.OwnedStruct("Gauge");
         var integer = new StructType("Int32", "Standard", new Scope(null), null, null);
@@ -366,6 +496,12 @@ public sealed class StructReceiverEmissionTests
         var node = HandBuiltModel.Node();
         next = new Method("Next", argumentType, [], new MemberModifiers { IsStatic = true });
         var arguments = new List<Expression> { new InvocationExpression(node, new MethodReferenceExpression(node, next), [], argumentType, next, []) };
+        if(firstArgument is not null)
+        {
+            arguments.Insert(0, firstArgument);
+            parameters.Insert(0, new Parameter("first", firstArgument.Type));
+        }
+
         if(trailingParameter is not null)
         {
             var last = new Method("Last", trailingParameter.Type, [], new MemberModifiers { IsStatic = true });
@@ -381,8 +517,9 @@ public sealed class StructReceiverEmissionTests
         if(fieldOwner is not null)
         {
             var item = new Field("Item", optional, OwnershipKind.Owned, default) { DeclaringType = fieldOwner };
-            maybe = new MemberAccessExpression(node, CloneFragments.Ref(new LocalVariable("holder", fieldOwner)),
-                item.Name, optional, member: new FieldResult(item, fieldOwner, []));
+            var holderType = conditionalField ? new UnionType([fieldOwner, built.Type("Void")]) : (IMistType)fieldOwner;
+            maybe = new MemberAccessExpression(node, CloneFragments.Ref(new LocalVariable("holder", holderType)),
+                item.Name, optional, isConditional: conditionalField, member: new FieldResult(item, fieldOwner, []));
         }
 
         var access = new MemberAccessExpression(node, maybe, "Bump", result, isConditional: true);

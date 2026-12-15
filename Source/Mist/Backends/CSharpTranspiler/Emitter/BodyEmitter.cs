@@ -2525,7 +2525,7 @@ internal static partial class BodyEmitter
         writer.Append($"], {stamp})");
     }
 
-    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool initialize = true)
     {
         // A type-parameter construction uses its supplied factory; native static initialization
         // retains the CLR constructor contract when no instance or method witness is available.
@@ -2573,9 +2573,9 @@ internal static partial class BodyEmitter
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;
 
-        var initialized = UnsafeReach.Initializer(newExpression);
+        var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        if(constructionFactory is not null && newExpression.Initializer.Count > 0 && initialized is null)
+        if(initialize && constructionFactory is not null && newExpression.Initializer.Count > 0 && initialized is null)
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics)));
             return;
@@ -2637,14 +2637,17 @@ internal static partial class BodyEmitter
 
             foreach(var entry in newExpression.Initializer)
             {
-                writer.Append(UnsafeReach.Entry(newExpression, entry, entries.Target, RenderInitialized(entry, diagnostics)) + " ");
+                writer.Append(UnsafeReach.InitializerEntry(newExpression, entry, entries.Target, RenderInitialized(entry, diagnostics)) + " ");
             }
 
             writer.Append("})");
             return;
         }
 
-        EmitObjectInitializer(newExpression.Initializer, writer, diagnostics);
+        if(initialize)
+        {
+            EmitObjectInitializer(newExpression.Initializer, writer, diagnostics);
+        }
     }
 
     private static void EmitObjectInitializer(

@@ -162,6 +162,7 @@ internal sealed partial class CSharpEmitterV2
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
+        using var initializerAccessors = new InitializerAccessors(diagnostics);
         using var anchors = SlotAnchors.Enter([]);
         using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -215,6 +216,7 @@ internal sealed partial class CSharpEmitterV2
 
         IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics);
         OverloadNames.Emit(outputDir, files);
+        initializerAccessors.Emit(outputDir, files);
         RuntimeFiles.Emit(outputDir, files);
         LocaleStartup.EmitFile(options, outputDir, files);
         files.Write(NamesInScope(), clrType, emittedFiles);

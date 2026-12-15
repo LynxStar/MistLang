@@ -11,6 +11,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -78,26 +79,33 @@ internal static partial class BodyEmitter
 
         var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
         var lends = LendsConditionalReceiver(call);
-        using var hoisted = EmitHoisted(UnitHoisting.Plan(receiver, location: lends), writer, diagnostics);
         var resumes = SequencesConditionalArguments(call);
+        var field = lends ? ChainedOptionalField(receiver, resumes) : null;
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(field?.Receiver ?? receiver,
+            location: lends && (field is null || HoldsValuePayload(field.Receiver))), writer, diagnostics);
         if(resumes && !ResumesConditionalReceiver(receiver))
         {
             RefuseConditionalReceiverAwait(call, diagnostics);
             return;
         }
 
-        using var location = BindPresentCall(call, lends, diagnostics, out var present, out var test, resumes ? writer : null, out var resumedTest);
+        using var location = BindPresentCall(call, lends, diagnostics, out var present, out var test, resumes ? writer : null, out var resumed);
         writer.WriteLine($"if ({test})");
         using(writer.Block())
         {
-            if(resumedTest is null)
+            if(resumed is null)
             {
                 emitPresent();
             }
             else
             {
                 using var arguments = EmitHoisted(UnitHoisting.PlanConditionalArguments(present), writer, diagnostics);
-                writer.WriteLine($"if ({resumedTest})");
+                if(resumed.Value.Preparation is { } preparation)
+                {
+                    writer.WriteLine(preparation);
+                }
+
+                writer.WriteLine($"if ({resumed.Value.Test})");
                 using(writer.Block())
                 {
                     emitPresent();
@@ -179,7 +187,7 @@ internal static partial class BodyEmitter
 
     private static BoundCallScope? BindPresentCall(
         InvocationExpression call, bool lends, DiagnosticBag diagnostics, out InvocationExpression invocation, out string test,
-        CSharpWriter? resume, out string? resumedTest)
+        CSharpWriter? resume, out (string Test, string? Preparation)? resumed)
     {
         var access = (MemberAccessExpression)call.Receiver;
         var name = TemporaryName();
@@ -205,7 +213,7 @@ internal static partial class BodyEmitter
             IsImplicit = call.IsImplicit,
             WrittenRef = call.WrittenRef,
         };
-        resumedTest = null;
+        resumed = null;
         if(!lends)
         {
             test = $"{RenderAt(access.Receiver, RelationalPrecedence, diagnostics)} is {{ }} {name}";
@@ -213,18 +221,89 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        var slot = resume is null
-            ? RenderBoundLocation(access.Receiver, readOnly: false, diagnostics)
-            : ResumableOptionalSlot(access.Receiver, resume, diagnostics);
-        var presentTest = $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref {slot}) is {{ IsEmpty: false }} {name}";
-        test = presentTest;
+        string slot;
+        string? holderTest = null;
+        string? resumedHolderTest = null;
+        if(ChainedOptionalField(access.Receiver, resume is not null) is { } field)
+        {
+            (slot, holderTest, resumedHolderTest) = BindChainedField(field, resume, diagnostics);
+        }
+        else
+        {
+            slot = resume is null
+                ? RenderBoundLocation(access.Receiver, readOnly: false, diagnostics)
+                : ResumableOptionalSlot(access.Receiver, resume, diagnostics);
+        }
+
+        var payloadRead = PresentPayload(slot);
+        var presentTest = $"{payloadRead} is {{ IsEmpty: false }} {name}";
+        test = holderTest + presentTest;
         if(resume is not null)
         {
-            test = $"{slot} is not null";
-            resumedTest = presentTest;
+            test = $"{holderTest}{slot} is not null";
+            // C# treats the span pattern on a nested payload as live across the earlier await.
+            resumed = resumedHolderTest is null ? (presentTest, null)
+                : ($"!{name}.IsEmpty", $"var {name} = {resumedHolderTest} ? {payloadRead} : default;");
         }
 
         return new BoundCallScope(new() { [receiver] = $"{name}[0]" });
+    }
+
+    private static MemberAccessExpression? ChainedOptionalField(Expression receiver, bool resumes)
+    {
+        return UnitHoisting.Substitution(receiver) is null
+            && Operands.Unwrapped(receiver) is MemberAccessExpression
+            {
+                IsConditional: true, Member: FieldResult { Field.Modifiers.IsStatic: false } lookup, Receiver: var owner,
+            } access
+            && ConditionalPayload(owner) is { } holder
+            && (TypeNameEmitter.IsReferenceKind(holder)
+                || (HoldsValuePayload(owner) && IsDirectLocation(owner) && !NeedsWritableTemporary(owner)
+                    && (!resumes || ResumesConditionalReceiver(owner))))
+            && OptionalUnion.IsOptional(Requirement.Unrefined(TypeNameEmitter.Closed(
+                TypeSubstitution.ForMember(holder as ConstructedType, lookup, interner: null).Apply(lookup.Field.Type, interner: null))))
+            && WritableField(lookup.Field, access, owner)
+            ? access : null;
+    }
+
+    private static (string Slot, string InitialGuard, string? ResumedGuard) BindChainedField(
+        MemberAccessExpression field, CSharpWriter? resume, DiagnosticBag diagnostics)
+    {
+        var owner = field.Receiver;
+        if(!HoldsValuePayload(owner))
+        {
+            var holder = TemporaryName();
+            return (RenderChainedField(field, holder, diagnostics),
+                $"{RenderAt(owner, RelationalPrecedence, diagnostics)} is {{ }} {holder} && ", null);
+        }
+
+        if(resume is null)
+        {
+            var holder = TemporaryName();
+            var payload = PresentPayload(RenderBoundLocation(owner, readOnly: false, diagnostics));
+            return (RenderChainedField(field, $"{holder}[0]", diagnostics), $"{payload} is {{ IsEmpty: false }} {holder} && ", null);
+        }
+
+        var slot = ResumableOptionalSlot(owner, resume, diagnostics);
+        var guard = $"{slot} is not null";
+        return (RenderChainedField(field, $"{PresentPayload(slot)}[0]", diagnostics), $"{guard} && ", guard);
+    }
+
+    private static string PresentPayload(string slot)
+    {
+        return $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref {slot})";
+    }
+
+    private static string RenderChainedField(MemberAccessExpression field, string holder, DiagnosticBag diagnostics)
+    {
+        var local = new LocalReferenceExpression(field.Receiver.Node, new LocalVariable(holder, ConditionalPayload(field.Receiver)!));
+        var access = new MemberAccessExpression(field.Node, local, field.MemberName, field.Type, field.TypeArguments, member: field.Member)
+        {
+            BoundReceiverType = field.BoundReceiverType,
+            Captures = field.Captures,
+        };
+        using var binding = new BoundCallScope(new() { [local] = holder });
+        return RenderBoundLocation(access, readOnly: false, diagnostics);
     }
 
     private static string ResumableOptionalSlot(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)

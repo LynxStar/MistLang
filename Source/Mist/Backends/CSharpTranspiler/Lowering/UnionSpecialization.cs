@@ -75,6 +75,7 @@ internal sealed class UnionSpecialization
     private readonly Dictionary<TypeParameter, Method> methodsByFirstParameter;
 
     private readonly TypeInterner interner;
+    private NestedUnionDependencies? dependencies;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
     private UnionSpecialization(
@@ -91,7 +92,18 @@ internal sealed class UnionSpecialization
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var enclosing = active;
-        active = Discover(model, diagnostics);
+        var plan = Discover(model, diagnostics);
+        active = plan;
+        try
+        {
+            plan.dependencies = new NestedUnionDependencies(model, plan.types.Values.SelectMany(instances => instances));
+        }
+        catch
+        {
+            active = enclosing;
+            throw;
+        }
+
         return new Scope(() => active = enclosing);
     }
 
@@ -122,9 +134,15 @@ internal sealed class UnionSpecialization
 
         return InstancesOf(definition)
             .Where(instance => SpecializationPath(instance.Enclosing) == scope)
+            .Where(instance => DependencyPlacement(instance) is null)
             .DistinctBy(Name, StringComparer.Ordinal)
             .Select(instance => new ConstructedType(definition, instance.TypeArguments, enclosing))
             .Where(instance => NestedUnionPlacement.For(instance) is null);
+    }
+
+    internal static NestedUnionPlacement? DependencyPlacement(ConstructedType instance)
+    {
+        return active?.dependencies?.Placement(instance);
     }
 
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
@@ -638,7 +656,7 @@ internal sealed class UnionSpecialization
         return TypeParameterReach.Carried(type).Any(parameter => parameters.Contains(Declared(parameter)));
     }
 
-    private static string InstanceKey(ConstructedType instance)
+    internal static string InstanceKey(ConstructedType instance)
     {
         return instance.Enclosing is { } enclosing ? $"{InstanceKey(enclosing)}.{Name(instance)}" : Name(instance);
     }

@@ -50,11 +50,22 @@ internal static class CarrierVisibility
         };
     }
 
-    public static IEnumerable<Site> Restrictions(IMistType type)
+    public static IEnumerable<Site> Restrictions(IMistType type, bool emitted = false)
     {
         type = BodyEmitter.Unaliased(type);
         var construction = type as ConstructedType;
         var definition = construction?.Definition ?? type;
+
+        if(emitted && construction is not null && NestedUnionPlacement.For(construction) is { } placement)
+        {
+            yield return new Site(placement.Owner, placement.Construction, placement.Access);
+            foreach(var restriction in Restrictions((IMistType?)placement.Construction ?? placement.Owner, emitted))
+            {
+                yield return restriction;
+            }
+
+            yield break;
+        }
 
         if(definition is DeclaredType { DeclaringType: MemberType owner }
             && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
@@ -64,7 +75,7 @@ internal static class CarrierVisibility
 
         if(definition is DeclaredType { DeclaringType: MemberType declaring })
         {
-            foreach(var restriction in Restrictions((IMistType?)construction?.Enclosing ?? declaring))
+            foreach(var restriction in Restrictions((IMistType?)construction?.Enclosing ?? declaring, emitted))
             {
                 yield return restriction;
             }
@@ -79,7 +90,7 @@ internal static class CarrierVisibility
         };
         foreach(var part in parts)
         {
-            foreach(var restriction in Restrictions(part))
+            foreach(var restriction in Restrictions(part, emitted))
             {
                 yield return restriction;
             }

@@ -12,6 +12,11 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 {
     public static NestedUnionPlacement? For(ConstructedType instance)
     {
+        return UnionSpecialization.DependencyPlacement(instance) ?? ForPayload(instance);
+    }
+
+    public static NestedUnionPlacement? ForPayload(ConstructedType instance)
+    {
         if(instance.Definition is not MemberType { DeclaringType: MemberType parent } definition
             || definition.Modifiers.Accessibility == Accessibility.Private
             || parent.DeclaringType is null)
@@ -58,12 +63,35 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
                 return null;
             }
 
-            var segment = enclosing is not null && UnionSpecialization.Specializes(owner)
-                ? UnionSpecialization.Name(enclosing)
-                : MistType.StripArity(owner.Name);
-            skipped.Add($"{segment.Length}_{segment}");
+            skipped.Add(Segment(owner, enclosing));
             enclosing = enclosing?.Enclosing;
             childAccess = owner.Modifiers.Accessibility;
+        }
+
+        return null;
+    }
+
+    public static NestedUnionPlacement? ForDependency(ConstructedType instance, NestedUnionPlacement caller)
+    {
+        if(instance.Definition is not MemberType { DeclaringType: MemberType parent, Modifiers.Accessibility: Accessibility.Private })
+        {
+            return null;
+        }
+
+        var skipped = new List<string>();
+        var enclosing = instance.Enclosing;
+        for(var owner = parent; owner is not null; owner = owner.DeclaringType as MemberType)
+        {
+            if(ReferenceEquals(owner, caller.Owner))
+            {
+                var site = new CarrierVisibility.Site(owner, enclosing, Accessibility.Private);
+                return skipped.Count > 0 && site.IsOwnedBy(caller.Owner, caller.Construction)
+                    ? new(owner, enclosing, RelocatedName(skipped, instance), Accessibility.Private)
+                    : null;
+            }
+
+            skipped.Add(Segment(owner, enclosing));
+            enclosing = enclosing?.Enclosing;
         }
 
         return null;
@@ -72,16 +100,21 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
     private static bool Exposes(MemberType definition, ConstructedType instance, CarrierVisibility.Site restriction)
     {
         var substitution = TypeSubstitution.ForReceiver(instance);
-        return ExposedTypes(definition).Select(type => substitution.Apply(type, interner: null))
-            .SelectMany(CarrierVisibility.Restrictions)
+        return SignatureTypes(definition, exposedOnly: true).Select(type => substitution.Apply(type, interner: null))
+            .SelectMany(type => CarrierVisibility.Restrictions(type))
             .Any(site => site.Access == restriction.Access && site.IsOwnedBy(restriction.Owner, restriction.Construction));
     }
 
-    private static IEnumerable<IMistType> ExposedTypes(MemberType definition)
+    internal static IEnumerable<IMistType> SignatureTypes(MemberType definition, bool exposedOnly)
     {
-        var methods = definition.EnumerateDelegates().Where(method => method.Modifiers.Accessibility != Accessibility.Private);
-        var properties = definition.PropertiesList.Where(property => property.Modifiers.Accessibility != Accessibility.Private);
-        var indexers = definition.IndexersList.Where(indexer => indexer.Modifiers.Accessibility != Accessibility.Private);
+        bool included(Accessibility access)
+        {
+            return !exposedOnly || access != Accessibility.Private;
+        }
+
+        var methods = definition.EnumerateDelegates().Where(method => included(method.Modifiers.Accessibility));
+        var properties = definition.PropertiesList.Where(property => included(property.Modifiers.Accessibility));
+        var indexers = definition.IndexersList.Where(indexer => included(indexer.Modifiers.Accessibility));
         var derivedClone = (definition as ConcreteType)?.DerivedCloneConformance;
         var types = definition.BaseAbstractTypes.Where(basis => basis.FullyQualifiedName != derivedClone?.FullyQualifiedName).Cast<IMistType>()
             .Concat(methods.SelectMany(method => method is Constructor
@@ -91,19 +124,26 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             .Concat(definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList)
                 .OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
             .Concat(definition.NestedTypes.OfType<MemberType>()
-                .Where(nested => nested.Modifiers.Accessibility != Accessibility.Private).SelectMany(ExposedTypes));
+                .Where(nested => included(nested.Modifiers.Accessibility)).SelectMany(nested => SignatureTypes(nested, exposedOnly)));
         if(definition is not ConcreteType concrete)
         {
             return types;
         }
 
-        var fields = concrete.FieldsList.Where(field => field.Modifiers.Accessibility != Accessibility.Private);
+        var fields = concrete.FieldsList.Where(field => included(field.Modifiers.Accessibility));
         return types.Concat(fields.Select(field => field.Type)).Concat(concrete.BaseType is { } basis ? [basis] : []);
+    }
+
+    private static string Segment(MemberType owner, ConstructedType? enclosing)
+    {
+        var segment = enclosing is not null && UnionSpecialization.Specializes(owner)
+            ? UnionSpecialization.Name(enclosing)
+            : MistType.StripArity(owner.Name);
+        return $"{segment.Length}_{segment}";
     }
 
     private static string RelocatedName(List<string> skipped, ConstructedType instance)
     {
-        // The payload's owner supplies the access domain for every member of the copy.
         skipped.Reverse();
         return IdentifierSpelling.Generated("__MistUnion", $"{string.Join("_", skipped)}_{UnionSpecialization.Name(instance)}");
     }

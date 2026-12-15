@@ -4,8 +4,10 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationFragments;
@@ -203,6 +205,49 @@ public sealed class NestedUnionSpecializationTests
         Assert.Equal(2, emitted.Split('\n').Count(line => line == "        public Outer.Union_String_Token Value;"));
         Assert.Equal("Probe.Outer.Left.Inner__Standard_Int32", TypeNameEmitter.Emit(publicCopy));
         Assert.Contains("\n        public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARelocatedBodyAndCarrierCanNameThePrivateSpecializationTheyUse()
+    {
+        var outer = Declare("Outer");
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.Add(outer);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var middle = Declare("Middle", outer);
+        var inner = Declare("Inner<>", middle);
+        var leaf = Declare("Leaf<>", middle);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var text = built.Type("String");
+        AddUnionField(inner, AddParameter(inner, "T"), text);
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        var used = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
+        var unused = built.Interner.GetOrCreateConstructedType(leaf, [boolean]);
+        var union = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([used, text]));
+        var creation = new NewExpression(HandBuiltModel.Node(), used, [], null, [], []);
+        inner.MethodsList.Add(new Method("Go", integer, [], Public)
+        {
+            DeclaringType = inner,
+            Body = HandBuiltModel.Block(new ExpressionStatement(creation), new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
+        });
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var unions = built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList();
+        using var names = UnionCarrierNames.Disambiguating(unions);
+        using var carriers = UnionCarriers.Enter(unions);
+        var emitted = Emit(outer, diagnostics);
+        var usedName = TypeNameEmitter.Emit(used);
+
+        Assert.StartsWith("Probe.Outer.__MistUnion", usedName, StringComparison.Ordinal);
+        Assert.Equal("Probe.Outer.Middle.Leaf__Standard_Boolean", TypeNameEmitter.Emit(unused));
+        Assert.Contains($"\n    private class {usedName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n        private class Leaf__Standard_Boolean", emitted, StringComparison.Ordinal);
+        Assert.Contains($"new {usedName}()", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    private readonly struct {UnionCarrierNames.CarrierName(union)}", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

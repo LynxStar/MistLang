@@ -20,7 +20,7 @@ internal sealed class UnionCarriers
         foreach(var union in unions)
         {
             var name = UnionCarrierNames.CarrierName(union);
-            var restrictions = CarrierVisibility.Restrictions(union).OrderByDescending(site => Depth(site.Owner))
+            var restrictions = CarrierVisibility.Restrictions(union, emitted: true).OrderByDescending(site => Depth(site.Owner))
                 .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
             var site = restrictions.FirstOrDefault(candidate =>
                 restrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? restrictions.FirstOrDefault();

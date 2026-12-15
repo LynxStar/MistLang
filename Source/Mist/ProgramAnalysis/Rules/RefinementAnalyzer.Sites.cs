@@ -82,7 +82,7 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
+            var receiverType = Requirement.Unrefined(index.Receiver.Type);
 
             if(Lengths.IsRangeSlice(index))
             {

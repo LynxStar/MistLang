@@ -118,10 +118,10 @@ internal static class TupleNewtypes
         }
     }
 
-    // A named slot retains one storage name even where an open pack leaves its positional alias unknown.
+    // The marker is outside Mist's identifier alphabet, and a named slot keeps its storage across pack widths.
     internal static string StorageName(string? label, int index)
     {
-        return label is null ? TupleType.PositionalName(index + 1) : $"__Named_{label}";
+        return label is null ? $"tuple\u03bb{TupleType.PositionalName(index + 1)}" : $"tuple\u03bbNamed_{label}";
     }
 
     private static IReadOnlyList<IMistType> FixedPositions(SpreadType spread)

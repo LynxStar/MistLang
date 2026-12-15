@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -99,13 +100,16 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
         var clones = context.Model.Clones;
         var position = ElementPosition.ArrayElement;
         var diagnostic = ProgramAnalysisDiagnostics.ArrayElementDiscipline;
+        var identities = new ClosingIdentity();
+        // A later method closing may revisit an element already exposed by closing its enclosing declaration.
+        var partialClosings = new Dictionary<(Scope Scope, int OpenElement, int ClosedElement), List<TypeSubstitution>>();
         foreach(var use in context.Model.ClosedTypes)
         {
             if(use is not
                 {
                     Derived: true,
                     Type: ConstructedType { TypeArguments: [var element, ..] } closed,
-                    Open: ConstructedType open,
+                    Open: ConstructedType { TypeArguments: [var openElement, ..] } open,
                 }
                 || !ReferenceEquals(open.Definition, closed.Definition)
                 || !OwnedTypeArguments.IsArray(closed.Definition))
@@ -113,12 +117,36 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(OwnedTypeArguments.Element(element, position, clones) is { } refusal && refusal.Descriptor == diagnostic
-                && !use.Forms.Any(form => form is ConstructedType { TypeArguments: [var earlierElement, ..] }
+            if(OwnedTypeArguments.Element(element, position, clones) is not { } refusal || refusal.Descriptor != diagnostic
+                || use.Forms.Any(form => form is ConstructedType { TypeArguments: [var earlierElement, ..] }
                     && OwnedTypeArguments.Element(earlierElement, position, clones)?.Descriptor == diagnostic))
             {
-                Report(context, reported, use.Node, position, refusal);
+                continue;
             }
+
+            if(use is { DeclarationScope: { } scope, DeclarationClosing: { } closing })
+            {
+                var key = (scope, identities.Of(openElement), identities.Of(element));
+                var earlier = partialClosings.GetValueOrDefault(key);
+                if(earlier is not null && earlier.Exists(partial => partial.Bindings.All(pair =>
+                    closing.Bindings.TryGetValue(pair.Key, out var argument) && identities.Same(pair.Value, argument))))
+                {
+                    continue;
+                }
+
+                if(use.ArrayElementOnly)
+                {
+                    if(earlier is null)
+                    {
+                        earlier = [];
+                        partialClosings.Add(key, earlier);
+                    }
+
+                    earlier.Add(closing);
+                }
+            }
+
+            Report(context, reported, use.Node, position, refusal);
         }
     }
 

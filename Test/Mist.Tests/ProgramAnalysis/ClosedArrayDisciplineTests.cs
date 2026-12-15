@@ -43,6 +43,64 @@ public sealed class ClosedArrayDisciplineTests
         }
     }
 
+    [Theory]
+    [InlineData(SubstructuralDiscipline.Linear, false)]
+    [InlineData(SubstructuralDiscipline.Affine, false)]
+    [InlineData(SubstructuralDiscipline.Linear, true)]
+    [InlineData(SubstructuralDiscipline.Affine, true)]
+    public void AClassClosingExposesAnArrayInsideAnOpenGenericMember(SubstructuralDiscipline discipline, bool callMember)
+    {
+        var fixture = new ArrayBody(onMethod: false, literal: true);
+        var unrelated = DeclarationFragments.Parameter(fixture.Method, fixture.Method.Scope, "U");
+        unrelated.DeclaringMethod = fixture.Method;
+        var argument = fixture.CloseWith(discipline);
+        if(callMember)
+        {
+            var receiver = fixture.Built.Interner.GetOrCreateConstructedType(fixture.Owner, [argument]);
+            var closing = TypeSubstitution.ForReceiver(receiver).Extend(TypeSubstitution.ForMethod(fixture.Method, [fixture.Int]));
+            fixture.Built.Model.ConstructorConstraintClosures.RecordMethod(fixture.Method, [fixture.Int], closing, HandBuiltModel.Node(70));
+        }
+
+        Assert.Equal(61, Assert.Single(fixture.Diagnostics()).Position().Start.Column);
+    }
+
+    [Fact]
+    public void SeparateClassClosingsCanExposeTheSameArrayInAnOpenGenericMember()
+    {
+        var fixture = new ArrayBody(onMethod: false, literal: true);
+        _ = DeclarationFragments.Parameter(fixture.Owner, fixture.Owner.Scope, "Unused");
+        var unrelated = DeclarationFragments.Parameter(fixture.Method, fixture.Method.Scope, "U");
+        unrelated.DeclaringMethod = fixture.Method;
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var registry = fixture.Built.Model.ConstructorConstraintClosures;
+        registry.RecordType(fixture.Owner, [argument, fixture.Int], HandBuiltModel.Node(60));
+        registry.RecordType(fixture.Owner, [argument, fixture.Built.Type("String")], HandBuiltModel.Node(70));
+
+        Assert.Equal([61, 71], fixture.Diagnostics().Select(diagnostic => diagnostic.Position().Start.Column));
+    }
+
+    [Fact]
+    public void AnOpenMemberCanForwardAnElementFromItsClosedClass()
+    {
+        var fixture = new ArrayBody(onMethod: true, literal: true);
+        var owner = HandBuiltModel.Class("Forwarder<>");
+        var element = DeclarationFragments.Parameter(owner, owner.Scope, "T");
+        var forward = DeclarationFragments.Method(owner, "Forward", fixture.Int);
+        var unrelated = DeclarationFragments.Parameter(forward, forward.Scope, "U");
+        unrelated.DeclaringMethod = forward;
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var receiver = fixture.Built.Interner.GetOrCreateConstructedType(owner, [argument]);
+        var registry = fixture.Built.Model.ConstructorConstraintClosures;
+        registry.RecordMethod(fixture.Method, [element], TypeSubstitution.ForMethod(fixture.Method, [element]), HandBuiltModel.Node(30), forward.Scope);
+        registry.RecordType(owner, [argument], HandBuiltModel.Node(60));
+        var closing = TypeSubstitution.ForReceiver(receiver).Extend(TypeSubstitution.ForMethod(forward, [fixture.Int]));
+        registry.RecordMethod(forward, [fixture.Int], closing, HandBuiltModel.Node(70));
+
+        Assert.Equal(61, Assert.Single(fixture.Diagnostics()).Position().Start.Column);
+    }
+
     [Fact]
     public void IndependentDeclarationsAreJudgedWhenTheyCloseToTheSameArrayType()
     {

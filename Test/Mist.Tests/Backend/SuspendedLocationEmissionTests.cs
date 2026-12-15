@@ -168,6 +168,24 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal(2, emitted.Split("if (").Length);
     }
 
+    [Fact]
+    public void ALinearConditionalFieldLendsThroughTheReceiverSavedBeforeAwait()
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("linear struct");
+        var field = new Field("Field", type, default, default) { DeclaringType = f.Holder };
+        var getHolder = new Method("GetHolder", f.Optional(f.Holder), [], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var access = new MemberAccessExpression(node, f.Call(getHolder), field.Name, f.Optional(type),
+            isConditional: true, member: new FieldResult(field, f.Holder, []));
+        var argument = new CoalesceExpression(node, access, Ref(f.Local("fallback", type)), type);
+
+        var emitted = Emit(argument);
+
+        Assert.Matches(@"(?s)(\w+) = Sink\.GetHolder\(\);\s*if \(\1 is not null\).*await pending;\s*ref \(.*ref \1!\.Field : ref fallback\)", emitted);
+        Assert.Equal(2, emitted.Split("Sink.GetHolder()").Length);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

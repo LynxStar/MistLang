@@ -91,7 +91,8 @@ internal static partial class BodyEmitter
             var present = unwrap ? NullablePayload(carrier) : carrier;
             if(reached is not null)
             {
-                present = $"({present}){(unwrap ? "" : "!")}.{IdentifierSpelling.Of(reached.MemberName)}";
+                var receiver = unwrap ? $"({present})" : $"{carrier}!";
+                present = $"{receiver}.{IdentifierSpelling.Of(reached.MemberName)}";
             }
 
             writer.WriteLine($"if ({carrier} is not null)");

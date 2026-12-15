@@ -180,6 +180,11 @@
             "0": { "name": "punctuation.definition.interpolation.end.mist" }
           },
           "patterns": [
+            { "include": "#comments" },
+            { "include": "#interpolated-strings" },
+            { "include": "#strings" },
+            { "include": "#regex-literals" },
+            { "include": "#chars" },
             { "include": "#keywords" },
             { "include": "#types" },
             { "include": "#literals" },

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,7 +9,7 @@ public class Program
         int i = default(int);
         bool b = default(bool);
         string s = "";
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"int={i} bool={b} string={s}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"int={i} bool={b} string={s}"));
     }
 
     public Program()

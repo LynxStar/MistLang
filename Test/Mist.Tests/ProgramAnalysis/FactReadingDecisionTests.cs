@@ -80,6 +80,7 @@ public sealed class FactReadingDecisionTests
 
     [Theory]
     [InlineData("real negation")]
+    [InlineData("real sum")]
     [InlineData("real call")]
     [InlineData("integral sum")]
     public void AValueADeclaredMemberProducesIsGivenItsRefinedResultTypesFacts(string produced)

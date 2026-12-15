@@ -1,25 +1,25 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 internal class Pair<K, V>
-    where K : global::Snippet.IOrderable
+    where K : IOrderable
     where V : new()
 {
-    private readonly global::System.Func<V> __construct_V_0;
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    private readonly System.Func<V> __construct_V_0;
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public K Key;
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public V Value;
 
     public Pair(K key) : this(() => new V(), key)
     {
     }
 
-    public Pair(global::System.Func<V> __construct_V_0, K key)
+    public Pair(System.Func<V> __construct_V_0, K key)
     {
         this.__construct_V_0 = __construct_V_0;
-        this.Key = key;
-        this.Value = __construct_V_0();
+        MistǀReceiver<K>.Rebind(ref this.Key, key);
+        MistǀReceiver<V>.Rebind(ref this.Value, __construct_V_0());
     }
 }

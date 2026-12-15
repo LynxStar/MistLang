@@ -204,9 +204,11 @@ internal sealed class TypeParameterDomainResolver
 
         if(typeParameter.DomainTypeName is { } name)
         {
-            var named = location is null
-                ? (typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) as TypeResult)?.Type
-                : resolver.ResolveNamedType(name, typeParameter.Scope, location);
+            var resolution = location is null
+                ? new TypeResolution((typeParameter.Scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) as TypeResult)?.Type ?? ErrorType.Instance)
+                : resolver.ResolveNamedTypeWithFailure(name, typeParameter.Scope, location);
+            typeParameter.DomainResolutionFailed = resolution is { Type: ErrorType, IsFailed: true };
+            var named = resolution.Type;
 
             if(named is TypeAlias { AliasedType: null } alias)
             {

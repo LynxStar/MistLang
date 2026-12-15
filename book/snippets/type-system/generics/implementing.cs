@@ -1,15 +1,15 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-public class GenericBox<T> : global::Snippet.IGenericContainer<T>
+public class GenericBox<T> : IGenericContainer<T>
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private T item;
 
     public GenericBox(T item)
     {
-        this.item = item;
+        MistǀReceiver<T>.Rebind(ref this.item, item);
     }
 
     public T GetItem()

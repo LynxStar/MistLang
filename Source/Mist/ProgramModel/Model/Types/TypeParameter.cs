@@ -30,6 +30,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public MistType? Domain { get; internal set; }
 
+    public bool DomainResolutionFailed { get; internal set; }
+
     /// <summary>
     /// How this parameter's type arguments are supplied. The two spellings differ in that and in
     /// nothing else: <c>params TArgs</c> and <c>Type[]:TArgs</c> both declare a slot holding a

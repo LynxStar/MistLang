@@ -136,6 +136,25 @@ public sealed class TermAlgebraTests
         Assert.False(constructed.Equals("a + 2 * b + 4"));
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(1, 100)]
+    [InlineData(-1, 100)]
+    public void VaryingOnlyTheMultiplierProducesMoreThanOneHash(int sign, int bitOffset)
+    {
+        var model = new FactModel();
+        var x = model.Value("x");
+        var y = model.Value("y");
+        var hashes = Enumerable.Range(1, 8).Select(i =>
+        {
+            var multiplier = sign * ((new BigInteger(i) << bitOffset) + BigInteger.One);
+            return new Term([KeyValuePair.Create(x, BigInteger.One), KeyValuePair.Create(y, multiplier)], 4).GetHashCode();
+        });
+
+        Assert.NotEmpty(hashes.Distinct().Skip(1));
+    }
+
     [Fact]
     public void DisplayWritesUnitCoefficientsBareAndOmitsAZeroConstantBesideVariables()
     {

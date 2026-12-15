@@ -122,10 +122,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
         {
-            foreach(var ending in EndedValues.Ending(discarded, scopeless: true))
-            {
-                plan.EndAtStatement(ending);
-            }
+            plan.DiscardValue(discarded, scopeless: true);
         }
 
         foreach(var handoff in owners.Patterns)

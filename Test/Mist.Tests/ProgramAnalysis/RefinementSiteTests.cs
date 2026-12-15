@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -68,6 +69,38 @@ public sealed class RefinementSiteTests
         Assert.Equal(expected, finding.Number.Value);
         Assert.Equal("hand-built.mist", finding.Location.Path);
         Assert.Equal(25, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData(17L, "MIST0271")]
+    [InlineData(null, "MIST0272")]
+    [InlineData(40L, null)]
+    public void AnExpressionGetterMustSatisfyItsDeclaredRefinement(long? returned, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var adult = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge");
+        Expression value = returned is { } literal ? h.Literal(literal, offset: 24)
+            : new LocalReferenceExpression(HandBuiltModel.Node(24), new LocalVariable("age", h.Int));
+        var extension = new ExtensionBlock("self", "Extensions", new ExtensionScope(null), null);
+        var property = new Property("Age", adult, new MemberModifiers())
+        {
+            DeclaringBlock = extension,
+            Getter = new PropertyAccessor { ExpressionBody = value },
+        };
+        extension.PropertiesList.Add(property);
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), value, member: property, extensions: [extension]);
+
+        if(expected is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            var finding = Assert.Single(findings);
+            Assert.Equal(expected, finding.Number.Value);
+            Assert.Equal(25, finding.Position().Start.Column);
+        }
     }
 
     [Theory]

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,19 +11,19 @@ public sealed record class Direction(string Value)
 
     public static explicit operator Direction?(string value)
     {
-        if(Equals(value, global::Snippet.Direction.North.Value)) return global::Snippet.Direction.North;
-        if(Equals(value, global::Snippet.Direction.South.Value)) return global::Snippet.Direction.South;
+        if(Equals(value, Direction.North.Value)) return Direction.North;
+        if(Equals(value, Direction.South.Value)) return Direction.South;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, global::Snippet.Direction.North)) return "North";
-        if(ReferenceEquals(this, global::Snippet.Direction.South)) return "South";
+        if(ReferenceEquals(this, Direction.North)) return "North";
+        if(ReferenceEquals(this, Direction.South)) return "South";
         return Value.ToString()!;
     }
 
-    public static Direction __CreateDefault() => global::Snippet.Direction.North;
+    public static Direction __CreateDefault() => Direction.North;
 }
 
 public class Widget
@@ -43,29 +43,29 @@ public class Widget
 
 public class Box<T>
 {
-    private readonly global::System.Func<T> __default_T;
+    private readonly System.Func<T> __default_T;
 
     public T Get()
     {
         return __default_T();
     }
 
-    public Box() : this(default(global::Mist.Emission.CSharp.__DefaultInit), () => default(T) ?? throw new global::System.InvalidOperationException("A semantic default witness is required when the CLR default is null."))
+    public Box() : this(default(Mist.Emission.CSharp.__DefaultInit), () => default(T) ?? throw new System.InvalidOperationException("A semantic default witness is required when the CLR default is null."))
     {
     }
 
-    public Box(global::System.Func<T> __default_T) : this(default(global::Mist.Emission.CSharp.__DefaultInit), __default_T)
+    public Box(System.Func<T> __default_T) : this(default(Mist.Emission.CSharp.__DefaultInit), __default_T)
     {
     }
 
-    protected Box(global::Mist.Emission.CSharp.__DefaultInit marker, global::System.Func<T> __default_T)
+    protected Box(Mist.Emission.CSharp.__DefaultInit marker, System.Func<T> __default_T)
     {
         this.__default_T = __default_T;
     }
 
-    public static Box<T> __CreateDefault(global::System.Func<T> __default_T)
+    public static Box<T> __CreateDefault(System.Func<T> __default_T)
     {
-        return new Box<T>(default(global::Mist.Emission.CSharp.__DefaultInit), __default_T);
+        return new Box<T>(default(Mist.Emission.CSharp.__DefaultInit), __default_T);
     }
 }
 
@@ -73,14 +73,14 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Box<int> numbers = new global::Snippet.Box<int>(() => default(int));
-        global::Snippet.Box<string> text = new global::Snippet.Box<string>(() => "");
-        global::Snippet.Box<global::Snippet.Direction> directions = new global::Snippet.Box<global::Snippet.Direction>(() => global::Snippet.Direction.__CreateDefault());
-        global::Snippet.Box<global::Snippet.Widget> widgets = new global::Snippet.Box<global::Snippet.Widget>(() => global::Snippet.Widget.__CreateDefault());
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"number={numbers.Get()} text='{text.Get()}' direction={directions.Get()}"));
-        global::Snippet.Widget first = widgets.Get();
+        Box<int> numbers = new Box<int>(() => default(int));
+        Box<string> text = new Box<string>(() => "");
+        Box<Direction> directions = new Box<Direction>(() => Direction.__CreateDefault());
+        Box<Widget> widgets = new Box<Widget>(() => Widget.__CreateDefault());
+        System.Console.WriteLine(System.FormattableString.Invariant($"number={numbers.Get()} text='{text.Get()}' direction={directions.Get()}"));
+        Widget first = widgets.Get();
         first.Value = 9;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"fresh={widgets.Get().Value}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"fresh={widgets.Get().Value}"));
     }
 
     public Program()

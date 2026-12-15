@@ -140,15 +140,11 @@ internal sealed class LocalAssignmentSlots
             }
 
             var layout = ValueStorage.Describe(candidate);
-            for(var index = 0; index < layout.Fields.Count; index++)
+            foreach(var field in layout.Fields)
             {
-                var field = layout.Fields[index];
                 var child = new Slot(field.Type);
-                if(candidate is ITupleType)
-                {
-                    Fields!.Add(index, child);
-                }
-                else if(field.Field is not { } member || !Fields!.TryAdd(member, child))
+                var key = field.TupleElementIndex is { } position ? (object)position : field.Field;
+                if(key is null || !Fields!.TryAdd(key, child))
                 {
                     hidden.Add(child);
                 }

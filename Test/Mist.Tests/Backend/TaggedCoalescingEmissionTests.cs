@@ -24,7 +24,7 @@ public sealed class TaggedCoalescingEmissionTests
     public void ASequencedTaggedCoalesceAssignsTheProjectedValueOrTheFallback()
     {
         var writer = new CSharpWriter();
-        var result = ConditionalLowering.Emit(Choice(), true, writer, new DiagnosticBag(), location: false, readOnly: false);
+        var result = ConditionalLowering.Emit(Choice(), true, writer, new DiagnosticBag(), location: false, readOnly: false, out _);
         var text = writer.ToString().ReplaceLineEndings("\n");
 
         Assert.Matches($@"if \(maybe is \{{ IsVoid: false \}} (__e\d+)\)\n\{{\n    {result} = \1\.WithoutVoid\(\);\n\}}\nelse\n\{{\n    {result} = fallback;\n\}}", text);
@@ -34,7 +34,7 @@ public sealed class TaggedCoalescingEmissionTests
     public void ADiscardedTaggedCoalesceRunsTheFallbackOnlyForTheVoidTag()
     {
         var writer = new CSharpWriter();
-        var result = ConditionalLowering.Emit(Choice(), false, writer, new DiagnosticBag(), location: false, readOnly: false);
+        var result = ConditionalLowering.Emit(Choice(), false, writer, new DiagnosticBag(), location: false, readOnly: false, out _);
 
         Assert.Null(result);
         Assert.Equal("if (maybe is { IsVoid: true })\n{\n    _ = fallback;\n}\n", writer.ToString().ReplaceLineEndings("\n"));

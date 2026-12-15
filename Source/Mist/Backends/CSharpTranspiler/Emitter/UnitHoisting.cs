@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -32,7 +33,7 @@ internal static partial class UnitHoisting
     [ThreadStatic]
     private static Block? body;
 
-    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered);
+    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered, string? SelectedRelease);
 
     public static Replacement? ReplacementOf(Expression expression)
     {
@@ -232,6 +233,8 @@ internal static partial class UnitHoisting
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
+                || (expression is SwitchExpression or CoalesceExpression
+                    && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
                 || conditionalSlotCall
                 || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
             {
@@ -555,10 +558,10 @@ internal static partial class UnitHoisting
             return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
-        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false)
+        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, string? selectedRelease = null)
         {
             substitutions ??= [];
-            substitutions[expression] = new Replacement(text, isLocation, entered);
+            substitutions[expression] = new Replacement(text, isLocation, entered, selectedRelease);
             bound.Add(expression);
         }
 

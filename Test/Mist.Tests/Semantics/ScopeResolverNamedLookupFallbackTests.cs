@@ -123,4 +123,20 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(17, diagnostic.Position().Start.Column);
     }
+
+    [Fact]
+    public void AnUnresolvedSpreadOperandReportsOnlyItsFailedLookup()
+    {
+        var f = new BindingFragments();
+        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
+        spread.Name = BindingFragments.Name("Missing");
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
+
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.True(resolution.IsFailed);
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0298", diagnostic.Number.Value);
+        Assert.Equal(17, diagnostic.Position().Start.Column);
+    }
 }

@@ -125,6 +125,12 @@ internal sealed partial class ScopeResolver
         var name = spread.Name.IDENTIFIER.Lexeme;
         var resolved = ResolveNamedType(name, scope, spread);
 
+        if(resolved is ErrorType)
+        {
+            MarkResolutionFailure();
+            return resolved;
+        }
+
         if(resolved is TypeParameter { IsPack: true } or LiftedType { Value: TypePackValue })
         {
             return new SpreadType(resolved);

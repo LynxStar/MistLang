@@ -171,6 +171,11 @@ internal sealed class LifetimeOwners
         return homes.TryGetValue(owner, out var home) && ReferenceEquals(home, node);
     }
 
+    public bool HasHomeIn(object owner, IReadOnlySet<object> nodes)
+    {
+        return homes.TryGetValue(owner, out var home) && nodes.Contains(home);
+    }
+
     public Expression? ElementOf(LocalVariable target)
     {
         return elements.GetValueOrDefault(target);

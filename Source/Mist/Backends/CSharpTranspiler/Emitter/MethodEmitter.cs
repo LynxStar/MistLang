@@ -133,11 +133,27 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// Refuses the one <c>ref</c> spelling <see cref="EmitSignature"/> cannot resolve. Kept apart from
-    /// the signature because that is also spelled for an interface member and for a restated default,
-    /// so the report belongs at the sites that OWN a declaration -- restating someone else's must not
-    /// report it twice.
+    /// A source declaration walk gives every flattened, cloned or specialized copy the same owner.
     /// </summary>
+    internal static void ReportReadonlyRefReturns(IEnumerable<DeclaredType> declarations, DiagnosticBag diagnostics)
+    {
+        foreach(var declaration in declarations)
+        {
+            if(declaration is ConcreteType { CloneSource: not null } || declaration is not MemberType owner
+                || !TypeEmitter.ProducesDeclaration(owner))
+            {
+                continue;
+            }
+
+            foreach(var method in owner.MethodsList)
+            {
+                ReportReadonlyRefReturn(method, owner.DeclarationNode, diagnostics);
+            }
+
+            ReportReadonlyRefReturns(owner.NestedTypes.OfType<DeclaredType>(), diagnostics);
+        }
+    }
+
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {

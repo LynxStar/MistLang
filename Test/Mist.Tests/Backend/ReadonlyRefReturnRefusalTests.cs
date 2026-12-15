@@ -36,6 +36,55 @@ public sealed class ReadonlyRefReturnRefusalTests
         Assert.Contains("Method 'Both'", refusal.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AFlattenedStructReportsOnlyTheMethodItDeclares()
+    {
+        var parent = new StructType("Base", "Probe", new Scope(null), null, Declaration("base.mist", 4, 4));
+        var derived = new StructType("Derived", "Probe", new Scope(null), null, Declaration("derived.mist", 8, 4))
+        {
+            BaseType = parent,
+        };
+        _ = Declare(parent, "Inherited", isRef: true, isReadonly: true);
+        _ = Declare(derived, "Own", isRef: true, isReadonly: true);
+
+        var (text, diagnostics) = Emit(derived);
+
+        Assert.Contains(" Inherited()", text, StringComparison.Ordinal);
+        var refusal = Assert.Single(diagnostics);
+        Assert.Equal("MIST0009", refusal.Number.Value);
+        Assert.Equal("derived.mist", Assert.IsType<SourceRange>(refusal.Location).Path);
+        Assert.Contains("Method 'Own'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACloneAddsNoReportsForOverloadsWithTheSameDiagnosticText()
+    {
+        var cell = new StructType("Cell", "Probe", new Scope(null), null, Declaration("cell.mist", 7, 4));
+        var wrapped = new StructType("Wrapped", "Probe", new Scope(null), null, cell.DeclarationNode)
+        {
+            CloneSource = cell,
+        };
+        var parameter = new Parameter("offset", built.Type("Int32"));
+        _ = Declare(cell, "Both", isRef: true, isReadonly: true);
+        _ = Declare(cell, "Both", isRef: true, isReadonly: true, parameters: [parameter]);
+        _ = Declare(wrapped, "Both", isRef: true, isReadonly: true);
+        _ = Declare(wrapped, "Both", isRef: true, isReadonly: true, parameters: [parameter]);
+
+        var (text, cloneDiagnostics) = Emit(wrapped);
+        var (_, sourceDiagnostics) = Emit(cell);
+
+        Assert.Contains(" Both()", text, StringComparison.Ordinal);
+        Assert.Contains(" Both(int offset)", text, StringComparison.Ordinal);
+        Assert.Empty(cloneDiagnostics);
+        Assert.Equal(2, sourceDiagnostics.Count);
+        Assert.All(sourceDiagnostics, refusal =>
+        {
+            Assert.Equal("MIST0009", refusal.Number.Value);
+            Assert.Equal("cell.mist", Assert.IsType<SourceRange>(refusal.Location).Path);
+            Assert.Contains("Method 'Both'", refusal.Message, StringComparison.Ordinal);
+        });
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -93,10 +142,11 @@ public sealed class ReadonlyRefReturnRefusalTests
         };
     }
 
-    private Method Declare(MemberType owner, string name, bool isRef, bool isReadonly, bool withBody = false)
+    private Method Declare(
+        MemberType owner, string name, bool isRef, bool isReadonly, bool withBody = false, List<Parameter>? parameters = null)
     {
         var modifiers = DeclarationFragments.Public with { IsRef = isRef, IsReadonly = isReadonly };
-        var method = new Method(name, built.Type("Int32"), [], modifiers)
+        var method = new Method(name, built.Type("Int32"), parameters ?? [], modifiers)
         {
             DeclarationNode = HandBuiltModel.Node(1, "member.mist"),
             DeclaringType = owner,
@@ -111,6 +161,7 @@ public sealed class ReadonlyRefReturnRefusalTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
 
+        MethodEmitter.ReportReadonlyRefReturns([type], diagnostics);
         TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
 
         return (writer.ToString(), diagnostics.ToImmutableArray());

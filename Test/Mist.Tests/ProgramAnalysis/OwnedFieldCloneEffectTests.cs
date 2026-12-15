@@ -64,9 +64,10 @@ public sealed class OwnedFieldCloneEffectTests
     [InlineData(true)]
     public void ReadonlyInferenceFollowsTheOwnedSlotClone(bool pureClone)
     {
-        var (caller, _) = Copy(tuple: true, pureClone, default);
+        var (caller, clone) = Copy(tuple: true, pureClone, default);
+        var constructors = ConstructorSignatures.Publish([clone.DeclaringType!], []);
 
-        Assert.Equal(pureClone, new ReadonlyInference().IsReadonly(caller));
+        Assert.Equal(pureClone, new ReadonlyInference(constructors: constructors).IsReadonly(caller));
     }
 
     private (Method Caller, Method Clone) Copy(bool tuple, bool pureClone, MemberModifiers modifiers)

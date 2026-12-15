@@ -351,7 +351,7 @@ public sealed class ReadonlyInferenceReachTests
             ? new CompoundAssignmentExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Add, One(), integer, null, IncrementForm.None)
             : new AssignmentExpression(HandBuiltModel.Node(), access, One(), integer);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Made(made), Run(assignment))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Made(made), Run(assignment))));
     }
 
     [Theory]
@@ -412,7 +412,7 @@ public sealed class ReadonlyInferenceReachTests
             ? Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), element, One(), integer)))
             : Make(Keep(element));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(method));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(method));
     }
 
     [Theory]

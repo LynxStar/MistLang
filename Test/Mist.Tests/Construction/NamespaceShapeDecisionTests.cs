@@ -10,7 +10,7 @@ using Model = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Construction;
 
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class NamespaceShapeDecisionTests
 {
     private static readonly ParsedOrigin Source = new(new SourceText("shapes.mist", new string(' ', 200)));

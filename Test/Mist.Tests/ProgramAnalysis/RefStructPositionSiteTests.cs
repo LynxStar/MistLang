@@ -254,7 +254,7 @@ public sealed class RefStructPositionSiteTests
             DeclarationNode = HandBuiltModel.Node(37),
         };
 
-        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0645");
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0646");
     }
 
     [Fact]

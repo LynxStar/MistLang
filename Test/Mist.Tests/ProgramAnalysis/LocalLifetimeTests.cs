@@ -1,9 +1,11 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -126,7 +128,124 @@ public sealed class LocalLifetimeTests
 
         Assert.Empty(plan.MarksAfter(passed));
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
-        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(later));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Fact]
+    public void ASelectedOwnerIsHandedOnOnlyAfterTheLaterArgument()
+    {
+        var token = f.Local("token");
+        var chosen = Ref(token);
+        var fresh = f.New(2);
+        var node = HandBuiltModel.Node();
+        var selection = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), chosen),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, fresh)], f.Token);
+        var location = new IndexExpression(node, Ref(f.Local("items", f.Model.Interner.GetOrCreateConstructedType(
+            f.Model.Type("Array<,>"), [f.Int32]))), f.Call(f.Risky), f.Int32);
+        var pair = new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32,
+            new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(pair, selection, location)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(chosen));
+        var handoff = Assert.Single(plan.MarksAfter(location, atArgument: true));
+        var choice = Assert.IsType<ArgumentChoice>(handoff.Choice);
+        Assert.Same(token, handoff.Owner);
+        Assert.False(handoff.Owned);
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(chosen));
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(fresh));
+        Assert.Equal(choice.OwnerIndex, choice.Selection.ChoiceAt(chosen));
+        Assert.Equal(0, choice.Selection.ChoiceAt(fresh));
+    }
+
+    [Theory]
+    [InlineData("conversion")]
+    [InlineData("switch")]
+    [InlineData("ref index")]
+    public void AThrowingArgumentKeepsTheEarlierOwnerUntilArgumentEntry(string shape)
+    {
+        var t = f.Local("t");
+        var passed = Ref(t);
+        var risky = f.Call(f.Risky);
+        var node = HandBuiltModel.Node();
+        var array = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Int32]);
+        Expression later = shape switch
+        {
+            "conversion" => new ImplicitConversionExpression(node, risky, f.Int32, []),
+            "switch" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, risky)], f.Int32),
+            _ => new IndexExpression(node, Ref(f.Local("items", array)), risky, f.Int32),
+        };
+        var pair = shape == "ref index"
+            ? new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32,
+                new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))],
+                new MemberModifiers { IsStatic = true })
+            { DeclaringType = f.Sink }
+            : f.Pair;
+        var plan = Plan(Declare(t, f.New(1)), Run(f.Call(pair, passed, later)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Empty(plan.MarksAfter(passed, atArgument: true));
+        Assert.Empty(plan.MarksAfter(later));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData("call", true)]
+    [InlineData("local", true)]
+    [InlineData("type", false)]
+    public void AMethodGroupWithAnEvaluatedReceiverSettlesTheHandoff(string receiverKind, bool delaysHandoff)
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var node = HandBuiltModel.Node();
+        var type = new FunctionType([], f.Int32);
+        var target = new Method("Target", f.Box, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression receiver = receiverKind switch
+        {
+            "call" => f.Call(target),
+            "local" => Ref(f.Local("reader", f.Box)),
+            _ => new TypeReferenceExpression(node, f.Box),
+        };
+        var read = new Method("Read", f.Int32, [], new MemberModifiers { IsStatic = receiverKind == "type" }) { DeclaringType = f.Box };
+        var group = new FunctionReferenceExpression(node, receiver, read, type);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("read", type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(f.Risky)), Run(f.Call(consume, passed, group)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        if(delaysHandoff)
+        {
+            Assert.Empty(plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(receiver));
+            Assert.Empty(plan.MarksAfter(group));
+            Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(group, atArgument: true));
+        }
+        else
+        {
+            Assert.Equal([new LifetimeMark(token, Owned: false)], plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(group, atArgument: true));
+        }
+    }
+
+    [Fact]
+    public void AConstructedDefaultKeepsTheEarlierOwnerUntilItsFactoryReturns()
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var defaulted = new DefaultExpression(HandBuiltModel.Node(), f.Box);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("value", f.Box)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(consume, passed, defaulted)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(defaulted, atArgument: true));
     }
 
     [Fact]
@@ -151,7 +270,8 @@ public sealed class LocalLifetimeTests
 
         Assert.Empty(plan.MarksAfter(passed));
         Assert.Empty(plan.MarksAfter(first));
-        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(last));
+        Assert.Empty(plan.MarksAfter(first, atArgument: true));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(last, atArgument: true));
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(t));
     }
 
@@ -338,9 +458,9 @@ public sealed class LocalLifetimeTests
                 .Single(declaration => ReferenceEquals(declaration.Local, local)));
         }
 
-        public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)
+        public IReadOnlyList<LifetimeMark> MarksAfter(Expression node, bool atArgument = false)
         {
-            return Lifetimes.MarksAfter(node);
+            return Lifetimes.MarksAfter(node, atArgument);
         }
     }
 }

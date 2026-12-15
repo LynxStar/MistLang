@@ -218,6 +218,11 @@ public sealed class NestedUnionSpecializationTests
             DeclaringType = inner,
         });
         inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public) { DeclaringType = inner });
+        var cloneable = new AbstractType("IClonable<>", "Standard", null, null, null) { Modifiers = Public };
+        var openCopy = built.Interner.GetOrCreateConstructedType(inner, [parameter]);
+        var cloneConformance = built.Interner.GetOrCreateConstructedType(cloneable, [openCopy]);
+        inner.DerivedCloneConformance = cloneConformance;
+        inner.BaseAbstractTypes.Add(cloneConformance);
         var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
 
         var diagnostics = new DiagnosticBag();

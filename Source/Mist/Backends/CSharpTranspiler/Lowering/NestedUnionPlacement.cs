@@ -28,7 +28,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
         var skipped = new List<string>();
         var enclosing = instance.Enclosing;
-        for(MemberType? owner = parent; owner is not null; owner = owner.DeclaringType as MemberType)
+        for(var owner = parent; owner is not null; owner = owner.DeclaringType as MemberType)
         {
             if(UnionSpecialization.Specializes(owner) && enclosing is null)
             {
@@ -70,7 +70,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var methods = definition.EnumerateDelegates().Where(method => method.Modifiers.Accessibility != Accessibility.Private);
         var properties = definition.PropertiesList.Where(property => property.Modifiers.Accessibility != Accessibility.Private);
         var indexers = definition.IndexersList.Where(indexer => indexer.Modifiers.Accessibility != Accessibility.Private);
-        var types = definition.BaseAbstractTypes.Cast<IMistType>()
+        var derivedClone = (definition as ConcreteType)?.DerivedCloneConformance;
+        var types = definition.BaseAbstractTypes.Where(basis => basis.FullyQualifiedName != derivedClone?.FullyQualifiedName).Cast<IMistType>()
             .Concat(methods.SelectMany(method => method is Constructor
                 ? method.ParametersList.Select(parameter => parameter.Type) : MethodEmitter.SignatureTypes(method)))
             .Concat(properties.Select(property => property.Type))

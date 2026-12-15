@@ -1,0 +1,11 @@
+// SYNTAX TEST "source.mist"
+
+var s = $"{8 / 2 // [()]} $" { tail
+//           ^ keyword.operator.arithmetic.mist
+//               ^^^^^^^^^^^^^^^^^^ comment.line.double-slash.mist
++ 1} done";
+// <- meta.embedded.expression.mist keyword.operator.arithmetic.mist
+//^ meta.embedded.expression.mist constant.numeric.integer.mist
+// ^ punctuation.definition.interpolation.end.mist
+//   ^^^^ string.interpolated.mist
+//       ^ punctuation.definition.string.end.mist

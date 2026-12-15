@@ -239,7 +239,7 @@ public sealed class ConstructorWitnessTests
         var implemented = construction == "sibling implementation";
         var direct = new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
         var first = new LocalVariable("first", item);
-        Expression creation = forwarded ? ThroughFactory(item) : direct;
+        var creation = forwarded ? ThroughFactory(item) : direct;
         if(throughSibling)
         {
             var parameter = new Parameter("value", item);

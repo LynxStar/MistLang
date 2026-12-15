@@ -93,10 +93,11 @@ public sealed class ValueRouteNestedEmissionTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public void AStructClosureCapturesTheNestedTypesSemanticDefault(bool throughFactory, bool withLocalFunction)
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void AStructClosureCapturesTheNestedTypesSemanticDefault(bool throughFactory, bool withLocalFunction, bool inAbstractDefault)
     {
         var pair = HandBuiltModel.Struct("Pair");
         var item = GenericDefaultShapes.Parameter(pair);
@@ -124,6 +125,7 @@ public sealed class ValueRouteNestedEmissionTests
         };
         pair.MethodsList.Add(method);
 
+        using var receiver = inAbstractDefault ? ReceiverSpelling.EnterAbstractDefault("Probe.Factory<T>") : null;
         var lines = TypeBody(pair);
 
         var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");

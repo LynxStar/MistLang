@@ -59,10 +59,11 @@ internal static partial class BodyEmitter
 
         var enclosing = capturedDefaults;
         capturedDefaults = new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
+        var receiver = ReceiverSpelling.Carries ? ReceiverSpelling.This : "this";
         foreach(var parameter in parameters)
         {
             var name = DefaultConstraintWitness.Name(parameter);
-            writer.WriteLine($"var {FactoryLocal(name)} = {ReceiverSpelling.This}.{name};");
+            writer.WriteLine($"var {FactoryLocal(name)} = {receiver}.{name};");
         }
 
         return new DefaultCaptureScope(enclosing);

@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -77,6 +78,58 @@ internal static class Assignability
 
         return location is ErrorType or NotProjectedType || parameter is ErrorType or NotProjectedType || Identical(location, parameter)
             ? null : ProgramAnalysisDiagnostics.NoImplicitConversion;
+    }
+
+    public static MistDiagnostic? JudgeAbstractArgument(IMistType from, IMistType to, IMistType declared)
+    {
+        if(TypeParameterOccurrences.BearsUnknown(declared)
+            || (declared is TypeParameter { DeclaringMethod: not null } parameter && !AbstractCallTypes.DependsOnAbstractParameter(parameter)))
+        {
+            return null;
+        }
+
+        return RequiresUnknownView(from, to)
+            ? ProgramAnalysisDiagnostics.NoImplicitConversion
+            : null;
+    }
+
+    public static bool RequiresUnknownView(IMistType from, IMistType to)
+    {
+        if(Unrefined(to) is not ConstructedType { Definition: ClassType } target || !TypeParameterOccurrences.BearsUnknown(target))
+        {
+            return false;
+        }
+
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>([from]);
+        while(pending.TryDequeue(out var current))
+        {
+            var type = Unrefined(current);
+            if(Identical(type, target))
+            {
+                return false;
+            }
+
+            if(ConversionRelation.WidensToUnknownArguments(type, target))
+            {
+                return true;
+            }
+
+            if(!seen.Add(type is ConstructedType construction ? construction.Definition : type))
+            {
+                continue;
+            }
+
+            var bases = type is TypeParameter parameter
+                ? parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
+                : ConversionRelation.Bases(type);
+            foreach(var @base in bases)
+            {
+                pending.Enqueue(@base);
+            }
+        }
+
+        return false;
     }
 
     public static MistDiagnostic? JudgeSelection(int implicitOperatorCount)

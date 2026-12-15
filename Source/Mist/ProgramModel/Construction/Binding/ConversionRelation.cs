@@ -280,7 +280,7 @@ internal static class ConversionRelation
     /// <c>dynamic</c> its emission uses, losing the value semantics that made it a struct.
     /// </para>
     /// </summary>
-    private static bool WidensToUnknownArguments(IMistType from, IMistType to)
+    internal static bool WidensToUnknownArguments(IMistType from, IMistType to)
     {
         if(from is not ConstructedType source
             || to is not ConstructedType target

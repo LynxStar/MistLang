@@ -47,6 +47,28 @@ public sealed class ConstraintRefusalTests
     }
 
     [Theory]
+    [InlineData(false, "MIST0178")]
+    [InlineData(true, null)]
+    public void AbstractMethodConstraintRequiresTheNominalBase(bool exact, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var contract = new AbstractType("IReader<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("A", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        var method = new Method("Read", built.Type("Int32"), [], default) { DeclaringType = contract };
+        var parameter = new TypeParameter("T", 0, contract.Scope, contract) { DeclaringMethod = method };
+        method.TypeParametersList.Add(parameter);
+        var required = new TypeConstraint(element);
+        parameter.ConstraintsList.Add(required);
+        var box = HandBuiltModel.Class("Box<>");
+        var bound = new ConstructedType(box, [UnknownType.Instance]);
+        var given = exact ? bound : new ConstructedType(box, [built.Type("Int32")]);
+        var closing = new TypeArgumentClosing(parameter, given, HandBuiltModel.Node(), TypeSubstitution.Empty.With(element, bound).With(parameter, given));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, required, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("defaultable", null)]
     [InlineData("nondefaultable-storage", "MIST0179")]
     [InlineData("initialized-storage", null)]

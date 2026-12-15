@@ -115,7 +115,7 @@ internal static class ConstraintEmitter
                     break;
 
                 case TypeConstraint typeConstraint:
-                    types.Add(TypeNameEmitter.Emit(
+                    types.Add(TypeNameEmitter.EmitNominal(
                         liftSlots ? SlotLift.Constraint(typeConstraint.ConstraintType) : typeConstraint.ConstraintType));
                     break;
 
@@ -156,7 +156,7 @@ internal static class ConstraintEmitter
             var type = liftSlots ? SlotLift.Constraint(constraint.ConstraintType) : constraint.ConstraintType;
             var bounding = Refused(constraint.ConstraintType, TypeNameEmitter.Closed(constraint.ConstraintType))
                 ? Bounding(constraint.ConstraintType, liftSlots, seen)
-                : [TypeNameEmitter.Emit(type)];
+                : [TypeNameEmitter.EmitNominal(type)];
 
             foreach(var each in bounding)
             {

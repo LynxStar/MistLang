@@ -297,7 +297,7 @@ internal static class MethodEmitter
         Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
-        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
         return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
     }
 

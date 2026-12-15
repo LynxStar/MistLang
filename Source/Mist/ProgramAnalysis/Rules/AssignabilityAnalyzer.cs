@@ -123,6 +123,11 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             ? Assignability.Judge(value, target.To, interner) ?? Assignability.Boxing(value.Type, target.To, interner)
             : Assignability.Judge(target.From, target.To, interner) ?? Assignability.Boxing(target.From, target.To, interner);
 
+        if(descriptor is null && target.AbstractParameter is { } declared)
+        {
+            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared);
+        }
+
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {

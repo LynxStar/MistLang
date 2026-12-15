@@ -3201,11 +3201,17 @@ internal static partial class BodyEmitter
             .Select((argument, ordinal) => (Argument: argument, Closed: closed[ordinal], Parameter: parameters is not null && ordinal < parameters.Count ? parameters[ordinal] : null))
             .Where(slot => slot.Parameter is null || !SlotRoutes.IsValueRouted(slot.Parameter))
             .Select(slot =>
-            slot.Closed is LiftedType lifted
-                && slot.Parameter?.Domain is { } domain
-                && DependentCarrierNames.Carrier(domain, lifted) is { } carrier
-                    ? TypeNames.Of("", carrier)
-                    : TypeNameEmitter.Emit(slot.Argument));
+            {
+                if(slot.Closed is LiftedType lifted && slot.Parameter?.Domain is { } domain
+                    && DependentCarrierNames.Carrier(domain, lifted) is { } carrier)
+                {
+                    return TypeNames.Of("", carrier);
+                }
+
+                return slot.Parameter is { } parameter && TypeNameEmitter.ContainsUnknown(slot.Closed) && AbstractCallTypes.DependsOnAbstractParameter(parameter)
+                    ? TypeNameEmitter.EmitNominal(slot.Argument)
+                    : TypeNameEmitter.Emit(slot.Argument);
+            });
 
         var fillers = parameters is null
             ? []

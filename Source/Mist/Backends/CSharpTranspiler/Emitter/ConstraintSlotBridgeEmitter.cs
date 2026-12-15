@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -18,10 +19,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConstraintSlotBridgeEmitter
 {
-    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
-        var bridged = new HashSet<string>(StringComparer.Ordinal);
+        var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
         {
@@ -59,7 +61,31 @@ internal static class ConstraintSlotBridgeEmitter
     public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
     {
         var renaming = SlotSignatures.Closing(slot, source, substitution);
-        return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming);
+        return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming)
+            || NeedsNominalBridge(slot, source, renaming, inherited);
+    }
+
+    private static bool NeedsNominalBridge(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        if(AbstractDispatch.Dispatched(slot))
+        {
+            return false;
+        }
+
+        return slot.ParametersList.Zip(answer.ParametersList).Any(pair => !pair.Second.Modifier.IsRef && differs(pair.First.Type, pair.Second.Type))
+            || (!answer.Modifiers.IsRef && differs(slot.ReturnType, answer.ReturnType));
+
+        bool differs(IMistType declared, IMistType supplied)
+        {
+            if(TypeParameterOccurrences.BearsUnknown(declared) || !TypeParameterOccurrences.BearsUnknown(supplied))
+            {
+                return false;
+            }
+
+            using var closing = TypeNameEmitter.Substituting(inherited);
+            return TypeNameEmitter.Emit(supplied) == "dynamic"
+                && TypeNameEmitter.EmitNominal(substitution.Apply(declared, interner: null)) != "dynamic";
+        }
     }
 
     private static bool SamePassing(Method slot, Method answer)

@@ -38,10 +38,10 @@ internal static class TypeNameEmitter
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
     /// absorbed it, where the base's parameters are not in scope and its arguments are.
     /// </summary>
-    public static IDisposable Substituting(TypeSubstitution substitution)
+    public static IDisposable Substituting(TypeSubstitution substitution, bool abstractSignature = false)
     {
         var enclosing = substituting;
-        substituting = new Frame(substitution, enclosing);
+        substituting = new Frame(substitution, enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
     }
 
@@ -116,6 +116,8 @@ internal static class TypeNameEmitter
     /// </summary>
     public static string Emit(IMistType type)
     {
+        // The interface spells a parameter that already mentions unknown in its open declaration as a view.
+        using var nominal = new NominalArgumentsScope(substituting?.AbstractSignature == true && !ContainsUnknown(type));
         type = Closed(type);
 
         return type switch
@@ -141,6 +143,12 @@ internal static class TypeNameEmitter
             UnknownType => "object",
             _ => type.Name,
         };
+    }
+
+    public static string EmitNominal(IMistType type)
+    {
+        using var nominal = new NominalArgumentsScope(required: true);
+        return Emit(type);
     }
 
     /// <summary>
@@ -783,7 +791,7 @@ internal static class TypeNameEmitter
         }
     }
 
-    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer);
+    private sealed record Frame(TypeSubstitution Substitution, Frame? Outer, bool AbstractSignature);
 
     private sealed class SubstitutionScope(Frame? enclosing) : IDisposable
     {

@@ -772,6 +772,17 @@ questions is answered by one of those results, by a declaration, or by a type:
 | does a conversion copy (Requirement 21.11) | the conversion operator's declaration |
 | where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
 
+C# argument transport also uses the backend's precomputed async-promotion result. A member written
+synchronously in Mist can have an emitted async signature so it can finish dropped tasks without
+blocking a thread. When that signature cannot carry a C# `ref` argument, the backend uses a cell or
+a permitted private copy. The lending convention still determines whether a private copy is allowed
+from the parameter and operand types.
+
+Ordinary structs have no ownership level on `this`. C# retains its receiver-storage analysis for
+those structs, including the abstract defaults emitted for a particular ordinary struct. A readonly
+promise describes the whole member, while this analysis asks whether the member can write the
+receiver itself.
+
 A `readonly ref` name of a struct is a view of the place, so it is a C# `ref readonly` local wherever
 C# allows one. Where C# does not, the backend reports its own limit; the check has no part in it.
 

@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -73,6 +74,47 @@ public sealed class ScopeResolverNamedLookupFallbackTests
                     first => Assert.Equal("Amb.First.Part", Assert.IsType<TypeValue>(first).Spelling),
                     second => Assert.Equal("Amb.Second.Part", Assert.IsType<TypeValue>(second).Spelling));
             });
+    }
+
+    [Fact]
+    public void AmbiguousInheritedTypesIdentifyTheirClosedDeclaringTypes()
+    {
+        var f = new BindingFragments();
+        var owner = new AbstractType("Combined", "Amb", new Scope(null), null, null);
+        var expected = new List<TypeValue>();
+        foreach(var (name, argument, spelling) in new[]
+        {
+            ("First", f.Built.Type("Int32"), "int"),
+            ("Second", f.Built.Type("String"), "string"),
+        })
+        {
+            var parent = new AbstractType(name + "<>", "Amb", new Scope(null), null, null);
+            parent.TypeParametersList.Add(new TypeParameter("T", 0, parent.Scope, parent));
+            var part = new ClassType("Part", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public };
+            parent.NestedTypes.Add(part);
+
+            var bridge = new AbstractType(name + "Bridge<>", "Amb", new Scope(null), null, null);
+            var forwarded = new TypeParameter("U", 0, bridge.Scope, bridge);
+            bridge.TypeParametersList.Add(forwarded);
+            bridge.BaseAbstractTypes.Add(new ConstructedType(parent, [forwarded]));
+            owner.BaseAbstractTypes.Add(new ConstructedType(bridge, [argument]));
+
+            var closed = new ConstructedType(part, [], new ConstructedType(parent, [argument]));
+            expected.Add(DiagnosticSnapshot.Type(closed, $"Amb.{name}<{spelling}>.Part"));
+        }
+
+        var node = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12);
+        var resolution = f.Builder.Resolver.ResolveNamedTypeWithFailure("Part", owner.Scope, node);
+
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.True(resolution.IsFailed);
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0643", diagnostic.Number.Value);
+        Assert.Equal(13, diagnostic.Position().Start.Column);
+        var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
+        Assert.Equal(expected, candidates.Items);
+        Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First<int>.Part' and 'Amb.Second<string>.Part'. Use a fully-qualified name to disambiguate.",
+            diagnostic.Message);
     }
 
     [Fact]

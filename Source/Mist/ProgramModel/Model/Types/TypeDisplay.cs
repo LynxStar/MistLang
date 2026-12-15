@@ -23,6 +23,11 @@ internal static class TypeDisplay
         return Render(Read(type), spell is null ? null : (_, closing, ordinal) => closing is null ? null : spell(closing, ordinal));
     }
 
+    public static string QualifiedMist(IMistType type)
+    {
+        return Render(Read(type), spell: null, qualified: true);
+    }
+
     /// <summary>
     /// The types of one message, spelled as <see cref="Mist(IMistType)"/> spells them except where two
     /// distinct type parameters it shows share a name -- an enclosing method's <c>T</c> beside the callee's --
@@ -92,11 +97,11 @@ internal static class TypeDisplay
         return type is LiftedType { Value: not TypePackValue } lifted ? lifted.Type : type;
     }
 
-    private static string Render(IMistType type, Spelling? spell)
+    private static string Render(IMistType type, Spelling? spell, bool qualified = false)
     {
         string mist(IMistType inner)
         {
-            return Render(inner, spell);
+            return Render(inner, spell, qualified);
         }
 
         return type switch
@@ -110,20 +115,33 @@ internal static class TypeDisplay
             // Before the general constructed case: an array is spelled with a rank suffix, not as
             // the Standard.Array<,> it is represented by, and its second argument is a length
             // rather than a type -- so the general case would render `int[]` as `Array<int, int>`.
-            ConstructedType array when IsArray(array) => $"{mist(array.TypeArguments[0])}{Rank(array, spell)}",
-            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, spell)}",
-            ConstructedType constructed => Segment(constructed, spell),
+            ConstructedType array when IsArray(array) => $"{mist(array.TypeArguments[0])}{Rank(array, spell, mist)}",
+            ConstructedType { Enclosing: { } enclosing } nested => $"{mist(enclosing)}.{Segment(nested, spell, mist)}",
+            ConstructedType { Definition: DeclaredType definition } constructed when qualified =>
+                Qualify(definition, Segment(constructed, spell, mist), mist),
+            ConstructedType constructed => Segment(constructed, spell, mist),
             UnionType union => string.Join(" | ", union.Constituents.Select(mist)),
             TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(mist))})",
             NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(mist))})",
             FunctionType function => $"{(function.IsPure ? "pure " : string.Empty)}func<{string.Join(", ", function.TypeArgumentsInSourceOrder().Select(mist))}>",
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
+            DeclaredType declared when qualified && Keyword(declared) == declared.Name => Qualify(declared, MistType.StripArity(declared.Name), mist),
             _ => MistType.StripArity(Keyword(type)),
         };
     }
 
-    private static string Written(ConstructedType closing, int ordinal, Spelling? spell)
+    private static string Qualify(DeclaredType definition, string segment, Func<IMistType, string> render)
+    {
+        return definition switch
+        {
+            { DeclaringType: { } declaring } => $"{render(declaring)}.{segment}",
+            { NamespaceName.Length: > 0 } => $"{definition.NamespaceName}.{segment}",
+            _ => segment,
+        };
+    }
+
+    private static string Written(ConstructedType closing, int ordinal, Spelling? spell, Func<IMistType, string> render)
     {
         var argument = closing.TypeArguments[ordinal];
 
@@ -133,7 +151,7 @@ internal static class TypeDisplay
             CapturedValue captured => captured.WrittenName,
             ParameterValue held => held.Parameter.Name,
             RefinementArgument refinement => refinement.Name,
-            _ => Render(argument, spell),
+            _ => render(argument),
         });
     }
 
@@ -200,13 +218,13 @@ internal static class TypeDisplay
         };
     }
 
-    private static string Segment(ConstructedType constructed, Spelling? spell)
+    private static string Segment(ConstructedType constructed, Spelling? spell, Func<IMistType, string> render)
     {
         var name = MistType.StripArity(constructed.Definition.Name);
 
         return constructed.TypeArguments.Count == 0
             ? name
-            : $"{name}<{string.Join(", ", constructed.TypeArguments.Select((argument, position) => IsSlot(constructed, position) ? Written(constructed, position, spell) : Render(argument, spell)))}>"
+            : $"{name}<{string.Join(", ", constructed.TypeArguments.Select((argument, position) => IsSlot(constructed, position) ? Written(constructed, position, spell, render) : render(argument)))}>"
             ;
     }
 
@@ -221,7 +239,7 @@ internal static class TypeDisplay
     /// The rank suffix for an array of the given length: <c>[5]</c>, <c>[n]</c> or <c>[N]</c> for a length
     /// the source stated as a literal, a capture or a dependent parameter, <c>[]</c> for one it did not.
     /// </summary>
-    private static string Rank(ConstructedType array, Spelling? spell)
+    private static string Rank(ConstructedType array, Spelling? spell, Func<IMistType, string> render)
     {
         var length = array.TypeArguments[1];
         if(spell?.Invoke(length, array, 1) is { } spelled)
@@ -235,7 +253,7 @@ internal static class TypeDisplay
             CapturedValue captured => $"[{captured.WrittenName}]",
             ParameterValue held => $"[{held.Parameter.Name}]",
             RefinementArgument refinement => $"[{refinement.Name}]",
-            TypeParameter { IsDependent: true } parameter => $"[{Render(parameter, spell)}]",
+            TypeParameter { IsDependent: true } parameter => $"[{render(parameter)}]",
             _ => "[]",
         };
     }

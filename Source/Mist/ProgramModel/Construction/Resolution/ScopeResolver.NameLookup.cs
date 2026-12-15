@@ -58,12 +58,10 @@ internal sealed partial class ScopeResolver
                 return typeResult.Type;
 
             case AmbiguousResult ambiguous:
-                var candidates = ambiguous.Candidates.OfType<TypeResult>()
-                    .Select(candidate => DiagnosticSnapshot.Type(candidate.Type, candidate.Type.FullyQualifiedName))
-                    .ToImmutableArray<SlotValue>();
+                var candidates = ambiguous.Candidates.OfType<TypeResult>().ToArray();
                 if(ambiguous.Depth > 0 && candidates.Length > 1)
                 {
-                    var types = new SequenceValue(SlotKind.Type, candidates,
+                    var types = new SequenceValue(SlotKind.Type, candidates.Select(SnapshotInheritedType).ToImmutableArray<SlotValue>(),
                         Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
                     ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, locationNode, null, new NameValue(name), types);
                 }
@@ -82,5 +80,14 @@ internal sealed partial class ScopeResolver
                 ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    private TypeValue SnapshotInheritedType(TypeResult candidate)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var substitution = TypeSubstitution.ForPath(receiver: null, candidate.BaseConstructions, interner);
+        var enclosing = substitution.EnclosingInstantiation((candidate.Type as DeclaredType)?.DeclaringType, interner);
+        var type = enclosing is null ? candidate.Type : interner.GetOrCreateConstructedType(candidate.Type, [], enclosing);
+        return DiagnosticSnapshot.QualifiedType(type);
     }
 }

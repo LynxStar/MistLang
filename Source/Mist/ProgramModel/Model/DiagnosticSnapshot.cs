@@ -12,6 +12,11 @@ internal static class DiagnosticSnapshot
         return Type(type, TypeDisplay.Mist(type));
     }
 
+    public static TypeValue QualifiedType(IMistType type)
+    {
+        return new TypeValue(TypeIdentity(type), TypeDisplay.QualifiedMist(type));
+    }
+
     /// <summary>
     /// A type that holds a <see cref="CapturedValue"/>, or that is or holds the type of a slot read
     /// (<see cref="TypeDisplay.HoldsSlotRead"/>), is spelled by <see cref="TypeDisplay"/> whatever

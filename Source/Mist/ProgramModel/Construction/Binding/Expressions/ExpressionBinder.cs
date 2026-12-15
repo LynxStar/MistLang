@@ -281,15 +281,11 @@ internal static class ExpressionBinder
         BindingContext ctx,
         BuilderContext context)
     {
-        var typeName = QualifiedNameHelper.Build(typeNode);
-
-        // The `new` grammar names the type as a qualified identifier rather than a type
-        // reference, so the lookup here bypasses ScopeResolver.ResolveNamed and its alias
-        // expansion; a constructible alias (`new IntBox(42)`) must therefore expand here.
         IMistType type;
         var values = new SlotValueBinder(ctx, context);
         if(typeArgList is not null)
         {
+            var typeName = QualifiedNameHelper.Build(typeNode);
             var arity = 1 + typeArgList.TypeArguments.Length;
             var definition = context.Resolver.ResolveGenericDefinition(typeName, arity, ctx.Scope, node);
             if(definition is ErrorType)
@@ -313,26 +309,8 @@ internal static class ExpressionBinder
         }
         else
         {
-            // Through the shared entry point, so a bare name reaches a variadic family the way a
-            // written argument list does: `new Box()` is the arity-zero construction, not a
-            // reference to an unconstructed definition.
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, arity: 0, ctx.Scope, node);
-
-            if(definition is TypeAlias alias)
-            {
-                type = context.Resolver.ExpandAlias(
-                    alias, ScopeResolver.Absorbs(alias) ? context.Resolver.BindPack(alias, [], node) : null, node, ctx.Scope);
-            }
-            else if(ScopeResolver.Absorbs(definition))
-            {
-                var typeArgs = context.Resolver.BindPack(definition, [], node);
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, boundIn: ctx.Scope);
-                type = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArgs);
-            }
-            else
-            {
-                type = PackPosition.AsSingleType(definition, ctx.Scope, node, context.Diagnostics);
-            }
+            var resolved = context.Resolver.ResolveNamed(typeNode, typeArguments: null, ctx.Scope, node);
+            type = PackPosition.AsSingleType(resolved, ctx.Scope, node, context.Diagnostics);
         }
 
         if((type as ConstructedType)?.Definition is AbstractType || type is AbstractType)

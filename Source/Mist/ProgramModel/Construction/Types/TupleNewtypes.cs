@@ -90,11 +90,26 @@ internal static class TupleNewtypes
 
         if(shape is INamedTupleType named)
         {
+            var positionIndex = 0;
             for(var index = 0; index < named.ElementNames.Count; index++)
             {
-                if(named.ElementNames[index] == name)
+                if(shape.ElementTypes[index] is SpreadType spread)
                 {
-                    return index;
+                    if(spread.Operand is not TypeParameter { PackLength: { } width })
+                    {
+                        return -1;
+                    }
+
+                    positionIndex += width;
+                }
+                else
+                {
+                    if(named.ElementNames[index] == name)
+                    {
+                        return positionIndex;
+                    }
+
+                    positionIndex++;
                 }
             }
         }

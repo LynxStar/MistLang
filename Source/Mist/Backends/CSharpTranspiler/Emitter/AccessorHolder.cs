@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// beside the conversion that calls them. A holder waits for the type it is bound for, since a sibling
 /// nested beside the clone closes first and the clone cannot see into it.
 /// </summary>
-internal sealed record AccessorHolder(string Name, MemberType Definition, IReadOnlyList<string> Members)
+internal sealed record AccessorHolder(string Name, IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<string> Members)
 {
     [ThreadStatic]
     private static List<(AccessorHolder Holder, MemberType? Home)>? pending;
@@ -87,8 +87,8 @@ internal sealed record AccessorHolder(string Name, MemberType Definition, IReadO
 
     private void Write(string accessibility, CSharpWriter writer)
     {
-        writer.WriteLine($"{accessibility} static class {Name}<{string.Join(", ", Definition.TypeParametersList.Select(TypeNameEmitter.Emit))}>");
-        ConstraintEmitter.Emit(Definition.TypeParametersList, writer);
+        writer.WriteLine($"{accessibility} static class {Name}<{string.Join(", ", Parameters.Select(TypeNameEmitter.Emit))}>");
+        ConstraintEmitter.Emit(Parameters, writer);
 
         using(writer.Block())
         {

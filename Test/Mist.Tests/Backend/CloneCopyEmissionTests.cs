@@ -136,6 +136,29 @@ public sealed class CloneCopyEmissionTests
         Assert.Contains("__Probe_Meter_held(ref copy) = __Probe_Gauge_Access<Const_5>.__held(ref value);", emitted);
     }
 
+    [Fact]
+    public void AConstructedNestedSourceUsesBothEnclosingAndOwnArgumentsForTheAccessors()
+    {
+        var outer = Class("Outer<>");
+        var a = DeclarationFragments.Parameter(outer, outer.Scope, "A");
+        var inner = Struct("Inner<>", outer);
+        var b = DeclarationFragments.Parameter(inner, inner.Scope, "B");
+        AddField(inner, "left", a);
+        AddProperty(inner, "Right", b);
+        var enclosing = new ConstructedType(outer, [built.Type("Int32")]);
+        var closed = new ConstructedType(inner, [built.Type("String")], enclosing);
+        var pair = Struct("Pair");
+        PrepareClone(pair, inner, closed);
+
+        var emitted = EmitDeclaration(pair);
+
+        Assert.Contains("__Probe_Outer_Inner_Access<int, string>.__left(ref copy) = __Probe_Pair_left(ref value);", emitted);
+        Assert.Contains("__Probe_Pair_Right_BackingField(ref copy) = __Probe_Outer_Inner_Access<int, string>.__Right_BackingField(ref value);", emitted);
+        Assert.Contains("private static class __Probe_Outer_Inner_Access<A, B>", emitted);
+        Assert.Contains("public static extern ref A __left(ref Probe.Outer<A>.Inner<B> target);", emitted);
+        Assert.Contains("public static extern ref B __Right_BackingField(ref Probe.Outer<A>.Inner<B> target);", emitted);
+    }
+
     private StructType Position()
     {
         var integer = built.Type("Int32");

@@ -17,7 +17,7 @@ internal sealed partial class ScopeResolver
 
     private int? widestVariadicFamily;
 
-    internal Action<TypeAlias>? AliasCompleter { get; set; }
+    internal Func<TypeAlias, IMistType?>? AliasTarget { get; set; }
 
     internal Action<TypeParameter>? DomainCompleter { get; set; }
 
@@ -411,8 +411,9 @@ internal sealed partial class ScopeResolver
         }
         else
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, boundIn: scope, isQualifier: true);
-            current = interner.GetOrCreateConstructedType(definition, arguments);
+            var enclosing = InheritedEnclosing(definition, scope);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, arguments, node, enclosing, scope, isQualifier: true);
+            current = interner.GetOrCreateConstructedType(definition, arguments, enclosing);
         }
 
         var segments = new List<Storm.Runtime.Token> { nested.IDENTIFIER };
@@ -476,7 +477,7 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public ConstructedType? InheritedEnclosing(IMistType definition, Scope scope)
     {
-        if(definition is not MemberType { DeclaringType: { } declaring } nested
+        if(definition is not DeclaredType { DeclaringType: { } declaring } nested
             || scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null) { ResolveBase = ResolveBase })
                 is not TypeResult { BaseConstructions: [_, ..] path } found
             || !ReferenceEquals(found.Type, nested))
@@ -617,7 +618,7 @@ internal sealed partial class ScopeResolver
     /// here, at resolution, is what makes the Optional alias over int and <c>int?</c> reach the
     /// same interned union, so every later phase sees one type. An alias whose own target is
     /// not resolved yet -- an alias naming another alias, ahead of it in the Phase 2a pass --
-    /// is completed on demand through <see cref="AliasCompleter"/>, so an expansion never
+    /// is completed on demand through <see cref="AliasTarget"/>, so an expansion never
     /// returns another alias: a chain bottoms out and a cycle resolves to an error type.
     /// </summary>
     internal IMistType ExpandAlias(TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node = null)
@@ -628,28 +629,22 @@ internal sealed partial class ScopeResolver
     internal IMistType ExpandAlias(
         TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn, bool isQualifier = false)
     {
-        if(alias.AliasedType is null)
-        {
-            _ = WithSlotValues(null, () =>
-            {
-                AliasCompleter?.Invoke(alias);
-                return alias;
-            });
-        }
+        var target = alias.AliasedType ?? WithSlotValues(null, () => AliasTarget?.Invoke(alias));
 
         if(alias.IsFailed)
         {
             MarkResolutionFailure();
         }
 
-        if(alias.AliasedType is not { } aliased)
+        if(target is not { } aliased)
         {
             return alias;
         }
 
+        var enclosing = boundIn is null ? null : InheritedEnclosing(alias, boundIn);
         if(node is not null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, boundIn: boundIn, isQualifier: isQualifier);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, enclosing, boundIn, isQualifier: isQualifier);
 
             if(typeArgs is not null)
             {
@@ -657,7 +652,14 @@ internal sealed partial class ScopeResolver
             }
         }
 
-        return typeArgs is null ? aliased : TypeSubstitution
-            .ForParameters(alias.TypeParametersList, typeArgs).Apply(aliased, context.ProgramModel.TypeInterner);
+        var interner = context.ProgramModel.TypeInterner;
+        var substitution = TypeSubstitution.ForReceiver(enclosing);
+
+        if(typeArgs is not null)
+        {
+            substitution = substitution.Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArgs));
+        }
+
+        return substitution.Apply(aliased, interner);
     }
 }

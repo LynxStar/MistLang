@@ -39,8 +39,8 @@ public sealed class NewtypeSourceTests
             },
         };
 
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder.Resolver);
-        Assert.Same(inner, discovery.Find(source, fragments.Types));
+        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
     }
 
     [Fact]
@@ -55,11 +55,103 @@ public sealed class NewtypeSourceTests
 
         var child = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived", "Base"));
         var nested = new ClassType("Nested", "Probe", child.Scope, child, Body("Nested"));
-        var discovery = new NewtypeSourceDeclarations(fragments.Builder.Resolver);
-        fragments.Builder.Resolver.ResolveBase = discovery.BaseOf;
-
-        Assert.Same(point, discovery.Find(TypeName("Inherited"), nested.Scope));
+        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+        discovery.Discover(() => Assert.Same(point, discovery.Find(TypeName("Inherited"), nested.Scope)));
         Assert.Null(child.BaseType);
+    }
+
+    [Fact]
+    public void ATransparentAliasUsesItsConstructedNestedArgument()
+    {
+        var fragments = new BindingFragments();
+        var outer = new ClassType("Outer<>", "Probe", fragments.Types, null, Body("Outer"));
+        AddParameter(outer, "T");
+        fragments.Register(outer);
+        var inner = new ClassType("Inner<>", "Probe", outer.Scope, outer, Body("Inner"));
+        AddParameter(inner, "U");
+        outer.NestedTypes.Add(inner);
+        var identity = RegisterIdentity(fragments);
+        var source = ThroughIdentity(new NestedGenericSingleTypeRefSingleTypeRefNode
+        {
+            Outer = Name("Outer"),
+            OuterArgs = TypeArguments("Int32"),
+            Nested = Name("Inner"),
+            TypeArgs = TypeArguments("String"),
+        });
+
+        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+
+        discovery.Discover(() => Assert.Same(inner, discovery.Find(source, fragments.Types)));
+        Assert.Null(identity.AliasedType);
+    }
+
+    [Fact]
+    public void ATransparentAliasUsesItsTupleArgument()
+    {
+        var fragments = new BindingFragments();
+        _ = RegisterIdentity(fragments);
+        var source = ThroughIdentity(new TupleSingleTypeRefSingleTypeRefNode
+        {
+            First = new TupleTypeElementNode { Type = TypeName("Int32") },
+            Rest = new TupleTypeElementNode { Type = TypeName("String") },
+        });
+
+        var discovery = new NewtypeSourceDeclarations(fragments.Builder);
+
+        discovery.Discover(() =>
+        {
+            var tuple = Assert.IsType<TupleType>(discovery.Find(source, fragments.Types));
+            Assert.Equal([fragments.Built.Type("Int32"), fragments.Built.Type("String")], tuple.ElementTypes);
+        });
+    }
+
+    [Fact]
+    public void AnInheritedAliasClosesItsTargetThroughTheConstructedBase()
+    {
+        var fragments = new BindingFragments();
+        var parent = new ClassType("Base<>", "Probe", fragments.Types, null, Body("Base"));
+        AddParameter(parent, "T");
+        fragments.Register(parent);
+        var point = new StructType("Point", "Probe", parent.Scope, parent, Body("Point"));
+        parent.NestedTypes.Add(point);
+        var inherited = Alias("Inherited", "Point", parent.Scope, parent);
+        inherited.AliasedType = point;
+        parent.NestedTypes.Add(inherited);
+        var child = new ClassType("Derived", "Probe", fragments.Types, null, Body("Derived"))
+        {
+            BaseType = new ConstructedType(parent, [fragments.Built.Type("Int32")]),
+        };
+
+        var actual = fragments.Builder.Resolver.Resolve(TypeName("Inherited"), child.Scope);
+
+        var closed = Assert.IsType<ConstructedType>(actual);
+        Assert.Same(point, closed.Definition);
+        var enclosing = Assert.IsType<ConstructedType>(closed.Enclosing);
+        Assert.Same(parent, enclosing.Definition);
+        Assert.Same(fragments.Built.Type("Int32"), Assert.Single(enclosing.TypeArguments));
+    }
+
+    private static TypeAlias RegisterIdentity(BindingFragments fragments)
+    {
+        var identity = Alias("Identity<>", "T", fragments.Types, null);
+        identity.TypeParametersList.Add(new TypeParameter("T", 0, identity.Scope, identity));
+        fragments.Register(identity);
+        return identity;
+    }
+
+    private static TypeReferenceNode ThroughIdentity(SingleTypeRefNode argument)
+    {
+        return new TypeReferenceNode
+        {
+            First = new NamedSingleTypeRefSingleTypeRefNode
+            {
+                Name = Name("Identity"),
+                TypeArgs = new TypeArgumentListNode
+                {
+                    TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = argument } },
+                },
+            },
+        };
     }
 
     private static BodyTypeTypeDeclarationNode Body(string name, string? baseName = null)

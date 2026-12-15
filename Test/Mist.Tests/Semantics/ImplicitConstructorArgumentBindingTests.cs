@@ -1,8 +1,11 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -111,6 +114,35 @@ public sealed class ImplicitConstructorArgumentBindingTests
 
         Assert.True(error.IsReported);
         Assert.Equal("MIST0385", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void AConstructorNamedThroughAConstructedBaseUsesItsEnclosingArgument()
+    {
+        var f = new BindingFragments();
+        var top = HandBuiltModel.Class("Base<>");
+        var parameter = DeclarationFragments.Parameter(top, top.Scope, "T");
+        var point = new StructType("Point", "Probe", top.Scope, top, declarationNode: null);
+        top.NestedTypes.Add(point);
+        point.ConstructorsList.Add(new Constructor("Point", point, [new Parameter("x", parameter)], DeclarationFragments.Public)
+        {
+            DeclaringType = point,
+        });
+        var integer = f.Built.Type("Int32");
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = f.Built.Interner.GetOrCreateConstructedType(top, [integer]);
+        var body = new BodyScope(derived.Scope);
+        body.DeclareLocal(new LocalVariable("value", integer), BindingFragments.At<IdentifierExpressionPrimaryNode>(), f.Diagnostics);
+        var creation = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        creation.Type = BindingFragments.Name("Point");
+        creation.Arguments = BindingFragments.Arguments(Value("value"));
+
+        var bound = Assert.IsType<NewExpression>(ExpressionBinder.BindPrimary(creation, new BindingContext(body, null), f.Builder));
+
+        Assert.Same(Assert.Single(point.ConstructorsList), bound.Constructor);
+        Assert.Same(derived.BaseType, Assert.IsType<ConstructedType>(bound.Type).Enclosing);
+        Assert.Same(integer, Assert.Single(bound.ParameterTypes!));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     private static ConcreteType Bag(BindingFragments f, string shape)

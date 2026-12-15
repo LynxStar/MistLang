@@ -17,24 +17,19 @@ internal static class NewtypeCloner
     public static void CloneAll(BuilderContext context)
     {
         var clones = new Dictionary<Newtype, ConcreteType?>();
-        var sources = new NewtypeSourceDeclarations(context.Resolver);
+        var sources = new NewtypeSourceDeclarations(context);
         var placeholders = context.ProgramModel.TypesByFQN.Values
             .OfType<Newtype>()
             .Where(newtype => newtype.Assembly.HasMistSource)
             .ToList();
 
-        context.Resolver.ResolveBase = sources.BaseOf;
-        try
+        sources.Discover(() =>
         {
             foreach(var newtype in placeholders)
             {
                 _ = CloneOf(newtype, context, sources, clones, []);
             }
-        }
-        finally
-        {
-            context.Resolver.ResolveBase = null;
-        }
+        });
     }
 
     public static void BindSources(IEnumerable<ConcreteType> clones, BuilderContext context)
@@ -102,7 +97,7 @@ internal static class NewtypeCloner
 
         var clone = source switch
         {
-            TupleType or TupleNewtype => Replace(newtype,
+            ITupleType or TupleNewtype => Replace(newtype,
                 new TupleNewtype(newtype.Name, newtype.NamespaceName, newtype.Scope.Parent, newtype.DeclaringType),
                 context.ProgramModel),
             ConcreteType { CloneSource: { } root } => Replace(newtype, CreateClone(newtype, root), context.ProgramModel),

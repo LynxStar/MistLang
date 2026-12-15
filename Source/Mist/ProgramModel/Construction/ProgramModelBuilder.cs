@@ -88,7 +88,11 @@ public sealed class ProgramModelBuilder
         // Aliases resolve ahead of every other kind because alias expansion happens at
         // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
         // needs the alias's target already in place when the signature is resolved.
-        context.Resolver.AliasCompleter = typeAliasBuilder.Build;
+        context.Resolver.AliasTarget = alias =>
+        {
+            typeAliasBuilder.Build(alias);
+            return alias.AliasedType;
+        };
 
         var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
         var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();

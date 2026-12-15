@@ -15,11 +15,12 @@ public sealed class ResolutionFailureFrameTests
         var alias = Deferred(f);
         TypeResolution failed = default;
         TypeResolution clean = default;
-        f.Builder.Resolver.AliasCompleter = completing =>
+        f.Builder.Resolver.AliasTarget = completing =>
         {
             failed = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Missing"), f.Types);
             clean = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Int32"), f.Types);
             completing.AliasedType = f.Built.Type("Int32");
+            return completing.AliasedType;
         };
 
         var outer = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Deferred"), f.Types);
@@ -40,10 +41,11 @@ public sealed class ResolutionFailureFrameTests
         var f = new BindingFragments();
         _ = Deferred(f);
         TypeResolution nested = default;
-        f.Builder.Resolver.AliasCompleter = completing =>
+        f.Builder.Resolver.AliasTarget = completing =>
         {
             nested = f.Builder.Resolver.ResolveWithFailure(BindingFragments.TypeName("Int32"), f.Types);
             completing.AliasedType = f.Built.Type("Int32");
+            return completing.AliasedType;
         };
         var function = new TypeReferenceNode
         {

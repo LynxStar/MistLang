@@ -15,7 +15,6 @@ internal static class NewtypeConversions
     public static void Synthesize(ConcreteType clone, TypeInterner interner)
     {
         if(clone is not { CloneSource: { } root, CloneSourceType: { } sourceType }
-            || sourceType is ConstructedType { Enclosing: not null }
             || ((sourceType as ConstructedType)?.Definition ?? sourceType) is not ConcreteType source
             || (!source.IsIntrinsic && !IsWithinTheEmittersReach(clone, source)))
         {

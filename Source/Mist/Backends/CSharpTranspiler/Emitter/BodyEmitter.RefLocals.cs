@@ -17,10 +17,36 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static void EmitRefRebind(RefRebindStatement rebind, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(rebind.Local is not { } local || LocalNames.AliasWasRefused(local))
+        {
+            return;
+        }
+
+        using var bound = BindAtStatement(rebind.Source, writer, diagnostics);
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(rebind.Source, location: true, readOnly: local.IsReadonly), writer, diagnostics);
+        using var throughBase = LocatingThroughBase(rebind.Source);
+        var name = LocalNames.Identifier(local);
+        writer.Write($"{name} = ref ");
+        EmitExpression(rebind.Source, writer, diagnostics);
+        writer.Append(";");
+        writer.AppendLine();
+    }
+
     private static void EmitResumedRef(LocalDeclarationStatement declaration, IEnumerable<Statement>? following,
         DiagnosticBag diagnostics)
     {
         var local = declaration.Local;
+        if(following is not null && FirstRebind(following, local) is { } rebound)
+        {
+            var crossing = RefReadsResumed(following.ToList(), local).Rebind ?? rebound;
+            LocalNames.RefusedAlias(local);
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, crossing.Node, null,
+                new NameValue(local.Name), new EnumValue("it is rebound and used across an await"));
+            return;
+        }
+
         var lender = StructLeases.ResumableLender(declaration.Initializer, LifetimeLowering.Active.Tiers);
         var reason = RefReplayRefusal(lender, local, following);
         if(reason is null)
@@ -35,6 +61,12 @@ internal static partial class BodyEmitter
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
                 new NameValue(local.Name), new EnumValue(reason));
         }
+    }
+
+    private static RefRebindStatement? FirstRebind(IEnumerable<object> following, LocalVariable local)
+    {
+        return following.SelectMany(BodyWalker.DescendantsAndSelf).OfType<RefRebindStatement>()
+            .FirstOrDefault(rebind => ReferenceEquals(rebind.Local, local));
     }
 
     private static string? RefReplayRefusal(LocalVariable? lender, LocalVariable local, IEnumerable<Statement>? following)
@@ -143,11 +175,11 @@ internal static partial class BodyEmitter
         return false;
     }
 
-    private static bool RefReadsResumed(IReadOnlyList<Statement> following, LocalVariable local)
+    private static (bool Resumed, RefRebindStatement? Rebind) RefReadsResumed(IReadOnlyList<Statement> following, LocalVariable local)
     {
         if(!following.Any(statement => Reads(statement, local)))
         {
-            return false;
+            return default;
         }
 
         var body = new Block(new BlockNode()) { Statements = following };
@@ -160,14 +192,22 @@ internal static partial class BodyEmitter
         var deferred = DeferredAwaits(nodes);
         if(awaits.Count == 0 && deferred.Count == 0)
         {
-            return false;
+            return default;
         }
 
         var graph = FlowGraphBuilder.Build(body);
-        var flow = FlowSolution<RefAwaitState>.Solve(graph, new RefSuspension(awaits, deferred), RefAwaitState.Before);
+        var flow = FlowSolution<RefAwaitState>.Solve(graph, new RefSuspension(awaits, deferred, local), RefAwaitState.Before);
         var resumed = false;
-        flow.Replay((state, step) => resumed |= state.Awaited && UsesRef(step, local));
-        return resumed;
+        RefRebindStatement? crossing = null;
+        flow.Replay((state, step) =>
+        {
+            if(state.Awaited && UsesRef(step, local))
+            {
+                resumed = true;
+                crossing = Earlier(crossing, state.Suspended);
+            }
+        });
+        return (resumed, crossing);
     }
 
     internal static Expression? EvaluatedAwait(object node, bool awaitsConditionalTasks)
@@ -236,31 +276,46 @@ internal static partial class BodyEmitter
         };
     }
 
-    private readonly record struct RefAwaitState(bool Awaited, ImmutableHashSet<object> Pending)
+    private static RefRebindStatement? Earlier(RefRebindStatement? left, RefRebindStatement? right)
     {
-        public static RefAwaitState Before { get; } = new(false, ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance));
-
-        public static RefAwaitState After { get; } = Before with { Awaited = true };
+        return left is null || (right is not null && right.Node.Span.Start < left.Node.Span.Start) ? right : left;
     }
 
-    private sealed class RefSuspension(HashSet<Expression> awaits, Dictionary<object, object> deferred) : IFlowLattice<RefAwaitState>
+    private readonly record struct RefAwaitState(
+        bool Awaited, ImmutableHashSet<object> Pending, RefRebindStatement? Latest, RefRebindStatement? Suspended)
+    {
+        public static RefAwaitState Before { get; } = new(false, ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance), null, null);
+    }
+
+    private sealed class RefSuspension(HashSet<Expression> awaits, Dictionary<object, object> deferred, LocalVariable alias) : IFlowLattice<RefAwaitState>
     {
         public RefAwaitState Join(RefAwaitState left, RefAwaitState right)
         {
-            return left.Awaited || right.Awaited ? RefAwaitState.After : new RefAwaitState(false, left.Pending.Union(right.Pending));
+            return new RefAwaitState(left.Awaited || right.Awaited, left.Pending.Union(right.Pending),
+                Earlier(left.Latest, right.Latest), Earlier(left.Suspended, right.Suspended));
         }
 
         public bool Same(RefAwaitState left, RefAwaitState right)
         {
-            return left.Awaited == right.Awaited && left.Pending.SetEquals(right.Pending);
+            return left.Awaited == right.Awaited && ReferenceEquals(left.Latest, right.Latest)
+                && ReferenceEquals(left.Suspended, right.Suspended) && left.Pending.SetEquals(right.Pending);
         }
 
         public RefAwaitState Transfer(RefAwaitState state, FlowStep step)
         {
-            if(state.Awaited || (step.Kind == FlowStepKind.Evaluate && step.Node is Expression expression && awaits.Contains(expression))
-                || (step.Kind == FlowStepKind.Leave && state.Pending.Contains(step.Node)))
+            if(step is { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement rebind } && ReferenceEquals(alias, rebind.Local))
             {
-                return RefAwaitState.After;
+                return state with { Awaited = false, Latest = rebind, Suspended = null };
+            }
+
+            if(step.Kind == FlowStepKind.Evaluate && step.Node is Expression expression && awaits.Contains(expression))
+            {
+                return state with { Awaited = true, Suspended = Earlier(state.Suspended, state.Latest) };
+            }
+
+            if(step.Kind == FlowStepKind.Leave && state.Pending.Contains(step.Node))
+            {
+                return state with { Awaited = true, Pending = state.Pending.Remove(step.Node), Suspended = Earlier(state.Suspended, state.Latest) };
             }
 
             if(step.Kind is FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.End

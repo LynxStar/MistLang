@@ -452,6 +452,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("value", SlotKind.Name), new Slot("origin", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic RefRebindEscapes = new(
+        DiagnosticNumber.Mint("MIST0645"),
+        Title: "Ref reassignment outlives storage",
+        Template: "Cannot rebind ref local '{name}': the referenced storage ends before the local goes out of scope.",
+        Description: "Assigning a reference to storage in a narrower scope would let the ref local refer to that storage after its lifetime ends. Rebind to storage that outlives the ref local, or declare the alias in the narrower scope.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
     public static readonly MistDiagnostic CapturedBinding = new(
         DiagnosticNumber.Mint("MIST0269"),
         Title: "Disciplined binding captured",

@@ -25,6 +25,7 @@ internal static partial class UsesTable
             (FlowStepKind.Leave, Block block) => Leaving(block, view),
             (FlowStepKind.Leave, ForStatement loop) => [.. Closing(DeclaredBy(loop.Initializer), loop, view)],
             (FlowStepKind.End, ExpressionStatement statement) => Finished(statement.Expression, view),
+            (FlowStepKind.End, RefRebindStatement rebind) => Finished(rebind.Source, view),
             (FlowStepKind.End, IfStatement test) => [.. Names(Within(test.Condition), view)],
             (FlowStepKind.End, WhileStatement loop) => [.. Names(Within(loop.Condition), view)],
             (FlowStepKind.End, ForStatement loop) => loop.Condition is null ? [] : [.. Names(Within(loop.Condition), view)],

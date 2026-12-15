@@ -139,6 +139,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = declaration.Local.IsRef, Declared = declaration.Local.Type, TargetSite = declaration.Local.DeclarationNode });
                     break;
 
+                case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }
+                    when StorageLocations.NotALocation(rebind.Source) is null:
+                    Need(state, rebind.Source, local.Type, rebind.Source,
+                        meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
+                    break;
+
                 case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
                     NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
                         SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });

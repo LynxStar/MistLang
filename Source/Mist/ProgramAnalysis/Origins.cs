@@ -50,7 +50,8 @@ internal sealed partial class Origins
     private readonly HashSet<LocalVariable> aliased = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> assigned = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> escaped = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, Expression> refTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> refTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> tracingRefOrigins = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Bound> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> leased = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, LambdaExpression> heldLambdas = new(ReferenceEqualityComparer.Instance);
@@ -407,9 +408,55 @@ internal sealed partial class Origins
         return IsUnchangeable(from) && !IsUnchangeable(to);
     }
 
-    public Expression? ReferentOf(LocalVariable local)
+    public IEnumerable<Expression> ReferentsOf(LocalVariable local)
     {
-        return refTargets.TryGetValue(local, out var referent) ? referent : null;
+        if(!refTargets.TryGetValue(local, out var targets))
+        {
+            yield break;
+        }
+
+        if(targets is [var only] && only is not LocalReferenceExpression { Local.IsRef: true })
+        {
+            yield return only;
+            yield break;
+        }
+
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance) { local };
+        var pending = new Stack<Expression>(targets);
+        while(pending.TryPop(out var referent))
+        {
+            if(referent is LocalReferenceExpression { Local: { IsRef: true } alias } && refTargets.TryGetValue(alias, out var further))
+            {
+                if(seen.Add(alias))
+                {
+                    foreach(var target in further)
+                    {
+                        pending.Push(target);
+                    }
+                }
+            }
+            else
+            {
+                yield return referent;
+            }
+        }
+    }
+
+    private Origin RefOrigin(LocalVariable local)
+    {
+        if(!tracingRefOrigins.Add(local))
+        {
+            return Origin.External;
+        }
+
+        try
+        {
+            return ReferentsOf(local).Select(OfReferent).DefaultIfEmpty(Origin.External).Aggregate(Worst);
+        }
+        finally
+        {
+            _ = tracingRefOrigins.Remove(local);
+        }
     }
 
     public bool IsOwnedSlot(Expression referent)
@@ -421,7 +468,7 @@ internal sealed partial class Origins
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
             PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
-            LocalReferenceExpression { Local: { IsRef: true } local } => ReferentOf(local) is { } inner && IsOwnedSlot(inner),
+            LocalReferenceExpression { Local: { IsRef: true } local } => ReferentsOf(local).Any(IsOwnedSlot),
             _ => false,
         };
     }
@@ -483,7 +530,7 @@ internal sealed partial class Origins
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,
             { Ownership: OwnershipKind.Frozen } when assigned.Contains(local) => Origin.External,
             { Ownership: OwnershipKind.Frozen } => leased.TryGetValue(local, out var lender) ? Worst(Origin.Frozen, Of(lender)) : Origin.Frozen,
-            { IsRef: true, Parameter: null } => refTargets.TryGetValue(local, out var target) ? OfReferent(target) : Origin.External,
+            { IsRef: true, Parameter: null } => RefOrigin(local),
             { IsRef: true } => Origin.External,
             { Parameter.IsFlattened: true } when local.Type is not ITupleType && assigned.Contains(local) => Origin.External,
             { Parameter.IsFlattened: true } => local.Type is ITupleType ? Origin.Own : Origin.Frozen,

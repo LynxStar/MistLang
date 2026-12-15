@@ -135,6 +135,7 @@ internal static class BodyWalker
         add<IfStatement>(s => [s.Condition, s.ThenBranch, s.ElseBranch]);
         add<LocalDeclarationStatement>(s => [.. s.Captures.Select(capture => capture.Initializer), s.Initializer]);
         add<LocalFunctionStatement>(s => [s.Body]);
+        add<RefRebindStatement>(s => [s.Target, s.Source]);
         add<ReturnStatement>(s => [s.Value]);
         add<TupleDeconstructionStatement>(s => [.. s.Captures.Select(capture => capture.Initializer), s.Initializer, .. s.ElementConversions]);
         add<UnsupportedStatement>(_ => []);

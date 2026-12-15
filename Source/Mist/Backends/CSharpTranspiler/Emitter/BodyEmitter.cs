@@ -416,10 +416,19 @@ internal static partial class BodyEmitter
         using var emitting = Emitting(statement);
         DeclareKeptLocals(statement, writer);
         using var patterns = EnterStatementPatterns(statement, writer);
-        using var evaluating = AtStatement((statement as ExpressionStatement)?.Expression, writer, diagnostics);
+        using var evaluating = AtStatement(statement switch
+        {
+            ExpressionStatement expression => expression.Expression,
+            RefRebindStatement rebind => rebind.Source,
+            _ => null,
+        }, writer, diagnostics);
 
         switch(statement)
         {
+            case RefRebindStatement rebind:
+                EmitRefRebind(rebind, writer, diagnostics);
+                break;
+
             case ExpressionStatement { Expression: var call } when DropInsertion.CompletesConditionalTaskImmediately(call):
                 EmitImmediateConditionalTask(call, writer, diagnostics);
                 break;

@@ -74,6 +74,14 @@ internal sealed partial class FlowGraphBuilder
             case ExpressionStatement expressionStatement:
                 return Scoped(expressionStatement, expressionStatement.Expression, current);
 
+            case RefRebindStatement rebind:
+                RecordSite(rebind.Node, current);
+                scopes.Push(End(rebind));
+                current = Expression(rebind.Source, current);
+                current.Steps.Add(Evaluate(rebind));
+                current.Steps.Add(scopes.Pop());
+                return current;
+
             case LocalDeclarationStatement declaration:
                 RecordSite(declaration.Local.DeclarationNode, current);
                 current = Captured(declaration, current);

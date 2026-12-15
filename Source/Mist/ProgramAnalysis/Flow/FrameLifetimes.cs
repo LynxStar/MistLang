@@ -7,10 +7,10 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// A ref struct's value and a ref local's referent keep the frame origin fixed at introduction.
+/// Ref-like values and ref aliases keep their frame restriction when introduced or rebound.
 /// Joins keep the narrower fact: a local tied to the frame on either path stays tied afterward.
 /// </summary>
-internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> scrutinees)
+internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> scrutinees, RefLocalScopes? scopes = null)
     : IFlowLattice<ImmutableDictionary<LocalVariable, LocalFrame>>
 {
     public static readonly ImmutableDictionary<LocalVariable, LocalFrame> Nothing =
@@ -63,6 +63,13 @@ internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> sc
 
     public ImmutableDictionary<LocalVariable, LocalFrame> Transfer(ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
     {
+        if(step is { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } rebound } rebind })
+        {
+            var old = state.GetValueOrDefault(rebound);
+            var origin = FrameScopes.Referent(rebind.Source, state);
+            return state.SetItem(rebound, new LocalFrame(FrameScopes.Value(rebind.Source, state), origin ?? old.Referent));
+        }
+
         var source = step switch
         {
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: var initializer } } => initializer,
@@ -82,7 +89,9 @@ internal sealed class FrameLifetimes(IReadOnlyDictionary<Pattern, Expression> sc
             ? default
             : new LocalFrame(
                 local.IsRef || RefStructs.Is(local.Type) ? FrameScopes.Value(source, state) : null,
-                local.IsRef && step.Kind == FlowStepKind.Declare ? FrameScopes.Referent(source, state) : null);
+                local.IsRef && step.Kind == FlowStepKind.Declare
+                    ? FrameScopes.Referent(source, state) ?? (scopes?.RequiresScoped(local) == true ? $"local '{local.Name}'" : null)
+                    : null);
 
         return frame == default ? state.Remove(local) : state.SetItem(local, frame);
     }

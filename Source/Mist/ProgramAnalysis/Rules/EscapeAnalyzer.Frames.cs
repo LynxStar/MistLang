@@ -15,13 +15,21 @@ internal sealed partial class EscapeAnalyzer
     private static void JudgeFrames(AnalysisContext context, SourceRoot root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root.Root).ToList();
+        var scopes = RefLocalScopes.Of(root.Root);
+        foreach(var rebind in nodes.OfType<RefRebindStatement>())
+        {
+            if(scopes.OutlivesSource(rebind) && !context.HasFailure(rebind.Source))
+            {
+                context.Report(ProgramAnalysisDiagnostics.RefRebindEscapes, rebind.Source.Node, [rebind.Source], new NameValue(rebind.Local!.Name));
+            }
+        }
 
         if(!nodes.Any(node => node is ReturnStatement { IsRef: true } || (node is Expression expression && RefStructs.Is(expression.Type))))
         {
             return;
         }
 
-        var lattice = new FrameLifetimes(FrameLifetimes.ScrutineesIn(nodes));
+        var lattice = new FrameLifetimes(FrameLifetimes.ScrutineesIn(nodes), scopes);
         var returned = root.Root is Expression body && IsGetterBody(root.Member, body) ? body : null;
         JudgeFrames(context, lattice, context.GraphOf(root), FrameLifetimes.Nothing, returned);
     }

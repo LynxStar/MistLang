@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
         var local = declaration.Local;
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
-        if(lease == StructLease.AsDeclared && local.IsRef && awaitFollows)
+        if(local.IsRef && awaitFollows && (lease == StructLease.AsDeclared || (following is not null && FirstRebind(following, local) is not null)))
         {
             EmitResumedRef(declaration, following, diagnostics);
             return;
@@ -124,7 +124,8 @@ internal static partial class BodyEmitter
         var name = LocalNames.Identifier(local);
         var storage = SuspendedStorageType(local);
         var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
-        var declared = $"{keyword}{type} {name}";
+        var scoped = LifetimeLowering.Active.RefScopes.RequiresScoped(local) ? "scoped " : "";
+        var declared = $"{scoped}{keyword}{type} {name}";
         if(declaration.Initializer is not { } initializer)
         {
             if(storage is not null)
@@ -143,7 +144,7 @@ internal static partial class BodyEmitter
         else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
         {
             var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {declared} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
+            writer.WriteLine(reference ? $"scoped {keyword}{type} {name} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
             EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
         }
         else
@@ -253,13 +254,13 @@ internal static partial class BodyEmitter
     private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)
     {
         var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
-        var ordinaryRef = lease == StructLease.AsDeclared && declaration.Local.IsRef;
+        var nodes = following.ToList();
+        var ordinaryRef = declaration.Local.IsRef && (lease == StructLease.AsDeclared || FirstRebind(nodes, declaration.Local) is not null);
         if(blockingAwaits || (!ordinaryRef && lease is not (StructLease.Location or StructLease.ReadonlyLocation)))
         {
             return false;
         }
 
-        var nodes = following.ToList();
         if(nodes.Exists(node => BodyWalker.DescendantsAndSelf(node)
             .Any(found => found is AsyncBlockExpression or AsyncExpression { IsLift: true } && Reads(found, declaration.Local))))
         {
@@ -273,7 +274,7 @@ internal static partial class BodyEmitter
 
         if(ordinaryRef)
         {
-            return RefReadsResumed(nodes.Cast<Statement>().ToList(), declaration.Local);
+            return RefReadsResumed(nodes.Cast<Statement>().ToList(), declaration.Local).Resumed;
         }
 
         var awaited = false;

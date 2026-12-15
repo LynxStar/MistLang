@@ -33,6 +33,11 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(initializer, local.Local.Type);
                 break;
 
+            case RefRebindStatement rebind when rebind.Local is { } target
+                && StorageLocations.NotALocation(rebind.Source) is null:
+                yield return ValueTarget.Of(rebind.Source, target.Type, rebind.Target) with { RequiresIdentity = true };
+                break;
+
             case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:
                 yield return ValueTarget.Of(replace.Value, replace.Slot.Type, replace.Slot);
                 break;

@@ -31,10 +31,19 @@ internal sealed partial class Origins
 
                     if(declaration.Local.IsRef && declaration.Initializer is { } referent)
                     {
-                        refTargets[declaration.Local] = referent;
+                        refTargets[declaration.Local] = [referent];
                         MarkAliased(referent);
                     }
 
+                    break;
+
+                case RefRebindStatement { Local: { } rebound } rebind:
+                    if(refTargets.TryGetValue(rebound, out var referents))
+                    {
+                        referents.Add(rebind.Source);
+                    }
+
+                    MarkAliased(rebind.Source);
                     break;
 
                 case WithBlockStatement { Binding: { } binding } ambient:

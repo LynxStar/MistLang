@@ -180,6 +180,7 @@ internal static class LentValues
         return statement switch
         {
             ExpressionStatement evaluated => [evaluated.Expression],
+            RefRebindStatement rebind => [rebind.Source],
             LocalDeclarationStatement { Initializer: { } initializer } => [initializer],
             ReturnStatement { Value: { } returned } => [returned],
             TupleDeconstructionStatement deconstruction => [deconstruction.Initializer],

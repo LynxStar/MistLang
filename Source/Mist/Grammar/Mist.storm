@@ -494,6 +494,7 @@ rule Statement
     | withBlockStatement:WithBlockStatement                  as WithBlockStatement
     | blockStatement:Block                                   as BlockStatement
     | uninitializedVariable:UninitializedVariableDeclaration as UninitializedVariableStatement
+    | refRebind:RefRebindStatement                          as RefRebindStatement
     | expressionStatement:ExpressionStatement             as ExpressionStatement
     | takeDeclaration:TakeDeclarationStatement            as TakeDeclarationStatement
     | exchange:ExchangeStatement                          as ExchangeStatement
@@ -561,6 +562,10 @@ rule ForeachStatement
     ;
 
 rule BreakStatement = BREAK SEMICOLON;
+
+rule RefRebindStatement = REF name:RefRebindName EQUAL REF source:Expression SEMICOLON;
+
+rule RefRebindName = identifier:IDENTIFIER;
 
 rule ExpressionStatement = expression:Expression SEMICOLON;
 

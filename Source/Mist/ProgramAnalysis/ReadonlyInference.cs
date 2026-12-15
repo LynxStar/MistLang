@@ -325,7 +325,7 @@ internal sealed partial class ReadonlyInference(
         var owned = target switch
         {
             FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => OwnedSlots.IsOwned(target, clones),
-            LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentOf(local.Local) is { } referent && origins.IsOwnedSlot(referent),
+            LocalReferenceExpression { Local.IsRef: true } local => origins.ReferentsOf(local.Local).Any(origins.IsOwnedSlot),
             InvocationExpression { Signature.Modifiers.IsRef: true } => true,
             _ => false,
         };

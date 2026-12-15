@@ -336,9 +336,9 @@ internal static partial class PurityJudge
             switch(target)
             {
                 case LocalReferenceExpression local:
-                    if(JudgeLocalWrite(local) && origins.ReferentOf(local.Local) is { } referent)
+                    if(JudgeLocalWrite(local) && origins.ReferentsOf(local.Local).ToList() is [_, ..] referents)
                     {
-                        JudgeStore(value, new Slot(origins.Of(local), origins.IsOwnedSlot(referent), OfThis: false));
+                        JudgeStore(value, new Slot(origins.Of(local), referents.Any(origins.IsOwnedSlot), OfThis: false));
                     }
 
                     break;

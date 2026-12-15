@@ -109,6 +109,14 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                     break;
 
+                case RefRebindStatement rebind when rebind.Local is { } rebound:
+                    JudgeReference(context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, level);
+                    break;
+
+                case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
+                    context.Report(ProgramAnalysisDiagnostics.RefRebindRequiresLocal, rebind.Target.Node, [rebind.Target]);
+                    break;
+
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
                     JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, level);
                     break;

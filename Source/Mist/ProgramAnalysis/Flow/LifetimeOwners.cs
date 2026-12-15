@@ -124,6 +124,10 @@ internal sealed class LifetimeOwners
                     owners.Scope(scope);
                     break;
 
+                case RefRebindStatement { Local: { } rebound }:
+                    _ = owners.references.Remove(rebound);
+                    break;
+
                 case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
                     owners.Alias(test.Pattern, tested);
                     break;

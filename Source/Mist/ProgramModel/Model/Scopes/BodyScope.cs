@@ -26,6 +26,8 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     private readonly Dictionary<LocalVariable, (LocalVariable Root, bool Whole)> aliases = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<(LocalVariable Alias, LocalVariable Root)> rebound = [];
+
     public IReadOnlyDictionary<string, LocalVariable> Locals => locals;
 
     /// <summary>
@@ -57,6 +59,24 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     {
         var (resolved, resolvedWhole) = Resolve(this, root);
         aliases[alias] = (resolved, whole && resolvedWhole);
+    }
+
+    public static void Rebind(Scope scope, LocalVariable alias, LocalVariable? source)
+    {
+        Forget(scope, alias);
+        if(source is null)
+        {
+            return;
+        }
+
+        Forget(scope, source);
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body)
+            {
+                _ = body.rebound.Add((alias, source));
+            }
+        }
     }
 
     /// <summary>
@@ -111,17 +131,55 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
     private static List<LocalVariable> Sharing(Scope scope, LocalVariable local)
     {
         var (root, whole) = Resolve(scope, local);
-        var sharing = new List<LocalVariable> { whole ? root : local };
+        var sharing = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance) { whole ? root : local };
 
         foreach(var (alias, (aliasRoot, aliasWhole)) in Aliases(scope))
         {
             if(ReferenceEquals(aliasRoot, root) && (whole || !aliasWhole))
             {
-                sharing.Add(alias);
+                _ = sharing.Add(alias);
             }
         }
 
-        return sharing;
+        var rebinding = new List<(LocalVariable Alias, LocalVariable Root)>();
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is BodyScope body)
+            {
+                rebinding.AddRange(body.rebound);
+            }
+        }
+
+        if(rebinding.Count == 0)
+        {
+            return [.. sharing];
+        }
+
+        var aliasesInScope = Aliases(scope).ToList();
+        var oldCount = 0;
+        while(oldCount != sharing.Count)
+        {
+            oldCount = sharing.Count;
+            foreach(var (alias, possible) in rebinding)
+            {
+                if(sharing.Contains(alias) || sharing.Contains(possible))
+                {
+                    _ = sharing.Add(alias);
+                    _ = sharing.Add(possible);
+                }
+            }
+
+            foreach(var (alias, (aliased, _)) in aliasesInScope)
+            {
+                if(sharing.Contains(alias) || sharing.Contains(aliased))
+                {
+                    _ = sharing.Add(alias);
+                    _ = sharing.Add(aliased);
+                }
+            }
+        }
+
+        return [.. sharing];
     }
 
     private static (LocalVariable Root, bool Whole) Resolve(Scope scope, LocalVariable local)

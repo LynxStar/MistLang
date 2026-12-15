@@ -552,6 +552,8 @@ public sealed class MistPrettyPrinter
 
                     return "return;";
                 }
+            case RefRebindStatementStatementNode rebind:
+                return EmitRefRebind(rebind.RefRebind);
             case ExpressionStatementStatementNode exprStmt:
                 return $"{EmitExpression(exprStmt.ExpressionStatement.Expression)};";
             case VariableDeclarationStatementStatementNode varDeclStmt:
@@ -1155,6 +1157,9 @@ public sealed class MistPrettyPrinter
             case WithBlockStatementStatementNode withBlockStmt:
                 EmitWithBlockStatement(withBlockStmt.WithBlockStatement);
                 break;
+            case RefRebindStatementStatementNode rebind:
+                AppendLine(EmitRefRebind(rebind.RefRebind));
+                break;
             case ExpressionStatementStatementNode exprStmt:
                 AppendLine($"{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
                 break;
@@ -1467,6 +1472,11 @@ public sealed class MistPrettyPrinter
             default:
                 return "";
         }
+    }
+
+    private string EmitRefRebind(RefRebindStatementNode rebind)
+    {
+        return $"ref {rebind.Name.Identifier.Lexeme} = ref {EmitExpression(rebind.Source)};";
     }
 
     private string EmitTakeDeclaration(TakeDeclarationStatementNode take)

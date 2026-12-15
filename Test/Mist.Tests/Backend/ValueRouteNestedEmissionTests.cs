@@ -92,33 +92,47 @@ public sealed class ValueRouteNestedEmissionTests
         Assert.Contains("public Node(int __Capacity, System.Func<T> __default_T) : this(__Capacity, default(Mist.Emission.CSharp.__DefaultInit), __default_T)", TypeBody(node));
     }
 
-    [Fact]
-    public void AStructLocalFunctionCapturesTheNestedTypesSemanticDefault()
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void AStructClosureCapturesTheNestedTypesSemanticDefault(bool throughFactory, bool withLocalFunction)
     {
         var pair = HandBuiltModel.Struct("Pair");
         var item = GenericDefaultShapes.Parameter(pair);
         var nested = Nested(pair, "Node");
         _ = GenericDefaultShapes.Slot(nested, "Held", item);
         var nestedType = new ConstructedType(nested, []);
+        var maker = HandBuiltModel.Class("Maker");
+        var factory = new Method("Create", nestedType, [], new MemberModifiers { IsStatic = true }) { DeclaringType = maker };
+        var product = new TypeParameter("U", 0, maker.Scope, null) { DeclaringMethod = factory };
+        product.ConstraintsList.Add(new ConstructorConstraint([]));
+        factory.TypeParametersList.Add(product);
+        Expression creation = throughFactory
+            ? ValueRouteProbes.Through(new TypeReferenceExpression(HandBuiltModel.Node(), maker), factory, [nestedType], [], [])
+            : Create(nestedType);
         var local = new Method("Local", nestedType, [], new MemberModifiers { IsStatic = true })
         {
-            Body = HandBuiltModel.Block(new ReturnStatement(Create(nestedType), nestedType)),
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
         };
         var method = new Method("Make", nestedType, [], new MemberModifiers { Accessibility = Accessibility.Public })
         {
             DeclaringType = pair,
-            Body = HandBuiltModel.Block(new LocalFunctionStatement(local, []),
-                new ReturnStatement(new InvocationExpression(HandBuiltModel.Node(),
-                    new MethodReferenceExpression(HandBuiltModel.Node(), local, []), [], nestedType, local, []), nestedType)),
+            Body = withLocalFunction
+                ? HandBuiltModel.Block(new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), nestedType))
+                : HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
         };
         pair.MethodsList.Add(method);
 
         var lines = TypeBody(pair);
 
         var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
-        var function = lines.IndexOf("Probe.Pair<T>.Node Local()");
-        Assert.True(copy >= 0 && function > copy, string.Join("\n", lines));
-        Assert.Contains("return new Probe.Pair<T>.Node(ǀ__default_T);", lines);
+        var allocation = lines.FindIndex(line => line.Contains("new Probe.Pair<T>.Node(ǀ__default_T)", StringComparison.Ordinal));
+        Assert.True(copy >= 0 && allocation > copy, string.Join("\n", lines));
+        if(withLocalFunction)
+        {
+            Assert.InRange(lines.IndexOf("Probe.Pair<T>.Node Local()"), copy + 1, allocation - 1);
+        }
     }
 
     [Theory]
@@ -155,6 +169,34 @@ public sealed class ValueRouteNestedEmissionTests
         var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
         var forwarded = lines.FindIndex(line => line.Contains("Probe.Pair<T>.Marker(ǀ__default_T)", StringComparison.Ordinal));
         Assert.True(copy >= 0 && forwarded > copy, string.Join("\n", lines));
+    }
+
+    [Fact]
+    public void AnInitializerCallingAStaticFactoryRunsAfterTheDefaultWitnessIsStored()
+    {
+        var pair = HandBuiltModel.Class("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var result = new ConstructedType(nested, []);
+        var factory = new Method("Make", result, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(Create(result), result)),
+        };
+        pair.MethodsList.Add(factory);
+        var closed = new TypeReferenceExpression(HandBuiltModel.Node(), new ConstructedType(pair, [item]));
+        pair.FieldsList.Add(new Field("Item", result, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Initializer = ValueRouteProbes.Through(closed, factory, [], [], []),
+        });
+
+        var lines = TypeBody(pair);
+
+        var stored = lines.IndexOf("this.__default_T = __default_T;");
+        var assigned = lines.IndexOf("this.Item = Probe.Pair<T>.Make(__default_T);");
+        Assert.True(stored >= 0 && assigned > stored, string.Join("\n", lines));
     }
 
     [Fact]

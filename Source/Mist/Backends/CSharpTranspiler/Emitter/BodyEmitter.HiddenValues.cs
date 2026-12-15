@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -82,29 +83,45 @@ internal static partial class BodyEmitter
     {
         return node switch
         {
-            NewExpression creation when ConstructorWitnesses.ForCreation(creation) is { } factory => [factory],
-            NewExpression creation => ConstructorWitnesses.ReadsForCreation(creation.Type),
+            NewExpression creation => ConstructorWitnesses.Factories(ConstructorWitnesses.CreationInputs(creation)),
             DefaultExpression value => ConstructorWitnesses.ReadsForDefault(value.Type),
             ArrayCreationExpression storage => StructStamp.FactoryReads(storage.ElementType),
             StackallocExpression storage => StructStamp.FactoryReads(storage.ElementType),
             TypeReferenceExpression reference => ConstructorWitnesses.ReadsForCreation(reference.ReferencedType),
+            _ => ConstructorWitnesses.Factories(CallFactoryInputs(node)),
+        };
+    }
+
+    internal static bool NeedsClosedConstruction(Method method, TypeSubstitution substitution)
+    {
+        return method.Body is { } body && BodyWalker.DescendantsAndSelf(body)
+            .SelectMany(node => node is NewExpression creation ? ConstructorWitnesses.CreationInputs(creation) : CallFactoryInputs(node))
+            .Any(input => input.Factory is not null && ReferenceEquals(input.Parameter.DeclaringType, method.DeclaringType)
+                && input.Parameter.DeclaringMethod is null && ConstructorWitnesses.NeedsConstructionInputs(substitution.Apply(input.Parameter, interner: null)));
+    }
+
+    private static IEnumerable<ConstructorInput> CallFactoryInputs(object node)
+    {
+        return node switch
+        {
             InvocationExpression call when CallTypeArguments(call) is var (arguments, parameters, method)
-                => CallFactoryReads(method, WitnessReceiver(call), parameters, arguments),
+                => CallFactoryInputs(method, WitnessReceiver(call), parameters, arguments),
             FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, method)
-                => CallFactoryReads(method, reference.Receiver?.Type, parameters, arguments),
-            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => FactoryReads(getter),
+                => CallFactoryInputs(method, reference.Receiver?.Type, parameters, arguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallFactoryInputs(getter),
             _ => [],
         };
     }
 
-    private static IEnumerable<ConstructorFactoryWitness> CallFactoryReads(
+    private static IEnumerable<ConstructorInput> CallFactoryInputs(
         Method method, IMistType? receiver, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
     {
         var factories = ConstructorWitnesses.StaticParameters(method);
         var stored = factories.Count > 0 && method.DeclaringType is { } owner
-            ? ConstructorWitnesses.ArgumentReads(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
+            ? ConstructorWitnesses.ArgumentInputs(factories, UnsafeReach.ClosedOwner(owner, receiver ?? owner))
             : [];
-        return stored.Concat(ConstructorWitnesses.ArgumentReads(parameters, arguments));
+        return method.DeclaringType?.Assembly.Kind == MistAssemblyKind.Ambient || method.Modifiers.IsIntrinsic
+            ? stored : stored.Concat(ConstructorWitnesses.ArgumentInputs(parameters, arguments));
     }
 
     private static IMistType? WitnessReceiver(InvocationExpression invocation)

@@ -121,7 +121,7 @@ internal static class DefaultMemberDuplication
                             !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || ConstructorWitnesses.NeedsClosedConstruction(method.Body, substitution))
+                        if(inheritedConflict || BodyEmitter.NeedsClosedConstruction(method, substitution))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }

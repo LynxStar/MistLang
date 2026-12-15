@@ -72,11 +72,14 @@ internal static class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
-    internal static IEnumerable<TypeParameter> StaticInputParameters(Method method, IMistType? receiverType)
+    internal static IEnumerable<TypeParameter> CallInputParameters(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
     {
-        return StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
+        var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
             ? InputParameters(closed, parameters)
             : [];
+        return stored.Concat(method.TypeParametersList.Zip(typeArguments)
+            .Where(pair => DefaultConstraintWitness.Constrains(pair.First))
+            .SelectMany(pair => TypeParameterReach.Collect(TypeNameEmitter.Closed(pair.Second))));
     }
 
     public static List<string?> MethodArguments(
@@ -240,12 +243,8 @@ internal static class DefaultWitnesses
 
     public static bool Deferred(Expression expression)
     {
-        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => node switch
+        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => BodyEmitter.DefaultReads(node).Any(IsWitnessed) || node switch
         {
-            DefaultExpression { Type: TypeParameter parameter } => IsWitnessed(parameter),
-            NewExpression allocation when TypeNameEmitter.Closed(allocation.Type) is var product
-                && Defaultability.DeclarationOf(product) is { } declaration
-                => InputParameters(product, ConstructionOf(declaration)).Any(IsWitnessed),
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
                 .Any(parameter => IsWitnessed(parameter) || ConstructorWitnesses.Of([parameter]).Count > 0)),
             MemberAccessExpression access => access.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)

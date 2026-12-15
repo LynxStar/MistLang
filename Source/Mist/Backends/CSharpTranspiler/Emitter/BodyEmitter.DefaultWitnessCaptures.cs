@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -17,12 +18,14 @@ internal static partial class BodyEmitter
             return [];
         }
 
+        // A constructor factory emits a lambda even when the call is outside a source closure.
         var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
+            .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(FactoryDefaultReads))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }
 
-    private static IEnumerable<TypeParameter> DefaultReads(object node)
+    internal static IEnumerable<TypeParameter> DefaultReads(object node)
     {
         return node switch
         {
@@ -33,11 +36,18 @@ internal static partial class BodyEmitter
             DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
                 && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
                 => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
-            InvocationExpression { Method: { } method } call => DefaultWitnesses.StaticInputParameters(method, WitnessReceiver(call)),
-            FunctionReferenceExpression reference
-                => DefaultWitnesses.StaticInputParameters(reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType),
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments).Concat(FactoryDefaultReads(call)),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
+                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments).Concat(FactoryDefaultReads(reference)),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => DefaultReads(getter),
             _ => [],
         };
+    }
+
+    private static IEnumerable<TypeParameter> FactoryDefaultReads(object node)
+    {
+        return CallFactoryInputs(node).Where(input => input.Factory is null).Select(input => input.Parameter);
     }
 
     internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)

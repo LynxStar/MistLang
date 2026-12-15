@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -169,17 +171,18 @@ public sealed class ConstructorWitnessTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
     [Trait("Tier", "2")]
-    public void RestatedAbstractDefault_ConstructsTheClosedProductWithItsSemanticDefault(bool competing, bool structure)
+    public void RestatedAbstractDefault_ConstructsTheClosedProductWithItsSemanticDefault(bool competing, bool structure, bool forwarded)
     {
         var owner = new AbstractType("Factory", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
         var item = new TypeParameter("A", 0, owner.Scope, owner);
         item.ConstraintsList.Add(new ConstructorConstraint([]));
         owner.TypeParametersList.Add(item);
-        var creation = new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        Expression creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
         owner.MethodsList.Add(new Method("Make", shapes.String, [], new MemberModifiers())
         {
             DeclaringType = owner,
@@ -205,11 +208,61 @@ public sealed class ConstructorWitnessTests
         TypeEmitter.EmitTypeBody(conformer, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
 
         var text = writer.ToString();
-        Assert.Contains("made = new Probe.Box<string>(() => \"\");", text, StringComparison.Ordinal);
+        Assert.Contains(forwarded ? "Maker.Create<Probe.Box<string>>(() => new Probe.Box<string>(() => \"\"))"
+            : "made = new Probe.Box<string>(() => \"\");", text, StringComparison.Ordinal);
         if(competing)
         {
             Assert.Contains("Probe.Factory<Probe.Box<string>>.Make()", text, StringComparison.Ordinal);
             Assert.DoesNotContain("public string Make()", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [Trait("Tier", "2")]
+    public void MultiplyClosedClass_RoutesItsDefaultWithTheClosedConstructorInputs(bool forwarded, bool sealedProduct)
+    {
+        var owner = new AbstractType("Factory<,>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var item = new TypeParameter("A", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new ConstructorConstraint([]));
+        owner.TypeParametersList.Add(item);
+        owner.TypeParametersList.Add(new TypeParameter("N", 1, owner.Scope, owner) { IsDependent = true, Domain = (MistType)shapes.Integer });
+        TypeParameterDomainResolver.ProjectValues(owner);
+        var value = owner.TypeParametersList[1];
+        Expression creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        var method = new Method("Make", shapes.Integer, [], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", item), creation),
+                new ReturnStatement(new TypeReferenceExpression(HandBuiltModel.Node(), value), shapes.Integer)),
+        };
+        var bounded = new TypeParameter("T", 0, owner.Scope, null) { DeclaringMethod = method };
+        bounded.ConstraintsList.Add(new TypeConstraint(item));
+        method.TypeParametersList.Add(bounded);
+        owner.MethodsList.Add(method);
+        var conformer = shapes.Type("Conformer");
+        var slots = new HandBuiltSlots();
+        var box = shapes.Box();
+        box.Modifiers = box.Modifiers with { IsSealed = sealedProduct };
+        var product = Construct(box, shapes.String);
+        conformer.BaseAbstractTypes.Add(slots.Closed(owner, product, slots.Literal(1)));
+        conformer.BaseAbstractTypes.Add(slots.Closed(owner, product, slots.Literal(2)));
+
+        using var routes = SlotRoutes.Enter([value]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        var text = Emit(conformer);
+
+        Assert.Contains("int Probe.Factory<Probe.Box<string>>.Make<T>(int __N)", text, StringComparison.Ordinal);
+        Assert.Contains("new Probe.Box<string>(() => \"\")", text, StringComparison.Ordinal);
+        Assert.Contains("return __N;", text, StringComparison.Ordinal);
+        if(sealedProduct)
+        {
+            Assert.Contains("System.Func<A> __construct_A_0", text, StringComparison.Ordinal);
+            Assert.Contains(forwarded ? "Maker.Create<A>(__construct_A_0)" : "made = __construct_A_0();", text, StringComparison.Ordinal);
         }
     }
 
@@ -346,5 +399,15 @@ public sealed class ConstructorWitnessTests
         var parameter = Parameter(shapes.Type("Maker"));
         parameter.ConstraintsList.Add(new ConstructorConstraint(signature));
         return parameter;
+    }
+
+    private Expression ThroughFactory(IMistType product)
+    {
+        var maker = shapes.Type("Maker");
+        var method = new Method("Create", product, [], new MemberModifiers { IsStatic = true }) { DeclaringType = maker };
+        var item = new TypeParameter("U", 0, maker.Scope, null) { DeclaringMethod = method };
+        item.ConstraintsList.Add(new ConstructorConstraint([]));
+        method.TypeParametersList.Add(item);
+        return ValueRouteProbes.Through(new TypeReferenceExpression(HandBuiltModel.Node(), maker), method, [product], [], []);
     }
 }

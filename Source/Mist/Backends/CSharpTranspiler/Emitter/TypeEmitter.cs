@@ -432,6 +432,11 @@ internal static class TypeEmitter
                 }
 
                 AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is StructType structureWithSlots)
+                {
+                    AsyncSlotReceiver.EmitAnswers(structureWithSlots, writer, diagnostics, ref anyEmitted);
+                }
+
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
@@ -606,6 +611,11 @@ internal static class TypeEmitter
         if(type is AbstractType abstractType)
         {
             EmitInterfaceMethod(method, writer, diagnostics, InterfaceHiding.Hides(method, abstractType));
+            if(AsyncSlotReceiver.Slot(method) is { } slot)
+            {
+                writer.WriteBlankLine();
+                AsyncSlotReceiver.EmitContract(slot, abstractType, writer, diagnostics);
+            }
         }
         else
         {

@@ -1567,6 +1567,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAsyncSlotReceiverCall(invocation, writer, diagnostics))
+        {
+            return;
+        }
+
         string? marker = null;
 
         // The member access is emitted from HERE when it carries type arguments, because

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -25,7 +26,7 @@ public sealed class PatternStorageEmissionTests
         var payload = f.Local("payload", gauge, OwnershipKind.Borrowed);
         var items = f.Local("items", SizedSequenceTypes.ArrayOf(optional, 2));
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), gauge, payload);
-        var branch = MatchAndRead(item, pattern, payload);
+        var branch = MatchAndRead(Ref(item), pattern, payload);
         var loop = new ForEachStatement(item, Ref(items), HandBuiltModel.Block(branch));
 
         using var active = LifetimeLowering.Enter(LifetimePlan.Empty);
@@ -51,7 +52,7 @@ public sealed class PatternStorageEmissionTests
         var outer = f.Model.Interner.GetOrCreateTupleType([inner, f.Int32]);
         var pattern = nested ? new TuplePattern(node, [first, ignore], outer, null, null) : first;
         var source = f.Local("t", pattern.NarrowedType, ownership);
-        var emitted = EmitMatch(source, pattern, payload);
+        var emitted = EmitMatch(Ref(source), pattern, payload);
 
         Assert.Contains(ownership == OwnershipKind.Borrowed ? "Gauge _" : "Gauge payload", emitted);
         Assert.Contains($"return {receiver}.Rpm;", emitted);
@@ -73,13 +74,37 @@ public sealed class PatternStorageEmissionTests
         var nested = new TuplePattern(node, [new TypeTestPattern(node, gauge, payload), ignore], inner, null, null);
         var pattern = new TuplePattern(node, [nested, ignore], outer, null, null);
         var source = f.Local("t", outer, ownership);
-        var emitted = EmitMatch(source, pattern, payload);
+        var emitted = EmitMatch(Ref(source), pattern, payload);
 
         Assert.Contains($"if (t is (({designation}, var _), var _))", emitted);
         Assert.Contains($"return {receiver}.Rpm;", emitted);
     }
 
-    private string EmitMatch(LocalVariable source, TuplePattern pattern, LocalVariable payload)
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, false, "Gauge _", "t.Item1.Item1")]
+    [InlineData(OwnershipKind.Borrowed, true, "Gauge _", "MistOwnership.PresentPayload(ref t.Item1)[0].Item1")]
+    [InlineData(OwnershipKind.Unrestricted, false, "Gauge payload", "payload")]
+    public void PositionalPatternOnTupleMemberUsesLenderStorage(
+        OwnershipKind ownership, bool optional, string designation, string receiver)
+    {
+        var node = HandBuiltModel.Node();
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var payload = f.Local("payload", gauge);
+        var inner = f.Model.Interner.GetOrCreateTupleType([gauge, f.Int32]);
+        var memberType = optional ? f.Model.Interner.GetOrCreateUnionType([inner, f.Void]) : inner;
+        var outer = f.Model.Interner.GetOrCreateTupleType([memberType, f.Int32]);
+        var field = outer.PositionalFields[0];
+        var member = new MemberAccessExpression(node, Ref(f.Local("t", outer, ownership)), field.Name, memberType,
+            member: new FieldResult(field, outer, []));
+        var ignore = new CatchAllPattern(node, f.Int32, null);
+        var pattern = new TuplePattern(node, [new TypeTestPattern(node, gauge, payload), ignore], inner, null, null);
+        var emitted = EmitMatch(member, pattern, payload);
+
+        Assert.Contains($"if (t.Item1 is ({designation}, var _))", emitted);
+        Assert.Contains($"return {receiver}.Rpm;", emitted);
+    }
+
+    private string EmitMatch(Expression source, TuplePattern pattern, LocalVariable payload)
     {
         var branch = MatchAndRead(source, pattern, payload);
         var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())
@@ -91,9 +116,9 @@ public sealed class PatternStorageEmissionTests
         return Emitted(HandBuiltModel.Block(branch));
     }
 
-    private IfStatement MatchAndRead(LocalVariable source, Pattern pattern, LocalVariable payload)
+    private IfStatement MatchAndRead(Expression source, Pattern pattern, LocalVariable payload)
     {
-        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(source), pattern, f.Boolean);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), source, pattern, f.Boolean);
         var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(payload), "Rpm", f.Int32);
         return new IfStatement(test, HandBuiltModel.Block(Return(read)), null);
     }

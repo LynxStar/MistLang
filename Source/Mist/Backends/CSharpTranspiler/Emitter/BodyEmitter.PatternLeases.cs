@@ -9,7 +9,6 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
-using OwnershipHolder = Mist.ProgramAnalysis.Ownership.Holder;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -108,8 +107,7 @@ internal static partial class BodyEmitter
         var operand = LocationOperand(source);
         var carrier = StoredLocations.Carrier(operand);
         var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier));
-        if(operand is LocalReferenceExpression { IsNarrowed: false, Local: var root }
-            && plan.Tiers.Located(root) && plan.Tiers.Of(root) is OwnershipHolder.Borrowed or OwnershipHolder.BorrowedRef)
+        if(HasBorrowedPatternRoot(operand, plan.Tiers))
         {
             bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier));
         }

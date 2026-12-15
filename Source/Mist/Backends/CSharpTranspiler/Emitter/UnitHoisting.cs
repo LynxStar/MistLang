@@ -228,8 +228,10 @@ internal static partial class UnitHoisting
             }
 
             var suspension = SuspensionIndex(operands, expression);
+            var replaysPattern = suspension >= 0 && ReplaysPattern(expression, operands);
             if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
-                && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : ReplaysPattern(expression, operands)))
+                && !(replaysPattern && CanInlinePatternReplay(expression, root))
+                && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : replaysPattern))
             {
                 // A nested call can follow effects that have no operand, such as construction before an initializer.
                 Steps.Add(new Step(expression, StepKind.Defer));
@@ -241,7 +243,7 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            if(suspension >= 0 && expression is CompoundAssignmentExpression update && ReplaysPattern(update, operands))
+            if(replaysPattern && expression is CompoundAssignmentExpression update)
             {
                 Steps.Add(new Step(update.Target, StepKind.ReadCompoundTarget));
             }

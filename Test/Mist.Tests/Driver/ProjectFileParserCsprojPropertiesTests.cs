@@ -130,8 +130,6 @@ public sealed class ProjectFileParserCsprojPropertiesTests : IDisposable
     [InlineData("\"Caf\\u00e9\"")]
     public void KeyOutsideTheAsciiNameSet_IsRefusedAndSkipped(string key)
     {
-        // Requirement 2.1 admits ASCII letters, digits, '-', '_' and '.' only. The character list is not
-        // pinned: for a non-ASCII letter it is empty, contrary to Requirement 2.2 (MIST-1732).
         var (configuration, diagnostics) = Parse($"""
             [csproj_properties]
             {key} = "value"

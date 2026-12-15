@@ -85,6 +85,24 @@ public sealed class PurityPatternReadTests
         Assert.Contains($"{operation}, which runs the static initializers of 'Noisy',", finding.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARefusedStaticInitializerNamesTheCompoundAssignmentOperatorAtItsCallSite()
+    {
+        var finding = Assert.Single(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: true));
+
+        Assert.Equal(CallsImpure, finding.Number.Value);
+        Assert.Equal(38, finding.Position().Start.Column);
+        Assert.Contains("call operator +, which runs the static initializers of 'Noisy', from pure method 'Accumulate'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACompoundAssignmentWithAPureOperatorAndStaticInitializerIsAdmitted()
+    {
+        Assert.Empty(new PurityFragments().CompoundAssignmentWithStaticInitializer(impureInitializer: false));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("named-tuple-of-an-int-and-a-string", true)]

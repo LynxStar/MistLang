@@ -280,6 +280,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
 
+    public static readonly MistDiagnostic UnboundedPackSpecialization = new(
+        DiagnosticNumber.Mint("MIST0644"),
+        Title: "Unbounded pack specialization",
+        Template: "The use '{use}' reaches an endlessly growing width for the pack '{pack}' of '{declaration}'. The C# backend needs a separate declaration for each width.",
+        Description: "A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name), new Slot("pack", SlotKind.Name)]);
+
     public static readonly MistDiagnostic UnsharedDrop = new(
         DiagnosticNumber.Mint("MIST0572"),
         Title: "Drop shape differs from its base's",

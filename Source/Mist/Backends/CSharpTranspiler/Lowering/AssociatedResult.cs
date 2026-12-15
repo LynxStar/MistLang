@@ -8,9 +8,12 @@ internal sealed record AssociatedResult(IMistType Target, AssociatedResult? Elem
 {
     public static AssociatedResult? For(IMistType declared, IMistType result)
     {
-        var source = OptionalUnion.InnerType(declared) ?? declared;
-        var target = OptionalUnion.InnerType(result) ?? result;
-        if(SlotLift.Erased(source) is not null && SlotLift.Erased(target) is null)
+        var sourceInner = OptionalUnion.InnerType(declared);
+        var targetInner = OptionalUnion.InnerType(result);
+        var source = sourceInner ?? declared;
+        var target = targetInner ?? result;
+        if(AppliedSlotLifts.Erased(source, optional: sourceInner is not null) is not null
+            && AppliedSlotLifts.Erased(target, optional: targetInner is not null) is null)
         {
             return new AssociatedResult(result);
         }

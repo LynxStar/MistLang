@@ -5,6 +5,7 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -76,6 +77,69 @@ public sealed class SlotLiftErasureTests
         Assert.Equal(new AssociatedResult(optionalConcrete, new AssociatedResult(filler)),
             AssociatedResult.For(optionalProjected, optionalConcrete));
         Assert.Null(AssociatedResult.For(projected, projected));
+    }
+
+    [Fact]
+    public void ACompoundSignatureLiftsEachApplicationOnceForItsOwnReceiver()
+    {
+        var application = ParameterizedSlot();
+        var first = application.Receiver;
+        var second = new TypeParameter("U", 1, first.Scope, null);
+        var anotherArgument = new AssociatedType(first, application.Slot, application.Closing, [built.Type("String")]);
+        var anotherReceiver = new AssociatedType(second, application.Slot, application.Closing, application.Arguments);
+        var repeat = new AssociatedType(first, application.Slot, application.Closing, application.Arguments);
+        var signature = new TupleType([application, anotherArgument, repeat, anotherReceiver]);
+        _ = MethodWithReturn(signature, first, second);
+
+        Assert.Equal(new[] { application, anotherArgument }, AppliedSlotLifts.Through(first));
+        Assert.Same(anotherReceiver, Assert.Single(AppliedSlotLifts.Through(second)));
+    }
+
+    [Fact]
+    public void ACallSuppliesTheFillerAtTheCallsSlotArgument()
+    {
+        var template = ParameterizedSlot();
+        var receiver = template.Receiver;
+        var item = new TypeParameter("V", 1, receiver.Scope, null);
+        var application = new AssociatedType(receiver, template.Slot, template.Closing, [item]);
+        var method = MethodWithReturn(new ConstructedType(built.Type("Array<,>"), [application, UnknownType.Instance]), receiver, item);
+        var filler = Generic("Crate<>", "V");
+        var concrete = HandBuiltModel.Class("Boxer");
+        var alias = new TypeAlias("Held<>", "Probe", concrete.Scope, concrete, null!);
+        alias.TypeParametersList.Add(new TypeParameter("V", 0, alias.Scope, alias));
+        alias.AliasedType = new ConstructedType(filler, [alias.TypeParametersList[0]]);
+        concrete.NestedTypes.Add(alias);
+
+        var argument = built.Type("String");
+        var supplied = Assert.IsType<ConstructedType>(Assert.Single(SlotLift.Fillers([concrete, argument], method.TypeParametersList)));
+        Assert.Same(filler, supplied.Definition);
+        Assert.Same(argument, Assert.Single(supplied.TypeArguments));
+    }
+
+    [Fact]
+    public void AResultAlreadyCarriedByTheMethodNeedsNoContainerConversion()
+    {
+        var application = ParameterizedSlot();
+        var definition = built.Type("Array<,>");
+        var declared = new ConstructedType(definition, [application, UnknownType.Instance]);
+        _ = MethodWithReturn(declared, application.Receiver);
+        var concrete = new ConstructedType(definition, [HandBuiltModel.Struct("Item"), UnknownType.Instance]);
+
+        Assert.Null(AssociatedResult.For(declared, concrete));
+        Assert.Equal(new AssociatedResult(application), AssociatedResult.For(ParameterizedSlot(), application));
+    }
+
+    [Fact]
+    public void AnOptionalOfALiftedSlotWithUnknownKindKeepsItsErasedStorage()
+    {
+        var application = ParameterizedSlot();
+        var optional = new UnionType([application, built.Type("Void")]);
+        var array = new ConstructedType(built.Type("Array<,>"), [application, UnknownType.Instance]);
+        var method = MethodWithReturn(optional, application.Receiver);
+        method.ParametersList.Add(new Parameter("items", array));
+
+        Assert.Null(AppliedSlotLifts.Erased(application));
+        Assert.Same(SlotLift.Erased(application), AppliedSlotLifts.Erased(application, optional: true));
     }
 
     [Fact]
@@ -159,6 +223,18 @@ public sealed class SlotLiftErasureTests
         Assert.Equal(
             "Probe.IKeyedBag<int, string>",
             TypeNameEmitter.Emit(SlotLift.Base(new ConstructedType(keyed, [built.Type("Int32")]), strings)!));
+    }
+
+    private static Method MethodWithReturn(IMistType type, params TypeParameter[] parameters)
+    {
+        var method = new Method("Read", type, [], default);
+        method.TypeParametersList.AddRange(parameters);
+        foreach(var parameter in parameters)
+        {
+            parameter.DeclaringMethod = method;
+        }
+
+        return method;
     }
 
     private static AbstractType KeyedBag()

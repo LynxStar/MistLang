@@ -89,11 +89,11 @@ internal static class ExtensionBlockEmitter
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
         var located = StructReceivers.ByLocation(method);
-        var target = name + TypeParameters(typeParameters);
+        var target = name + TypeParameters(typeParameters, liftSlots: true);
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
         writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
-        ConstraintEmitter.Emit(typeParameters, writer);
+        ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
         using(writer.Block())
         {
@@ -180,11 +180,12 @@ internal static class ExtensionBlockEmitter
         return [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
     }
 
-    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters)
+    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters, bool liftSlots = false)
     {
-        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).ToList();
+        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
+            .Concat(liftSlots ? SlotLift.Synthesized(parameters).Select(SlotLift.Name) : []).ToList();
 
-        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>";
+        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried)}>";
     }
 
     /// <summary>

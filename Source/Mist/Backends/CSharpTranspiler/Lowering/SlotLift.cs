@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How an associated type slot is spelled in C#, which has no abstract nested type. A slot with no
 /// type parameters of its own LIFTS to a type parameter on the emitted interface, and the
-/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot cannot: it would
-/// need a higher-kinded parameter, so it ERASES to its bound instead, closed by whatever the use
-/// site applied it to.
+/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot on the interface
+/// would need a higher-kinded parameter, so it erases to its bound. A generic method can lift a
+/// particular application from its signature because that application stands for one type.
 /// <para>
 /// A lifted parameter is named for its slot rather than being prefixed, which is what lets a member
 /// signature go on emitting a slot-typed member through <see cref="Emitter.TypeNameEmitter"/>'s
@@ -78,11 +78,18 @@ internal static class SlotLift
 
     public static IEnumerable<AssociatedType> Forwarded(IReadOnlyList<TypeParameter> promised, IReadOnlyList<TypeParameter> required)
     {
+        var substitution = TypeSubstitution.ForParameters(required, promised);
         foreach(var (contract, answer) in promised.Zip(required))
         {
             var available = Through(contract).ToList();
             foreach(var slot in Through(answer))
             {
+                if(slot.Arguments.Count > 0)
+                {
+                    yield return (AssociatedType)substitution.Apply(slot, interner: null);
+                    continue;
+                }
+
                 var index = SuppliedIndex(contract, slot.Slot, available);
                 yield return index >= 0 ? available[index] : slot;
             }
@@ -119,7 +126,8 @@ internal static class SlotLift
     public static string Name(AssociatedType type)
     {
         var available = Through(type.Receiver).ToList();
-        var index = SuppliedIndex(type.Receiver, type.Slot, available);
+        var index = type.Arguments.Count == 0 ? SuppliedIndex(type.Receiver, type.Slot, available)
+            : available.FindIndex(slot => ConversionRelation.IsIdentity(slot, type));
         var name = $"__associated_{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
         var methodParameters = type.Receiver.DeclaringMethod?.TypeParametersList ?? [];
         var outerParameters = (type.Receiver.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
@@ -157,12 +165,26 @@ internal static class SlotLift
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter> typeParameters)
     {
         var fillers = new List<IMistType>();
+        TypeSubstitution? substitution = null;
 
         for(var index = 0; index < typeParameters.Count; index++)
         {
+            if(typeParameters[index].IsPack)
+            {
+                continue;
+            }
+
             foreach(var type in Through(typeParameters[index]))
             {
-                fillers.Add(index < typeArguments.Count ? CloseArgument(type, typeArguments[index]) ?? type.Slot : type.Slot);
+                if(type.Arguments.Count > 0)
+                {
+                    substitution ??= TypeSubstitution.ForParameters(typeParameters, typeArguments);
+                    fillers.Add(substitution.Apply(type, interner: null));
+                }
+                else
+                {
+                    fillers.Add(index < typeArguments.Count ? CloseArgument(type, typeArguments[index]) ?? type.Slot : type.Slot);
+                }
             }
         }
 
@@ -195,6 +217,11 @@ internal static class SlotLift
                     yield return TypeSlots.Reference(receiver, slot, closing, [], interner: null);
                 }
             }
+        }
+
+        foreach(var applied in AppliedSlotLifts.Through(receiver))
+        {
+            yield return applied;
         }
     }
 

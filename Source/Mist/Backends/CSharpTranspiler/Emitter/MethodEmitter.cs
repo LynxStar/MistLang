@@ -306,7 +306,7 @@ internal static class MethodEmitter
         var declared = Declared(slot);
         var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Declared(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(associated.Select(SlotLift.Name)).ToList();
+            .Concat(associated.Select(TypeNameEmitter.Emit)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }

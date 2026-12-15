@@ -130,7 +130,7 @@ internal static class TypeNameEmitter
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
             PackElementType element => Emit(Specialized(element)),
-            AssociatedType associated when SlotLift.Erased(associated) is { } bound => Emit(bound),
+            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } bound => Emit(bound),
             TypeParameter typeParameter => EmitParameter(typeParameter),
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),
@@ -253,6 +253,7 @@ internal static class TypeNameEmitter
     /// </summary>
     internal static string EmitOptional(IMistType type)
     {
+        type = OptionalStorage(type);
         var name = Emit(type);
         var valueKind = keying ? IsContextValueKind(type) : IsValueKind(type);
 
@@ -261,7 +262,7 @@ internal static class TypeNameEmitter
             return $"{TypeNames.Of("MistContext")}.Optional<{name}>";
         }
 
-        return valueKind || (!oblivious && IsReferenceKind(SlotLift.Erased(type) ?? type)) ? $"{name}?" : name;
+        return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
     }
 
     /// <summary>
@@ -270,10 +271,19 @@ internal static class TypeNameEmitter
     /// </summary>
     internal static string EmitUnannotated(IMistType type)
     {
-        return Unaliased(Closed(type)) is UnionType union && OptionalUnion.InnerType(union) is { } inner && !IsValueKind(inner)
-            ? Emit(inner)
-            : Emit(type)
-            ;
+        if(Unaliased(Closed(type)) is UnionType union && OptionalUnion.InnerType(union) is { } inner)
+        {
+            var storage = OptionalStorage(inner);
+            return IsValueKind(storage) ? Emit(type) : Emit(storage);
+        }
+
+        return Emit(type);
+    }
+
+    private static IMistType OptionalStorage(IMistType inner)
+    {
+        inner = Unaliased(Closed(inner));
+        return AppliedSlotLifts.Erased(inner, optional: true) ?? inner;
     }
 
     private static string EmitUnion(UnionType union)

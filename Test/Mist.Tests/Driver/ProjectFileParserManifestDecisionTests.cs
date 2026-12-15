@@ -62,7 +62,8 @@ public sealed class ProjectFileParserManifestDecisionTests : IDisposable
         var occurrence = Assert.Single(diagnostics.Admitted);
         Assert.Equal(number, occurrence.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, occurrence.Severity);
-        Assert.Equal(new FileOnly(ManifestPath), occurrence.Location);
+        Location expectedLocation = number == "MIST0103" ? new ProjectLocation(ManifestPath, null) : new FileOnly(ManifestPath);
+        Assert.Equal(expectedLocation, occurrence.Location);
     }
 
     [Fact]

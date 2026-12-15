@@ -22,22 +22,27 @@ internal static partial class BodyEmitter
             var awaitFollows = AwaitFollows(loop, declaration);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
+            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
-                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local))
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0)
             {
                 using(writer.Block())
                 {
                     if(release == LifetimeRelease.None)
                     {
                         EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, [loop]);
+                        EndLentValues(receivers, writer);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else
                     {
                         var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))],
-                            0, () => EmitLoop(loop, initialized: true, writer, diagnostics), writer);
+                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
+                        {
+                            EndLentValues(receivers, writer);
+                            EmitLoop(loop, initialized: true, writer, diagnostics);
+                        }, writer);
                     }
                 }
 
@@ -196,14 +201,25 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static void EndInitializerLoans(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is not null)
+        {
+            EndLentValues(LentValues.InitializerReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
+        }
+    }
+
     private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
     {
-        if(initializer is null)
+        if(initializer is not null)
         {
-            return;
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer), writer);
         }
+    }
 
-        foreach(var value in LentValues.ReadonlyArgumentTemporaries(initializer).Reverse())
+    private static void EndLentValues(IEnumerable<Expression> values, CSharpWriter writer)
+    {
+        foreach(var value in values.Reverse())
         {
             if(LifetimeLowering.LentAt(value) is var (temp, flag))
             {

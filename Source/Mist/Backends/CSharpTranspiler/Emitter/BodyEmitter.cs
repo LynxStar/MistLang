@@ -301,14 +301,14 @@ internal static partial class BodyEmitter
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
                     {
-                        EndReadonlyArguments(declaration.Initializer, writer);
+                        EndInitializerLoans(declaration.Initializer, writer);
                         EmitStatements(statements, i + 1, writer, diagnostics);
                     }, writer);
                     return;
                 }
 
                 EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
-                EndReadonlyArguments(declaration.Initializer, writer);
+                EndInitializerLoans(declaration.Initializer, writer);
                 continue;
             }
 

@@ -87,12 +87,15 @@ internal static class LentValues
     }
 
     /// <summary>
-    /// A temporary used only as a receiver is held for its full expression alone, so only a root that is a whole
-    /// statement's value, a loop's condition or step, or a body's expression holds one; a declaration or an
-    /// <c>if</c> would hold it for what follows.
+    /// A temporary used only as a receiver is held for its full expression alone.
     /// </summary>
     public static IEnumerable<Expression> HeldReceivers(object scope)
     {
+        if(scope is LocalDeclarationStatement { Initializer: { } initializer })
+        {
+            return InitializerReceivers(initializer);
+        }
+
         var roots = scope switch
         {
             ExpressionStatement or ReturnStatement => Roots((Statement)scope),
@@ -106,10 +109,12 @@ internal static class LentValues
 
     public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
     {
-        var receivers = statement is ExpressionStatement or ReturnStatement;
-        return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
-            : In(Roots(statement), receivers);
+        if(statement is LocalDeclarationStatement { Initializer: { } initializer } declaration)
+        {
+            return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
+        }
+
+        return In(Roots(statement), statement is ExpressionStatement or ReturnStatement ? node => Receiver(node) : null);
     }
 
     public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
@@ -121,7 +126,19 @@ internal static class LentValues
 
     public static List<Expression> Initializing(Expression initializer)
     {
-        return In([initializer], receivers: false);
+        return In([initializer], InitializerReceiver);
+    }
+
+    public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
+    {
+        return Nodes([initializer]).Select(InitializerReceiver).OfType<Expression>();
+    }
+
+    private static Expression? InitializerReceiver(object node)
+    {
+        return node is InvocationExpression { Method.Modifiers.IsRef: false } call && !TaskResult.Awaits(call.Type)
+            ? Receiver(call)
+            : null;
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
@@ -157,12 +174,12 @@ internal static class LentValues
 
     public static List<Expression> Within(Expression root)
     {
-        return In([root], receivers: true);
+        return In([root], node => Receiver(node));
     }
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(RepeatedRoots(statement), receivers: true);
+        return In(RepeatedRoots(statement), node => Receiver(node));
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
@@ -209,14 +226,14 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, bool receivers)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, Expression?>? receiverOf)
     {
         var lent = new List<Expression>();
 
         foreach(var node in Nodes(roots))
         {
             lent.AddRange(Of(node).Select(found => found.Value));
-            if(receivers && Receiver(node) is { } receiver && !lent.Contains(receiver))
+            if(receiverOf?.Invoke(node) is { } receiver && !lent.Contains(receiver))
             {
                 lent.Add(receiver);
             }

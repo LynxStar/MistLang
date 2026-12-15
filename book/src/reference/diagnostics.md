@@ -187,7 +187,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0641 | Closing refinement not proven | The value's type and the type it meets differ only in dependent slots, and nothing on this path proves that what the value's slot holds lies inside the refinement the expected type's slot stands for. Test the value against the narrower closing with 'is', or declare the variable with a type whose slot admits every value it may hold. | Error | Fixed | source: Type, target: Type, left: Name, refinement: Name, case: Optional&lt;Name&gt; | None |
 | MIST0642 | Duplicate refinement constraint | A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead. | Error | Fixed | name: Name | None |
 | MIST0645 | Type spread requires a pack | A type spread supplies the elements of a type pack. Remove the spread suffix to use this type as a single type, or spread a type pack. | Error | Fixed | operand: Name | None |
-| MIST0645 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
+| MIST0646 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
 
 ## DEC
 

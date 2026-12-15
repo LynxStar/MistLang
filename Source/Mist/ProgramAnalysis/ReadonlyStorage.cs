@@ -63,7 +63,8 @@ internal static class ReadonlyStorage
         return nested;
     }
 
-    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null, bool holdsPart = false)
+    public static ReadonlyHit? Of(Expression location, object? member, CloneDerivation clones, Func<Method, ThisTier>? level = null,
+        bool holdsPart = false, Func<LocalVariable, Expression?>? patternLender = null)
     {
         var current = Operands.Unwrapped(location);
         var whole = !holdsPart;
@@ -81,6 +82,17 @@ internal static class ReadonlyStorage
                 current = Operands.Unwrapped(receiver);
                 whole = false;
                 continue;
+            }
+
+            if(current is LocalReferenceExpression { Local: var local } && patternLender?.Invoke(local) is { } lender)
+            {
+                foreach(var source in Operands.Selected(lender))
+                {
+                    if(Of(source, member, clones, level, holdsPart: !whole, patternLender) is { Field: not null } restricted)
+                    {
+                        return restricted with { At = location };
+                    }
+                }
             }
 
             return null;

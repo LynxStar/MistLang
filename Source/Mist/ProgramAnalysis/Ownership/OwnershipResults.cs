@@ -25,6 +25,7 @@ internal sealed class OwnershipResults
 {
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> patternLenders = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
@@ -49,6 +50,10 @@ internal sealed class OwnershipResults
             foreach(var (local, tier) in found.Annotation.Tiers.Where(named => LocalTiers.Applies(named.Key, named.Value, derivation, bound.Contains)))
             {
                 tiers[local] = tier;
+                if(UsesTable.PatternLender(local, found.View) is { } lender)
+                {
+                    patternLenders[local] = lender;
+                }
             }
 
             foreach(var (clone, runs) in found.Annotation.Clones)
@@ -92,6 +97,11 @@ internal sealed class OwnershipResults
     public Holder? TierOf(LocalVariable local)
     {
         return tiers.TryGetValue(local, out var tier) ? tier : null;
+    }
+
+    public Expression? PatternLenderOf(LocalVariable local)
+    {
+        return patternLenders.GetValueOrDefault(local);
     }
 
     public bool? RunsClone(CloneExpression clone)

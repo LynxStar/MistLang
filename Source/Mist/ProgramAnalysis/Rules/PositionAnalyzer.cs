@@ -15,6 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class PositionAnalyzer : IProgramAnalyzer
 {
+    private delegate ReadonlyHit? StorageCheck(Expression source, bool holdsPart = false);
+
     public string Id => "operator-and-positional-checks";
 
     public void Analyze(AnalysisContext context)
@@ -25,6 +27,16 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         ThisTier level(Method method)
         {
             return check.Value.Signatures.Of(method).Level;
+        }
+
+        Expression? patternLender(LocalVariable local)
+        {
+            return check.Value.PatternLenderOf(local);
+        }
+
+        ReadonlyHit? storage(Expression source, bool holdsPart)
+        {
+            return ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level, holdsPart, patternLender);
         }
 
         foreach(var root in context.Bodies)
@@ -75,7 +87,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case AssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
+                case AssignmentExpression { Target: var target } when HolderOf(target, storage) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -97,38 +109,49 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, level) is { } held:
+                case CompoundAssignmentExpression { Target: var target } when HolderOf(target, storage) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
                 case SwapExpression or ReplaceExpression:
                     foreach(var written in Exchanges.Written(node))
                     {
-                        JudgeExchanged(context, (Expression)node, written, level);
+                        JudgeExchanged(context, (Expression)node, written, storage);
                     }
 
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
-                    JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, level);
+                    JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage);
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
                     when LocalTiers.Located(lease, bound: null) && (BodyTiers.Written(lease) ?? check.Value.TierOf(lease)) == Holder.Borrowed:
-                    JudgeLocationLend(context, lent, level);
+                    JudgeLocationLend(context, lent, storage);
                     break;
 
                 case ReturnStatement { IsRef: true, Value: { } value } returned:
-                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), level);
+                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), storage);
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
-                    JudgeArguments(context, call.Arguments, parameters, call.Method, level);
-                    JudgeReceiver(context, call, level);
+                    JudgeArguments(context, call.Arguments, parameters, call.Method, storage);
+                    if(call is { Method: { Modifiers.IsStatic: false } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
+                        && HasOwnedValueReceiver(context, receiver) && level(method) == ThisTier.Borrowed)
+                    {
+                        JudgeLocationLend(context, receiver, storage);
+                    }
+
+                    break;
+
+                case MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property.Modifiers.IsStatic: false } }:
+                case ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false }:
+                case IndexExpression { Indexer: not null }:
+                    JudgeAccessor(context, (Expression)node, check, storage);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
-                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, level);
+                    JudgeArguments(context, creation.Arguments, constructor.ParametersList, constructor, storage);
                     break;
 
                 case LambdaExpression { IsStatic: true } lambda:
@@ -155,7 +178,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeExchanged(AnalysisContext context, Expression exchange, Expression written, Func<Method, ThisTier> level)
+    private static void JudgeExchanged(AnalysisContext context, Expression exchange, Expression written, StorageCheck storage)
     {
         var action = exchange switch
         {
@@ -181,29 +204,47 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else
         {
-            HolderOf(context, written, level)?.Report(context, action);
+            HolderOf(written, storage)?.Report(context, action);
         }
     }
 
-    private static ReadonlyHit? HolderOf(AnalysisContext context, Expression target, Func<Method, ThisTier> level)
+    private static ReadonlyHit? HolderOf(Expression target, StorageCheck storage)
     {
         return Operands.Unwrapped(target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
             && OwnedTypes.IsValueHolder(receiver.Type)
-            ? ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, target), context.Model.Clones, level, holdsPart: true)
+            ? storage(receiver, holdsPart: true)
             : null;
     }
 
-    private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, Func<Method, ThisTier> level)
+    private static void JudgeAccessor(AnalysisContext context, Expression access, Lazy<OwnershipResults> check, StorageCheck storage)
     {
-        if(call is { Method: { Modifiers.IsStatic: false } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
-            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones)
-            && level(method) == ThisTier.Borrowed)
+        var (receiver, member) = access switch
         {
-            JudgeLocationLend(context, receiver, level);
+            MemberAccessExpression { Member: PropertyResult property } memberAccess => (memberAccess.Receiver, (object)property.Property),
+            ExtensionPropertyAccessExpression extension => (extension.Receiver, extension.Property),
+            IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer),
+            _ => throw new InvalidOperationException(),
+        };
+        if(!HasOwnedValueReceiver(context, receiver))
+        {
+            return;
+        }
+
+        var direction = context.DirectionOf(access);
+        var signatures = check.Value.Signatures;
+        if((direction.HasFlag(AccessDirection.Write) && signatures.OfSetter(member).Level == ThisTier.Borrowed)
+            || (direction.HasFlag(AccessDirection.Read) && signatures.OfGetter(member).Level == ThisTier.Borrowed))
+        {
+            JudgeLocationLend(context, receiver, storage);
         }
     }
 
-    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, Func<Method, ThisTier> level)
+    private static bool HasOwnedValueReceiver(AnalysisContext context, Expression receiver)
+    {
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones);
+    }
+
+    private static void JudgeArguments(AnalysisContext context, IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, Method? callee, StorageCheck storage)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
@@ -221,17 +262,17 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
             if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, level);
+                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage);
             }
             else if(LendingConvention.LendsStorage(parameter, arguments[i].Type)
                 && !LendingConvention.AllowsPrivateCopy(parameter, arguments[i].Type))
             {
-                JudgeLocationLend(context, arguments[i], level);
+                JudgeLocationLend(context, arguments[i], storage);
             }
         }
     }
 
-    private static void JudgeLocationLend(AnalysisContext context, Expression source, Func<Method, ThisTier> level)
+    private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage)
     {
         var member = ReadonlyStorage.MemberOf(context, source);
         var clones = context.Model.Clones;
@@ -241,10 +282,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             return;
         }
 
-        ReadonlyStorage.Of(source, member, clones, level)?.Report(context, "lent by location");
+        storage(source)?.Report(context, "lent by location");
     }
 
-    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, Func<Method, ThisTier> level)
+    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)
     {
         if(StorageLocations.NotALocation(source) is { } what)
         {
@@ -259,7 +300,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             }
 
             var hit = ReadonlyLocalReceivers.WriteThrough(source)
-                ?? ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level);
+                ?? storage(source);
             hit?.Report(context, position);
         }
     }

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -204,6 +205,15 @@ public sealed class PositionReceiverRebindingTests
         Assert.Empty(Positions(token, null, self => Run(Call(borrow, Ref(self)))));
     }
 
+    [Fact]
+    public void APatternLeaseInAnOwnedStructExtensionCanLendItsReceiver()
+    {
+        var borrow = Static("Borrow", f.Void, new Parameter("r", token, new ParameterModifier(false, false, OwnershipKind.Borrowed)));
+        var lease = Local("e", token);
+
+        Assert.Empty(Positions(token, ThisTier.Borrowed, self => Match(Ref(self), lease, Run(Call(borrow, Ref(lease))))));
+    }
+
     [Theory]
     [InlineData("ref local")]
     [InlineData("ref return")]
@@ -348,6 +358,87 @@ public sealed class PositionReceiverRebindingTests
             Assert.Equal(refused, refusal.Number.Value);
             Assert.Contains("'Fixed'", refusal.Message, StringComparison.Ordinal);
         }
+    }
+
+    [Theory]
+    [InlineData("borrowed declaration", true)]
+    [InlineData("mutating call", true)]
+    [InlineData("nested pattern", true)]
+    [InlineData("field write", true)]
+    [InlineData("field read", false)]
+    [InlineData("property write", true)]
+    [InlineData("property read", false)]
+    [InlineData("readonly call", false)]
+    [InlineData("declaring constructor", false)]
+    [InlineData("another instance in the constructor", true)]
+    [InlineData("mutable field", false)]
+    public void APatternLeaseKeepsItsLendersReadonlyFieldRestriction(string use, bool refused)
+    {
+        var owner = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("G", token, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = use != "mutable field" }) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var call = new Method("Bump", f.Void, [], DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            DeclaredThisTier = use == "readonly call" ? ThisTier.ReadonlyRef : ThisTier.Borrowed,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        token.MethodsList.Add(call);
+        var speed = new Property("Speed", f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        token.PropertiesList.Add(speed);
+        var lender = Access(use == "another instance in the constructor" ? Ref(new LocalVariable("other", owner)) : This(owner), field);
+        var lease = Local("e", token);
+        var reference = new LocalReferenceExpression(HandBuiltModel.Node(20), lease);
+        var property = new MemberAccessExpression(HandBuiltModel.Node(), reference, speed.Name, speed.Type, member: new PropertyResult(speed, token, []));
+        var ten = HandBuiltModel.Literal(f.Int32, 10);
+        Statement readOrWrite = use switch
+        {
+            "field read" => Run(Access(reference, id)),
+            "field write" => Run(Assign(Access(reference, id), ten)),
+            "property read" => Run(property),
+            "property write" => Run(Assign(property, ten)),
+            _ => Run(Invoke(call, reference)),
+        };
+        if(use == "nested pattern")
+        {
+            var inner = Local("inner", token);
+            reference = new LocalReferenceExpression(HandBuiltModel.Node(30), inner);
+            readOrWrite = Match(Ref(lease), inner, Run(Invoke(call, reference)));
+        }
+
+        var body = use == "borrowed declaration"
+            ? HandBuiltModel.Block(Declare(Local("borrow", token, OwnershipKind.Borrowed), lender))
+            : HandBuiltModel.Block(Match(lender, lease, readOrWrite));
+        object member = use is "declaring constructor" or "another instance in the constructor"
+            ? new Constructor("Holder", owner, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body }
+            : new Method("Poke", f.Void, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), [Root(body, member), Root(call.Body, call)], types: [token]);
+
+        if(refused)
+        {
+            var diagnostic = Assert.Single(findings);
+            Assert.Equal("MIST0262", diagnostic.Number.Value);
+            Assert.Contains("'G'", diagnostic.Message, StringComparison.Ordinal);
+            Assert.Equal(DiagnosticHelper.ResolveLocation(use == "borrowed declaration" ? lender.Node : reference.Node).Location, diagnostic.Location);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
+    private IfStatement Match(Expression lender, LocalVariable lease, Statement use)
+    {
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), token, lease);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), lender, pattern, f.Model.Type("Boolean"));
+        return new IfStatement(test, HandBuiltModel.Block(use), null);
     }
 
     private (ClassType Owner, Field Fixed) ReadonlyHolder()

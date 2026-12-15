@@ -102,6 +102,19 @@ internal static partial class UsesTable
             || (LendingConvention.Located(type) && stands.Places.Any(place => HoldsLease(place.Root, view)));
     }
 
+    internal static Expression? PatternLender(LocalVariable name, BodyView view)
+    {
+        if(view.DeclarationOf(name) is not Pattern pattern || Moves(pattern) || view.TierOf(name) != Holder.Borrowed)
+        {
+            return null;
+        }
+
+        var matched = Scrutinee(pattern, view);
+        return matched is { Member: null, At: Expression source } && !matched.Stands.Places.IsEmpty && LentInPlace(name.Type, matched.Stands, view)
+            ? source
+            : null;
+    }
+
     private static UseAction LentAs(Holder tier)
     {
         return Lends(tier is Holder.Frozen or Holder.ReadonlyRef ? tier : Holder.Borrowed) ?? UseAction.Borrow;

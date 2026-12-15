@@ -19,6 +19,8 @@ public sealed class StructLeaseDecisionTests
 {
     [Theory]
     [InlineData("owned struct", "Borrowed", true, false, "Location")]
+    [InlineData("owned struct", "Borrowed", true, true, "AsyncLocation")]
+    [InlineData("readonly owned struct", "Borrowed", true, false, "Clone")]
     [InlineData("owned struct", "Borrowed", false, true, "NonAddressable")]
     [InlineData("linear struct", "Borrowed", true, false, "Location")]
     [InlineData("affine struct", "Borrowed", true, false, "Location")]
@@ -37,7 +39,12 @@ public sealed class StructLeaseDecisionTests
     [InlineData("affine struct", "ReadonlyRef", true, true, "AsyncLocation")]
     public void CheckedTierAndTypeChooseTheLeaseForm(string type, string? inferred, bool addressable, bool asynchronous, string expected)
     {
-        var (shape, clones) = type == "owned struct" ? OwnedStruct() : (LendingConventionTests.Type(type), null);
+        var (shape, clones) = type switch
+        {
+            "owned struct" => OwnedStruct(),
+            "readonly owned struct" => OwnedStruct(readonlyStruct: true),
+            _ => (LendingConventionTests.Type(type), null),
+        };
         var local = new LocalVariable("lease", shape) { InfersOwnership = true };
         var tiers = new LocalTiers(asked => ReferenceEquals(asked, local) && inferred is not null ? Enum.Parse<Holder>(inferred) : null, _ => null, clones);
 
@@ -144,11 +151,11 @@ public sealed class StructLeaseDecisionTests
         Assert.Same(reusable ? lender : null, StructLeases.ResumableLender(source, tiers));
     }
 
-    private static (IMistType Type, CloneDerivation Clones) OwnedStruct()
+    private static (IMistType Type, CloneDerivation Clones) OwnedStruct(bool readonlyStruct = false)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
         var structure = (StructType)type;
-        structure.Modifiers = structure.Modifiers with { IsOwned = true };
+        structure.Modifiers = structure.Modifiers with { IsOwned = true, IsReadonly = readonlyStruct };
         return (structure, clones);
     }
 }

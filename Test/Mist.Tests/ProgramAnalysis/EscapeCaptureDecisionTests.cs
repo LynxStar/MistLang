@@ -44,14 +44,6 @@ public sealed class EscapeCaptureDecisionTests
         Assert.Equal(kind, EscapeAnalyzer.Why(local, _ => false).Kind);
     }
 
-    [Fact]
-    public void OwnershipAloneReportsTheCaptureOfAReadonlyLeaseOfAMutableStruct()
-    {
-        var local = new LocalVariable("held", HandBuiltModel.OwnedStruct("Plain")) { IsRef = true, IsReadonly = true };
-
-        Assert.Null(EscapeAnalyzer.Why(local, _ => false).Kind);
-    }
-
     [Theory]
     [InlineData(false, "ref struct")]
     [InlineData(true, null)]

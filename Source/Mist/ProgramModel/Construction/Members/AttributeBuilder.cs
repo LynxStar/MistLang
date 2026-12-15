@@ -144,6 +144,11 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
         context.ProgramModel.TypeNamings.Record(definition, scope, node);
 
+        if(definition is TypeAlias alias)
+        {
+            return context.Resolver.ExpandAlias(alias, node.TypeArgs, scope, node);
+        }
+
         if(node.TypeArgs is null)
         {
             return definition;
@@ -174,16 +179,21 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
     private static bool DerivesFromAttribute(IMistType? type)
     {
-        var visited = new HashSet<ClassType>();
-        while((type is ConstructedType constructed ? constructed.Definition : type) is ClassType current
-            && visited.Add(current))
+        var visited = new HashSet<IMistType>();
+        while(type is not null && visited.Add(type))
         {
-            if(current.FullyQualifiedName == AttributeBaseName)
+            if(type is ClassType { FullyQualifiedName: AttributeBaseName })
             {
                 return true;
             }
 
-            type = current.BaseType;
+            type = type switch
+            {
+                TypeAlias alias => alias.AliasedType,
+                ConstructedType constructed => constructed.Definition,
+                ClassType current => current.BaseType,
+                _ => null,
+            };
         }
 
         return false;

@@ -593,7 +593,7 @@ internal sealed partial class ScopeResolver
         return typeArgs;
     }
 
-    private IMistType ExpandAlias(
+    internal IMistType ExpandAlias(
         TypeAlias alias, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
     {
         // Bound before substituting, exactly as a class's arguments are: an alias declaring a pack

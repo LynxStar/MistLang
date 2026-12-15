@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -64,6 +65,60 @@ public sealed class AttributeBindingTests
         var scope = new TypeScope(f.Types, DependentOwner(f));
 
         Assert.Same(suffixed, BindDependentAttribute(f, scope).AttributeType);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ASuffixedAttributeAliasWinsOverTheDependentValue()
+    {
+        var f = new BindingFragments();
+        var target = HandBuiltModel.Class("ActualAttribute", new ClassType("Attribute", "System", null, null, null));
+        f.Register(new TypeAlias("NAttribute", "Probe", f.Types, null, new TypeAliasDeclarationNode()) { AliasedType = target });
+        var scope = new TypeScope(f.Types, DependentOwner(f));
+
+        Assert.Same(target, BindDependentAttribute(f, scope).AttributeType);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExactAttributeAliasWinsOverAForwardDeclaredSuffixedClass(bool generic)
+    {
+        var f = new BindingFragments();
+        f.Register(new ClassType("Attribute", "System", null, null, null));
+        var arity = generic ? "<>" : "";
+        var target = DeclareClassWithBase(f, "ActualAttribute" + arity, "Attribute");
+        var suffixed = DeclareClassWithBase(f, "MarkerAttribute" + arity, "Attribute");
+        var alias = new TypeAlias("Marker" + arity, "Probe", f.Types, null, new TypeAliasDeclarationNode());
+        IMistType expected = target;
+        if(generic)
+        {
+            target.TypeParametersList.Add(new TypeParameter("T", 0, target.Scope, target));
+            suffixed.TypeParametersList.Add(new TypeParameter("T", 0, suffixed.Scope, suffixed));
+            var parameter = new TypeParameter("T", 0, alias.Scope, alias);
+            alias.TypeParametersList.Add(parameter);
+            alias.AliasedType = f.Built.Interner.GetOrCreateConstructedType(target, [parameter]);
+            expected = f.Built.Interner.GetOrCreateConstructedType(target, [f.Built.Type("Int32")]);
+        }
+        else
+        {
+            alias.AliasedType = target;
+        }
+
+        f.Register(alias);
+        var node = new AttributeNode
+        {
+            Name = BindingFragments.Name("Marker"),
+            TypeArgs = generic ? BindingFragments.TypeArguments("Int32") : null,
+        };
+        var declaration = ClassDeclaration("Ring");
+        declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var owner = DependentOwner(f, declaration);
+
+        ProgramModelBuilder.BuildMemberSignatures([owner, suffixed, target], [], f.Builder);
+
+        Assert.Same(expected, Assert.Single(owner.DeclaredAttributesList).AttributeType);
         Assert.Empty(f.Diagnostics.Admitted);
     }
 

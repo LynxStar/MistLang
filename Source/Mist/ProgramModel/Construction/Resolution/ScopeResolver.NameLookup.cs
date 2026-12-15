@@ -12,6 +12,8 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
+    private bool bindingInheritedTypeDiagnosticArguments;
+
     // ═══════════════════════════════════════════════════════════════════════
     // Name Lookup
     //
@@ -91,23 +93,23 @@ internal sealed partial class ScopeResolver
     private void ReportInheritedTypeAmbiguity(
         string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
     {
+        if(bindingInheritedTypeDiagnosticArguments)
+        {
+            // Each candidate binds its own arguments, so expanding a nested ambiguity would repeat that work at every level.
+            MarkResolutionFailure();
+            return;
+        }
+
         var types = ImmutableArray.CreateBuilder<SlotValue>(candidates.Length);
         var writtenArguments = WrittenTypeArguments(typeArguments);
         var name = stem + writtenArguments;
 
         foreach(var candidate in candidates)
         {
-            IReadOnlyList<IMistType> arguments = [];
-            if(typeArguments is not null)
+            var arguments = typeArguments is null ? [] : BindInheritedTypeDiagnosticArguments(candidate.Type, typeArguments, scope, node);
+            if(typeArguments is not null && writtenArguments is null && types.Count == 0)
             {
-                // Binding for a rejected reference only supplies diagnostic snapshots.
-                context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
-                    BindPack(candidate.Type, ResolveTypeArguments(typeArguments, scope, candidate.Type), node))).Discard();
-
-                if(writtenArguments is null && types.Count == 0)
-                {
-                    name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>";
-                }
+                name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>";
             }
 
             types.Add(SnapshotInheritedType(candidate, arguments, writtenArguments));
@@ -116,6 +118,23 @@ internal sealed partial class ScopeResolver
         var sequence = new SequenceValue(SlotKind.Type, types.MoveToImmutable(),
             Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
         ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, node, null, new NameValue(name), sequence);
+    }
+
+    private IReadOnlyList<IMistType> BindInheritedTypeDiagnosticArguments(
+        IMistType candidate, TypeArgumentListNode syntax, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        bindingInheritedTypeDiagnosticArguments = true;
+        try
+        {
+            IReadOnlyList<IMistType> arguments = [];
+            context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
+                BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node))).Discard();
+            return arguments;
+        }
+        finally
+        {
+            bindingInheritedTypeDiagnosticArguments = false;
+        }
     }
 
     private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)

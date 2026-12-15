@@ -141,6 +141,45 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    [InlineData(10)]
+    public void AmbiguousInheritedTypeArgumentsOnlyAdmitTheOuterDiagnostic(int depth)
+    {
+        var f = new BindingFragments();
+        var owner = new AbstractType("Combined", "Amb", new Scope(f.Types), null, null);
+        foreach(var name in new[] { "First", "Second" })
+        {
+            var parent = new AbstractType(name, "Amb", new Scope(null), null, null);
+            var part = new ClassType("Part<>", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public };
+            part.TypeParametersList.Add(new TypeParameter("T", 0, part.Scope, part));
+            parent.NestedTypes.Add(part);
+            owner.BaseAbstractTypes.Add(parent);
+        }
+
+        var reference = BindingFragments.TypeName("Boolean");
+        for(var level = 0; level < depth; level++)
+        {
+            var part = BindingFragments.At<NamedSingleTypeRefSingleTypeRefNode>(12 + 5 * (depth - level - 1));
+            part.Name = BindingFragments.Name("Part");
+            part.TypeArgs = new TypeArgumentListNode
+            {
+                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = reference },
+            };
+            reference = new TypeReferenceNode { First = part };
+        }
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(reference, owner.Scope);
+
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.True(resolution.IsFailed);
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Same(ProgramModelDiagnostics.AmbiguousInheritedType, diagnostic.Descriptor);
+        Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal(1, f.Diagnostics.Operation.Admitted);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AmbiguousInheritedTypesInExpressionsIdentifyTheirDependentArguments(bool memberAccess)

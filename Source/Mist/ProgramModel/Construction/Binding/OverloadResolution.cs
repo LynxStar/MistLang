@@ -112,7 +112,7 @@ internal static partial class OverloadResolution
             {
                 closed.Add(new Applicant<T>(
                     candidate, substitution, CallForm.Of(ValuePack.Expand(candidate.ParametersList, substitution, interner), arguments),
-                    ExpandsTypeArity: typeArguments is { } written && candidate.TypeParametersList.Count != written.Count));
+                    StatedTypeArity: typeArguments?.Count));
             }
         }
 
@@ -157,7 +157,7 @@ internal static partial class OverloadResolution
         return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, bool ExpandsTypeArity = false)
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null)
         where T : class, IOverload;
 
     /// <summary>

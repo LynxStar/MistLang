@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -64,6 +65,37 @@ public sealed class StatedMethodPackBindingTests
     [InlineData(true, false)]
     public void AFixedTypeArityWinsAnExplicitPackTieInEitherDeclarationOrder(bool packFirst, bool fixedApplicable)
     {
+        var (f, group, expected) = BindExplicitPackOverloads(packFirst, fixedApplicable);
+        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"t\"") });
+
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(group.Node, group,
+            BindingFragments.Arguments(value), group.StatedTypeArguments, f.Binding, f.Builder));
+
+        Assert.Same(expected, call.Method);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void AnExplicitMethodGroupPrefersTheApplicableFixedTypeArity(bool packFirst, bool fixedApplicable)
+    {
+        var (f, group, expected) = BindExplicitPackOverloads(packFirst, fixedApplicable);
+        var target = new FunctionType([f.Built.Type("String")], f.Built.Type("Int32"));
+
+        var reference = Assert.IsType<FunctionReferenceExpression>(
+            MethodGroupConversion.Convert(group, target, f.Builder, out var ambiguous));
+
+        Assert.False(ambiguous);
+        Assert.Same(expected, reference.Method);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    private static (BindingFragments Fragments, MethodGroupExpression Group, Method Expected) BindExplicitPackOverloads(
+        bool packFirst, bool fixedApplicable)
+    {
         var f = new BindingFragments();
         var owner = HandBuiltModel.Class("Meter");
         var integer = f.Built.Type("Int32");
@@ -81,14 +113,9 @@ public sealed class StatedMethodPackBindingTests
         var node = HandBuiltModel.Node();
         var group = new MethodGroupExpression(node, f.Local("meter", owner), "Pick",
             packFirst ? [variadic, fixedArity] : [fixedArity, variadic], null);
-        var target = Assert.IsType<MethodGroupExpression>(
+        var bound = Assert.IsType<MethodGroupExpression>(
             StatedMethodArguments.Bind(group, BindingFragments.TypeArguments("Int32", "String"), group.MemberName, node, f.Binding, f.Builder));
-        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"t\"") });
 
-        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(node, target,
-            BindingFragments.Arguments(value), target.StatedTypeArguments, f.Binding, f.Builder));
-
-        Assert.Same(fixedApplicable ? fixedArity : variadic, call.Method);
-        Assert.Empty(f.Diagnostics.Admitted);
+        return (f, bound, fixedApplicable ? fixedArity : variadic);
     }
 }

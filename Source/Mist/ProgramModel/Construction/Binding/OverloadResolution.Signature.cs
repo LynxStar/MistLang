@@ -47,10 +47,15 @@ internal static partial class OverloadResolution
             return true;
         }
 
-        // Keep an otherwise tied fixed-arity call stable when a pack admits it at a new width.
-        return !left.ExpandsTypeArity && right.ExpandsTypeArity
-            && left.Method.TypeParametersList.All(parameter => !parameter.IsPack)
-            && !MoreSpecificSignature(right.Method, left.Method, arguments.Count);
+        return PrefersFixedTypeArity(left.Method, right.Method, left.StatedTypeArity, arguments.Count);
+    }
+
+    internal static bool PrefersFixedTypeArity(IOverload left, IOverload right, int? statedTypeArity, int parameterCount)
+    {
+        return statedTypeArity is { } written
+            && left.TypeParametersList.Count == written && right.TypeParametersList.Count != written
+            && left.TypeParametersList.All(parameter => !parameter.IsPack)
+            && !MoreSpecificSignature(right, left, parameterCount);
     }
 
     internal static bool MoreSpecificSignature(IOverload left, IOverload right, int count)

@@ -31,7 +31,7 @@ public sealed class NamespaceShapeDecisionTests
         var fileNamespace = f.Build([.. items]);
 
         Assert.Null(fileNamespace);
-        Assert.Equal(Enumerable.Range(1, count - 1).Select(i => ("MIST0290", i * 40)), f.Findings());
+        Assert.Equal(Enumerable.Range(1, count - 1).Select(i => ("MIST0290", i * 40, 13)), f.Findings());
         Assert.All(f.Diagnostics.Admitted, finding => Assert.Equal(DiagnosticSeverity.Error, finding.Severity));
         Assert.Empty(f.Model.Namespaces);
     }
@@ -44,7 +44,7 @@ public sealed class NamespaceShapeDecisionTests
         var fileNamespace = f.Build(Top(Block("First", At(0))), Top(FileScoped("Second", At(40))));
 
         Assert.Null(fileNamespace);
-        Assert.Equal([("MIST0291", 40)], f.Findings());
+        Assert.Equal([("MIST0291", 40, 17)], f.Findings());
         Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
         Assert.Empty(f.Model.Namespaces);
     }
@@ -57,7 +57,7 @@ public sealed class NamespaceShapeDecisionTests
         var fileNamespace = f.Build(Top(FileScoped("First", At(0))), Using(), Top(Block("Second", At(40))));
 
         Assert.Null(fileNamespace);
-        Assert.Equal([("MIST0291", 40)], f.Findings());
+        Assert.Equal([("MIST0291", 40, 18)], f.Findings());
         Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
         Assert.Empty(f.Model.Namespaces);
     }
@@ -68,7 +68,7 @@ public sealed class NamespaceShapeDecisionTests
     public void AFileScopedNamespaceAtAnyDepthInsideABlockIsRefusedWhereItIsWritten(int depth)
     {
         var f = new Shapes();
-        var block = Block($"B{depth}", At(depth * 20), Nested(FileScoped("Inner", At(150))));
+        var block = Block($"B{depth}", At(depth * 20), Misplaced("Inner", 150));
         for(var level = depth - 1; level >= 1; level--)
         {
             block = Block($"B{level}", At(level * 20), Nested(block));
@@ -76,7 +76,7 @@ public sealed class NamespaceShapeDecisionTests
 
         _ = f.Build(Top(block));
 
-        Assert.Equal([("MIST0292", 150)], f.Findings());
+        Assert.Equal([("MIST0292", 150, 16)], f.Findings());
         Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
     }
 
@@ -85,9 +85,9 @@ public sealed class NamespaceShapeDecisionTests
     {
         var f = new Shapes();
 
-        var fileNamespace = f.Build(Top(FileScoped("A", At(0), Nested(Block("B", At(20), Nested(FileScoped("C", At(150))))))));
+        var fileNamespace = f.Build(Top(FileScoped("A", At(0), Nested(Block("B", At(20), Misplaced("C", 150))))));
 
-        Assert.Equal([("MIST0292", 150)], f.Findings());
+        Assert.Equal([("MIST0292", 150, 12)], f.Findings());
         Assert.Equal(DiagnosticSeverity.Error, Assert.Single(f.Diagnostics.Admitted).Severity);
         Assert.Equal("A", fileNamespace);
         Assert.Contains("A.B", f.Model.Namespaces.Keys);
@@ -120,7 +120,7 @@ public sealed class NamespaceShapeDecisionTests
 
     private static Storm.Runtime.SourceSpan At(int offset)
     {
-        return new Storm.Runtime.SourceSpan(offset, 10);
+        return new Storm.Runtime.SourceSpan(offset, 30);
     }
 
     private static NamespaceItemTopLevelItemNode Top(NamespaceDeclarationNode declaration)
@@ -140,12 +140,42 @@ public sealed class NamespaceShapeDecisionTests
 
     private static FileScopedNamespaceNamespaceDeclarationNode FileScoped(string name, Storm.Runtime.SourceSpan span, params NamespaceBodyItemNode[] body)
     {
-        return new FileScopedNamespaceNamespaceDeclarationNode { Name = Name(name), Body = [.. body], Span = span, Origin = Source };
+        return new FileScopedNamespaceNamespaceDeclarationNode
+        {
+            Name = Name(name),
+            Body = [.. body],
+            Span = span,
+            Origin = Source,
+            SEMICOLON = Delimiter(TokenKind.SEMICOLON, ";", span.Start + 10 + name.Length),
+        };
     }
 
     private static BlockNamespaceNamespaceDeclarationNode Block(string name, Storm.Runtime.SourceSpan span, params NamespaceBodyItemNode[] body)
     {
-        return new BlockNamespaceNamespaceDeclarationNode { Name = Name(name), Body = [.. body], Span = span, Origin = Source };
+        return new BlockNamespaceNamespaceDeclarationNode
+        {
+            Name = Name(name),
+            Body = [.. body],
+            Span = span,
+            Origin = Source,
+            LEFT_BRACE = Delimiter(TokenKind.LEFT_BRACE, "{", span.Start + 11 + name.Length),
+        };
+    }
+
+    private static MisplacedFileScopeNamespaceBodyItemNode Misplaced(string name, int offset)
+    {
+        return new MisplacedFileScopeNamespaceBodyItemNode
+        {
+            Header = new FileScopedNamespaceHeaderNode { Name = Name(name) },
+            Span = new Storm.Runtime.SourceSpan(offset, 11 + name.Length),
+            Origin = Source,
+        };
+    }
+
+    private static Storm.Runtime.Token Delimiter(TokenKind kind, string lexeme, int offset)
+    {
+        return new Storm.Runtime.Token((int)kind, new Storm.Runtime.SourceSpan(offset, 1),
+            default, default, Storm.Runtime.TokenChannel.Default, lexeme);
     }
 
     private static QualifiedIdentifierNode Name(string name)
@@ -172,9 +202,13 @@ public sealed class NamespaceShapeDecisionTests
                 file, new CompilationUnitNode { Items = [.. items] }, new SourceText("", ""), "Inferred", "/project");
         }
 
-        public (string, int)[] Findings()
+        public (string, int, int)[] Findings()
         {
-            return [.. Diagnostics.Admitted.Select(finding => (finding.Number.Value, Assert.IsType<SourceRange>(finding.Location).Offset))];
+            return [.. Diagnostics.Admitted.Select(finding =>
+            {
+                var range = Assert.IsType<SourceRange>(finding.Location);
+                return (finding.Number.Value, range.Offset, range.Length);
+            })];
         }
     }
 }

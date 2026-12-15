@@ -197,6 +197,13 @@ internal static partial class BodyEmitter
             }
 
             var temporary = TemporaryName();
+            if(step.Kind == UnitHoisting.StepKind.ReadCompoundTarget)
+            {
+                writer.WriteLine($"var {temporary} = {Render(step.Expression, diagnostics)};");
+                hoisting.Bind(step.Expression, temporary, isCompoundRead: true);
+                continue;
+            }
+
             if(step.Argument is { } argument)
             {
                 var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(parameter.Type, function)

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
@@ -191,19 +192,96 @@ public sealed class UnionMemberLeaseEmissionTests
     }
 
     [Fact]
-    public void AStoredMemberReadBeforeAnAwaitedArgumentKeepsItsCopy()
+    public void APatternOverAParameterKeepsItsCopyWhenAnArgumentAwaits()
     {
+        var union = new UnionType([gauge, meter]);
+        var parameter = new Parameter("m", union);
+        var source = new LocalVariable("m", union) { Parameter = parameter };
         var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
         var awaited = Drop(f.Local("pending", f.Task));
         var call = new InvocationExpression(HandBuiltModel.Node(), Member(binding, "Bump", f.Int32), [awaited], f.Int32, null, [f.Int32]);
-        var branch = new IfStatement(Is(Ref(f.Local("m", new UnionType([gauge, meter]))), binding, gauge), HandBuiltModel.Block(Return(call)), null);
-        var method = f.Function("Work", HandBuiltModel.Block(branch));
+        var branch = new IfStatement(Is(Ref(source), binding, gauge), HandBuiltModel.Block(Return(call)), null);
+        var method = f.Function("Work", HandBuiltModel.Block(branch), parameter);
         using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         var emitted = EmittedMethod(method);
 
         Assert.Contains("m.AsGaugeOrNull is Gauge e", emitted);
         Assert.DoesNotContain("StoredGauge", emitted);
+    }
+
+    [Fact]
+    public void ACallOnAStoredMemberEvaluatesItsAwaitedArgumentBeforeReachingThePayload()
+    {
+        var owner = f.Local("m", new UnionType([gauge, meter]), OwnershipKind.Owned);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var awaited = Drop(f.Local("pending", f.Task));
+        var call = new InvocationExpression(HandBuiltModel.Node(), Member(binding, "Add", f.Int32), [awaited], f.Int32, null, [f.Int32]);
+        var before = new InvocationExpression(HandBuiltModel.Node(), Member(binding, "Before", f.Int32), [], f.Int32, null, []);
+        var branch = new IfStatement(Is(Ref(owner), binding, gauge), HandBuiltModel.Block(Run(before), Return(call)), null);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(Declare(owner, null), branch));
+
+        Assert.Contains("m.AsGaugeOrNull is Gauge _", emitted);
+        Assert.Matches(@"(?s)m\.StoredGauge\.Before\(\);.*int (\w+) = await pending;.*return m\.StoredGauge\.Add\(\1\);", emitted);
+    }
+
+    [Fact]
+    public void ACompoundUpdateReadsTheStoredFieldBeforeAwaitAndWritesItAfterward()
+    {
+        var owner = f.Local("m", new UnionType([gauge, meter]), OwnershipKind.Owned);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var field = new Field("Rpm", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = gauge };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Ref(binding), field.Name, f.Int32, member: new FieldResult(field, gauge, []));
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add,
+            Drop(f.Local("pending", f.Task)), f.Int32, null, IncrementForm.None);
+        var branch = new IfStatement(Is(Ref(owner), binding, gauge), HandBuiltModel.Block(Run(compound)), null);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(Declare(owner, null), branch));
+
+        Assert.Matches(@"(?s)var (\w+) = m\.StoredGauge\.Rpm;.*int (\w+) = await pending;.*m\.StoredGauge\.Rpm = \(\1 \+= \2\);", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APatternOverSelectedUnionStorageTestsOnceAndBorrowsTheSelectedPayload(bool switchPattern)
+    {
+        var node = HandBuiltModel.Node();
+        var union = new UnionType([gauge, meter]);
+        var left = Ref(f.Local("left", union));
+        var right = Ref(f.Local("right", union));
+        var selector = new SwitchExpression(node, f.Call(f.Risky),
+            [new SwitchArm(node, new ComparisonPattern(node, f.Int32, ComparisonKind.Equal, HandBuiltModel.Literal(f.Int32, 0)), null, left),
+             new SwitchArm(node, new CatchAllPattern(node, f.Int32, null), null, right)], union);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var match = new TypeTestPattern(node, gauge, binding, gauge) { UnionInput = union };
+        var read = Member(binding, "Rpm", f.Int32);
+        var body = switchPattern
+            ? HandBuiltModel.Block(Return(new SwitchExpression(node, selector,
+                [new SwitchArm(node, match, null, read),
+                 new SwitchArm(node, new CatchAllPattern(node, union, null), null, HandBuiltModel.Literal(f.Int32, 0))], f.Int32)))
+            : HandBuiltModel.Block(new IfStatement(new IsPatternExpression(node, selector, match, f.Boolean), HandBuiltModel.Block(Return(read)), null));
+
+        var emitted = EmittedIn(body);
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Risky\(\)"));
+        Assert.Contains("? ref left : ref right).StoredGauge", emitted);
+        Assert.Contains("AsGaugeOrNull: Gauge _", emitted);
+    }
+
+    [Fact]
+    public void APatternOfAnOwnedTypeParameterBorrowsTheFieldByReference()
+    {
+        var parameter = LendingConventionTests.Type("linear type parameter");
+        var field = new Field("Held", parameter, OwnershipKind.Unrestricted, default) { DeclaringType = f.Box };
+        var binding = f.Local("e", parameter, OwnershipKind.Borrowed);
+        var branch = new IfStatement(Is(Ref(field), binding, null), HandBuiltModel.Block(Return(Ref(binding))), null);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(branch));
+
+        Assert.Contains("if (this.Held is T _)", emitted);
+        Assert.Contains("ref T e = ref this.Held;", emitted);
     }
 
     [Theory]

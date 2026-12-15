@@ -70,25 +70,37 @@ internal static class CloneRenaming
             : Same(expected, actual);
     }
 
-    private static bool Same(IMistType left, IMistType right)
+    private static bool Same(IMistType? left, IMistType? right)
     {
         if(ReferenceEquals(left, right))
         {
             return true;
         }
 
-        if(left is ConstructedType leftConstruction && right is ConstructedType rightConstruction)
+        if(left is null || right is null)
         {
-            return ReferenceEquals(leftConstruction.Definition, rightConstruction.Definition)
-                && SameTypes(leftConstruction.TypeArguments, rightConstruction.TypeArguments);
+            return false;
         }
 
-        if(left is ITupleType leftTuple && right is ITupleType rightTuple)
+        return (left, right) switch
         {
-            return SameTypes(leftTuple.ElementTypes, rightTuple.ElementTypes);
-        }
-
-        return left is not TypeParameter && right is not TypeParameter && left.FullyQualifiedName == right.FullyQualifiedName;
+            (TypeParameter, _) or (_, TypeParameter) => false,
+            (ConstructedType leftConstruction, ConstructedType rightConstruction) =>
+                ReferenceEquals(leftConstruction.Definition, rightConstruction.Definition)
+                && Same(leftConstruction.Enclosing, rightConstruction.Enclosing)
+                && SameTypes(leftConstruction.TypeArguments, rightConstruction.TypeArguments),
+            (ITupleType leftTuple, ITupleType rightTuple) => SameTypes(leftTuple.ElementTypes, rightTuple.ElementTypes),
+            (IFunctionType leftFunction, IFunctionType rightFunction) =>
+                leftFunction.IsPure == rightFunction.IsPure
+                && SameTypes(leftFunction.ParameterTypes, rightFunction.ParameterTypes)
+                && Same(leftFunction.ReturnType, rightFunction.ReturnType),
+            (IUnionType leftUnion, IUnionType rightUnion) =>
+                leftUnion.Constituents.All(item => rightUnion.Constituents.Any(other => Same(item, other)))
+                && rightUnion.Constituents.All(item => leftUnion.Constituents.Any(other => Same(item, other))),
+            (LiftedType { Value: TypePackValue leftPack } leftLifted, LiftedType { Value: TypePackValue rightPack } rightLifted) =>
+                Same(leftLifted.Type, rightLifted.Type) && SameTypes(leftPack.Elements, rightPack.Elements),
+            _ => left.FullyQualifiedName == right.FullyQualifiedName,
+        };
     }
 
     private static bool SameTypes(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)

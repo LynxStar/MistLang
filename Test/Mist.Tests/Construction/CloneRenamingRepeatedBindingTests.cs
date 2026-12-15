@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -84,6 +85,114 @@ public sealed class CloneRenamingRepeatedBindingTests
         var second = new ConstructedType(box, [new ConstructedType(box, [Plain("String")])]);
 
         Assert.Null(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DifferentTupleLabelsInFunctionSignaturesSelectTheClone(bool tupleInResult)
+    {
+        var scope = RepeatedPair();
+        var box = Generic("Box<>", "U");
+        var integer = Plain("Int32");
+        var tuple = new TupleType([integer, Plain("String")]);
+        var counted = new NamedTupleType(tuple, ["count", "label"]);
+        var numbered = new NamedTupleType(tuple, ["number", "text"]);
+        var firstFunction = tupleInResult ? new FunctionType([], counted) : new FunctionType([counted], integer);
+        var secondFunction = tupleInResult ? new FunctionType([], numbered) : new FunctionType([numbered], integer);
+        var first = new ConstructedType(box, [firstFunction]);
+        var second = new ConstructedType(box, [secondFunction]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(first, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void DifferentFunctionPurityCannotSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var result = new TupleType([Plain("Int32"), Plain("String")]);
+        var first = new FunctionType([], result, isPure: true);
+        var second = new FunctionType([], result);
+
+        Assert.Null(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+    }
+
+    [Fact]
+    public void DifferentEnclosingArgumentsInsideTuplesCannotSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var outer = Generic("Outer<>", "T");
+        var inner = new ClassType("Inner", "Probe", outer.Scope, outer, null);
+        var text = Plain("String");
+        var first = new ConstructedType(inner, [], new ConstructedType(outer, [Plain("Int32")]));
+        var second = new ConstructedType(inner, [], new ConstructedType(outer, [text]));
+
+        Assert.Null(CloneRenaming.Rename(
+            scope, scope.Source, [new TupleType([first, text]), new TupleType([second, text])], new TypeInterner()));
+    }
+
+    [Fact]
+    public void DifferentTupleLabelsInEnclosingArgumentsSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var outer = Generic("Outer<>", "T");
+        var inner = new ClassType("Inner", "Probe", outer.Scope, outer, null);
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var firstOuter = new ConstructedType(outer, [new NamedTupleType(tuple, ["count", "label"])]);
+        var secondOuter = new ConstructedType(outer, [new NamedTupleType(tuple, ["number", "text"])]);
+        var first = new ConstructedType(inner, [], firstOuter);
+        var second = new ConstructedType(inner, [], secondOuter);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(first, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void TupleLabelsThatChangeTheUnionSortOrderStillSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var integer = Plain("Int32");
+        var counts = new TupleType([integer, integer]);
+        var labels = new TupleType([integer, Plain("String")]);
+        var first = new UnionType([
+            new NamedTupleType(counts, ["a", null]), new NamedTupleType(labels, ["z", null])]);
+        var second = new UnionType([
+            new NamedTupleType(labels, ["a", null]), new NamedTupleType(counts, ["z", null])]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(first, Assert.Single(renamed.TypeArguments));
+    }
+
+    [Fact]
+    public void DifferentTupleLabelsInVariadicArgumentsSelectTheClone()
+    {
+        var scope = RepeatedPair();
+        var packDomain = Plain("Type[]");
+        var pack = Plain("Pack<>");
+        pack.TypeParametersList.Add(new TypeParameter("TArgs", 0, pack.Scope, pack)
+        {
+            Domain = packDomain,
+            IsDependent = true,
+            PackKind = TypePackKind.Unbracketed,
+        });
+
+        var tuple = new TupleType([Plain("Int32"), Plain("String")]);
+        var counts = new TypePackValue([new NamedTupleType(tuple, ["count", "label"])]);
+        var numbers = new TypePackValue([new NamedTupleType(tuple, ["number", "text"])]);
+        var first = new ConstructedType(pack, [new LiftedType(packDomain, counts)]);
+        var second = new ConstructedType(pack, [new LiftedType(packDomain, numbers)]);
+
+        var renamed = Assert.IsType<ConstructedType>(CloneRenaming.Rename(scope, scope.Source, [first, second], new TypeInterner()));
+
+        Assert.Same(scope.Clone, renamed.Definition);
+        Assert.Same(first, Assert.Single(renamed.TypeArguments));
     }
 
     private static CloneScope RepeatedPair()

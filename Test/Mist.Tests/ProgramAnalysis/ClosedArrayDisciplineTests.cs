@@ -279,6 +279,31 @@ public sealed class ClosedArrayDisciplineTests
     }
 
     [Fact]
+    public void ATypeForwardedThroughItsOwnGenericArgumentKeepsTheFirstExposure()
+    {
+        var fixture = new ArrayBody(onMethod: false, literal: true);
+        var holder = HandBuiltModel.Class("Holder<>");
+        var slot = DeclarationFragments.Parameter(holder, holder.Scope, "Slot");
+        var read = DeclarationFragments.Method(holder, "Read", fixture.Int);
+        var body = new SourceRoot(HandBuiltModel.Block(new ExpressionStatement(HandBuiltModel.Literal(slot))), holder, MistAssembly.Synthetic, read);
+        var self = fixture.Built.Interner.GetOrCreateConstructedType(fixture.Owner, [Assert.Single(fixture.Owner.TypeParametersList)]);
+
+        var outer = DeclarationFragments.Method(HandBuiltModel.Class("Forwarder"), "Forward", fixture.Int);
+        var known = DeclarationFragments.Parameter(outer, outer.Scope, "Known");
+        known.DeclaringMethod = outer;
+        known.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var argument = HandBuiltModel.Struct("Token");
+        argument.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+
+        var registry = fixture.Built.Model.ConstructorConstraintClosures;
+        registry.RecordType(holder, [self], HandBuiltModel.Node(25), boundIn: fixture.Owner.Scope);
+        registry.RecordType(fixture.Owner, [known], HandBuiltModel.Node(30), boundIn: outer.Scope);
+        registry.RecordMethod(outer, [argument], TypeSubstitution.ForMethod(outer, [argument]), HandBuiltModel.Node(60));
+
+        Assert.Equal(31, Assert.Single(fixture.Diagnostics(body)).Position().Start.Column);
+    }
+
+    [Fact]
     public void ARefStructClosingRetainsTheRefStructRefusal()
     {
         var fixture = new ArrayBody(onMethod: true, literal: true);

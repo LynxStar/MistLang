@@ -98,13 +98,13 @@ internal static partial class UnitHoisting
         return choice.Arms.Any(arm => arm.Guard is { } guard && NeedsSequencing(guard));
     }
 
-    private static bool NeedsSequencing(Expression expression)
+    private static bool NeedsSequencing(Expression expression, bool inlineClones = false)
     {
         var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
-            || SuspensionIndex(operands) >= 0 || ArgumentCloneBoundary(expression, operands) >= 0
-            || operands.Exists(operand => NeedsSequencing(operand.Expression));
+            || SuspensionIndex(operands) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
+            || operands.Where((operand, index) => NeedsSequencing(operand.Expression, inlineClones || IsInitializer(expression, index))).Any();
     }
 
     private static int SuspensionIndex(List<Operand> operands)
@@ -183,7 +183,12 @@ internal static partial class UnitHoisting
         return reading is Reading.Location or Reading.ExplicitLocation or Reading.ReadonlyLocation;
     }
 
-    private sealed class Planner(Expression? root, bool branchTaken)
+    private static bool IsInitializer(Expression? owner, int index)
+    {
+        return owner is NewExpression creation && index >= creation.Arguments.Count;
+    }
+
+    private sealed partial class Planner(Expression? root, bool branchTaken)
     {
         private readonly HashSet<Expression> spilled = new(ReferenceEqualityComparer.Instance);
 
@@ -191,7 +196,7 @@ internal static partial class UnitHoisting
 
         public List<Unplaced> Unplaced { get; } = [];
 
-        public bool Visit(Expression expression, bool isValue, Reading reading)
+        public bool Visit(Expression expression, bool isValue, Reading reading, bool inlineClones = false)
         {
             if(Substitution(expression) is not null)
             {
@@ -200,12 +205,12 @@ internal static partial class UnitHoisting
 
             if(IsLocationReading(reading) && expression is CloneExpression clone && CloneDemand.IsSkipped(clone))
             {
-                return Visit(clone.Source, isValue, reading);
+                return Visit(clone.Source, isValue, reading, inlineClones);
             }
 
             if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
             {
-                return Visit(converted, isValue, reading);
+                return Visit(converted, isValue, reading, inlineClones);
             }
 
             var operands = Operands(expression, reading);
@@ -229,16 +234,16 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            var cloneBoundary = ArgumentCloneBoundary(expression, operands);
+            var cloneBoundary = inlineClones ? -1 : ArgumentCloneBoundary(expression, operands);
             var conditionalClones = cloneBoundary >= 0 && operands[cloneBoundary].Conditional;
             var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension,
-                conditionalClones ? -1 : cloneBoundary);
+                conditionalClones ? -1 : cloneBoundary, inlineClones);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || conditionalSlotCall || conditionalClones
-                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
+                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location))))
             {
                 return Lower(expression, operands, isValue, reading, conditionalSlotCall ? slotCall : null, conditionalClones) || hoisted;
             }
@@ -260,7 +265,7 @@ internal static partial class UnitHoisting
         }
 
         public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null,
-            int? suspensionIndex = null, int cloneBoundary = -1)
+            int? suspensionIndex = null, int cloneBoundary = -1, bool inlineClones = false)
         {
             var suspension = suspensionIndex ?? SuspensionIndex(operands);
             var starts = new int[operands.Count + 1];
@@ -270,8 +275,8 @@ internal static partial class UnitHoisting
             {
                 starts[i] = Steps.Count;
                 var operand = operands[i];
-                if(!operand.Conditional && VisitOperand(operand, i, suspension, i <= cloneBoundary)
-                    && !(owner is NewExpression creation && i >= creation.Arguments.Count && InlineInitializer(operand.Expression, starts[i])))
+                var initializer = IsInitializer(owner, i);
+                if(!operand.Conditional && VisitOperand(operand, i, suspension, i <= cloneBoundary, inlineClones || initializer))
                 {
                     last = i;
                 }
@@ -330,21 +335,7 @@ internal static partial class UnitHoisting
             };
         }
 
-        private bool InlineInitializer(Expression value, int start)
-        {
-            var steps = Steps.GetRange(start, Steps.Count - start);
-            if(steps.Exists(step => step.Kind != StepKind.Inline && step is not { Kind: StepKind.Spill, Argument: null }))
-            {
-                return false;
-            }
-
-            // Initializer values run after the constructor, which is outside the operand list.
-            Steps.RemoveRange(start, steps.Count);
-            Steps.Add(new Step(value, StepKind.Inline, InlineSteps: steps));
-            return true;
-        }
-
-        private bool VisitOperand(Operand operand, int index, int suspension, bool sequencingClones)
+        private bool VisitOperand(Operand operand, int index, int suspension, bool sequencingClones, bool inlineClones)
         {
             var expression = operand.Expression;
             if(index <= suspension && operand.ResumableLocation is null && NeedsPreparation(operand, index < suspension))
@@ -354,7 +345,7 @@ internal static partial class UnitHoisting
                 return true;
             }
 
-            var hoisted = Visit(expression, isValue: true, operand.Reading);
+            var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones);
             if(index != suspension || (sequencingClones && ArgumentClone(expression) is not null)
                 || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
             {
@@ -553,7 +544,6 @@ internal static partial class UnitHoisting
         SpillLocation,
         PrepareLocation,
         Defer,
-        Inline,
     }
 
     private enum Reading
@@ -569,8 +559,7 @@ internal static partial class UnitHoisting
 
     internal sealed record Step(
         Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
-        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false,
-        IReadOnlyList<Step>? InlineSteps = null);
+        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false);
 
     internal sealed record ArgumentBinding(IMistType Type, Parameter? Parameter, Method? Method);
 
@@ -590,7 +579,7 @@ internal static partial class UnitHoisting
 
     internal sealed class Hoisting(IReadOnlyList<Step> steps, IReadOnlyList<Unplaced> unplaced) : IDisposable
     {
-        private readonly List<Expression> bound = [];
+        private readonly List<(Expression Expression, Replacement? Previous)> bound = [];
 
         public IReadOnlyList<Step> Steps { get; } = steps;
 
@@ -606,16 +595,26 @@ internal static partial class UnitHoisting
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false)
         {
             substitutions ??= [];
+            bound.Add((expression, ReplacementOf(expression)));
             substitutions[expression] = new Replacement(text, isLocation, entered);
-            bound.Add(expression);
         }
 
         public void Dispose()
         {
-            foreach(var expression in bound)
+            for(var i = bound.Count - 1; i >= 0; i--)
             {
-                _ = substitutions?.Remove(expression);
+                var (expression, previous) = bound[i];
+                if(previous is { } replacement)
+                {
+                    substitutions![expression] = replacement;
+                }
+                else
+                {
+                    _ = substitutions!.Remove(expression);
+                }
             }
+
+            bound.Clear();
         }
     }
 }

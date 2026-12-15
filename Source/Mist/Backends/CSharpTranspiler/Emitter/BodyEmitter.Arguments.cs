@@ -16,13 +16,16 @@ internal static partial class BodyEmitter
         IReadOnlyList<IMistType>? parameterTypes,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        Method? callee = null)
+        Method? callee = null,
+        UnitHoisting.InlineArguments? inline = null)
     {
         if(callee?.SourceDeclaration is not null)
         {
             parameters = AsyncPromotion.Declaration(callee).ParametersList;
         }
 
+        inline ??= inlineArgumentClones ? UnitHoisting.PlanInlineArguments(arguments, parameters, callee) : null;
+        using var sequenced = BindInlineArguments(inline, diagnostics);
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
         // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`

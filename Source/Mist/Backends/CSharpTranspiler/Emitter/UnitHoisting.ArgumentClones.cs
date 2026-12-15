@@ -1,12 +1,57 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class UnitHoisting
 {
+    internal sealed record InlineArguments(Expression Anchor, IReadOnlyList<Step> Spills);
+
+    internal static bool DelaysClone(Expression expression)
+    {
+        return ArgumentClone(expression) is not null;
+    }
+
+    internal static InlineArguments? PlanInlineArguments(
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? callee)
+    {
+        var operands = Arguments(arguments, parameters, conditional: false, callee).ToList();
+        var end = ArgumentCloneBoundary(operands, 0, operands.Count);
+        if(end < 0)
+        {
+            return null;
+        }
+
+        var start = operands.FindIndex(operand => ArgumentClone(operand.Expression) is not null);
+        var planner = new Planner(null, branchTaken: false);
+        return new InlineArguments(operands[start].Expression, planner.InlineSpills(operands, start, end));
+    }
+
+    private sealed partial class Planner
+    {
+        public IReadOnlyList<Step> InlineSpills(List<Operand> operands, int start, int end)
+        {
+            for(var i = start; i <= end; i++)
+            {
+                var operand = operands[i];
+                if(ArgumentClone(operand.Expression) is { } clone)
+                {
+                    Steps.AddRange(SpillCloneSource(clone.Source));
+                }
+                else
+                {
+                    var value = operand.Expression is SpreadExpression spread ? operand with { Expression = spread.Operand } : operand;
+                    Steps.AddRange(Spills(value, captureLocal: true));
+                }
+            }
+
+            return Steps;
+        }
+    }
+
     private static int ArgumentCloneBoundary(Expression expression, List<Operand> operands)
     {
         return expression switch

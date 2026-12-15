@@ -2,10 +2,12 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.Backend;
@@ -70,7 +72,114 @@ public sealed class ArgumentCloneSequencingTests
     public void AnInitializerRunsTheWrittenCallsAfterConstruction()
     {
         var keep = Call("Keep", number, new CloneExpression(Node(), LocalBox()), Call("Bump", number));
-        var entry = new ObjectInitializerAssignment(Node(), "Value", keep, number);
+
+        Assert.Equal("Sink sink = new Sink() { Value = Keep(((((int)(Bump())) is var __e1) ? source.Clone() : default!), __e1) };",
+            EmitInitializer(keep));
+    }
+
+    [Fact]
+    public void AnInitializerKeepsTheCloneInsideTheOptionalCall()
+    {
+        var model = new HandBuiltModel();
+        var unit = model.Type("Void");
+        var optionalOwner = model.Interner.GetOrCreateUnionType([owner, unit]);
+        var optionalNumber = model.Interner.GetOrCreateUnionType([number, unit]);
+        var keeper = new LocalReferenceExpression(Node(), new LocalVariable("keeper", optionalOwner));
+        var parameters = new List<Parameter> { new("copy", box), new("value", number) };
+        var method = new Method("Keep", number, parameters, default) { DeclaringType = owner };
+        var member = new MemberAccessExpression(Node(), keeper, method.Name, optionalNumber, isConditional: true);
+        var keep = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), Call("Bump", number)],
+            optionalNumber, method, [box, number]);
+
+        Assert.Equal("Sink sink = new Sink() { Value = keeper?.Keep(((((int)(Bump())) is var __e1) ? source.Clone() : default!), __e1) };",
+            EmitInitializer(keep));
+    }
+
+    [Fact]
+    public void AnInitializerKeepsTheCloneOnTheGuardedSide()
+    {
+        var boolean = new StructType("Boolean", "Standard", null, null, null);
+        var keep = Call("Keep", boolean, new CloneExpression(Node(), LocalBox()), Call("Bump", number));
+        var guard = new BinaryExpression(Node(), Call("Guard", boolean), BinaryOperatorKind.LogicalAnd, keep, boolean);
+
+        Assert.Equal("Sink sink = new Sink() { Value = Guard() && Keep(((((int)(Bump())) is var __e1) ? source.Clone() : default!), __e1) };",
+            EmitInitializer(guard));
+    }
+
+    [Theory]
+    [InlineData(false, "base")]
+    [InlineData(true, "this")]
+    public void AConstructorChainEvaluatesItsWrittenCallsBeforeTheClone(bool sameType, string target)
+    {
+        var source = LocalBox();
+        var chainedType = sameType ? owner : Class("Parent");
+        if(!sameType)
+        {
+            owner.BaseType = chainedType;
+        }
+
+        var chained = new Constructor(chainedType.Name, chainedType,
+            [new Parameter("first", number), new Parameter("copy", box), new Parameter("last", number)], default)
+        {
+            DeclaringType = chainedType,
+        };
+        var constructor = new Constructor(owner.Name, owner, [new Parameter("source", box)], default)
+        {
+            DeclaringType = owner,
+            ChainedConstructor = chained,
+            ChainKind = sameType ? ConstructorChainKind.This : ConstructorChainKind.Base,
+            ChainParameterTypes = [number, box, number],
+        };
+        constructor.ChainArgumentsList.AddRange([Call("First", number), new CloneExpression(Node(), source), Call("Second", number)]);
+
+        Assert.Contains($" : {target}(First(), ((((int)(Second())) is var __e1) ? source.Clone() : default!), __e1)",
+            EmitConstructor(constructor), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConstructorChainPassesTheOriginalLocationFromARefReturningArgument()
+    {
+        var parent = Class("Parent");
+        owner.BaseType = parent;
+        var method = new Method("Bump", number, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = owner };
+        var bump = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [], number, method, []);
+        var chained = new Constructor(parent.Name, parent,
+            [new Parameter("copy", box), new Parameter("slot", number, new ParameterModifier(false, true, default, ByRefDirection.Ref))], default)
+        {
+            DeclaringType = parent,
+        };
+        var constructor = new Constructor(owner.Name, owner, [new Parameter("source", box)], default)
+        {
+            DeclaringType = owner,
+            ChainedConstructor = chained,
+            ChainKind = ConstructorChainKind.Base,
+            ChainParameterTypes = [box, number],
+        };
+        constructor.ChainArgumentsList.AddRange([new CloneExpression(Node(), LocalBox()), bump]);
+
+        var emission = EmitConstructor(constructor);
+
+        Assert.Contains("MistIndexLocation<int>(ref Bump()) is var __e1) ? source.Clone()", emission, StringComparison.Ordinal);
+        Assert.Contains("MistIndexLocation<int>.Reference(__e1)", emission, StringComparison.Ordinal);
+    }
+
+    private string EmitConstructor(Constructor constructor)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+        IndexerLocations.Reset();
+        ConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+        IndexerLocations.Reset();
+
+        Assert.Empty(diagnostics.Admitted);
+        return writer.ToString();
+    }
+
+    private static string EmitInitializer(Expression value)
+    {
+        var entry = new ObjectInitializerAssignment(Node(), "Value", value, value.Type);
         var sink = Class("Sink");
         var creation = new NewExpression(Node(), sink, [], null, [entry], null);
         var writer = new CSharpWriter();
@@ -80,8 +189,7 @@ public sealed class ArgumentCloneSequencingTests
         BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("sink", sink), creation), writer, diagnostics);
 
         Assert.Empty(diagnostics.Admitted);
-        Assert.Equal("Sink sink = new Sink() { Value = (((int)(Bump())) switch { var __e1 => Keep(source.Clone(), __e1) }) };",
-            writer.ToString().TrimEnd());
+        return writer.ToString().TrimEnd();
     }
 
     private LocalReferenceExpression LocalBox()

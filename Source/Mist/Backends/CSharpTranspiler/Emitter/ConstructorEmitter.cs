@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -126,8 +127,13 @@ internal static class ConstructorEmitter
                 }
             }
 
+            var chain = constructor.ChainedConstructor;
+            var inline = UnitHoisting.PlanInlineArguments(constructor.ChainArgumentsList, chain?.ParametersList, chain);
+            var hostedArguments = inline is null ? constructor.ChainArgumentsList
+                : constructor.ChainArgumentsList.Where(argument => !UnitHoisting.DelaysClone(argument))
+                    .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
-            foreach(var argument in constructor.ChainArgumentsList)
+            foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
                 if(!BodyEmitter.NeedsStatements(argument, discarded: false))
                 {
@@ -144,8 +150,8 @@ internal static class ConstructorEmitter
                 substitutions.Bind(argument, call.ToString());
             }
 
-            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
+            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, chain?.ParametersList,
+                constructor.ChainParameterTypes, writer, diagnostics, chain, inline);
             writer.Append(")");
         }
 

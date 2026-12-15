@@ -299,7 +299,7 @@ internal sealed partial class ScopeResolver
             return slot;
         }
 
-        var baseType = ResolveGenericDefinition(stem, arity, scope, node);
+        var baseType = ResolveGenericDefinition(stem, typeArguments, scope, node);
 
         if(baseType is ErrorType)
         {
@@ -390,7 +390,7 @@ internal sealed partial class ScopeResolver
         Storm.Runtime.SyntaxNode node)
     {
         var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var definition = ResolveGenericDefinition(stem, GetTypeArgumentArity(outerArgs), scope, node);
+        var definition = ResolveGenericDefinition(stem, outerArgs, scope, node);
 
         if(definition is ErrorType)
         {
@@ -504,8 +504,10 @@ internal sealed partial class ScopeResolver
     /// a type reference, an alias expansion and a `new` all reach a variadic family the same way.
     /// </summary>
     public IMistType ResolveGenericDefinition(
-        string stem, int arity, Scope scope, Storm.Runtime.SyntaxNode locationNode)
+        string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        var arity = GetTypeArgumentArity(typeArguments);
+        var writtenStem = stem;
         stem = ClrCallableNames.StandardFamily(stem, arity) ?? stem;
         var lookupName = arity > 0 ? BuildArityName(stem, arity) : stem;
 
@@ -515,7 +517,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments);
     }
 
     /// <summary>

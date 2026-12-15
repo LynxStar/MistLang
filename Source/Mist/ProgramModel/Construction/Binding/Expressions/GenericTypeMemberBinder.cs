@@ -74,15 +74,15 @@ internal static class GenericTypeMemberBinder
         string memberName, BindingContext ctx, BuilderContext context)
     {
         var typeName = QualifiedNameHelper.Build(typeNameNode);
-        var arity = 1 + stated.TypeArguments.Length;
-        var definition = context.Resolver.ResolveGenericDefinition(typeName, arity, ctx.Scope, node);
+        var values = new SlotValueBinder(ctx, context);
+        var definition = context.Resolver.WithValues(values,
+            () => context.Resolver.ResolveGenericDefinition(typeName, stated, ctx.Scope, node));
 
         if(definition is ErrorType)
         {
             return (new ErrorExpression(node), []);
         }
 
-        var values = new SlotValueBinder(ctx, context);
         var typeArgs = context.Resolver.BindPack(
             definition, context.Resolver.ResolveTypeArguments(stated, ctx.Scope, definition, values), node);
         var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);

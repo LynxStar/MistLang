@@ -47,6 +47,13 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
             foreach(var constraint in closing.Parameter.ConstraintsList)
             {
+                // A value-type bound suffices at the closing, while the written new() still lets the body bind new T().
+                if(constraint is ConstructorConstraint { ParameterTypes.Count: 0 }
+                    && ConstraintEntailment.GuaranteesKeyword(closing.Parameter, TypeParameterConstraintKind.Struct))
+                {
+                    continue;
+                }
+
                 foreach(var argument in Arguments(closing, constraint))
                 {
                     if(constraint is ConstructorConstraint && RefinementClosings.NoCreationValue(argument) is { } slot)
@@ -361,20 +368,27 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             };
         }
 
-        if(signature.Count == 0 && HasImplicitParameterlessConstructor(argument, concrete))
+        if(signature.Count == 0 && !concrete.HasRequiredMembers && HasImplicitParameterlessConstructor(argument, concrete))
         {
             return true;
         }
 
         var substitution = TypeSubstitution.ForReceiver(argument as ConstructedType);
-        return ConstructorConstraintSelection.Find(concrete, substitution, signature, interner) is not null;
+        return ConstructorConstraintSelection.Find(concrete, substitution, signature, interner) is { } constructor
+            && (!concrete.HasRequiredMembers || constructor.SetsRequiredMembers);
     }
 
     private static bool HasImplicitParameterlessConstructor(IMistType argument, ConcreteType definition)
     {
+        if(definition is StructType)
+        {
+            return !definition.ConstructorsList.Exists(constructor =>
+                !constructor.Modifiers.IsStatic && constructor.ParametersList.Count == 0);
+        }
+
         if(definition.IsIntrinsic || definition.Assembly.Kind == MistAssemblyKind.Ambient)
         {
-            return definition is StructType || TaskResult.IsValueTask(argument);
+            return TaskResult.IsValueTask(argument);
         }
 
         return !definition.Modifiers.IsStatic && Defaultability.HasImplicitConstructor(argument);

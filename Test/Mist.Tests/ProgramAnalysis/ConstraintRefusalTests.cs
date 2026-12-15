@@ -229,6 +229,7 @@ public sealed class ConstraintRefusalTests
     [InlineData("ambient enum", null)]
     [InlineData("ambient class without a public constructor", "MIST0179")]
     [InlineData("ambient struct with a parameterized constructor", null)]
+    [InlineData("Mist struct with a parameterized constructor", null)]
     [InlineData("int", null)]
     [InlineData("refined int", null)]
     [InlineData("optional int", null)]
@@ -273,6 +274,7 @@ public sealed class ConstraintRefusalTests
             "ambient enum" => day,
             "ambient class without a public constructor" => native,
             "ambient struct with a parameterized constructor" => date,
+            "Mist struct with a parameterized constructor" => point,
             "int" => number,
             "refined int" => HandBuiltModel.Refined(number),
             "optional int" => new UnionType([number, absent]),
@@ -283,6 +285,58 @@ public sealed class ConstraintRefusalTests
             "unresolved optional payload" => new UnionType([ErrorType.Instance, absent]),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false, "MIST0179")]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, "MIST0179")]
+    [InlineData(true, true, null)]
+    public void AConstructorOnATypeWithRequiredMembersMustSetThoseMembers(bool parameterized, bool setsRequiredMembers, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new ClassType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, HasRequiredMembers = true };
+        var number = built.Type("Int32");
+        IMistType[] signature = parameterized ? [number] : [];
+        var constructor = new Constructor(native.Name, native, parameterized ? [new("Number", number)] : [],
+            new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = native,
+            SetsRequiredMembers = setsRequiredMembers,
+        };
+        native.ConstructorsList.Add(constructor);
+        var closing = new TypeArgumentClosing(parameter, native, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, native));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint(signature), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0179")]
+    [InlineData(true, null)]
+    public void ARequiredMemberBlocksAnImplicitStructConstructorButAllowsTheOptionalWrapper(bool optional, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new StructType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, HasRequiredMembers = true };
+        IMistType argument = optional ? new UnionType([native, built.Type("Void")]) : native;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, null)]
+    [InlineData(Accessibility.Private, "MIST0179")]
+    public void AnExplicitParameterlessStructConstructorMustBePublic(Accessibility accessibility, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = HandBuiltModel.Struct("Value");
+        argument.ConstructorsList.Add(new Constructor(argument.Name, argument, [], new MemberModifiers { Accessibility = accessibility }));
         var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
 
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);

@@ -266,11 +266,12 @@ public sealed class ConstraintEntailmentTests
     [InlineData("new(), new(int)", null)]
     [InlineData("new(), new(int), new(bool)", null)]
     [InlineData("struct, new(int)", null)]
+    [InlineData("stampable, new(int)", null)]
     [InlineData("new(int)", RefusedConstructor)]
     [InlineData("struct", RefusedConstructor)]
     [InlineData("new(string)", RefusedConstructor)]
     [InlineData("none", RefusedConstructor)]
-    public void EveryRequiredConstructorMustBeDeclaredOrImpliedByStruct(string offered, string? expected)
+    public void EveryRequiredConstructorMustBeDeclaredOrImpliedByAValueTypeBound(string offered, string? expected)
     {
         var parameter = Parameter("T");
         parameter.ConstraintsList.Add(new ConstructorConstraint([]));
@@ -283,6 +284,10 @@ public sealed class ConstraintEntailmentTests
             {
                 case "struct":
                     forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                    break;
+
+                case "stampable":
+                    forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
                     break;
 
                 case "none":
@@ -300,14 +305,16 @@ public sealed class ConstraintEntailmentTests
         Assert.Equal(expected, Judge(closing, parameter.ConstraintsList[0]) ?? Judge(closing, parameter.ConstraintsList[1]));
     }
 
-    [Fact]
-    public void StructDoesNotEntailAParameterizedConstructor()
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct)]
+    [InlineData(TypeParameterConstraintKind.Stampable)]
+    public void AValueTypeBoundDoesNotEntailAParameterizedConstructor(TypeParameterConstraintKind bound)
     {
         var parameter = Parameter("T");
         var required = new ConstructorConstraint([built.Type("Int32")]);
         parameter.ConstraintsList.Add(required);
         var forwarded = Parameter("U");
-        forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        forwarded.ConstraintsList.Add(new KeywordConstraint(bound));
 
         Assert.Equal(RefusedConstructor, Judge(Closing(parameter, forwarded), required));
     }

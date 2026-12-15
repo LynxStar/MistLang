@@ -34,6 +34,17 @@ public sealed class ClrShellAccessibilityAndSealedTests
     }
 
     [Theory]
+    [InlineData(typeof(RequiredBase), true)]
+    [InlineData(typeof(InheritsRequiredMember), true)]
+    [InlineData(typeof(Version), false)]
+    public void AClrShellRetainsDeclaredAndInheritedRequiredMembers(Type clrType, bool hasRequiredMembers)
+    {
+        var shell = Assert.IsAssignableFrom<ConcreteType>(TypeProjector.CreateShell(clrType, clrType.Namespace!));
+
+        Assert.Equal(hasRequiredMembers, shell.HasRequiredMembers);
+    }
+
+    [Theory]
     [InlineData(typeof(Console), Accessibility.Public)]
     [InlineData(typeof(NullAmbientTypeProvider), Accessibility.Private)]
     public void ATopLevelShellIsPublicOrPrivateAndNeverInternal(Type clrType, Accessibility accessibility)
@@ -54,5 +65,14 @@ public sealed class ClrShellAccessibilityAndSealedTests
         Assert.Equal(Accessibility.Protected, ClrAccessibilityMap.FromMethod(protectedConstructor));
         Assert.Equal(Accessibility.Private, ClrAccessibilityMap.FromProperty(hidden));
         Assert.Equal(Accessibility.Private, ClrAccessibilityMap.FromMethod(hidden.GetMethod!));
+    }
+
+    private class RequiredBase
+    {
+        public required int Number { get; init; }
+    }
+
+    private sealed class InheritsRequiredMember : RequiredBase
+    {
     }
 }

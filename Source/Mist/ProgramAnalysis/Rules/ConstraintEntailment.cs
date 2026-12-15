@@ -116,7 +116,7 @@ internal static class ConstraintEntailment
 
     private static bool GuaranteesConstructor(TypeParameter offered, IReadOnlyList<IMistType> required, TypeInterner interner)
     {
-        return (required.Count == 0 && Declares(offered, TypeParameterConstraintKind.Struct))
+        return (required.Count == 0 && GuaranteesKeyword(offered, TypeParameterConstraintKind.Struct))
             || Offered(offered, interner).OfType<ConstructorConstraint>().Any(offer => SameSignature(offer.ParameterTypes, required, interner));
     }
 

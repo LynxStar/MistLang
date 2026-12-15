@@ -47,19 +47,23 @@ internal sealed partial class PurityInference
                 _ => null,
             };
 
-            if(member is not null && !(member is Method extension && shadowed.Contains(extension)))
-            {
-                Register(member, root.Root);
-            }
-
             if(member is Constructor built && ReferenceEquals(built.Body, root.Root))
             {
-                RegisterInitializers(built);
+                RegisterConstructor(built, root.Root);
+            }
+            else if(member is not null && !(member is Method extension && shadowed.Contains(extension)))
+            {
+                Register(member, root.Root);
             }
         }
 
         foreach(var constructor in constructors)
         {
+            if(publishedConstructors.Of(constructor) is not null)
+            {
+                continue;
+            }
+
             if(constructor is Constructor { Body: { } body } method)
             {
                 _ = Discover(method, body);
@@ -121,8 +125,14 @@ internal sealed partial class PurityInference
         return null;
     }
 
-    private void RegisterInitializers(Constructor constructor)
+    private void RegisterConstructor(Constructor constructor, object body)
     {
+        Register(constructor, body);
+        foreach(var argument in constructor.ChainArgumentsList)
+        {
+            Register(constructor, argument);
+        }
+
         foreach(var initializer in InstanceInitializers(constructor))
         {
             Register(constructor, initializer);
@@ -189,11 +199,12 @@ internal sealed partial class PurityInference
     {
         switch(node)
         {
-            case NewExpression allocation:
-                switch(PurityJudge.ConstructorOf(allocation))
+            case NewExpression allocation when PurityJudge.ConstructorOf(allocation) is { } constructor
+                && publishedConstructors.Of(constructor) is null:
+                switch(constructor)
                 {
-                    case Constructor { Body: { } body } constructor when !inferred.ContainsKey(constructor.SourceDeclaration ?? constructor):
-                        var declared = constructor.SourceDeclaration as Constructor ?? constructor;
+                    case Constructor { Body: { } body } method when !inferred.ContainsKey(method.SourceDeclaration ?? method):
+                        var declared = method.SourceDeclaration as Constructor ?? method;
                         _ = Discover(declared, declared.Body ?? body);
                         break;
 

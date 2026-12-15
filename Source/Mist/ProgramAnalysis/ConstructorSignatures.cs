@@ -1,52 +1,40 @@
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed class ConstructorSignatures(Func<object, bool> retained, IReadOnlySet<object> inferredReadonly)
+internal readonly record struct ConstructorSignature(bool KeepsReceiver, Promise Promise);
+
+internal sealed class ConstructorSignatures(IReadOnlyDictionary<object, ConstructorSignature> signatures)
 {
-    public static ConstructorSignatures Empty { get; } = new(_ => false, new HashSet<object>());
+    public static ConstructorSignatures Empty { get; } = new(new Dictionary<object, ConstructorSignature>());
 
     public bool KeepsReceiver(object constructor)
     {
-        return retained(DeclarationOf(constructor)) || constructor switch
-        {
-            Constructor method => method.Modifiers.IsPure,
-            ConcreteType type => type.Modifiers.IsPure,
-            _ => false,
-        };
+        return Of(constructor)?.KeepsReceiver ?? Declared(constructor).Pure;
     }
 
     public bool IsReadonly(object constructor)
     {
-        return DeclaresReadonly(constructor) || inferredReadonly.Contains(DeclarationOf(constructor));
+        return (Of(constructor)?.Promise ?? Declared(constructor)).Readonly;
     }
 
-    public static ConstructorSignatures Publish(IEnumerable<MistType> types, IEnumerable<object> roots, CloneDerivation? clones = null)
+    public ConstructorSignature? Of(object constructor)
     {
-        var constructors = Declarations(types, roots);
-        var retained = ThisEscapes.ConstructorRetention(constructors);
-        var remaining = constructors.Where(constructor => constructor is not Constructor { Body: null }).ToHashSet(ReferenceEqualityComparer.Instance);
+        return signatures.TryGetValue(DeclarationOf(constructor), out var signature) ? signature : null;
+    }
 
-        // Constructor dependencies read the previous round so recursive allocations can retain readonly.
-        while(remaining.Count > 0)
-        {
-            var signatures = new ConstructorSignatures(retained, remaining);
-            var inference = new ReadonlyInference(clones: clones, constructors: signatures);
-            var refused = remaining.Where(constructor => constructor is Constructor method
-                ? !inference.IsReadonly(method)
-                : !inference.IsReadonly((ConcreteType)constructor)).ToList();
-            if(refused.Count == 0)
-            {
-                return signatures;
-            }
-
-            remaining.ExceptWith(refused);
-        }
-
-        return new ConstructorSignatures(retained, remaining);
+    public static ConstructorSignatures Publish(
+        IReadOnlyList<MistType> types, IEnumerable<object> roots, CloneDerivation? clones = null,
+        TypeInterner? interner = null, IReadOnlyList<ExtensionBlock>? extensions = null)
+    {
+        var inference = new PurityInference(new AnalysisScope(types, [], extensions ?? [], []), interner ?? new(), clones,
+            constructorDeclarations: Declarations(types, roots));
+        return inference.PublishConstructors();
     }
 
     public static HashSet<object> Declarations(IEnumerable<MistType> types, IEnumerable<object> roots)
@@ -72,13 +60,13 @@ internal sealed class ConstructorSignatures(Func<object, bool> retained, IReadOn
         return constructor is Constructor { SourceDeclaration: Constructor declaration } ? declaration : constructor;
     }
 
-    public static bool DeclaresReadonly(object constructor)
+    public static Promise Declared(object constructor)
     {
         return DeclarationOf(constructor) switch
         {
-            Constructor method => method.Modifiers.IsReadonly || method.Modifiers.IsPure,
-            ConcreteType type => type.Modifiers.IsReadonly || type.Modifiers.IsPure,
-            _ => false,
+            Constructor method => Promise.Declared(method.Modifiers),
+            ConcreteType type => new Promise(type.Modifiers.IsReadonly, false, type.Modifiers.IsPure),
+            _ => Promise.None,
         };
     }
 

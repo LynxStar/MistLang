@@ -47,10 +47,11 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
 
-    public void PublishConstructors(ProgramModelClass model, IEnumerable<MistType>? types = null, IEnumerable<object>? roots = null)
+    public void PublishConstructors(ProgramModelClass model, IReadOnlyList<MistType>? types = null, IEnumerable<object>? roots = null)
     {
         _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
-            ConstructorSignatures.Publish(types ?? SourceTypes.Of(model), roots ?? SourceBodies.Of(model).Select(body => body.Root), model.Clones));
+            ConstructorSignatures.Publish(types ?? [.. SourceTypes.Of(model)], roots ?? SourceBodies.Of(model).Select(body => body.Root),
+                model.Clones, model.TypeInterner, [.. SourceTypes.ExtensionsOf(model)]));
     }
 
     public static IDisposable Enter(ProgramModelClass model)

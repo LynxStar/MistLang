@@ -14,9 +14,8 @@ namespace Mist.ProgramAnalysis;
 /// field writes. Purity Requirement 11 also admits writes and local calls on owned receivers,
 /// subject to <see cref="PurityJudge"/>'s owned-store constraint; external storage writes
 /// still count (purity Requirement 4.1).
-/// Callee status comes from the purity oracle when available, otherwise declarations and
-/// auto-accessor locality. Requirement 10.8 asks status rather than inlining bodies: the
-/// greatest fixed point admits cycles with no reachable write.
+/// During signature publication the caller uses the current callee promises. Standalone
+/// inference solves readonly dependencies that have no supplied promise oracle.
 /// Memoize all reached members only on success; on failure memoize the root alone, since
 /// other members reached on that path can still be readonly.
 /// </summary>
@@ -416,8 +415,7 @@ internal sealed partial class ReadonlyInference(
             return !BodilessReadonly(callee, callee.Modifiers);
         }
 
-        callees.Add(callee);
-        return false;
+        return UnprovenDependency(callee, callees);
     }
 
     private bool UnprovenGetter(PropertyAccessor? getter, MemberModifiers owner, MemberType? declaringType, List<object> callees)
@@ -444,8 +442,7 @@ internal sealed partial class ReadonlyInference(
             return false;
         }
 
-        callees.Add(getter);
-        return false;
+        return UnprovenDependency(getter, callees);
     }
 
     private bool UnprovenSetter(PropertyAccessor setter, MemberModifiers owner, List<object> callees)
@@ -462,7 +459,17 @@ internal sealed partial class ReadonlyInference(
             return !BodilessReadonly(setter, declared);
         }
 
-        callees.Add(setter);
+        return UnprovenDependency(setter, callees);
+    }
+
+    private bool UnprovenDependency(object callee, List<object> callees)
+    {
+        if(inferred is { } signature)
+        {
+            return !signature(callee).Readonly;
+        }
+
+        callees.Add(callee);
         return false;
     }
 
@@ -475,6 +482,11 @@ internal sealed partial class ReadonlyInference(
 
                 if(member is Constructor constructor)
                 {
+                    foreach(var argument in constructor.ChainArgumentsList)
+                    {
+                        yield return argument;
+                    }
+
                     foreach(var initializer in PurityInference.InstanceInitializers(constructor))
                     {
                         yield return initializer;

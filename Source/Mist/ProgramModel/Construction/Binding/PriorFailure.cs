@@ -23,6 +23,7 @@ internal static class PriorFailure
         {
             ErrorExpression error => error.IsReported,
             LocalReferenceExpression reference => reference.Local.IsFailed,
+            LambdaExpression lambda => lambda.Parameters.Any(parameter => parameter.TypeIsFailed),
             InvocationExpression call => Of(call.Receiver) || call.Arguments.Any(Of),
             MethodGroupExpression group => (group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
                 || (group.Receiver is { } receiver && Of(receiver)),

@@ -244,9 +244,145 @@ public sealed class ContextualExpressionContractAssignmentTests
         }
     }
 
-    private static ExpressionNode ImplicitLambda()
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    public void OnlyTheLambdaAssignedToAFailedSlotSharesItsReportedFailure(bool array, bool siblingLambda, bool wholeValueLambda)
     {
-        return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var failedType = BindingFragments.TypeName("Missing");
+        if(array)
+        {
+            ((NamedSingleTypeRefSingleTypeRefNode)failedType.First).ArrayRank =
+                new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") };
+        }
+
+        var declaration = new UninitializedVariableStatementStatementNode
+        {
+            UninitializedVariable = new UninitializedVariableDeclarationNode
+            {
+                Type = array ? failedType : TupleTypeSyntax(failedType),
+                Name = BindingFragments.Token("stored"),
+            },
+        };
+        _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
+
+        var value = (array, wholeValueLambda) switch
+        {
+            (_, true) => ImplicitLambda("independent"),
+            (true, false) => BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode
+            {
+                Elements = new ArrayElementListNode { First = ImplicitLambda() },
+            }),
+            _ => TupleLiteral(ImplicitLambda(), siblingLambda ? ImplicitLambda("independent") : Number()),
+        };
+        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
+        _ = ExpressionBinder.BindExpression(Assign(target, value), f.Binding, f.Builder);
+
+        var diagnostics = f.Diagnostics.Admitted;
+        var independent = siblingLambda || wholeValueLambda;
+        Assert.Equal("MIST0298", diagnostics[0].Number.Value);
+        Assert.Equal(independent ? 2 : 1, diagnostics.Count);
+        if(independent)
+        {
+            Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, diagnostics[1].Descriptor);
+            Assert.Equal(new NameValue("independent"), Assert.Single(diagnostics[1].Arguments));
+        }
+    }
+
+    [Fact]
+    public void AFailedInitializerDoesNotMarkAnUnfinishedTupleTypeAsReported()
+    {
+        var f = new BindingFragments();
+        f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
+        var declaration = new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
+            {
+                Type = TupleTypeSyntax(BindingFragments.TypeName("Unfinished")),
+                Name = BindingFragments.Token("stored"),
+                Initializer = BindingFragments.Expression(BindingFragments.Identifier("missing")),
+            },
+        };
+        _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
+        var target = BindingFragments.Expression(BindingFragments.Identifier("stored"));
+
+        _ = ExpressionBinder.BindExpression(Assign(target, TupleLiteral(ImplicitLambda(), Number())), f.Binding, f.Builder);
+
+        Assert.Equal(["MIST0296", "MIST0360"], f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("array")]
+    [InlineData("union")]
+    public void AReportedTypeFailureReachesALambdaInANestedLiteral(string shape)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var failedType = BindingFragments.TypeName("Missing");
+        if(shape == "union")
+        {
+            failedType.SingleTypeRefs = [BindingFragments.TypeName("Int32").First];
+        }
+
+        var array = shape == "array";
+        var tuple = TupleTypeSyntax(failedType);
+        var value = TupleLiteral(ImplicitLambda(), Number());
+        var declaration = new VariableDeclarationStatementStatementNode
+        {
+            VariableDeclaration = new TypedVariableDeclarationVariableDeclarationStatementNode
+            {
+                Type = array ? new TypeReferenceNode
+                {
+                    First = new ParenthesizedTypeRefSingleTypeRefNode
+                    {
+                        Inner = tuple,
+                        ArrayRank = new SizedArrayRankArrayRankSuffixNode { Size = BindingFragments.Token("1") },
+                    },
+                } : TupleTypeSyntax(tuple),
+                Name = BindingFragments.Token("stored"),
+                Initializer = array
+                    ? BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = value } })
+                    : TupleLiteral(value, Number()),
+            },
+        };
+
+        _ = StatementBinder.BindStatement(declaration, f.Binding, f.Builder);
+
+        Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.Admitted).Number.Value);
+    }
+
+    private static TypeReferenceNode TupleTypeSyntax(TypeReferenceNode first)
+    {
+        return new TypeReferenceNode
+        {
+            First = new TupleSingleTypeRefSingleTypeRefNode
+            {
+                First = new TupleTypeElementNode { Type = first },
+                Rest = new TupleTypeElementNode { Type = BindingFragments.TypeName("Int32") },
+            },
+        };
+    }
+
+    private static ExpressionNode TupleLiteral(ExpressionNode first, ExpressionNode second)
+    {
+        return BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
+        {
+            First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = first },
+            Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second },
+        });
+    }
+
+    private static ExpressionNode ImplicitLambda(string parameterName = "x")
+    {
+        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(parameterName)));
+        ((SingleImplicitParamLambdaParameterListNode)lambda.Params).Name = BindingFragments.Token(parameterName);
+        return new LambdaFormExpressionNode { Lambda = lambda };
     }
 
     private static ExpressionNode Number()

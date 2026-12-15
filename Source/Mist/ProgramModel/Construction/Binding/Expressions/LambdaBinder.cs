@@ -432,7 +432,8 @@ internal static class LambdaBinder
 
             if(type is null)
             {
-                if(!ctx.TargetTypeIsFailed)
+                if(!ctx.TargetTypeIsFailed || ctx.TargetType is ITupleType
+                    || (ctx.TargetType is { } target && Indexability.ArrayElement(target) is not null))
                 {
                     context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.LambdaParameterNeedsAType, declared[i].Node, null, new NameValue(declared[i].Name));
                 }
@@ -440,7 +441,7 @@ internal static class LambdaBinder
                 return null;
             }
 
-            var local = new LocalVariable(declared[i].Name, type) { IsFailed = resolution?.IsFailed == true };
+            var local = new LocalVariable(declared[i].Name, type) { TypeIsFailed = resolution?.IsFailed == true };
             scope.DeclareLocal(local, declared[i].Node, context.Diagnostics, declared[i].NameSpan);
             parameters.Add(local);
         }

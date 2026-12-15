@@ -18,7 +18,7 @@ internal static class AssignmentTargets
         return target switch
         {
             // A local can record a failed initializer while still having a usable declared type.
-            LocalReferenceExpression { Local: { Type: ErrorType, IsFailed: true } } => true,
+            LocalReferenceExpression { Local: var local } => local.TypeIsFailed || (local.Type is ErrorType && local.IsFailed),
             FieldReferenceExpression { Field.TypeIsFailed: true } => true,
             PropertyReferenceExpression { Property.TypeIsFailed: true } => true,
             BackingFieldReferenceExpression { Property.TypeIsFailed: true } => true,

@@ -77,7 +77,8 @@ internal static class StatementBinder
         var ownership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier);
         var local = new LocalVariable(node.Name.Lexeme, resolution.Type)
         {
-            IsFailed = resolution.IsFailed || isRef,
+            TypeIsFailed = resolution.IsFailed,
+            IsFailed = isRef,
             IsRef = isRef,
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
             Ownership = ownership,
@@ -326,7 +327,8 @@ internal static class StatementBinder
             WrittenOwnership = written,
             DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
-            IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
+            TypeIsFailed = declared?.IsFailed == true,
+            IsFailed = initializer is not null && PriorFailure.Of(initializer),
             FailureSource = initializer,
             Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,
         };
@@ -412,7 +414,8 @@ internal static class StatementBinder
             {
                 DeclarationNode = elementNodes[i],
                 IsReadonly = node.ReadonlyModifier is not null,
-                IsFailed = resolutions[i].IsFailed || elementTypes is null
+                TypeIsFailed = resolutions[i].IsFailed,
+                IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
             ctx.Scope.DeclareLocal(local, elementNodes[i], context.Diagnostics, elementNodes[i].Name.Span);
@@ -624,6 +627,7 @@ internal static class StatementBinder
         Expression collection;
         StormToken variableName;
         BlockNode bodyNode;
+        var typeIsFailed = false;
         bool failed;
         switch(node)
         {
@@ -631,7 +635,8 @@ internal static class StatementBinder
                 var resolution = context.Resolver.ResolveWithFailure(typed.Type, foreachScope, values);
                 variableType = resolution.Type;
                 collection = ExpressionBinder.BindExpression(typed.Collection, ctx, context);
-                failed = resolution.IsFailed || PriorFailure.Of(collection);
+                typeIsFailed = resolution.IsFailed;
+                failed = PriorFailure.Of(collection);
                 variableName = typed.Name;
                 bodyNode = typed.Body;
                 break;
@@ -665,6 +670,7 @@ internal static class StatementBinder
             IsDiscard = variableName.Lexeme == "_",
             IsReadonly = true,
             IsIterationVariable = true,
+            TypeIsFailed = typeIsFailed,
             IsFailed = failed,
         };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);

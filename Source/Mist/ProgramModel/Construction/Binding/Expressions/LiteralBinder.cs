@@ -173,7 +173,7 @@ internal static class LiteralBinder
 
             var slot = targets?[i];
             var slotFailed = targets is not null
-                && (ctx.TupleTargetElements?[i].IsFailed ?? (ctx.TargetTypeIsFailed && slot is ErrorType));
+                && (ctx.TupleTargetElements?[i].IsFailed ?? (ctx.TargetTypeIsFailed && ContainsErrorSlot(slot)));
             using(ctx.PushTargetType(slot, slotFailed))
             {
                 var bound = BindLiteralElement(value, ctx, context, ref recoveredThrough, bindElement);
@@ -277,7 +277,7 @@ internal static class LiteralBinder
         // from its own elements instead of inheriting an unrelated one.
         if(node.Elements is { } list)
         {
-            using(ctx.PushTargetType(targetElementType, targetElementType is ErrorType && ctx.TargetTypeIsFailed))
+            using(ctx.PushTargetType(targetElementType, ctx.TargetTypeIsFailed && ContainsErrorSlot(targetElementType)))
             {
                 foreach(var expression in list.Expressions.Prepend(list.First))
                 {
@@ -342,6 +342,17 @@ internal static class LiteralBinder
         }
 
         return null;
+    }
+
+    private static bool ContainsErrorSlot(IMistType? type)
+    {
+        return type switch
+        {
+            ErrorType => true,
+            ITupleType tuple => tuple.ElementTypes.Any(ContainsErrorSlot),
+            IUnionType union => union.Constituents.Any(ContainsErrorSlot),
+            _ => ArrayElementType(type) is { } element && ContainsErrorSlot(element),
+        };
     }
 
     private static IMistType? CommonElementType(List<Expression> elements, SyntaxNode node, BuilderContext context)

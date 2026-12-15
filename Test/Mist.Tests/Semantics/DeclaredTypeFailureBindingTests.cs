@@ -114,6 +114,28 @@ public sealed class DeclaredTypeFailureBindingTests
     }
 
     [Theory]
+    [InlineData("Missing", true)]
+    [InlineData("Unfinished", false)]
+    [InlineData("String", false)]
+    public void AReportedParameterTypeFailureBelongsToTheLambdaWhileItsBodyStaysBound(string parameterType, bool failed)
+    {
+        var f = new BindingFragments();
+        f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
+        var integer = f.Built.Type("Int32");
+        _ = f.Local("result", integer);
+        f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
+        var syntax = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("result")), parameterType);
+
+        var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
+
+        Assert.Equal(failed, PriorFailure.Of(lambda));
+        Assert.Equal(failed, Assert.Single(lambda.Parameters).TypeIsFailed);
+        _ = Assert.IsType<LocalReferenceExpression>(lambda.Result);
+        string[] expected = failed ? ["MIST0298"] : [];
+        Assert.Equal(expected, f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData(false, "MIST0360")]
     [InlineData(true, "MIST0296")]
     public void AFailedCompositeTargetStillReportsTheIndependentLiteralElement(bool array, string expectedDiagnostic)

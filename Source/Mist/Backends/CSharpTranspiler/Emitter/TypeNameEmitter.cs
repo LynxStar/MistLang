@@ -30,6 +30,9 @@ internal static class TypeNameEmitter
     [ThreadStatic]
     private static bool erasing;
 
+    [ThreadStatic]
+    private static bool nominalArguments;
+
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
@@ -425,6 +428,8 @@ internal static class TypeNameEmitter
 
     private static string EmitConstructed(ConstructedType constructed)
     {
+        using var nominal = new NominalArgumentsScope(constructed.Definition is AbstractType);
+
         if(SlotLift.Erased(constructed) is { } erased)
         {
             return Emit(erased);
@@ -450,21 +455,13 @@ internal static class TypeNameEmitter
             return task;
         }
 
-        // A construction reaching `unknown` anywhere in its arguments is spelled `dynamic`, NOT
-        // `Definition<object, ...>`. Mist admits `MyList<int>` where `MyList<unknown>` is expected
-        // because unknown is the top type, and C# class generics are invariant, so the `object`
-        // spelling is a type Roslyn refuses to convert into. `dynamic` erases to object with the
-        // conversion allowed and dispatches members against the runtime type instead -- which is why
-        // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
-        // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
-        // A closing whose dependent slot holds unknown is spelled as the nominal base when it has one, written so
-        // or as a member's type reached through such a closing carries it, whose slot has no carrier type to name.
+        // Abstract arguments are invariant, so their CLR identity must survive even when they contain unknown.
         if(SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }
 
-        if(ContainsUnknown(constructed) || ReachesUnknownValue(constructed))
+        if(ContainsUnknown(constructed, includeUnknownType: !nominalArguments) || ReachesUnknownValue(constructed))
         {
             return "dynamic";
         }
@@ -687,17 +684,21 @@ internal static class TypeNameEmitter
                 : Emit(argument);
     }
 
-    internal static bool ContainsUnknown(IMistType type)
+    internal static bool ContainsUnknown(IMistType type, bool includeUnknownType = true)
     {
+        bool contains(IMistType nested)
+        {
+            return ContainsUnknown(nested, includeUnknownType);
+        }
+
         return type switch
         {
-            UnknownType => true,
+            UnknownType => includeUnknownType,
             UnknownValueType => readingBase,
-            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(ContainsUnknown),
-            UnionType union => union.Constituents.Any(ContainsUnknown),
-            ITupleType tuple => tuple.ElementTypes.Any(ContainsUnknown),
-            FunctionType function =>
-                function.ParameterTypes.Any(ContainsUnknown) || ContainsUnknown(function.ReturnType),
+            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(contains),
+            UnionType union => union.Constituents.Any(contains),
+            ITupleType tuple => tuple.ElementTypes.Any(contains),
+            FunctionType function => function.ParameterTypes.Any(contains) || contains(function.ReturnType),
             _ => false,
         };
     }
@@ -764,6 +765,22 @@ internal static class TypeNameEmitter
         // A generic definition is named through its construction, in EmitConstructed; a bare one
         // keeps its arity marker, having no C# name.
         return !type.Name.Contains('<');
+    }
+
+    private readonly struct NominalArgumentsScope : IDisposable
+    {
+        private readonly bool outer;
+
+        public NominalArgumentsScope(bool required)
+        {
+            outer = nominalArguments;
+            nominalArguments |= required;
+        }
+
+        public void Dispose()
+        {
+            nominalArguments = outer;
+        }
     }
 
     private sealed record Frame(TypeSubstitution Substitution, Frame? Outer);

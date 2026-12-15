@@ -196,9 +196,10 @@ public sealed partial class StorageWriteSummaryTests
         derived.Type.BaseType = Interner.GetOrCreateConstructedType(baseType.Type, [derived.T]);
         var chained = derived.Constructor([], Body());
         chained.ChainedConstructor = baseConstructor;
-        var plain = new Generic("Plain", "Z").Constructor([], Body());
+        var plainType = new Generic("Plain", "Z");
+        var plain = plainType.Constructor([], Body());
 
-        var writes = Solve([.. baseType.Roots(baseConstructor), .. derived.Roots(chained), new StorageWriteRoot(plain, StorageAccess.Read, plain.Body, plain.DeclaringType, Set(((IHasTypeParameters)plain.DeclaringType!).TypeParametersList[0]))]);
+        var writes = Gather(baseType, derived, plainType);
 
         Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
         Assert.Equal(Set(derived.T), writes[(chained, StorageAccess.Read)]);

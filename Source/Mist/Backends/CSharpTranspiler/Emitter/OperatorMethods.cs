@@ -39,7 +39,15 @@ internal static class OperatorMethods
         };
 
         return signature is not null
-            && (distinct || !signature.Exists(type => IsDeclaring(type, declaring)) || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+            && (distinct
+                || (op is CastOperator cast && HasUnknownSource(cast))
+                || !signature.Exists(type => IsDeclaring(type, declaring))
+                || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+    }
+
+    public static bool HasUnknownSource(CastOperator cast)
+    {
+        return BodyEmitter.Unaliased(cast.SourceParameter.Type) is UnknownType;
     }
 
     public static string Name(Method op)

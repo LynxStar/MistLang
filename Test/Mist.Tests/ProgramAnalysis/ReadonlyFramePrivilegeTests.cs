@@ -88,12 +88,14 @@ public sealed class ReadonlyFramePrivilegeTests
         Assert.Equal(Expect(expected), Reported(Construct(other, Run(Write(SetTarget(target, other))))));
     }
 
-    [Fact]
-    public void SettingTheTypesOwnReadonlyPropertyThroughThisIsStillRefusedOutsideAConstructor()
+    [Theory]
+    [InlineData("readonly-through-this")]
+    [InlineData("readonly-through-another-instance")]
+    public void SettingAReadonlyPropertyIsRefusedInAReadonlyMethod(string target)
     {
         var peek = new Method("Peek", integer, [], new MemberModifiers { IsReadonly = true })
         {
-            Body = HandBuiltModel.Block(Run(Write(SetTarget("readonly-through-this", Input("other", box))))),
+            Body = HandBuiltModel.Block(Run(Write(SetTarget(target, Input("other", box))))),
             DeclaringType = box,
         };
 

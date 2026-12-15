@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -14,16 +14,16 @@ public class Node
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Node({this.Id})");
+        return System.FormattableString.Invariant($"Node({this.Id})");
     }
 }
 
 public class Slot
 {
-    public global::Snippet.Node Current;
+    public Node Current;
     public int Count;
 
-    public Slot(global::Snippet.Node first)
+    public Slot(Node first)
     {
         this.Count = default(int);
         this.Current = first;
@@ -32,7 +32,7 @@ public class Slot
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Slot(Current={this.Current.Describe()}, Count={this.Count})");
+        return System.FormattableString.Invariant($"Slot(Current={this.Current.Describe()}, Count={this.Count})");
     }
 }
 
@@ -40,12 +40,12 @@ public class FieldProvenanceDemo
 {
     public static void Main()
     {
-        global::Snippet.Slot s = new global::Snippet.Slot(new global::Snippet.Node(1));
-        s.Current = new global::Snippet.Node(2);
+        Slot s = new Slot(new Node(1));
+        s.Current = new Node(2);
         s.Count = 2;
-        global::Snippet.Node spare = new global::Snippet.Node(3);
+        Node spare = new Node(3);
         s.Current = spare;
-        global::System.Console.WriteLine($"provenance={s.Describe()}");
+        System.Console.WriteLine($"provenance={s.Describe()}");
     }
 
     public FieldProvenanceDemo()

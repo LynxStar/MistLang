@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class SecretBox
 
     public string Drop()
     {
-        global::System.Console.WriteLine("SecretBox consumed");
+        System.Console.WriteLine("SecretBox consumed");
         return this.Secret;
     }
 }
@@ -23,9 +23,9 @@ public class Program
 {
     public static void Main()
     {
-        global::Snippets.SecretBox box = new global::Snippets.SecretBox("password123");
+        SecretBox box = new SecretBox("password123");
         string secret = box.Drop();
-        global::System.Console.WriteLine($"Got: {secret}");
+        System.Console.WriteLine($"Got: {secret}");
     }
 
     public Program()

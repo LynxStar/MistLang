@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -8,7 +8,7 @@ public class Program
     {
         foreach (int item in items)
         {
-            global::System.Console.WriteLine(item.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            System.Console.WriteLine(item.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 

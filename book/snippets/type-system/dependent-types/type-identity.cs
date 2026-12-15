@@ -1,12 +1,12 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class TypeIdentity
 {
-    public static string AcceptFive(global::Snippet.FixedBuffer<Const_5> buf)
+    public static string AcceptFive(FixedBuffer<Const_5> buf)
     {
-        return global::System.FormattableString.Invariant($"Accepted FixedBuffer<{buf.GetSize()}>");
+        return System.FormattableString.Invariant($"Accepted FixedBuffer<{buf.GetSize()}>");
     }
 
     public TypeIdentity()

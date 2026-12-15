@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Vec2
 {
     public int X;
@@ -16,20 +16,20 @@ public struct Vec2
         this.Y = y;
     }
 
-    private Vec2(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    private Vec2(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
         this.X = p0;
         this.Y = p1;
     }
 
-    internal static Vec2 __FromParts(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Vec2 __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Vec2(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Vec2(p0, p1, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public static global::Snippet.Vec2 operator +(global::Snippet.Vec2 a, global::Snippet.Vec2 b)
+    public static Vec2 operator +(Vec2 a, Vec2 b)
     {
-        return new global::Snippet.Vec2(a.X + b.X, a.Y + b.Y);
+        return new Vec2(a.X + b.X, a.Y + b.Y);
     }
 }
 
@@ -37,9 +37,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Vec2 position = new global::Snippet.Vec2(1, 2);
-        position += new global::Snippet.Vec2(10, 20);
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"position is {position.X}, {position.Y}"));
+        Vec2 position = new Vec2(1, 2);
+        position += new Vec2(10, 20);
+        System.Console.WriteLine(System.FormattableString.Invariant($"position is {position.X}, {position.Y}"));
     }
 
     public Program()

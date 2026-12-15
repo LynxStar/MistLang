@@ -1,20 +1,20 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct FixedSpan<TLength>
     where TLength : IConstIntegral
 {
     public static int Length => ((int)TLength.Value);
 
-    private FixedSpan(global::Mist.Emission.CSharp.__StructInit marker)
+    private FixedSpan(Mist.Emission.CSharp.__StructInit marker)
     {
     }
 
-    internal static FixedSpan<TLength> __FromParts(global::Mist.Emission.CSharp.__StructInit marker)
+    internal static FixedSpan<TLength> __FromParts(Mist.Emission.CSharp.__StructInit marker)
     {
-        return new FixedSpan<TLength>(default(global::Mist.Emission.CSharp.__StructInit));
+        return new FixedSpan<TLength>(default(Mist.Emission.CSharp.__StructInit));
     }
 
     public readonly int GetLength()
@@ -24,7 +24,7 @@ public struct FixedSpan<TLength>
 
     public readonly string Describe()
     {
-        return global::System.FormattableString.Invariant($"FixedSpan<{((int)TLength.Value)}>");
+        return System.FormattableString.Invariant($"FixedSpan<{((int)TLength.Value)}>");
     }
 
     public FixedSpan()

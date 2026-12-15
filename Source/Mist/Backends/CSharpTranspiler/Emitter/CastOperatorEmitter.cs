@@ -45,7 +45,8 @@ internal static class CastOperatorEmitter
         var parameters = nullableCopy
             ? AttributeEmitter.Inline(source.DeclaredAttributesList, diagnostics)
                 + $"{TypeNameEmitter.EmitOptional(source.Type)} {IdentifierSpelling.Of(source.Name)}"
-            : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics);
+            : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics,
+                acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
         var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
 
         if(nullableCopy)

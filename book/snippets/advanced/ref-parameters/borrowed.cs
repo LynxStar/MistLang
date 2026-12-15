@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -22,23 +22,23 @@ public class Pair
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
+        return System.FormattableString.Invariant($"Pair({this.X}, {this.Y})");
     }
 }
 
 public class Program
 {
-    public static void MutateBorrowed(global::Snippet.Pair p)
+    public static void MutateBorrowed(Pair p)
     {
         p.SetX(999);
-        global::System.Console.WriteLine($"mutated={p.Describe()}");
+        System.Console.WriteLine($"mutated={p.Describe()}");
     }
 
     public static void Main()
     {
-        global::Snippet.Pair p = new global::Snippet.Pair(1, 2);
+        Pair p = new Pair(1, 2);
         MutateBorrowed(p);
-        global::System.Console.WriteLine($"owner after={p.Describe()}");
+        System.Console.WriteLine($"owner after={p.Describe()}");
     }
 
     public Program()

@@ -41,7 +41,7 @@ Additionally, with the corrected field containment matrix in place, the `MIST_TC
 5. WHEN an **owned** container (explicit `owned` keyword, no substructural modifier) declares a field, THE DropAnalyzer SHALL apply the same permissible-field rules as an unrestricted container (criteria 4), because `owned` alone provides no substructural drop guarantee.
 6. THE DropAnalyzer SHALL replace the current binary "is the container owned?" check with the discipline-compatibility matrix described by criteria 1–5.
 7. IF a container declares multiple fields with incompatible disciplines, THEN THE DropAnalyzer SHALL report one compile-time error for each incompatible field independently.
-8. An array is an unrestricted container. WHEN an array literal or an array creation has a linear or affine element type, including a type parameter constrained `linear` or `affine`, THE Compiler SHALL report `MIST0458` at that expression. A ref struct element is refused by its own array-element rule instead.
+8. An array is an unrestricted container. Its element rules permit relevant elements, including `Task` and `Task<TResult>`, subject to the separate ref struct rules. WHEN an array literal or an array creation has a linear or affine element type, including a type parameter constrained `linear` or `affine`, THE Compiler SHALL report `MIST0458` at that expression. WHEN a generic closing first exposes a linear or affine array element type, THE Compiler SHALL report `MIST0458` at the closing. A ref struct element is refused by the applicable ref struct rule.
 
 ### Requirement 2: Updated Diagnostic Messages
 

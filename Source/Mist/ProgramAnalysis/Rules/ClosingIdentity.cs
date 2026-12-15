@@ -9,6 +9,7 @@ namespace Mist.ProgramAnalysis.Rules;
 internal sealed class ClosingIdentity
 {
     private readonly Dictionary<IMistType, int> types = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeSubstitution, int> substitutions = [];
     private readonly Dictionary<Shape, int> identities = [];
 
     public int Of(Scope declaration, IReadOnlyList<IMistType> arguments)
@@ -22,6 +23,24 @@ internal sealed class ClosingIdentity
         {
             identity = Intern(ShapeOf(type));
             types.Add(type, identity);
+        }
+
+        return identity;
+    }
+
+    public int Of(TypeSubstitution substitution)
+    {
+        if(!substitutions.TryGetValue(substitution, out var identity))
+        {
+            var bindings = substitution.Bindings;
+            // A rebound pack can have a whole-pack binding outside this map.
+            identity = bindings.Keys.Any(parameter => parameter.IsPack)
+                ? Intern(new Shape(substitution, []))
+                : Intern(new Shape(typeof(TypeSubstitution), [.. bindings
+                    .Select(pair => (Parameter: Of(pair.Key), Argument: Of(pair.Value)))
+                    .OrderBy(pair => pair.Parameter)
+                    .Cast<object>()]));
+            substitutions.Add(substitution, identity);
         }
 
         return identity;

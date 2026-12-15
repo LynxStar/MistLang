@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -78,6 +79,32 @@ internal static partial class BodyEmitter
         }
 
         EmitAsyncStructCellCall(call, writer, diagnostics);
+    }
+
+    private static bool EmitAsyncSlotReceiverCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call.Receiver is not MemberAccessExpression { IsConditional: false } callee
+            || call.DefaultClosing is not null
+            || Requirement.Unrefined(TypeNameEmitter.Closed(callee.Receiver.Type)) is not TypeParameter receiver
+            || AsyncSlotReceiver.Slot(call.Method) is not { } slot
+            || AsyncReceiverStorage.Location(callee.Receiver) is not { } location)
+        {
+            return false;
+        }
+
+        var cell = new CSharpWriter();
+        if(AsyncLentLocations.EmitCell(location, receiver, cell) is not null)
+        {
+            return false;
+        }
+
+        var type = TypeNameEmitter.Emit(receiver);
+        var arguments = EmitTypeArguments(callee.TypeArguments, slot.TypeParametersList);
+        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({cell}");
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: true);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        writer.Append(")");
+        return true;
     }
 
     private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)

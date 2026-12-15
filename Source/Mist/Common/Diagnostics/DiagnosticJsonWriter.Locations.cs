@@ -115,7 +115,8 @@ public static partial class DiagnosticJsonWriter
                 writer.WriteString("kind", "withholding");
                 writer.WritePropertyName("member");
                 WriteSlot(writer, withheld.Member);
-                writer.WriteString("reason", withheld.Reason.Token);
+                writer.WritePropertyName("reason");
+                WriteSlot(writer, withheld.Reason);
                 writer.WritePropertyName("offending");
                 if(withheld.Offending is { } offending)
                 {

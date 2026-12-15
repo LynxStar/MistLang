@@ -84,6 +84,14 @@ public sealed class AdmittedTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void ADifferenceOverflowingPastTheOppositeInfinityWidensBothEndsToEverything()
+    {
+        Assert.Equal(Admitted.Everything, Admitted.Exactly(long.MaxValue - 1).Minus(Admitted.Exactly(-2)));
+        Assert.Equal(Admitted.Everything, Admitted.Exactly(long.MinValue + 1).Minus(Admitted.Exactly(2)));
+    }
+
+    [Fact]
     public void WideningOpensTheDirectionThatGrew()
     {
         Assert.Equal(Admitted.AtLeast(0), Admitted.Between(0, 5).WidenedAgainst(Admitted.Between(0, 4)));

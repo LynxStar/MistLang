@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -112,6 +113,24 @@ public sealed class FieldEffectLiftedReturnTests
         var value = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner), property, "Extensions", property.Type);
 
         Assert.Equal(allConstant ? Admitted.Exactly(17).Or(Admitted.Exactly(40)) : null, new LiftedReturns().Of(value));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(17L, null)]
+    [InlineData(40L, 40L)]
+    public void AContradictoryGetterResultDoesNotLift(long returned, long? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var owner = HandBuiltModel.Class("Crock");
+        var adult = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18L, "AdultAge");
+        var property = new Property("Age", adult, new MemberModifiers())
+        {
+            Getter = new PropertyAccessor { ExpressionBody = h.Literal(returned) },
+        };
+        var value = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner), property, "Extensions", adult);
+
+        Assert.Equal(expected is { } exact ? Admitted.Exactly(exact) : null, new LiftedReturns().Of(value));
     }
 
     // Requirement 18.5: an async member lifts nothing, whether its use is a call or the member itself.

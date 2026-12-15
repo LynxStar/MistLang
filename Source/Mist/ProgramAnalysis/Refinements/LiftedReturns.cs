@@ -100,7 +100,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
         }
 
         lifted = lifted.And(Requirement.OfType(declared)?.Values ?? Admitted.Everything);
-        return lifted.IsEverything ? null : lifted;
+        return lifted.Intervals.IsEmpty || lifted.IsEverything ? null : lifted;
     }
 
     public Admitted? Produced(Expression value)

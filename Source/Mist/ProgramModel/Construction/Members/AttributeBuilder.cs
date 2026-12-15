@@ -101,7 +101,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
         if(definition is null)
         {
-            return context.Resolver.ResolveNamedType(writtenName, scope, node);
+            return context.Resolver.ResolveNamedType(writtenName, scope, node.Name);
         }
 
         context.ProgramModel.TypeNamings.Record(definition, scope, node);
@@ -115,19 +115,23 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArguments);
     }
 
-    private static IMistType? PickAttributeClass(IMistType? written, IMistType? suffixed)
+    private static IMistType? PickAttributeClass(TypeResult? written, TypeResult? suffixed)
     {
-        if(DerivesFromAttribute(written))
+        var writtenIsValue = ScopeResolver.IsDependentValue(written);
+        var writtenType = writtenIsValue ? null : written?.Type;
+        var suffixedType = ScopeResolver.IsDependentValue(suffixed) ? null : suffixed?.Type;
+
+        if(DerivesFromAttribute(writtenType))
         {
-            return written;
+            return writtenType;
         }
 
-        if(DerivesFromAttribute(suffixed))
+        if(DerivesFromAttribute(suffixedType))
         {
-            return suffixed;
+            return suffixedType;
         }
 
-        return written ?? suffixed;
+        return writtenIsValue ? null : writtenType ?? suffixedType;
     }
 
     private static bool DerivesFromAttribute(IMistType? type)
@@ -148,11 +152,9 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return arity == 0 ? name : ScopeResolver.BuildArityName(name, arity);
     }
 
-    private static IMistType? ProbeWithoutReporting(string name, Scope scope)
+    private static TypeResult? ProbeWithoutReporting(string name, Scope scope)
     {
-        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, LocationNode: null)) is TypeResult found
-            ? found.Type
-            : null;
+        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, LocationNode: null)) as TypeResult;
     }
 
     private Expression BindValue(AttributeExpressionNode value, Scope scope)

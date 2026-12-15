@@ -29,6 +29,67 @@ public sealed class AttributeBindingTests
         Assert.Same(suffixed, Assert.Single(applied).AttributeType);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AttributeNameRefusesADependentValue(bool closed, bool hasNonAttributeSuffix)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var owner = DependentOwner(f);
+        if(hasNonAttributeSuffix)
+        {
+            f.Register(HandBuiltModel.Class("NAttribute"));
+        }
+
+        Scope scope = closed
+            ? new ConstructionScope(f.Types, new ConstructedType(owner, [f.Built.Interner.LiftLiteral(integer, 6L)]))
+            : new TypeScope(f.Types, owner);
+
+        Assert.Same(ErrorType.Instance, BindDependentAttribute(f, scope).AttributeType);
+        var diagnostic = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Same(ProgramModelDiagnostics.DependentValueUsedAsType, diagnostic.Descriptor);
+        Assert.Equal(new NameValue("N"), Assert.Single(diagnostic.Arguments));
+        Assert.Equal(18, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Fact]
+    public void ARealSuffixedAttributeWinsOverTheDependentValue()
+    {
+        var f = new BindingFragments();
+        var suffixed = HandBuiltModel.Class("NAttribute", new ClassType("Attribute", "System", null, null, null));
+        f.Register(suffixed);
+        var scope = new TypeScope(f.Types, DependentOwner(f));
+
+        Assert.Same(suffixed, BindDependentAttribute(f, scope).AttributeType);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    private static ClassType DependentOwner(BindingFragments f)
+    {
+        var owner = HandBuiltModel.Class("Ring<>");
+        owner.TypeParametersList.Add(new TypeParameter("N", 0, owner.Scope, owner)
+        {
+            IsDependent = true,
+            Domain = f.Built.Type("Int32"),
+        });
+        return owner;
+    }
+
+    private static DeclaredAttribute BindDependentAttribute(BindingFragments f, Scope scope)
+    {
+        var name = BindingFragments.At<QualifiedIdentifierNode>(18);
+        name.IDENTIFIER = BindingFragments.Token("N");
+        var attribute = new AttributeNode { Name = name };
+        var applied = new List<DeclaredAttribute>();
+
+        f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, scope);
+
+        return Assert.Single(applied);
+    }
+
     private sealed class CandidateScope(ClassType written, ClassType suffixed) : Scope(null)
     {
         protected override LookupResult LookupSelf(LookupRequest request)

@@ -72,7 +72,7 @@ internal sealed partial class ScopeResolver
         }
     }
 
-    private static bool IsDependentValue(TypeResult found)
+    public static bool IsDependentValue(TypeResult? found)
     {
         return found is { Slot: { IsDependent: true, IsPack: false } }
             or { Type: TypeParameter { IsDependent: true, IsPack: false } };

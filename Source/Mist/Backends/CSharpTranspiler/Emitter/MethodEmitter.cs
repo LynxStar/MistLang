@@ -190,7 +190,7 @@ internal static class MethodEmitter
         }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
+            .Concat(SlotLift.Synthesized(declared).Select(SlotLift.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var ownerSlots = absorbing is not null
@@ -305,7 +305,7 @@ internal static class MethodEmitter
     {
         var declared = Declared(slot);
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(slot => slot.Name)).ToList();
+            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(SlotLift.Name)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }

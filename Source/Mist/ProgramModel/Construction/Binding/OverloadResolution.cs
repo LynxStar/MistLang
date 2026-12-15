@@ -49,16 +49,18 @@ internal static class OverloadResolution
         IContextualExpressionTrials? contextual = null,
         Func<IMistType, IMistType>? constructTask = null,
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
-        ISlotInference? slots = null)
+        ISlotInference? slots = null,
+        IMistType? sourceReceiver = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
 
         TypeSubstitution substitutionFor(T candidate)
         {
-            return paths is { } reached && reached.TryGetValue(candidate, out var path)
+            var substitution = paths is { } reached && reached.TryGetValue(candidate, out var path)
                 ? TypeSubstitution.ForPath(receiver, path, interner)
                 : receiverSubstitution;
+            return substitution.WithAssociatedTypes(sourceReceiver, interner);
         }
 
         var byArity = new List<T>();

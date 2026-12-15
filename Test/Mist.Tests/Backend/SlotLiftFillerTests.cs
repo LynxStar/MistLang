@@ -49,7 +49,7 @@ public sealed class SlotLiftFillerTests
     }
 
     [Fact]
-    public void ASlotReachedFromSeveralParametersAndConstraints_IsSynthesizedOnce_AndFilledByTheFirstParameterReachingIt()
+    public void EachReceiverSynthesizesItsOwnSlotAndSuppliesItsOwnFiller()
     {
         var shown = Abstract("IShow");
         var bag = Abstract("IBag", "Element");
@@ -58,10 +58,17 @@ public sealed class SlotLiftFillerTests
         var second = Constrained("T1", 1, bag, named);
         var third = Constrained("T2", 2, named);
 
-        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([first, second, third])));
-        Assert.Same(built.Type("String"), Assert.Single(SlotLift.Fillers(
+        var synthesized = SlotLift.Synthesized([first, second, third]);
+
+        Assert.Equal(2, synthesized.Count);
+        Assert.Same(second, synthesized[0].Receiver);
+        Assert.Same(third, synthesized[1].Receiver);
+        Assert.All(synthesized, type => Assert.Same(bag.TypeSlotsList[0], type.Slot));
+        Assert.NotEqual(SlotLift.Name(synthesized[0]), SlotLift.Name(synthesized[1]));
+        Assert.Equal(new IMistType[] { built.Type("String"), built.Type("Int32") }, SlotLift.Fillers(
             [Filling("Shows", built.Type("Char")), Filling("Strings", built.Type("String")), Filling("Ints", built.Type("Int32"))],
-            [first, second, third])));
+            [first, second, third]));
+        Assert.Same(third, Assert.IsType<AssociatedType>(Assert.Single(SlotLift.Fillers([third], [second]))).Receiver);
     }
 
     [Fact]

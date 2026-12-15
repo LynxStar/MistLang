@@ -21,6 +21,8 @@ internal sealed partial class ScopeResolver
 
     internal Action<TypeParameter>? DomainCompleter { get; set; }
 
+    internal Action<AbstractType>? AbstractCompleter { get; set; }
+
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
     /// <summary>
@@ -293,10 +295,13 @@ internal sealed partial class ScopeResolver
 
         var arity = GetTypeArgumentArity(typeArguments);
 
-        if(arity == 0 && stem.Split('.') is [var parameterName, var slotName]
-            && SlotThrough(parameterName, slotName, scope) is { } slot)
+        if(AssociatedReceiver(name, scope) is { } receiver)
         {
-            return slot;
+            var slot = ResolveAssociatedType(receiver, name.IDENTIFIERs[0].Lexeme, arity, typeArguments, scope, node);
+            if(slot is not null)
+            {
+                return slot;
+            }
         }
 
         var baseType = ResolveGenericDefinition(stem, arity, scope, node);
@@ -336,41 +341,46 @@ internal sealed partial class ScopeResolver
         return baseType;
     }
 
-    /// <summary>
-    /// <c>T.Output</c>: the associated type slot named on an abstract that constrains the type
-    /// parameter <c>T</c>. Resolved to the slot itself, which is what the abstract's own members are
-    /// typed with, so a value one of them returns and a local declared <c>T.Output</c> agree without a
-    /// substitution. Two parameters constrained by the same abstract therefore share the slot type,
-    /// which is the one distinction this reading cannot draw.
-    /// </summary>
-    private static IMistType? SlotThrough(string parameterName, string slotName, Scope scope)
+    private static TypeParameter? AssociatedReceiver(QualifiedIdentifierNode name, Scope scope)
     {
-        if(TryLookupType(parameterName, scope) is not TypeParameter parameter || parameter is TypeSlot)
-        {
-            return null;
-        }
+        return name.IDENTIFIERs.Length == 1
+            && TryLookupType(name.IDENTIFIER.Lexeme, scope) is TypeParameter { ConstraintsList.Count: > 0 } receiver
+            && receiver is not (TypeSlot or AssociatedType)
+                ? receiver : null;
+    }
 
-        foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
+    private IMistType? ResolveAssociatedType(
+        TypeParameter receiver, string name, int arity, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var foundName = false;
+        foreach(var (slot, closing) in TypeSlots.Through(receiver, Interner, AbstractCompleter))
         {
-            var definition = constraint.ConstraintType is ConstructedType constructed
-                ? constructed.Definition
-                : constraint.ConstraintType;
-
-            if(definition is not AbstractType abstractType)
+            if(MistType.StripArity(slot.Name) != name)
             {
                 continue;
             }
 
-            foreach(var slot in abstractType.TypeSlotsList)
+            foundName = true;
+            if(slot.TypeParametersList.Count == arity)
             {
-                if(MistType.StripArity(slot.Name) == slotName && slot.TypeParametersList.Count == 0)
+                var arguments = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, slot);
+                if(typeArguments is not null)
                 {
-                    return slot;
+                    context.ProgramModel.ConstructorConstraintClosures.RecordType(slot, arguments, node, closing as ConstructedType, scope);
                 }
+
+                return TypeSlots.Reference(receiver, slot, closing, arguments, Interner);
             }
         }
 
-        return null;
+        if(foundName || receiver.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ErrorType }))
+        {
+            return null;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedAssociatedType, node, null,
+            new NameValue(receiver.Name), new NameValue(name));
+        return ErrorType.Instance;
     }
 
     /// <summary>

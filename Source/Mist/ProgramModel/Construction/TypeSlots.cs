@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -28,7 +29,81 @@ internal static class TypeSlots
         }
     }
 
+    public static IEnumerable<(TypeSlot Slot, IMistType Closing)> Through(
+        TypeParameter receiver, TypeInterner? interner, Action<AbstractType>? complete = null)
+    {
+        var roots = receiver.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType);
+        foreach(var (closing, definition, _) in AbstractInheritance.Reached(roots, interner, complete))
+        {
+            foreach(var slot in definition.TypeSlotsList)
+            {
+                yield return (slot, closing);
+            }
+        }
+    }
+
+    public static AssociatedType Reference(
+        TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments, TypeInterner? interner)
+    {
+        return interner?.GetOrCreateAssociatedType(receiver, slot, closing, arguments)
+            ?? new AssociatedType(receiver, slot, closing, arguments);
+    }
+
+    public static IMistType? Close(AssociatedType type, IMistType receiver, IReadOnlyList<IMistType> arguments, TypeInterner? interner)
+    {
+        if(receiver is TypeParameter parameter)
+        {
+            foreach(var (slot, closing) in Through(parameter, interner))
+            {
+                if(ReferenceEquals(slot, type.Slot))
+                {
+                    return Reference(parameter, slot, closing, arguments, interner);
+                }
+            }
+
+            return null;
+        }
+
+        var seen = new HashSet<ConcreteType>();
+        var current = receiver;
+        while(current is not null)
+        {
+            var constructed = current as ConstructedType;
+            if((constructed?.Definition ?? current) is not ConcreteType concrete || !seen.Add(concrete))
+            {
+                break;
+            }
+
+            var substitution = TypeSubstitution.ForReceiver(constructed);
+            if(DeclaredFiller(type.Slot, concrete) is { } filler)
+            {
+                return filler switch
+                {
+                    TypeAlias { AliasedType: { } aliased } alias => substitution
+                        .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, arguments)).Apply(aliased, interner),
+                    MemberType nested when arguments.Count > 0 => TypeSubstitution.Construct(nested, arguments, constructed, interner),
+                    _ => substitution.Apply(filler, interner),
+                };
+            }
+
+            current = concrete.BaseType is { } inherited ? substitution.Apply(inherited, interner) : null;
+        }
+
+        return null;
+    }
+
     public static IMistType? Filler(TypeSlot slot, MemberType conformer)
+    {
+        var filler = DeclaredFiller(slot, conformer);
+        if(filler is TypeAlias { TypeParametersList.Count: 0 } alias)
+        {
+            return alias.AliasedType;
+        }
+
+        return filler ?? (conformer is ConcreteType { BaseType: MemberType inherited } ? Filler(slot, inherited) : null);
+    }
+
+    private static IMistType? DeclaredFiller(TypeSlot slot, MemberType conformer)
     {
         var name = MistType.StripArity(slot.Name);
 
@@ -41,18 +116,15 @@ internal static class TypeSlots
                 return member;
             }
 
-            if(nested is TypeAlias { AliasedType: { } aliased } alias
+            if(nested is TypeAlias { AliasedType: not null } alias
                 && alias.TypeParametersList.Count == slot.TypeParametersList.Count
                 && MistType.StripArity(alias.Name) == name)
             {
-                return alias.TypeParametersList.Count == 0 ? aliased : alias;
+                return alias;
             }
         }
 
-        return conformer is ConcreteType { BaseType: MemberType inherited }
-            ? Filler(slot, inherited)
-            : null
-            ;
+        return null;
     }
 
     public static TypeSubstitution Closing(MemberType conformer, IEnumerable<AbstractType> reached)

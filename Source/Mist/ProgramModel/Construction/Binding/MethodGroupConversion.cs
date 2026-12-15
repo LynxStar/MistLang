@@ -166,7 +166,8 @@ internal static class MethodGroupConversion
 
     private static TypeSubstitution Receiver(MethodGroupExpression group, Method candidate, TypeInterner interner)
     {
-        return TypeSubstitution.ForPath(group.ReceiverConstructed, group.Paths?.GetValueOrDefault(candidate), interner);
+        return TypeSubstitution.ForPath(group.ReceiverConstructed, group.Paths?.GetValueOrDefault(candidate), interner)
+            .WithAssociatedTypes(group.BoundReceiverType ?? group.Receiver?.Type, interner);
     }
 
     internal static bool Accepts(MethodGroupExpression group, IMistType parameterType, TypeInterner interner,

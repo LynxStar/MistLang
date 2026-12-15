@@ -144,7 +144,7 @@ internal sealed partial class ScopeResolver
         var stem = name.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(name) : first;
 
         if(FindGenericDefinition(stem, arity: 0, scope) is not null || string.Equals(stem, "object", StringComparison.Ordinal)
-            || (stem.Split('.') is [var parameterName, var slotName] && SlotThrough(parameterName, slotName, scope) is not null))
+            || AssociatedReceiver(name, scope) is not null)
         {
             return null;
         }

@@ -37,7 +37,7 @@ internal sealed class MethodBuilder
         // the member for the declaring type loses access to instance members.
         var methodScope = new MethodScope(host.Scope);
 
-        var method = new Method(name, ErrorType.Instance, [], default);
+        var method = new Method(name, ErrorType.Instance, [], default) { DeclarationNode = methodDecl };
 
         if(methodDecl.TypeParams is not null)
         {
@@ -45,6 +45,9 @@ internal sealed class MethodBuilder
                 method, methodScope, host as MistType, methodDecl.TypeParams, context.Diagnostics,
                 context.Domains);
         }
+
+        methodScope.IsStatic = methodDecl.Closing is null && !methodDecl.Modifiers.IsDefaultOrEmpty && methodDecl.Modifiers.Any(modifier => modifier is StaticModifierModifierNode);
+        constraintResolver.ResolveGeneric(methodDecl.Constraints, method.TypeParametersList, methodScope);
 
         var common = delegateResolver.ResolveFullDelegate(methodDecl, methodScope, host, name);
         var closing = QualifiedMembers.Closing(methodDecl.Closing, host.Scope, scopeResolver);
@@ -80,7 +83,7 @@ internal sealed class MethodBuilder
             typeParameter.DeclaringMethod = resolvedMethod;
         }
 
-        constraintResolver.Resolve(methodDecl.Constraints, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList, methodScope);
+        constraintResolver.ResolveRefinements(methodDecl.Constraints, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList);
 
         resolvedMethod.ContextBindingsList.AddRange(common.ContextBindings);
         resolvedMethod.DeclaredThisTier = common.DeclaredThisTier;

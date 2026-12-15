@@ -130,6 +130,7 @@ internal static class TypeNameEmitter
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
             PackElementType element => Emit(Specialized(element)),
+            AssociatedType associated when SlotLift.Erased(associated) is { } bound => Emit(bound),
             TypeParameter typeParameter => EmitParameter(typeParameter),
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),

@@ -428,14 +428,16 @@ internal static class ArgumentBinder
         ConstructedType? receiverConstructed = null,
         IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? paths = null,
         IReadOnlyList<IMistType>? typeArguments = null,
-        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null)
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
+        IMistType? sourceReceiver = null)
         where T : Method
     {
         var count = argumentList?.GetAllExpressions().Length ?? 0;
         var interner = context.ProgramModel.TypeInterner;
         var sole = SoleByArity(candidates, count, typeArguments);
         var substitution = TypeSubstitution.ForPath(
-            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
+            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner)
+            .WithAssociatedTypes(sourceReceiver, interner);
 
         if(sole is not null && (statedFor?.Invoke(sole) ?? typeArguments) is { } stated)
         {

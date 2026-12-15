@@ -215,20 +215,20 @@ internal static class Indexability
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
         var choice = index is TupleLiteralExpression && binding is not null && TupleArgumentConversion.IsDeferred(index)
             ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
-                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask)
-            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths);
+                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
+            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
 
         if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
         {
             var projected = indexers.Where(candidate => candidate.ProjectedSlice is not null).ToList();
             if(projected.Count > 0)
             {
-                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths);
+                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
             }
         }
 
         return choice.Selected is null && IsIndex(index.Type)
-            ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths)
+            ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths, sourceReceiver: receiverType)
             : choice
             ;
     }
@@ -270,7 +270,7 @@ internal static class Indexability
     {
         if(count is not null)
         {
-            var closing = TypeSubstitution.ForMember(Unwrapped(receiverType) as ConstructedType, count, context.ProgramModel.TypeInterner);
+            var closing = TypeSubstitution.ForMember(Unwrapped(receiverType) as ConstructedType, count, context.ProgramModel.TypeInterner, receiverType);
             context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(count, closing, node, scope);
         }
     }

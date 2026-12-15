@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -7,6 +8,7 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed class TypeInterner
 {
+    private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
     private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
     private readonly Dictionary<UnionTypeKey, UnionType> unionTypes = [];
     private readonly Dictionary<TypeListKey, TupleType> tupleTypes = [];
@@ -129,6 +131,19 @@ internal sealed class TypeInterner
     /// Structurally equivalent types that differ only by decoration (e.g., named vs unnamed
     /// tuples) will produce distinct interned instances. The type checker handles equivalence.
     /// </summary>
+    public AssociatedType GetOrCreateAssociatedType(
+        TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
+    {
+        var key = (receiver, slot, closing, new TypeListKey(arguments));
+        if(!associatedTypes.TryGetValue(key, out var type))
+        {
+            type = new AssociatedType(receiver, slot, closing, arguments);
+            associatedTypes.Add(key, type);
+        }
+
+        return type;
+    }
+
     public ConstructedType GetOrCreateConstructedType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null)
     {

@@ -35,37 +35,51 @@ internal sealed class ConstraintResolver
         IReadOnlyList<Parameter>? parameters,
         Scope scope)
     {
+        ResolveGeneric(whereClauses, typeParameters, scope);
+        ResolveRefinements(whereClauses, typeParameters, parameters);
+    }
+
+    internal void ResolveGeneric(
+        ImmutableArray<WhereClauseNode> whereClauses, IReadOnlyList<TypeParameter> typeParameters, Scope scope)
+    {
         if(whereClauses.IsDefaultOrEmpty)
         {
             return;
         }
 
-        var repeated = RepeatedRefinements(whereClauses);
-
-        foreach(var clause in whereClauses)
+        var generic = whereClauses.OfType<GenericConstraintClauseWhereClauseNode>().ToList();
+        foreach(var clause in generic)
         {
-            switch(clause)
-            {
-                case GenericConstraintClauseWhereClauseNode generic:
-                    ResolveGenericConstraintClause(generic, typeParameters, scope);
-                    break;
-
-                case AdhocRefinementConstraintWhereClauseNode adhoc when repeated.Contains(adhoc):
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateRefinementConstraint, adhoc, null, new NameValue(adhoc.Name.Lexeme));
-                    break;
-
-                case AdhocRefinementConstraintWhereClauseNode adhoc:
-                    ResolveAdhocRefinement(adhoc, typeParameters, parameters);
-                    break;
-            }
+            ResolveGenericConstraintClause(clause, typeParameters, scope);
         }
 
         foreach(var typeParam in typeParameters)
         {
             if(typeParam.ConstraintsList.Count > 0)
             {
-                ValidateConstraints(typeParam, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
-                    .FirstOrDefault(clause => clause.Name.Lexeme == typeParam.Name) ?? DeclarationOf(typeParam));
+                ValidateConstraints(typeParam, generic.Find(clause => clause.Name.Lexeme == typeParam.Name) ?? DeclarationOf(typeParam));
+            }
+        }
+    }
+
+    internal void ResolveRefinements(
+        ImmutableArray<WhereClauseNode> whereClauses, IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<Parameter>? parameters)
+    {
+        if(whereClauses.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        var repeated = RepeatedRefinements(whereClauses);
+        foreach(var adhoc in whereClauses.OfType<AdhocRefinementConstraintWhereClauseNode>())
+        {
+            if(repeated.Contains(adhoc))
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateRefinementConstraint, adhoc, null, new NameValue(adhoc.Name.Lexeme));
+            }
+            else
+            {
+                ResolveAdhocRefinement(adhoc, typeParameters, parameters);
             }
         }
     }

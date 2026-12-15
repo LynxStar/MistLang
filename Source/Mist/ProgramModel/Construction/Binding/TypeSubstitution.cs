@@ -15,7 +15,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// a generic method's first shares an ordinal with its enclosing type's first, and an index would
 /// answer for the method's parameter out of the receiver's arguments.
 /// </summary>
-internal sealed class TypeSubstitution
+internal sealed partial class TypeSubstitution
 {
     public static readonly TypeSubstitution Empty = new([]);
 
@@ -48,9 +48,9 @@ internal sealed class TypeSubstitution
     }
 
     public static TypeSubstitution ForMember(
-        ConstructedType? receiver, LookupResult found, TypeInterner? interner)
+        ConstructedType? receiver, LookupResult found, TypeInterner? interner, IMistType? source = null)
     {
-        return ForPath(receiver, ReachedThrough(found), interner);
+        return ForPath(receiver, ReachedThrough(found), interner).WithAssociatedTypes(source, interner);
     }
 
     /// <summary>
@@ -250,6 +250,11 @@ internal sealed class TypeSubstitution
             return TryGetPack(element.Pack, out var bound) && bound is LiftedType { Value: TypePackValue closing }
                 ? ElementAt(closing, element.Index) ?? type
                 : type;
+        }
+
+        if(ApplyAssociatedType(type, interner) is { } associated)
+        {
+            return associated;
         }
 
         if(type is TypeParameter parameter)
@@ -468,7 +473,7 @@ internal sealed class TypeSubstitution
         return Construct(declaring, arguments, outer, interner);
     }
 
-    private static ConstructedType Construct(
+    internal static ConstructedType Construct(
         IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner)
     {
         return interner is null

@@ -315,6 +315,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.DuplicateTypeName"] = "A type named 'arg0' already exists in namespace 'arg1'.",
         ["ProgramModelDiagnostics.UnresolvedIdentifier"] = "The name 'arg0' could not be found in this scope.",
         ["ProgramModelDiagnostics.AwaitOfNonTask"] = "'await' requires a task, but 'arg0' is not one.",
+        ["ProgramModelDiagnostics.UnresolvedAssociatedType"] = "Type parameter 'arg0' does not have an associated type 'arg1'; 'arg0' is not constrained by an interface or trait declaring 'arg1'.",
         ["ProgramModelDiagnostics.UnresolvedType"] = "The type 'arg0' could not be found.",
         ["ProgramModelDiagnostics.AmbiguousType"] = "The type name 'arg0' is ambiguous between imported namespaces 'arg1' and 'arg2'. Use a fully-qualified name to disambiguate.",
         ["ProgramModelDiagnostics.CyclicTypeAlias"] = "Type alias 'arg0' forms a cycle.",

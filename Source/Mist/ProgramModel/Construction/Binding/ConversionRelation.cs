@@ -95,7 +95,7 @@ internal static class ConversionRelation
         // The one containment an indeterminate type does have: a value typed by a type parameter is a
         // value of that same parameter, so an open `T` argument reaches a `T` parameter of the same
         // declaration. Judged by reference, since two declarations may both name theirs `T`.
-        if(from is TypeParameter && ReferenceEquals(from, to))
+        if(from is TypeParameter && (ReferenceEquals(from, to) || (from is AssociatedType && IsIdentity(from, to))))
         {
             return true;
         }
@@ -218,7 +218,7 @@ internal static class ConversionRelation
         left = Structural(left);
         right = Structural(right);
 
-        if(IsIndeterminate(left) || IsIndeterminate(right))
+        if((IsIndeterminate(left) && left is not AssociatedType) || (IsIndeterminate(right) && right is not AssociatedType))
         {
             return false;
         }
@@ -230,6 +230,13 @@ internal static class ConversionRelation
     {
         left = Structural(left);
         right = Structural(right);
+
+        if(left is AssociatedType || right is AssociatedType)
+        {
+            return left is AssociatedType source && right is AssociatedType target
+                && ReferenceEquals(source.Receiver, target.Receiver) && ReferenceEquals(source.Slot, target.Slot)
+                && SameNames(source.Arguments, target.Arguments);
+        }
 
         if(string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
             || (left is DeclaredType { ClrMetadataName: { } leftRuntime }

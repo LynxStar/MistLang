@@ -132,6 +132,8 @@ public sealed class ProgramModelBuilder
 
         context.Resolver.DomainCompleter = null;
 
+        context.Resolver.AbstractCompleter = abstractTypeBuilder.Prepare;
+
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
 
@@ -155,6 +157,8 @@ public sealed class ProgramModelBuilder
                     break;
             }
         }
+
+        context.Resolver.AbstractCompleter = null;
 
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
         context.Domains.Settle();
@@ -185,6 +189,8 @@ public sealed class ProgramModelBuilder
         // Phase 3.
         PredicateBinder.BindAll(programModel, context);
         MemberBinder.BindAll(sourceTypes.Where(type => type is not ConcreteType { CloneSource: not null }), context);
+        context.Resolver.AbstractCompleter = null;
+
         CloneDiagnostics.Run(clones, clone => MemberBinder.BindAll([clone], context), diagnostics);
 
         foreach(var clone in clones)

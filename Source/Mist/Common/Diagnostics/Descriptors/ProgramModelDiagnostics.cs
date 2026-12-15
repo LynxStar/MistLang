@@ -102,6 +102,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic UnresolvedAssociatedType = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Unresolved associated type",
+        Template: "Type parameter '{parameter}' does not have an associated type '{name}'; '{parameter}' is not constrained by an interface or trait declaring '{name}'.",
+        Description: "A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("name", SlotKind.Name)]);
+
     public static readonly MistDiagnostic UnresolvedType = new(
         DiagnosticNumber.Mint("MIST0298"),
         Title: "Unresolved type",

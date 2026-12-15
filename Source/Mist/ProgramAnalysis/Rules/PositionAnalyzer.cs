@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Storm.Runtime;
@@ -15,7 +16,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class PositionAnalyzer : IProgramAnalyzer
 {
-    private delegate ReadonlyHit? StorageCheck(Expression source, bool holdsPart = false);
+    private delegate ReadonlyHit? StorageCheck(Expression source, bool holdsPart = false, object? use = null);
 
     public string Id => "operator-and-positional-checks";
 
@@ -34,9 +35,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             return check.Value.PatternLenderOf(local);
         }
 
-        ReadonlyHit? storage(Expression source, bool holdsPart)
+        ReadonlyHit? storage(Expression source, bool holdsPart, object? use)
         {
-            return ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, source), context.Model.Clones, level, holdsPart, patternLender);
+            return ReadonlyStorage.Of(source, ReadonlyStorage.MemberOf(context, use ?? source), context.Model.Clones, level, holdsPart, patternLender);
         }
 
         foreach(var root in context.Bodies)
@@ -148,6 +149,10 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false }:
                 case IndexExpression { Indexer: not null }:
                     JudgeAccessor(context, (Expression)node, check, storage);
+                    break;
+
+                case PropertySubpattern access when check.Value.WritablePatternReceiverOf(access) is { } patternReceiver:
+                    JudgeLocationLend(context, patternReceiver, storage, access);
                     break;
 
                 case NewExpression { Constructor: { } constructor } creation:
@@ -272,9 +277,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage)
+    private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, PropertySubpattern? access = null)
     {
-        var member = ReadonlyStorage.MemberOf(context, source);
+        var member = ReadonlyStorage.MemberOf(context, (object?)access ?? source);
         var clones = context.Model.Clones;
         if(Operands.Unwrapped(source) is LocalReferenceExpression { Local: var self } && ReferenceEquals(self, PositionDecision.ExtensionReceiver(member))
             && OwnedTypes.IsValue(Requirement.Unrefined(self.Type)) && OwnedTypes.IsOwnedType(self.Type, clones))
@@ -282,7 +287,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             return;
         }
 
-        storage(source)?.Report(context, "lent by location");
+        storage(source, use: access)?.Report(context, "lent by location", access?.Node);
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)

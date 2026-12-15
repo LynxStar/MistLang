@@ -9,26 +9,28 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis;
 
 internal sealed record ReadonlyHit(MistDiagnostic Descriptor, Expression At, string Name, string? Kind, Field? Field = null)
 {
-    public void Report(AnalysisContext context, string action)
+    public void Report(AnalysisContext context, string action, SyntaxNode? use = null)
     {
+        var at = use ?? At.Node;
         if(Field is { } field)
         {
             context.Report(
-                Descriptor, At.Node, [At],
+                Descriptor, at, [At],
                 new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
         }
         else if(Kind is { } kind)
         {
-            context.Report(Descriptor, At.Node, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
+            context.Report(Descriptor, at, [At], new EnumValue(kind), new NameValue(Name), new EnumValue(action));
         }
         else
         {
-            context.Report(Descriptor, At.Node, [At], new NameValue(Name), new EnumValue(action));
+            context.Report(Descriptor, at, [At], new NameValue(Name), new EnumValue(action));
         }
     }
 }

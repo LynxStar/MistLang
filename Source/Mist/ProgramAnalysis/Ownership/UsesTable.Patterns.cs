@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -211,6 +212,31 @@ internal static partial class UsesTable
         var holder = Reached(parent, view);
 
         return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, ResultAt(node));
+    }
+
+    internal static Expression? WritablePatternReceiver(PropertySubpattern node, BodyView view)
+    {
+        if(node.IsMemberFailed || node.Member is not (PropertyResult or ExtensionPropertyResult)
+            || view.Taker(node) is not PropertyPattern parent
+            || !OwnedTypes.IsValue(Requirement.Unrefined(parent.NarrowedType)) || !view.IsOwnedValue(parent.NarrowedType))
+        {
+            return null;
+        }
+
+        var calls = ReadingMember(node, view);
+        return calls.IsEmpty ? null : PatternLocation(calls[^1].Uses.FirstOrDefault(use => use is { Role: UseRole.Receiver, Action: UseAction.Borrow }).At, view);
+    }
+
+    private static Expression? PatternLocation(object? reached, BodyView view)
+    {
+        return reached switch
+        {
+            Expression source => source,
+            PropertySubpattern { Member: FieldResult { Field.Modifiers.IsStatic: false } field, IsMemberFailed: false } part
+                when view.Taker(part) is PropertyPattern parent && PatternLocation(Reached(parent, view).At, view) is { } holder
+                => new MemberAccessExpression(part.Node, holder, part.MemberName, part.MemberType, member: field),
+            _ => null,
+        };
     }
 
     private static TupleElement? PositionOf(TuplePattern tuple, Pattern element)

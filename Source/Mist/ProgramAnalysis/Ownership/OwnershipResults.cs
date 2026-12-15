@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -26,6 +27,7 @@ internal sealed class OwnershipResults
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> patternLenders = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PropertySubpattern, Expression> writablePatternReceivers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
@@ -61,13 +63,23 @@ internal sealed class OwnershipResults
                 clones[clone] = runs;
             }
 
-            foreach(var scope in body.Roots.SelectMany(PurityJudge.ScopeNodes).OfType<WithBlockStatement>().Where(scope => found.View.IsOwnedValue(scope.Value.Type)))
+            foreach(var node in body.Roots.SelectMany(PurityJudge.ScopeNodes))
             {
-                taken[scope] = UsesTable.TakesValue(scope, found.View);
-
-                if(scope.Binding is { } binding)
+                switch(node)
                 {
-                    taken[binding] = taken[scope];
+                    case WithBlockStatement scope when found.View.IsOwnedValue(scope.Value.Type):
+                        taken[scope] = UsesTable.TakesValue(scope, found.View);
+
+                        if(scope.Binding is { } binding)
+                        {
+                            taken[binding] = taken[scope];
+                        }
+
+                        break;
+
+                    case PropertySubpattern access when UsesTable.WritablePatternReceiver(access, found.View) is { } receiver:
+                        writablePatternReceivers[access] = receiver;
+                        break;
                 }
             }
         }
@@ -102,6 +114,11 @@ internal sealed class OwnershipResults
     public Expression? PatternLenderOf(LocalVariable local)
     {
         return patternLenders.GetValueOrDefault(local);
+    }
+
+    public Expression? WritablePatternReceiverOf(PropertySubpattern access)
+    {
+        return writablePatternReceivers.GetValueOrDefault(access);
     }
 
     public bool? RunsClone(CloneExpression clone)

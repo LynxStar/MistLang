@@ -434,9 +434,66 @@ public sealed class PositionReceiverRebindingTests
         }
     }
 
+    [Theory]
+    [InlineData("mutating getter", true)]
+    [InlineData("readonly getter", false)]
+    [InlineData("discarded property", false)]
+    [InlineData("declaring constructor", false)]
+    [InlineData("nested field", true)]
+    public void APropertySubpatternChecksTheStorageItsGetterBorrows(string use, bool refused)
+    {
+        var ten = HandBuiltModel.Literal(f.Int32, 10);
+        var result = new ReturnStatement(Access(This(token), id), f.Int32);
+        var getter = use == "readonly getter" ? HandBuiltModel.Block(result) : HandBuiltModel.Block(Run(Assign(Access(This(token), id), ten)), result);
+        var next = new Property("Next", f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = token,
+            Getter = new PropertyAccessor { Body = getter },
+        };
+        token.PropertiesList.Add(next);
+        Pattern value = use == "discarded property"
+            ? new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null)
+            : new ComparisonPattern(HandBuiltModel.Node(), f.Int32, ComparisonKind.GreaterThan, HandBuiltModel.Literal(f.Int32, 0));
+        var access = new PropertySubpattern(HandBuiltModel.Node(30), next.Name, value, next.Type, new PropertyResult(next, token, []));
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), token, [access]);
+        var receiverType = token;
+        if(use == "nested field")
+        {
+            receiverType = HandBuiltModel.OwnedStruct("Meter");
+            receiverType.Modifiers = token.Modifiers;
+            var dial = Hold(receiverType, "Dial", token);
+            var inner = new PropertySubpattern(HandBuiltModel.Node(), dial.Name, pattern, dial.Type, new FieldResult(dial, receiverType, []));
+            pattern = new PropertyPattern(HandBuiltModel.Node(), receiverType, [inner]);
+        }
+
+        var owner = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("G", receiverType, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var lease = Local("e", receiverType);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Ref(lease), pattern, f.Model.Type("Boolean"));
+        var body = HandBuiltModel.Block(Match(Access(This(owner), field), lease, Run(test)));
+        object member = use == "declaring constructor"
+            ? new Constructor("Holder", owner, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body }
+            : new Method("Poke", f.Void, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+
+        var findings = f.Model.Analyze(new PositionAnalyzer(), [Root(body, member), Root(getter, next)], types: [token]);
+
+        if(refused)
+        {
+            var diagnostic = Assert.Single(findings);
+            Assert.Equal("MIST0262", diagnostic.Number.Value);
+            Assert.Contains("'G'", diagnostic.Message, StringComparison.Ordinal);
+            Assert.Equal(DiagnosticHelper.ResolveLocation(access.Node).Location, diagnostic.Location);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
     private IfStatement Match(Expression lender, LocalVariable lease, Statement use)
     {
-        var pattern = new TypeTestPattern(HandBuiltModel.Node(), token, lease);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), lease.Type, lease);
         var test = new IsPatternExpression(HandBuiltModel.Node(), lender, pattern, f.Model.Type("Boolean"));
         return new IfStatement(test, HandBuiltModel.Block(use), null);
     }

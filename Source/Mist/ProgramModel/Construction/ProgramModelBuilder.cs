@@ -21,37 +21,7 @@ public sealed class ProgramModelBuilder
         diagnostics.Stage = PipelineStage.SemanticModelConstruction;
         var programModel = new Model.ProgramModel();
 
-        // Phase 0: Establish the compilation's declaration boundaries before any type is
-        // registered, and before the context that builds scopes over them. Referenced projects are
-        // read straight off the compilation, so each appears exactly once by construction rather
-        // than by deduplicating a scan over the units it contributed.
-        //
-        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
-        // assembly is the only thing that can hold them without one project's choice reaching
-        // another's files. The standard library declares none and has no mechanism to.
-        _ = programModel.AddSelfAssembly(
-            options.ProjectName,
-            compilation.GlobalUsings,
-            compilation.EntryPoint,
-            compilation.OutputType == ProjectOutputType.Library,
-            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
-
-        if(compilation.HasStandardLibrary)
-        {
-            _ = programModel.AddStandardAssembly();
-        }
-
-        foreach(var project in compilation.Projects)
-        {
-            _ = programModel.AddReferenceAssembly(
-                project.Name,
-                project.CanonicalTomlPath,
-                project.GlobalUsings,
-                project.EntryPoint,
-                project.OutputType == ProjectOutputType.Library);
-        }
-
-        ValidateUniqueAssemblyNames(programModel, diagnostics);
+        RegisterAssemblies(programModel, compilation, options, diagnostics);
 
         var context = new BuilderContext(programModel, diagnostics, ambientProvider);
         var unitBuilder = new CompilationUnitBuilder(context);
@@ -199,29 +169,69 @@ public sealed class ProgramModelBuilder
         return programModel;
     }
 
+    internal static void RegisterAssemblies(
+        Model.ProgramModel programModel,
+        MistCompilation compilation,
+        CompilerOptions options,
+        DiagnosticBag diagnostics)
+    {
+        // Phase 0: Establish the compilation's declaration boundaries before any type is
+        // registered, and before the context that builds scopes over them. Referenced projects are
+        // read straight off the compilation, so each appears exactly once by construction rather
+        // than by deduplicating a scan over the units it contributed.
+        //
+        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
+        // assembly is the only thing that can hold them without one project's choice reaching
+        // another's files. The standard library declares none and has no mechanism to.
+        _ = programModel.AddSelfAssembly(
+            options.ProjectName,
+            compilation.GlobalUsings,
+            compilation.EntryPoint,
+            compilation.OutputType == ProjectOutputType.Library,
+            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
+
+        if(compilation.HasStandardLibrary)
+        {
+            _ = programModel.AddStandardAssembly();
+        }
+
+        foreach(var project in compilation.Projects)
+        {
+            _ = programModel.AddReferenceAssembly(
+                project.Name,
+                project.CanonicalTomlPath,
+                project.GlobalUsings,
+                project.EntryPoint,
+                project.OutputType == ProjectOutputType.Library,
+                project.AssemblyName);
+        }
+
+        ValidateUniqueAssemblyNames(programModel.Assemblies, diagnostics);
+    }
+
     /// <summary>
     /// Reports an error if two source-bearing assemblies share a name. Checked here rather than
     /// in a backend because it is a property of the program, not of any target: an assembly name
     /// is the handle a Mist program has on an assembly, so a duplicate is ambiguous however the
     /// program is later emitted.
     /// </summary>
-    private static void ValidateUniqueAssemblyNames(Model.ProgramModel programModel, DiagnosticBag diagnostics)
+    internal static void ValidateUniqueAssemblyNames(IReadOnlyList<MistAssembly> assemblies, DiagnosticBag diagnostics)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach(var assembly in programModel.Assemblies)
+        foreach(var assembly in assemblies)
         {
             if(!assembly.HasMistSource)
             {
                 continue;
             }
 
-            if(!seen.Add(assembly.Name))
+            if(!seen.Add(assembly.AssemblyName))
             {
                 diagnostics.ReportTyped(
                     ProgramModelDiagnostics.DuplicateAssemblyName,
                     assembly.ProjectPath is { } path ? new ProjectLocation(path, null) : new Absent(AbsenceReason.Unavailable),
-                    new NameValue(assembly.Name));
+                    new NameValue(assembly.AssemblyName));
             }
         }
     }

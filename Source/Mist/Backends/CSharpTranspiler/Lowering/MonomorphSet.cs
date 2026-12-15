@@ -17,10 +17,6 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Specializing per construction would emit a type per distinct argument list and lose genericity
 /// that C# is perfectly able to express.
 /// </para>
-/// <para>
-/// The set is FINITE because it is read off the program: a pack is only ever bound by a use site,
-/// and a program has finitely many. Nothing here searches for widths that could exist.
-/// </para>
 /// </summary>
 internal static class MonomorphSet
 {
@@ -111,14 +107,15 @@ internal static class MonomorphSet
     /// Every (variadic definition, widths) pair the program constructs, ordered so emission is
     /// deterministic, and beside it the widths every variadic method is called at.
     /// </summary>
-    public static (IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> Types, VariadicUseRegistry Methods) Discover(
-        ProgramModelClass model)
+    public static (IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> Types,
+        VariadicUseRegistry Methods, SpecializationUse? Growth) Discover(ProgramModelClass model)
     {
         var found = new SortedSet<(string Name, string Widths)>();
         var definitions = new Dictionary<string, MistType>(StringComparer.Ordinal);
         var entries = new Dictionary<(string, string), IReadOnlyList<int>>();
         var methods = new VariadicUseRegistry();
         var pending = new Queue<Monomorph>();
+        var growth = new PackWidthGrowth();
 
         void enqueue(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<int> widths)
         {
@@ -128,13 +125,18 @@ internal static class MonomorphSet
             }
         }
 
-        void require(ConstructedType constructed, Monomorph? monomorph)
+        SpecializationUse? require(ConstructedType constructed, Monomorph? monomorph)
         {
             if(constructed.Definition is not MistType definition
                 || definition is not IHasTypeParameters generic
                 || Widths(generic.TypeParametersList, constructed.TypeArguments, monomorph) is not { } widths)
             {
-                return;
+                return null;
+            }
+
+            if(monomorph is not null && growth.Find(generic, constructed.TypeArguments, monomorph, widths) is { } growing)
+            {
+                return growing;
             }
 
             var key = (definition.FullyQualifiedName, string.Join("_", widths));
@@ -145,6 +147,8 @@ internal static class MonomorphSet
                 entries[key] = widths;
                 enqueue(generic.TypeParametersList, widths);
             }
+
+            return null;
         }
 
         var constructions = model.TypeInterner.ConstructedTypes.ToList();
@@ -152,7 +156,7 @@ internal static class MonomorphSet
 
         foreach(var constructed in constructions)
         {
-            require(constructed, monomorph: null);
+            _ = require(constructed, monomorph: null);
         }
 
         foreach(var (method, widths) in model.VariadicUses.All())
@@ -168,27 +172,39 @@ internal static class MonomorphSet
         // construction of it is symbolic and names no width until Outer's is fixed. A call forwarding
         // the pack asks the same of the method it calls. So the set is closed rather than collected:
         // each specialization is read against every construction and call that names its packs,
-        // wherever in the declaration they were written, until nothing new appears. Finite because
-        // widths come from a finite program and each pair is enqueued once.
+        // wherever in the declaration they were written, until nothing new appears.
         while(pending.Count > 0)
         {
             var monomorph = pending.Dequeue();
 
             foreach(var constructed in constructions)
             {
-                require(constructed, monomorph);
+                if(require(constructed, monomorph) is { } growing)
+                {
+                    return ([], methods, growing);
+                }
             }
 
             foreach(var (method, typeArguments) in calls)
             {
-                if(Widths(method.TypeParametersList, typeArguments, monomorph) is { } widths && methods.Record(method, widths))
+                if(Widths(method.TypeParametersList, typeArguments, monomorph) is not { } widths)
+                {
+                    continue;
+                }
+
+                if(growth.Find(method, typeArguments, monomorph, widths) is { } growing)
+                {
+                    return ([], methods, growing);
+                }
+
+                if(methods.Record(method, widths))
                 {
                     enqueue(method.TypeParametersList, widths);
                 }
             }
         }
 
-        return ([.. found.Select(entry => (definitions[entry.Name], entries[entry]))], methods);
+        return ([.. found.Select(entry => (definitions[entry.Name], entries[entry]))], methods, null);
     }
 
     /// <summary>

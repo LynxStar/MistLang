@@ -136,7 +136,7 @@ internal sealed partial class ScopeResolver
             return new SpreadType(resolved);
         }
 
-        ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, spread, null, new NameValue(name));
+        ReportResolutionFailure(ProgramModelDiagnostics.SpreadOperandNotPack, spread, null, new NameValue(name));
         return ErrorType.Instance;
     }
 

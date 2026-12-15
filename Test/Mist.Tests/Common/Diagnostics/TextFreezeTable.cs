@@ -586,5 +586,6 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.LocalFunctionGeneric"] = "Local function 'arg0' cannot declare type parameters.",
         ["ProgramModelDiagnostics.SpreadValueParameter"] = "'arg0' uses a spread suffix in a value-parameter declaration. Declare a value pack with 'params' instead: 'params TArgs arg0'.",
         ["ProgramModelDiagnostics.SpreadNonPackArgument"] = "'arg0...' cannot fill a fixed type-argument slot of 'arg1'. A symbolic spread requires a pack slot that accepts every permitted width.",
+        ["ProgramModelDiagnostics.SpreadOperandNotPack"] = "'arg0' is not a type pack and cannot be spread.",
     };
 }

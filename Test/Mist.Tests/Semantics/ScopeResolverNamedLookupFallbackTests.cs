@@ -120,6 +120,8 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0643", diagnostic.Number.Value);
+        Assert.Equal("'Operand' is not a type pack and cannot be spread.", diagnostic.Message);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(17, diagnostic.Position().Start.Column);
     }

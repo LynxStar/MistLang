@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationTierFragments;
@@ -131,6 +132,25 @@ public sealed class DeclarationSiteDecisionTests
         Assert.Equal(
             [(SiteKind.Parameter, "e", "Inspect"), (SiteKind.Return, "Inspect", null), (SiteKind.Parameter, "e", "Bump"), (SiteKind.Return, "Bump", null)],
             sites);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void EachParameterOfALocalFunctionIsSitedUnderTheFunctionBeforeItsResult()
+    {
+        var a = Parameter("a", f.Engine, false, false, OwnershipKind.Borrowed);
+        var b = Parameter("b", f.Int32, false, false, OwnershipKind.Unrestricted);
+        var make = new Method("Make", f.Engine, [a, b], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(37) };
+        var context = f.Model.Context(new DeclarationTierAnalyzer(), new DiagnosticBag(), root: HandBuiltModel.Block(new LocalFunctionStatement(make, [])));
+
+        var sites = DeclarationSites.Of(context).ToList();
+
+        Assert.Equal(
+            [(SiteKind.Parameter, "a", "Make"), (SiteKind.Parameter, "b", "Make"), (SiteKind.LocalFunctionResult, "Make", null)],
+            sites.Select(site => (site.Kind, site.Name, site.Member)));
+        Assert.Equal(
+            new DeclarationSite(SiteKind.Parameter, "a", f.Engine, new WrittenTier(Tier.Borrowed, WritesKeyword: true), a.DeclarationNode, Member: "Make"),
+            sites[0]);
     }
 
     private Method Member(MemberType? owner, string name, bool isDerivedClone = false, bool at = true, MemberModifiers? modifiers = null)

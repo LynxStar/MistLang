@@ -154,6 +154,47 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
     }
 
+    [Fact]
+    public void ALinearCoalesceTestsPresenceBeforeAwaitAndLendsTheSelectedLocation()
+    {
+        var type = LendingConventionTests.Type("linear struct");
+        var maybe = Ref(f.Local("maybe", f.Optional(type)));
+        var fallback = Ref(f.Local("fallback", type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), maybe, fallback, type);
+
+        var emitted = Emit(argument);
+
+        Assert.Matches(@"(?s)if \(.*maybe.*\).*await pending;\s*ref \(.*GetValueRefOrDefaultRef\(in maybe\).* : ref fallback\)", emitted);
+        Assert.Equal(2, emitted.Split("if (").Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALinearSwitchCapturesOnlyTheChosenLocationBeforeAwait(bool nested)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("linear struct");
+        var items = Ref(f.Local("items", SizedSequenceTypes.ArrayOf(type, null)));
+        var element = new IndexExpression(node, items, f.Call(f.Risky), type);
+        Expression selected = nested ? new CoalesceExpression(node, Ref(f.Local("maybe", f.Optional(type))), element, type) : element;
+        var argument = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, selected),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("other", type))),
+        ], type);
+
+        var emitted = Emit(argument);
+
+        Assert.Matches(@"(?s)switch \(flag\).*case true:.*Capture\(items, Sink\.Risky\(\)\).*await pending;\s*ref \(.*\.Array\[.*\.Index\]\)? : ref other\)", emitted);
+        if(nested)
+        {
+            Assert.Matches(@"(?s)int (\w+) = 0;.*case true:.*if \(maybe is not null\).*await pending;\s*ref \(.*ref \(\1 == 0 \? ref .*GetValueRefOrDefaultRef\(in maybe\)", emitted);
+        }
+
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
+    }
+
     [Theory]
     [InlineData(false, "maybe ?? await pending")]
     [InlineData(true, "flag switch { var _ => maybe ?? await pending }")]

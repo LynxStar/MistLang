@@ -150,6 +150,12 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(step.Kind == UnitHoisting.StepKind.PrepareSelectedLocation)
+            {
+                hoisting.Bind(step.Expression, PrepareSelectedLocation(step.Expression, writer, diagnostics), isLocation: true);
+                continue;
+            }
+
             if(step.Kind == UnitHoisting.StepKind.SpillLocation)
             {
                 if(step.ResumableLocation is { } root)

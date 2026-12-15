@@ -1,7 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -20,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <see cref="DefaultConstraintWitness"/> lowers <c>where T : default</c> the same way, under the same
 /// names.
 /// </summary>
-internal static class DefaultWitnesses
+internal static partial class DefaultWitnesses
 {
     [ThreadStatic]
     private static HashSet<TypeParameter>? witnessed;
@@ -33,9 +33,13 @@ internal static class DefaultWitnesses
 
     public static IReadOnlyList<TypeParameter> Stored(ConcreteType declaration)
     {
-        return ConstrainedInScope(declaration).Concat(NestedZeroes(declaration)
-            .Where(parameter => Encloses(parameter.DeclaringType, declaration)))
-            .DistinctBy(DefaultConstraintWitness.Name).ToList();
+        return HasParametersInScope(declaration) ? new StorageDemand().Of(declaration) : [];
+    }
+
+    private static bool HasParametersInScope(MemberType declaration)
+    {
+        return declaration.TypeParametersList.Count > 0
+            || (declaration.DeclaringType is MemberType outer && HasParametersInScope(outer));
     }
 
     private static IEnumerable<TypeParameter> ConstrainedInScope(ConcreteType declaration)
@@ -268,18 +272,20 @@ internal static class DefaultWitnesses
             using var through = TypeEmitter.Substituting(assignment.Path);
 
             var slot = BackingStorage.Slot(assignment.Storage);
+            var storageType = TypeNameEmitter.Closed(assignment.Storage.Type);
 
             if(assignment.Storage.Initializer is { } initializer && Deferred(initializer, Declaring(assignment.Storage)))
             {
                 BodyEmitter.EmitSequenced(initializer, $"this.{slot} = ", writer, diagnostics);
             }
-            else if(assignment.Storage.Initializer is null && RefinedZero.IsAdmitted(TypeNameEmitter.Closed(assignment.Storage.Type))
+            else if(assignment.Storage.Initializer is null
+                && (storageType is RefinedType refined ? StorageDefaults.Fills(refined) : Defaultability.HasDefault(storageType))
                 && DefaultSynthesis.StorageZero(assignment.Storage.Type) is { } zero)
             {
                 writer.WriteLine($"this.{slot} = {zero};");
             }
             else if(declaration is StructType && assignment.Storage.Initializer is null
-                && Defaultability.IsUndecided(TypeNameEmitter.Closed(assignment.Storage.Type))
+                && Defaultability.IsUndecided(storageType)
                 && (assignment.Storage.Field is not null || (assignment.Storage.Property is { } property
                     && (BackingStorage.DeclaredField(property) is not null
                         || (property.Getter is { IsAuto: true } && AccessorEmitter.IsBodiless(property.Setter))))))

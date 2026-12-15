@@ -218,6 +218,52 @@ public sealed class ConstructorWitnessTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Tier", "2")]
+    public void GenericConformer_SuppliesTheProductConstructorsNestedDefault(bool forwarded)
+    {
+        var owner = new AbstractType("Factory", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var item = new TypeParameter("A", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new ConstructorConstraint([]));
+        owner.TypeParametersList.Add(item);
+        var creation = forwarded ? ThroughFactory(item) : new NewExpression(HandBuiltModel.Node(), item, [], null, [], []);
+        owner.MethodsList.Add(new Method("Make", item, [], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, item)),
+        });
+        var product = shapes.Type("Product");
+        var productItem = Parameter(product, "T");
+        var node = new DeclarationFragments().Class("Node", product);
+        product.NestedTypes.Add(node);
+        _ = Slot(node, "Held", productItem);
+        _ = Constructor(product);
+        var conformer = shapes.Type("Conformer");
+        var received = Parameter(conformer, "U");
+        conformer.BaseAbstractTypes.Add(Construct(owner, Construct(product, received)));
+        var field = Slot(conformer, "Item", received);
+        var nodeSyntax = HandBuiltModel.Node();
+        var parameter = new Parameter("item", received);
+        var argument = new LocalVariable(parameter.Name, received) { Parameter = parameter };
+        conformer.ConstructorsList.Add(new Constructor(conformer.Name, conformer, [parameter], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = conformer,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(nodeSyntax,
+                new FieldReferenceExpression(nodeSyntax, field), new LocalReferenceExpression(nodeSyntax, argument), received))),
+        });
+        var writer = new CSharpWriter();
+
+        TypeEmitter.EmitTypeBody(conformer, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+
+        var text = writer.ToString();
+        Assert.Contains("Conformer(System.Func<U> __default_U, U item)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("this.Item = __default_U()", text, StringComparison.Ordinal);
+        Assert.Contains("new Probe.Product<U>(__default_U)", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("direct", false)]
     [InlineData("factory", false)]
     [InlineData("direct", true)]

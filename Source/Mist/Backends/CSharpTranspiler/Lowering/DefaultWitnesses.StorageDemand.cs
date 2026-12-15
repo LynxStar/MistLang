@@ -1,0 +1,120 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal static partial class DefaultWitnesses
+{
+    private sealed class StorageDemand
+    {
+        private readonly Dictionary<ConcreteType, Demand> demands = new(ReferenceEqualityComparer.Instance);
+
+        public IReadOnlyList<TypeParameter> Of(ConcreteType root)
+        {
+            var demand = Get(root);
+            // A conformer can construct another closing of itself, so solve demand over declarations to a fixed point.
+            var changed = true;
+            while(changed)
+            {
+                changed = false;
+                var count = demands.Count;
+                foreach(var (declaration, entry) in demands.ToArray())
+                {
+                    foreach(var parameter in entry.Sources.SelectMany(source => Inputs(source.Product, source.ForBase)))
+                    {
+                        if(Encloses(parameter.DeclaringType, declaration) && entry.Parameters.Add(parameter))
+                        {
+                            changed = true;
+                        }
+                    }
+                }
+
+                changed |= demands.Count != count;
+            }
+
+            return demand.Parameters.DistinctBy(DefaultConstraintWitness.Name).ToList();
+        }
+
+        private Demand Get(ConcreteType declaration)
+        {
+            if(!demands.TryGetValue(declaration, out var demand))
+            {
+                var parameters = ConstrainedInScope(declaration).Concat(NestedZeroes(declaration))
+                    .Where(parameter => Encloses(parameter.DeclaringType, declaration));
+                demand = new Demand(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance), Sources(declaration).ToList());
+                demands.Add(declaration, demand);
+            }
+
+            return demand;
+        }
+
+        private static IEnumerable<(IMistType Product, bool ForBase)> Sources(ConcreteType declaration)
+        {
+            if(declaration is ClassType { BaseType: { } baseType })
+            {
+                yield return (baseType, true);
+            }
+
+            var abstracts = declaration.BaseAbstractTypes.Concat(declaration.ConformancesList.Select(conformance => conformance.AbstractType));
+            foreach(var (_, definition, closing) in AbstractInheritance.Reached(abstracts, interner: null))
+            {
+                if(!definition.MethodsList.Exists(method => method is { Body: not null, Modifiers.IsStatic: false }))
+                {
+                    continue;
+                }
+
+                foreach(var factory in ConstructorWitnesses.Of(definition.TypeParametersList).DistinctBy(factory => factory.Parameter))
+                {
+                    yield return (closing.Apply(factory.Parameter, interner: null), false);
+                }
+            }
+        }
+
+        private IEnumerable<TypeParameter> Inputs(IMistType product, bool forBase)
+        {
+            product = BodyEmitter.Unaliased(product);
+            if(Defaultability.DeclarationOf(product) is not { Assembly.Kind: not MistAssemblyKind.Ambient } declaration)
+            {
+                return [];
+            }
+
+            var close = TypeSubstitution.ForReceiver(product as ConstructedType);
+            var parameters = StoredInputs(declaration);
+            if(!forBase && !DefaultSynthesis.NeedsSentinel(declaration))
+            {
+                parameters = parameters.Concat(Defaultability.ZeroNeeded(declaration));
+            }
+
+            return parameters.SelectMany(parameter => DefaultInputs(close.Apply(parameter, interner: null)))
+                .Concat(ConstructorWitnesses.Stored(declaration).SelectMany(factory => Inputs(close.Apply(factory.Parameter, interner: null), forBase: false)));
+        }
+
+        private IEnumerable<TypeParameter> DefaultInputs(IMistType type)
+        {
+            if(type is TypeParameter parameter)
+            {
+                return [parameter];
+            }
+
+            if(DefaultSynthesis.DeclarationWithDefault(type) is not { Assembly.Kind: not MistAssemblyKind.Ambient } declaration)
+            {
+                return [];
+            }
+
+            var close = TypeSubstitution.ForReceiver(type as ConstructedType);
+            return StoredInputs(declaration).Concat(Defaultability.ZeroNeeded(declaration))
+                .SelectMany(input => DefaultInputs(close.Apply(input, interner: null)))
+                .Concat(ConstructorWitnesses.Stored(declaration).SelectMany(factory => Inputs(close.Apply(factory.Parameter, interner: null), forBase: false)));
+        }
+
+        private IEnumerable<TypeParameter> StoredInputs(ConcreteType declaration)
+        {
+            return HasParametersInScope(declaration) ? Get(declaration).Parameters.ToArray() : [];
+        }
+
+        private sealed record Demand(HashSet<TypeParameter> Parameters, List<(IMistType Product, bool ForBase)> Sources);
+    }
+}

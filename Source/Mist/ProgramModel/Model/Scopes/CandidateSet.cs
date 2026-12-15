@@ -184,7 +184,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
                 continue;
             }
 
-            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)
+                ?? $"#{unresolved++}";
             (string Signature, int? Closing, string? Alternate) key = (signature, null, null);
             if(defaults is not null && defaults.TryGetValue(candidate, out var origin))
             {

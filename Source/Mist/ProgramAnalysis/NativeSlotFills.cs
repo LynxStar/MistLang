@@ -55,6 +55,7 @@ internal static class NativeSlotFills
     public static Method? OverriddenMethod(Method method, TypeInterner interner)
     {
         if(method is not { SlotKind: not NativeSlotKind.None, IsNativeNewSlot: false, DeclaringType: ConcreteType owner }
+            || OverloadSignature.Of(method, TypeSubstitution.Empty, interner, exactPassing: true) is not { } signature
             || Chain(owner, interner) is not { } chain)
         {
             return null;
@@ -64,8 +65,8 @@ internal static class NativeSlotFills
         foreach(var (ancestor, inheritance) in chain.Where(link => IsProjected(link.Type)))
         {
             var matches = ancestor.MethodsList.Where(candidate =>
-                candidate.SlotKind != NativeSlotKind.None
-                && Repeats(new SlotMember(method), TypeSubstitution.Empty, new SlotMember(candidate), inheritance, interner))
+                candidate.SlotKind != NativeSlotKind.None && candidate.Name == method.Name
+                && signature == OverloadSignature.Of(candidate, inheritance, interner, exactPassing: true))
                 .Take(2).ToList();
             if(matches.Count > 0)
             {

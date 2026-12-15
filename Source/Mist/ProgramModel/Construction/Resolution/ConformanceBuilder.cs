@@ -168,8 +168,8 @@ internal sealed class ConformanceBuilder
                     var path = sources.Paths?.GetValueOrDefault(candidate);
                     var substitution = TypeSubstitution.ForPath(null, path, interner);
 
-                    return OverloadSignature.Of(methodSlot, TypeSubstitution.Empty, interner) is { } signature
-                        && signature == OverloadSignature.Of(candidate, substitution, interner)
+                    return OverloadSignature.Of(methodSlot, TypeSubstitution.Empty, interner, exactPassing: true) is { } signature
+                        && signature == OverloadSignature.Of(candidate, substitution, interner, exactPassing: true)
                         && OverloadSignature.TypeOf(methodSlot.ReturnType, methodSlot.TypeParametersList) is { } returnType
                         && returnType == OverloadSignature.TypeOf(substitution.Apply(candidate.ReturnType, interner), candidate.TypeParametersList);
                 }).Take(2).ToList();

@@ -13,15 +13,15 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// reads an inherited one through the substitution that reaches it, since a member hides what the
 /// deriving type sees. A refinement reads as its base, as applicability reads it; a member's own type
 /// parameter reads as its position, so a Take over its own T repeats a Take over its own U while a
-/// parameter of the declaring type stays itself; and passing is only by reference or by value, since
-/// `ref` against `readonly ref` is one signature to C#. The type is walked rather than read as one
-/// qualified name, because a construction spells its arguments by simple name, and
+/// parameter of the declaring type stays itself. Mist declaration checks distinguish reference from
+/// value passing, while CLR override lookup and conformance mapping require the exact direction.
+/// The type is walked rather than read as one qualified name, because a construction spells its arguments by simple name, and
 /// <see cref="OverloadFailure.DescribeSignatures"/> spells every type that way. A signature naming an
 /// unresolved type is null and repeats nothing: that mistake is reported where the type is written.
 /// </summary>
 internal static class OverloadSignature
 {
-    public static string? Of(IOverload overload, TypeSubstitution substitution, TypeInterner? interner)
+    public static string? Of(IOverload overload, TypeSubstitution substitution, TypeInterner? interner, bool exactPassing = false)
     {
         var own = overload.TypeParametersList;
         var closed = ValuePack.Expand(overload.ParametersList, substitution, interner);
@@ -31,7 +31,13 @@ internal static class OverloadSignature
             return null;
         }
 
-        var parameters = types.Select((type, i) => closed[i].Modifier.IsRef ? $"ref {type}" : type);
+        var parameters = types.Select((type, i) => closed[i].Modifier switch
+        {
+            { IsRef: false } => type,
+            { Direction: ByRefDirection.In } when exactPassing => $"in {type}",
+            { Direction: ByRefDirection.Out } when exactPassing => $"out {type}",
+            _ => $"ref {type}",
+        });
 
         return $"{own.Count}({string.Join(", ", parameters)})";
     }

@@ -1,7 +1,9 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -78,6 +80,49 @@ public sealed class WithBlockResolutionTests
         var conformance = Assert.Single(conformer.ConformancesList);
         var mapping = Assert.IsType<MethodMapping>(Assert.Single(conformance.Mappings));
         Assert.Same(expected, mapping.Source);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProjectedRefOverridePreservesAnInterveningInOverload(bool generic)
+    {
+        var integer = fragment.Built.Type("Int32");
+        var interner = fragment.Built.Interner;
+        var root = NativeSlotFragments.Projected("Root<>");
+        var rootElement = DeclarationFragments.Parameter(root, root.Scope, "T");
+        _ = ByRefMethod(root, "Compare", integer, rootElement, ByRefDirection.Ref, isNewSlot: true);
+
+        var middle = NativeSlotFragments.Projected(generic ? "Middle<>" : "Middle");
+        IMistType middleElement = generic ? DeclarationFragments.Parameter(middle, middle.Scope, "U") : integer;
+        middle.BaseType = interner.GetOrCreateConstructedType(root, [middleElement]);
+        var input = ByRefMethod(middle, "Compare", integer, middleElement, ByRefDirection.In, isNewSlot: true);
+
+        var leaf = NativeSlotFragments.Projected(generic ? "Leaf<>" : "Leaf");
+        IMistType leafElement = generic ? DeclarationFragments.Parameter(leaf, leaf.Scope, "V") : integer;
+        leaf.BaseType = generic ? interner.GetOrCreateConstructedType(middle, [leafElement]) : middle;
+        var mutable = ByRefMethod(leaf, "Compare", integer, leafElement, ByRefDirection.Ref);
+        var conformer = HandBuiltModel.Class("Ints", generic ? interner.GetOrCreateConstructedType(leaf, [integer]) : leaf);
+        fragment.Register(conformer);
+
+        var contract = new AbstractType("IOrder", "Probe", fragment.Types, null, null);
+        _ = ByRefMethod(contract, "CheckInput", integer, integer, ByRefDirection.In);
+        _ = ByRefMethod(contract, "CheckMutable", integer, integer, ByRefDirection.Ref);
+        fragment.Register(contract);
+
+        var declaration = Block("Ints", contract.Name, "Compare", "CheckInput");
+        declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
+        {
+            SourceName = BindingFragments.Token("Compare"),
+            TargetName = BindingFragments.Token("CheckMutable"),
+        }];
+        Build(declaration);
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var mappings = Assert.Single(conformer.ConformancesList).Mappings;
+        Assert.Collection(mappings,
+            mapping => Assert.Same(input, Assert.IsType<MethodMapping>(mapping).Source),
+            mapping => Assert.Same(mutable, Assert.IsType<MethodMapping>(mapping).Source));
     }
 
     [Fact]
@@ -160,6 +205,23 @@ public sealed class WithBlockResolutionTests
         _ = BindingFragments.Member(contract, "Compare", integer, integer, integer);
         fragment.Register(contract);
         return contract;
+    }
+
+    private static Method ByRefMethod(
+        MemberType owner, string name, IMistType returns, IMistType type, ByRefDirection direction, bool isNewSlot = false)
+    {
+        var projected = owner is ConcreteType;
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, IsRef: true, OwnershipKind.Unrestricted, direction);
+        var method = new Method(name, returns, [new Parameter("value", type, modifier)],
+            DeclarationFragments.Public with { IsClrProjected = projected, ClrResultIsNonNull = true })
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            SlotKind = projected ? NativeSlotKind.Defaulted : NativeSlotKind.None,
+            IsNativeNewSlot = isNewSlot,
+        };
+        owner.MethodsList.Add(method);
+        return method;
     }
 
     private void Build(WithDeclarationNode declaration)

@@ -129,10 +129,88 @@ public sealed class WithBlockResolutionTests
             {
                 var method = Assert.IsType<MethodMapping>(mapping);
                 Assert.Same(mutable, method.Source);
-                var receiver = Assert.IsType<ConstructedType>(method.DispatchReceiver);
+                var dispatch = Assert.IsType<MappedMethodDispatch>(method.Dispatch);
+                Assert.False(dispatch.CastResult);
+                var receiver = Assert.IsType<ConstructedType>(dispatch.Receiver);
                 Assert.Same(root, receiver.Definition);
                 Assert.Same(integer, Assert.Single(receiver.TypeArguments));
             });
+    }
+
+    [Fact]
+    public void AHiddenClrVirtualMapsToTheVisibleDeclaration()
+    {
+        var integer = fragment.Built.Type("Int32");
+        var interner = fragment.Built.Interner;
+        var root = NativeSlotFragments.Projected("Root<>");
+        _ = DeclarationFragments.Parameter(root, root.Scope, "T");
+        _ = ByRefMethod(root, "Compare", integer, integer, ByRefDirection.Ref, isNewSlot: true);
+
+        var hidden = NativeSlotFragments.Projected("Hidden<>");
+        var hiddenElement = DeclarationFragments.Parameter(hidden, hidden.Scope, "U");
+        hidden.BaseType = interner.GetOrCreateConstructedType(root, [hiddenElement]);
+        var visible = ByRefMethod(hidden, "Compare", integer, integer, ByRefDirection.Ref, isNewSlot: true);
+
+        var closing = interner.GetOrCreateConstructedType(hidden, [integer]);
+        var conformer = HandBuiltModel.Class("Ints", closing);
+        fragment.Register(conformer);
+        var contract = new AbstractType("IOrder", "Probe", fragment.Types, null, null);
+        _ = ByRefMethod(contract, "Check", integer, integer, ByRefDirection.Ref);
+        fragment.Register(contract);
+
+        Build(Block("Ints", contract.Name, "Compare", "Check"));
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
+        Assert.Same(visible, mapping.Source);
+        Assert.Equal(new MappedMethodDispatch(closing, false), mapping.Dispatch);
+    }
+
+    [Fact]
+    public void ACovariantRefOverrideUsesItsMetadataSlotAndKeepsTheInOverload()
+    {
+        var integer = fragment.Built.Type("Int32");
+        var text = fragment.Built.Type("String");
+        var interner = fragment.Built.Interner;
+        var root = NativeSlotFragments.Projected("Root<>");
+        var rootElement = DeclarationFragments.Parameter(root, root.Scope, "T");
+        _ = ByRefMethod(root, "Compare", fragment.Built.Type("Object"), rootElement,
+            ByRefDirection.Ref, isNewSlot: true, token: 1);
+
+        var middle = NativeSlotFragments.Projected("Middle", interner.GetOrCreateConstructedType(root, [integer]));
+        var input = ByRefMethod(middle, "Compare", text, integer, ByRefDirection.In, isNewSlot: true);
+        var leaf = NativeSlotFragments.Projected("Leaf", middle);
+        var mutable = ByRefMethod(leaf, "Compare", text, integer, ByRefDirection.Ref, nativeOverride: (root, 1));
+
+        var conformer = HandBuiltModel.Class("Ints", leaf);
+        fragment.Register(conformer);
+        var contract = new AbstractType("IOrder", "Probe", fragment.Types, null, null);
+        _ = ByRefMethod(contract, "Mutable", text, integer, ByRefDirection.Ref);
+        _ = ByRefMethod(contract, "Input", text, integer, ByRefDirection.In);
+        fragment.Register(contract);
+
+        var declaration = Block("Ints", contract.Name, "Compare", "Mutable");
+        declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
+        {
+            SourceName = BindingFragments.Token("Compare"),
+            TargetName = BindingFragments.Token("Input"),
+        }];
+        Build(declaration);
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var mappings = Assert.Single(conformer.ConformancesList).Mappings;
+        Assert.Collection(mappings,
+            mapping =>
+            {
+                var method = Assert.IsType<MethodMapping>(mapping);
+                Assert.Same(mutable, method.Source);
+                var dispatch = Assert.IsType<MappedMethodDispatch>(method.Dispatch);
+                Assert.True(dispatch.CastResult);
+                var receiver = Assert.IsType<ConstructedType>(dispatch.Receiver);
+                Assert.Same(root, receiver.Definition);
+                Assert.Same(integer, Assert.Single(receiver.TypeArguments));
+            },
+            mapping => Assert.Same(input, Assert.IsType<MethodMapping>(mapping).Source));
     }
 
     [Fact]
@@ -218,7 +296,8 @@ public sealed class WithBlockResolutionTests
     }
 
     private static Method ByRefMethod(
-        MemberType owner, string name, IMistType returns, IMistType type, ByRefDirection direction, bool isNewSlot = false)
+        MemberType owner, string name, IMistType returns, IMistType type, ByRefDirection direction,
+        bool isNewSlot = false, int token = 0, (ConcreteType Owner, int Token)? nativeOverride = null)
     {
         var projected = owner.Assembly.Kind == MistAssemblyKind.Ambient;
         var modifier = new ParameterModifier(direction == ByRefDirection.In, IsRef: true, OwnershipKind.Unrestricted, direction);
@@ -230,6 +309,8 @@ public sealed class WithBlockResolutionTests
             DeclarationNode = owner is ConcreteType && !projected ? HandBuiltModel.Node() : null,
             SlotKind = projected ? NativeSlotKind.Defaulted : NativeSlotKind.None,
             IsNativeNewSlot = isNewSlot,
+            NativeMetadataToken = token,
+            NativeOverride = nativeOverride,
         };
         owner.MethodsList.Add(method);
         return method;

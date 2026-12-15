@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -24,13 +25,14 @@ internal static class SlotBridgeBody
     }
 
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,
-        string member, string arguments, string aliased = "", IMistType? dispatchReceiver = null)
+        string member, string arguments, string aliased = "", MappedMethodDispatch? dispatch = null, IMistType? resultType = null)
     {
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
         if(completion.Length == 0 || source is null || !AsyncStructReceiver.NeedsCell(source))
         {
-            var target = dispatchReceiver is null ? "this" : $"(({TypeNameEmitter.Emit(dispatchReceiver)})this)";
-            writer.WriteLine($"{signature} => {aliased}{target}.{member}({arguments}){completion};");
+            var target = dispatch is null ? "this" : $"(({TypeNameEmitter.Emit(dispatch.Receiver)})this)";
+            var resultCast = dispatch is { CastResult: true } && resultType is not null ? $"({TypeNameEmitter.Emit(resultType)})" : "";
+            writer.WriteLine($"{signature} => {aliased}{resultCast}{target}.{member}({arguments}){completion};");
             return;
         }
 

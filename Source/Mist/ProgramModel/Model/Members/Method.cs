@@ -28,6 +28,10 @@ internal class Method(
 
     public bool IsNativeNewSlot { get; init; }
 
+    public int NativeMetadataToken { get; init; }
+
+    public (ConcreteType Owner, int Token)? NativeOverride { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>

@@ -55,6 +55,11 @@ internal static class NativeSlotFills
 
     public static Method? OverriddenMethod(Method method, TypeInterner interner)
     {
+        if(method.NativeOverride is var (baseType, token))
+        {
+            return baseType.MethodsList.Find(candidate => candidate.NativeMetadataToken == token);
+        }
+
         if(method is not { SlotKind: not NativeSlotKind.None, IsNativeNewSlot: false, DeclaringType: ConcreteType owner }
             || OverloadSignature.Of(method, TypeSubstitution.Empty, interner, exactPassing: true) is not { } signature
             || Chain(owner, interner) is not { } chain)
@@ -78,7 +83,27 @@ internal static class NativeSlotFills
         return null;
     }
 
-    public static IMistType? DispatchReceiver(ConcreteType conformer, Method method, TypeInterner interner)
+    public static IEnumerable<Method> HiddenProjectedMethods(Method method, TypeInterner interner)
+    {
+        if(method is not { DeclaringType: ConcreteType owner, Modifiers.IsStatic: false } || !IsProjected(owner)
+            || OverloadSignature.Of(method, TypeSubstitution.Empty, interner, exactPassing: true) is not { } signature
+            || Chain(owner, interner) is not { } chain)
+        {
+            yield break;
+        }
+
+        foreach(var (ancestor, inheritance) in chain.Where(link => IsProjected(link.Type)))
+        {
+            foreach(var candidate in ancestor.MethodsList.Where(candidate => !candidate.Modifiers.IsStatic
+                && candidate.Name == method.Name
+                && signature == OverloadSignature.Of(candidate, inheritance, interner, exactPassing: true)))
+            {
+                yield return candidate;
+            }
+        }
+    }
+
+    public static MappedMethodDispatch? DispatchForMapping(ConcreteType conformer, Method method, TypeInterner interner)
     {
         if(method.Modifiers is not { Accessibility: Accessibility.Public, IsStatic: false }
             || !method.ParametersList.Exists(parameter => parameter.Modifier.Direction == ByRefDirection.Ref)
@@ -100,7 +125,20 @@ internal static class NativeSlotFills
             slot = overridden;
         }
 
-        return ConformanceAnalyzer.ReceiverChain(conformer).FirstOrDefault(link => ReferenceEquals(link.Type, slot.DeclaringType)).Reached;
+        var chain = ConformanceAnalyzer.ReceiverChain(conformer).ToList();
+        var dispatch = chain.Find(link => ReferenceEquals(link.Type, slot.DeclaringType));
+        var source = chain.Find(link => ReferenceEquals(link.Type, declaring));
+        if(dispatch.Reached is null || source.Reached is null)
+        {
+            return null;
+        }
+
+
+        var result = source.Substitution.Apply(method.ReturnType, interner);
+        var dispatchResult = dispatch.Substitution.Apply(slot.ReturnType, interner);
+        var castResult = !method.Modifiers.IsRef && OverloadSignature.TypeOf(result, method.TypeParametersList)
+            != OverloadSignature.TypeOf(dispatchResult, slot.TypeParametersList);
+        return new MappedMethodDispatch(dispatch.Reached, castResult);
     }
 
     public static IEnumerable<(SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance)> Unfilled(

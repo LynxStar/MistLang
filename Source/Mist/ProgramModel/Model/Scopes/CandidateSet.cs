@@ -135,7 +135,9 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             var superseded = slotByFiller.Values.ToHashSet();
             foreach(var candidate in methods)
             {
-                if(NativeSlotFills.OverriddenMethod(candidate.Method, nativeSlotInterner) is { } overridden)
+                superseded.UnionWith(NativeSlotFills.HiddenProjectedMethods(candidate.Method, nativeSlotInterner));
+                if(candidate.Method.NativeOverride is not null
+                    && NativeSlotFills.OverriddenMethod(candidate.Method, nativeSlotInterner) is { } overridden)
                 {
                     _ = superseded.Add(overridden);
                 }

@@ -184,7 +184,7 @@ internal sealed class ConformanceBuilder
                 {
                     mappings.Add(new MethodMapping(method, methodSlot, slot.Declarer)
                     {
-                        DispatchReceiver = NativeSlotFills.DispatchReceiver(conformer, method, interner),
+                        Dispatch = NativeSlotFills.DispatchForMapping(conformer, method, interner),
                     });
                 }
             }

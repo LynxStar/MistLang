@@ -16,7 +16,9 @@ internal sealed partial class AmbientTypeResolver
     private readonly Func<string, MistType?>? declaredTypes;
     private readonly HashSet<string> unavailable = [];
 
-    public TupleNameRows TupleNames { get; } = new();
+    public ClrMetadataRows MetadataRows { get; } = new();
+
+    public TupleNameRows TupleNames { get; }
 
     public AmbientTypeResolver(
         Dictionary<string, DeclaredType> shells,
@@ -25,6 +27,7 @@ internal sealed partial class AmbientTypeResolver
         DiagnosticBag diagnostics,
         Func<string, MistType?>? declaredTypes = null)
     {
+        TupleNames = new TupleNameRows(MetadataRows);
         this.shells = shells;
         this.wellKnownTypes = wellKnownTypes;
         this.typeInterner = typeInterner;

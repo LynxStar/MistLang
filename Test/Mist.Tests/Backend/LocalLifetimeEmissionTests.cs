@@ -7,8 +7,11 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -191,7 +194,7 @@ public sealed class LocalLifetimeEmissionTests
             var __e1 = true;
             try
             {
-                Sink.Pair(t, MistOwnership.Handed(Sink.Risky(), ref __e1));
+                Sink.Pair(t, MistOwnership.Handed<int>(Sink.Risky(), ref __e1));
             }
             finally
             {
@@ -202,6 +205,74 @@ public sealed class LocalLifetimeEmissionTests
             }
             """.ReplaceLineEndings("\n"),
             Emitted(HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(f.Pair, Ref(t), f.Call(f.Risky))))));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, "ref", "HandedRef")]
+    [InlineData(ByRefDirection.In, "in", "HandedIn")]
+    [InlineData(ByRefDirection.Out, "out", "HandedOut")]
+    public void ADelayedHandoffPreservesTheArgumentLocation(ByRefDirection direction, string keyword, string helper)
+    {
+        var token = f.Local("t");
+        var declaration = Declare(token, f.New(1));
+        var array = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [f.Int32]);
+        var location = new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("items", array)), f.Call(f.Risky), f.Int32);
+        var parameter = new Parameter("n", f.Int32, new ParameterModifier(direction == ByRefDirection.In, true, OwnershipKind.Unrestricted, direction));
+        var pair = new Method("Pair", f.Void, [Owned("t", f.Token), parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
+        plan.Owe(token);
+        plan.Mark(location, token, owned: false, atArgument: true);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var text = Emitted(HandBuiltModel.Block(declaration, Run(f.Call(pair, Ref(token), location))));
+
+        Assert.Contains($"Sink.Pair(t, {keyword} MistOwnership.{helper}({keyword} items[Sink.Risky()], ref __e1));", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADelayedValueHandoffCarriesTheTargetTypeAcrossTheSwitch()
+    {
+        var token = f.Local("t");
+        var declaration = Declare(token, f.New(1));
+        var node = HandBuiltModel.Node();
+        var later = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, f.Call(f.Risky))], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [token] = declaration });
+        plan.Owe(token);
+        plan.Mark(later, token, owned: false, atArgument: true);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var text = Emitted(HandBuiltModel.Block(declaration, Run(f.Call(f.Pair, Ref(token), later))));
+
+        Assert.Contains("Sink.Pair(t, MistOwnership.Handed<int>(flag switch", text, StringComparison.Ordinal);
+        Assert.Contains("=> Sink.Risky() }, ref __e1));", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnlyTheSelectedGuardClearsAfterTheLaterArgument()
+    {
+        var first = f.Local("first");
+        var second = f.Local("second");
+        var firstDeclaration = Declare(first, f.New(1));
+        var secondDeclaration = Declare(second, f.New(2));
+        var left = Ref(first);
+        var right = Ref(second);
+        var node = HandBuiltModel.Node();
+        var choice = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), left),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, right)], f.Token);
+        var later = f.Call(f.Risky);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [first] = firstDeclaration, [second] = secondDeclaration });
+        var selection = new ArgumentSelection(later, [left, right]);
+        plan.DeferSelection(selection, left, first, null);
+        plan.DeferSelection(selection, right, second, null);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var text = Emitted(HandBuiltModel.Block(firstDeclaration, secondDeclaration, Run(f.Call(f.Pair, choice, later))));
+
+        Assert.Contains("var __e2 = 0;", text, StringComparison.Ordinal);
+        Assert.Contains("=> MistOwnership.Selected(first, ref __e2, 1), var _ => MistOwnership.Selected(second, ref __e2, 2) }", text, StringComparison.Ordinal);
+        Assert.Contains("MistOwnership.Handed<int>(MistOwnership.Handed<int>(Sink.Risky(), ref __e3, __e2 == 2), ref __e1, __e2 == 1)", text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -49,7 +49,7 @@ graph TD
 
 3. **FQN uses closed generics**: The FQN of a nested type includes concrete type arguments for generic ancestors (e.g., `Foo<int>.Bar`), not open type parameters. This matches C# semantics and enables unambiguous type references.
 
-4. **Namespace nesting via `NamespaceBodyItem` extension**: Block namespaces inside block namespaces are supported by adding a `NamespaceDeclaration` alternative to `NamespaceBodyItem`. File-scoped namespaces inside blocks are rejected at the parser level.
+4. **Namespace nesting via `NamespaceBodyItem`**: Namespace bodies admit nested blocks. In a block body, a semicolon-terminated namespace header is a recovery item so the following items stay in the enclosing block. In a file-scoped body, that header starts a new top-level declaration.
 
 ## Components and Interfaces
 
@@ -71,15 +71,21 @@ rule MemberDeclaration
     ;
 ```
 
-**NamespaceBodyItem rule** — add a `NamespaceDeclaration` alternative:
+**Namespace body rules** support nested blocks and preserve misplaced file-scoped headers:
 
 ```storm
+rule FileScopedNamespaceHeader = NAMESPACE name:QualifiedIdentifier SEMICOLON;
+
 rule NamespaceBodyItem
-    = typeDeclaration:TypeDeclaration              as NamespaceTypeItem
-    | newtypeDeclaration:NewtypeDeclaration        as NamespaceNewtypeItem
-    | typeAliasDeclaration:TypeAliasDeclaration    as NamespaceTypeAliasItem
+    = typeDeclaration:TypeDeclaration                as NamespaceTypeItem
     | extensionDeclaration:ExtensionBlockDeclaration as NamespaceExtensionItem
-    | namespaceDeclaration:NamespaceDeclaration    as NamespaceNamespaceItem  // NEW
+    | header:FileScopedNamespaceHeader               as MisplacedFileScope
+    | namespaceDeclaration:NamespaceDeclaration      as NamespaceNamespaceItem
+    ;
+
+rule NamespaceDeclaration
+    = NAMESPACE name:QualifiedIdentifier SEMICOLON body:(!FileScopedNamespaceHeader NamespaceBodyItem)* as FileScopedNamespace
+    | NAMESPACE name:QualifiedIdentifier LEFT_BRACE body:NamespaceBodyItem* RIGHT_BRACE as BlockNamespace
     ;
 ```
 
@@ -159,7 +165,7 @@ private static void Pass1_ValidateNamespaceDeclarations(
     DiagnosticBag diagnostics)
 {
     // Check for duplicate file-scoped namespaces
-    // Check for mixed file-scoped and block namespaces
+    // Check for separate top-level file-scoped and block namespaces
     // Check for file-scoped namespace inside block namespace
 }
 ```
@@ -206,11 +212,11 @@ The pretty printer already tracks indentation via `_indent` and increments it wh
 
 | Code | Message | Location |
 |------|---------|----------|
-| `MIST0290` | "Only one file-scoped namespace is permitted per file." | Second file-scoped namespace declaration |
-| `MIST0291` | "File-scoped and block namespaces cannot be mixed in the same file." | The conflicting declaration |
+| `MIST0290` | "Only one file-scoped namespace is permitted per file." | Each duplicate top-level file-scoped header, through its semicolon |
+| `MIST0291` | "File-scoped and block namespaces cannot be mixed in the same file." | The header of the conflicting top-level declaration, through its semicolon or opening brace |
 | `MIST0303 (historical)` | "Duplicate type '{name}' in type '{parent}'." | Second nested type with same name |
 | `MIST0304 (historical)` | "Type '{name}' conflicts with type parameter '{name}' on '{parent}'." | Nested type declaration |
-| `MIST0292` | "File-scoped namespace declarations cannot appear inside a block namespace." | File-scoped namespace inside block |
+| `MIST0292` | "File-scoped namespace declarations cannot appear inside a block namespace." | Misplaced file-scoped header inside the block, through its semicolon |
 
 ## Data Models
 
@@ -331,14 +337,11 @@ GlobalScope
 
 ## Error Handling
 
-### Parser-Level Errors
-
-- **File-scoped namespace inside block namespace** (Req 5.5): The parser reports a diagnostic and does not produce a `FileScopedNamespace` node at that position. Recovery continues parsing subsequent items.
-
 ### Semantic-Level Errors
 
-- **Duplicate file-scoped namespace** (Req 3.1, 14.1): Detected during `Pass1_ValidateNamespaceDeclarations`. The second declaration is flagged; the first is used.
-- **Mixed namespace styles** (Req 3.2, 3.3, 14.2): Detected in the same pass. The second style encountered is flagged.
+- **Duplicate top-level file-scoped namespace** (Req 3.1, 14.1): Namespace validation flags each top-level file-scoped declaration after the first and skips registration of the unit.
+- **Mixed top-level namespace styles** (Req 3.2, 3.3, 14.2): Namespace validation flags the conflicting top-level declaration and skips registration of the unit. A block in a file-scoped body inherits the file-scoped prefix under Req 5.4.
+- **File-scoped namespace inside a block** (Req 5.5): Namespace validation flags the recovery item. Construction can still register the other items in the block.
 - **Duplicate nested type name** (Req 9.4, 14.3): Detected during `RegisterTypeDeclaration` when adding to the parent type's scope. The second declaration is flagged.
 - **Nested type name conflicts with type parameter** (Req 9.5): Detected during `RegisterTypeDeclaration` by checking if the name matches any type parameter in the parent scope.
 - **Unresolved type parameter** (Req 7.5): Detected during `Pass2_ResolveTypes` when `Scope.Lookup()` returns null for a type reference name that isn't a known type.

@@ -12,8 +12,8 @@ internal static partial class NuGetRestoreFailure
     [GeneratedRegex(@"^(?:.*?\s:\s*)?(?<severity>error|warning)\s+(?<code>NU[0-9]{4}):\s*(?<message>.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EntryPattern();
 
-    public static (int ExitCode, string Stdout, string Stderr)? Invoke(
-        Func<(int ExitCode, string Stdout, string Stderr)> restore, string projectPath, DiagnosticBag diagnostics)
+    public static DotnetOutcome? Invoke(
+        Func<DotnetOutcome> restore, string projectPath, DiagnosticBag diagnostics)
     {
         try
         {
@@ -49,22 +49,32 @@ internal static partial class NuGetRestoreFailure
     }
 
     public static PackageResolutionResult Report(
-        ImmutableArray<NuGetPackageReference> packages, string stdout, string stderr, DiagnosticBag diagnostics)
+        ImmutableArray<NuGetPackageReference> packages, string stdout, string stderr, DiagnosticBag diagnostics, bool timedOut = false)
     {
-        var entries = Parse(stdout, stderr).Where(entry => entry.Code.NativeSeverity == DiagnosticSeverity.Error).ToList();
-        if(entries.Count == 0)
+        var entries = timedOut
+            ? []
+            : Parse(stdout, stderr).Where(entry => entry.Code.NativeSeverity == DiagnosticSeverity.Error).ToList();
+        var network = entries.Find(entry => entry.Code.Code == "NU1301");
+        if(network is not null)
+        {
+            foreach(var package in packages)
+            {
+                PackageDiagnosticFacts.Network(diagnostics, network.Message, network.Code, network: true, package: package);
+            }
+        }
+        else if(entries.Count == 0)
         {
             var excerpt = string.IsNullOrWhiteSpace(stderr) ? stdout.Trim() : stderr.Trim();
-            if(excerpt.Length == 0)
+            foreach(var package in packages)
             {
-                foreach(var package in packages)
+                if(excerpt.Length == 0)
                 {
                     PackageDiagnosticFacts.Missing(package, "", null, diagnostics);
                 }
-            }
-            else
-            {
-                PackageDiagnosticFacts.Network(diagnostics, excerpt);
+                else
+                {
+                    PackageDiagnosticFacts.Network(diagnostics, excerpt, package: package);
+                }
             }
         }
         else
@@ -80,7 +90,7 @@ internal static partial class NuGetRestoreFailure
                 }
                 else
                 {
-                    PackageDiagnosticFacts.Network(diagnostics, entry.Message, entry.Code, network: entry.Code.Code == "NU1301");
+                    PackageDiagnosticFacts.Network(diagnostics, entry.Message, entry.Code);
                 }
             }
         }

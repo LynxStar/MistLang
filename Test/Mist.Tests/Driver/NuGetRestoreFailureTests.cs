@@ -57,11 +57,10 @@ public sealed class NuGetRestoreFailureTests
     }
 
     [Theory]
-    [InlineData("error NU1301: opaque", true, "NU1301")]
-    [InlineData("error NU9999: network timeout connection", false, "NU9999")]
-    [InlineData("network timeout connection", false, null)]
+    [InlineData("error NU9999: network timeout connection", "error NU9999: network timeout connection", "NU9999")]
+    [InlineData("network timeout connection", "Package 'A' version '1.0.0': network timeout connection", null)]
     [Trait("Tier", "2")]
-    public void ASourceFailureIsClassifiedByItsCodeAndOtherwiseKeepsTheRawExcerpt(string raw, bool network, string? code)
+    public void ASourceFailureIsClassifiedByItsCodeAndOtherwiseKeepsTheRawExcerpt(string raw, string message, string? code)
     {
         var diagnostics = new DiagnosticBag();
 
@@ -69,9 +68,42 @@ public sealed class NuGetRestoreFailureTests
 
         Assert.Equal(1, result.FailureCount);
         var finding = Assert.Single(diagnostics.Admitted);
-        Assert.Equal(network ? $"Connection or network failure while restoring packages: {raw}" : raw, finding.Message);
+        Assert.Equal(message, finding.Message);
         Assert.Equal(raw, Assert.IsType<TextValue>(finding.Arguments[^1]).Text);
         Assert.Equal(code is null ? null : new ProviderCode("nuget", code, DiagnosticSeverity.Error), finding.Native);
+    }
+
+    [Theory]
+    [InlineData("", "error NU1301: opaque", false, "error NU1301: opaque", "NU1301")]
+    [InlineData("error NU1301: opaque", "error NU1301: second feed", false, "error NU1301: opaque", "NU1301")]
+    [InlineData("", "Restore timed out after 120 seconds.", false, "Restore timed out after 120 seconds.", null)]
+    [InlineData("error NU1301: opaque", "Restore timed out after 120 seconds.", true, "Restore timed out after 120 seconds.", null)]
+    [Trait("Tier", "2")]
+    public void AFeedErrorOrTimeoutNamesEachAffectedRequest(
+        string stdout, string stderr, bool timedOut, string raw, string? nativeCode)
+    {
+        var diagnostics = new DiagnosticBag();
+        var packages = new[] { new NuGetPackageReference("A", "1.0.0"), new NuGetPackageReference("B", "2.0.0") };
+
+        var result = NuGetRestoreFailure.Report([.. packages], stdout, stderr, diagnostics, timedOut);
+
+        Assert.Equal(2, result.FailureCount);
+        Assert.Empty(result.Resolved);
+        Assert.Empty(result.AssemblyPaths);
+        Assert.Equal(2, diagnostics.Admitted.Count);
+        var reason = nativeCode is null ? raw : $"Connection or network failure while restoring packages: {raw}";
+        for(var i = 0; i < packages.Length; i++)
+        {
+            var package = packages[i];
+            var finding = diagnostics.Admitted[i];
+            Assert.Equal("MIST0037", finding.Number.Value);
+            Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
+            Assert.Equal(nativeCode is null ? null : new ProviderCode("nuget", nativeCode, DiagnosticSeverity.Error), finding.Native);
+            Assert.Equal(new OptionalValue(SlotKind.Name, new NameValue(package.Name)), finding.Arguments[^3]);
+            Assert.Equal(new OptionalValue(SlotKind.Name, new NameValue(package.Version)), finding.Arguments[^2]);
+            Assert.Equal(new TextValue(raw), finding.Arguments[^1]);
+            Assert.Equal($"Package '{package.Name}' version '{package.Version}': {reason}", finding.Message);
+        }
     }
 
     [Fact]

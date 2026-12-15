@@ -51,6 +51,11 @@ internal sealed class ConformanceBuilder
             var definition = scopeResolver.ResolveNamedType(arityName, pending.Scope, decl);
             var typeArgs = scopeResolver.ResolveTypeArguments(typeArgList, pending.Scope, definition);
 
+            if(definition is ErrorType)
+            {
+                return;
+            }
+
             if(conformingType is MistType conforming)
             {
                 context.ProgramModel.ConstructorConstraintClosures.MarkSite(decl, ClosingSite.Conformance, conforming);
@@ -125,8 +130,9 @@ internal sealed class ConformanceBuilder
             return [];
         }
 
-        var source = TypeMemberLookup.Find(
-            conformer, LookupRequest.Member(sourceName, MemberVisibility.InstanceAndStatic, node));
+        var candidates = new CandidateSet();
+        TypeMemberLookup.Gather(conformer, LookupRequest.Member(sourceName, MemberVisibility.InstanceAndStatic, node), candidates);
+        var source = candidates.Resolve(conformer, nativeSlotInterner: context.ProgramModel.TypeInterner);
 
         var resolved = Pair(slots, source);
 

@@ -150,7 +150,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 ReportUnanswered(
                     context, concrete, at, abstractType, mappings, $"{TypeDisplay.Mist(substitution.Apply(slot.Type, interner))} {slot.Name}",
-                    slot.Name, named: false);
+                    slot.Name, fillers.Any(filler => filler.Property?.Name == slot.Name));
                 continue;
             }
 
@@ -158,7 +158,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
-                    DiagnosticSnapshot.Type(concrete), new NameValue(slot.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
+                    DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
             if(slot is { Getter: not null, Modifiers.IsReadonly: true } && answer.Getter is not null && !inference.IsReadonlyGetter(answer))

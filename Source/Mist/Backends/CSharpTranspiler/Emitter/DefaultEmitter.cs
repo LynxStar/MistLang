@@ -166,6 +166,7 @@ internal static class DefaultEmitter
 
             if(value is not null)
             {
+                using var lifetimes = LifetimeLowering.EnterSwitchFields([value]);
                 BodyEmitter.EmitSequenced(value, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics);
                 continue;
             }

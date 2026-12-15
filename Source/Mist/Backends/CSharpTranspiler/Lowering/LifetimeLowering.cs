@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -38,6 +40,44 @@ internal static class LifetimeLowering
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
+
+    public static bool HoldsSwitchField(Expression root)
+    {
+        return SwitchFields([root]).Any();
+    }
+
+    public static LifetimePlan? SwitchFieldPlan(IReadOnlyList<Expression> roots)
+    {
+        LifetimePlan? plan = null;
+        foreach(var (choice, owner) in SwitchFields(roots))
+        {
+            plan ??= new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = LocalTiers.Current };
+            plan.HoldSwitchFieldOwner(choice, owner);
+        }
+
+        return plan;
+    }
+
+    public static Body? EnterSwitchFields(IReadOnlyList<Expression> roots)
+    {
+        return active is null && SwitchFieldPlan(roots) is { } plan ? Enter(plan) : null;
+    }
+
+    private static IEnumerable<(SwitchExpression Choice, Expression Owner)> SwitchFields(IReadOnlyList<Expression> roots)
+    {
+        if(FlowGraphs.Shared.Check() is not { } ownership)
+        {
+            yield break;
+        }
+
+        foreach(var choice in roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<SwitchExpression>())
+        {
+            if(ownership.SwitchFieldOwner(choice) is { } owner)
+            {
+                yield return (choice, owner);
+            }
+        }
+    }
 
     public static void Reset()
     {

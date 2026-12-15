@@ -155,12 +155,20 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             var group = (MethodGroupResult)candidate.Result;
             return group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, group.Paths?.GetValueOrDefault(method)));
         }).ToList();
-        if(nativeSlotInterner is not null && methods.Exists(candidate => candidate.Method.SlotKind is NativeSlotKind.Required or NativeSlotKind.Defaulted))
+        if(nativeSlotInterner is not null && methods.Exists(candidate => candidate.Method.SlotKind != NativeSlotKind.None))
         {
             var slotByFiller = NativeSlotsByFiller(methods, nativeSlotInterner);
-            var filledSlots = slotByFiller.Values.ToHashSet();
+            var superseded = slotByFiller.Values.ToHashSet();
+            foreach(var candidate in methods)
+            {
+                if(NativeSlotFills.OverriddenMethod(candidate.Method, nativeSlotInterner) is { } overridden)
+                {
+                    _ = superseded.Add(overridden);
+                }
+            }
+
             var keptSlots = new HashSet<Method>();
-            _ = methods.RemoveAll(candidate => filledSlots.Contains(candidate.Method)
+            _ = methods.RemoveAll(candidate => superseded.Contains(candidate.Method)
                 || (slotByFiller.TryGetValue(candidate.Method, out var slot) && !keptSlots.Add(slot)));
         }
 

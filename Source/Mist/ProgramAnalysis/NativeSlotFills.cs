@@ -52,6 +52,30 @@ internal static class NativeSlotFills
         return Judge(type, interner).OfType<Collision>();
     }
 
+    public static Method? OverriddenMethod(Method method, TypeInterner interner)
+    {
+        if(method is not { SlotKind: not NativeSlotKind.None, IsNativeNewSlot: false, DeclaringType: ConcreteType owner }
+            || Chain(owner, interner) is not { } chain)
+        {
+            return null;
+        }
+
+        // Compare in the override's declaring type, before a receiver can close distinct overloads to the same signature.
+        foreach(var (ancestor, inheritance) in chain.Where(link => IsProjected(link.Type)))
+        {
+            var matches = ancestor.MethodsList.Where(candidate =>
+                candidate.SlotKind != NativeSlotKind.None
+                && Repeats(new SlotMember(method), TypeSubstitution.Empty, new SlotMember(candidate), inheritance, interner))
+                .Take(2).ToList();
+            if(matches.Count > 0)
+            {
+                return matches is [var slot] ? slot : null;
+            }
+        }
+
+        return null;
+    }
+
     public static IEnumerable<(SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance)> Unfilled(
         ConcreteType type, TypeInterner interner)
     {

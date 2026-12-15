@@ -58,6 +58,28 @@ public sealed class WithBlockResolutionTests
         Assert.Same(fill, mapping.Source);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProjectedOverrideChainOffersOneMapping(bool mistFill)
+    {
+        var integer = fragment.Built.Type("Int32");
+        var projected = ProjectedComparerWithOverride();
+        var conformer = HandBuiltModel.Class("Ints", fragment.Built.Interner.GetOrCreateConstructedType(projected, [integer]));
+        var expected = mistFill
+            ? DeclarationFragments.Method(conformer, "Compare", integer, integer, integer)
+            : Assert.Single(projected.MethodsList);
+        fragment.Register(conformer);
+        var contract = OrderContract();
+
+        Build(Block("Ints", contract.Name, "Compare", "Compare"));
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var conformance = Assert.Single(conformer.ConformancesList);
+        var mapping = Assert.IsType<MethodMapping>(Assert.Single(conformance.Mappings));
+        Assert.Same(expected, mapping.Source);
+    }
+
     [Fact]
     public void TwoMistFillsOfOneClrSlotMapToTheNearerMember()
     {
@@ -82,14 +104,25 @@ public sealed class WithBlockResolutionTests
         Assert.Same(nearest, mapping.Source);
     }
 
-    [Fact]
-    public void DistinctOverloadsThatMatchAfterClosingAreStillAmbiguous()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DistinctOverloadsThatMatchAfterClosingAreStillAmbiguous(bool projectedOverride)
     {
         var integer = fragment.Built.Type("Int32");
-        var methods = HandBuiltModel.Class("Methods<>");
-        var element = DeclarationFragments.Parameter(methods, methods.Scope, "T");
-        _ = BindingFragments.Member(methods, "Compare", integer, element, element);
-        _ = BindingFragments.Member(methods, "Compare", integer, integer, integer);
+        ClassType methods;
+        if(projectedOverride)
+        {
+            methods = ProjectedComparerWithOverride(includeOverload: true);
+        }
+        else
+        {
+            methods = HandBuiltModel.Class("Methods<>");
+            var element = DeclarationFragments.Parameter(methods, methods.Scope, "T");
+            _ = BindingFragments.Member(methods, "Compare", integer, element, element);
+            _ = BindingFragments.Member(methods, "Compare", integer, integer, integer);
+        }
+
         var conformer = HandBuiltModel.Class("Ints", fragment.Built.Interner.GetOrCreateConstructedType(methods, [integer]));
         fragment.Register(conformer);
         var contract = OrderContract();
@@ -100,6 +133,24 @@ public sealed class WithBlockResolutionTests
         var conformance = Assert.Single(conformer.ConformancesList);
         Assert.Empty(conformance.Mappings);
         Assert.Equal(["Compare"], conformance.UnresolvedTargets);
+    }
+
+    private ClassType ProjectedComparerWithOverride(bool includeOverload = false)
+    {
+        var integer = fragment.Built.Type("Int32");
+        var projected = NativeSlotFragments.Projected("Comparer<>");
+        var element = DeclarationFragments.Parameter(projected, projected.Scope, "T");
+        _ = NativeSlotFragments.Slot(projected, "Compare", NativeSlotKind.Required, integer, parameters: [element, element]);
+        if(includeOverload)
+        {
+            _ = NativeSlotFragments.Slot(projected, "Compare", NativeSlotKind.Defaulted, integer, parameters: [integer, integer]);
+        }
+
+        var middle = NativeSlotFragments.Projected("Middle<>");
+        var middleElement = DeclarationFragments.Parameter(middle, middle.Scope, "U");
+        middle.BaseType = fragment.Built.Interner.GetOrCreateConstructedType(projected, [middleElement]);
+        _ = NativeSlotFragments.Slot(middle, "Compare", NativeSlotKind.Defaulted, integer, parameters: [middleElement, middleElement]);
+        return middle;
     }
 
     private AbstractType OrderContract()

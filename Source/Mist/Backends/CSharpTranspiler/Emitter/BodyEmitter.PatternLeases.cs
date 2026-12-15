@@ -41,7 +41,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(scrutinee);
         if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
         {
-            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
+            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type, HeldField: ReplaysHeldPatternLocation(source));
         }
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
@@ -61,7 +61,7 @@ internal static partial class BodyEmitter
     {
         if(!storage.RequiresSelection)
         {
-            return new PatternStorage(RenderDirectLocation(source, diagnostics));
+            return new PatternStorage(RenderDirectLocation(source, diagnostics), HeldField: ReplaysHeldPatternLocation(source));
         }
 
         var selected = TemporaryName();
@@ -94,7 +94,34 @@ internal static partial class BodyEmitter
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding, stored, replayAfterAwait: narrowed && storage.HeldField);
+                LocalNames.BindPatternLocation(binding, stored, replayAfterAwait: storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)));
+            }
+        }
+    }
+
+    private static void BindHeldPatternReborrows(SwitchArm arm, DiagnosticBag diagnostics)
+    {
+        // Guard planning needs the reborrow's location before the matching test is emitted.
+        foreach(var (node, withinArm) in BodyWalker.DescendantsAndSelf(arm, true, (node, withinArm) => withinArm && !NestedCallable(node)))
+        {
+            if(!withinArm)
+            {
+                continue;
+            }
+
+            switch(node)
+            {
+                case IsPatternExpression test when ReplaysHeldPatternLocation(test.Scrutinee):
+                    BindPatternLocations(test.Pattern, test.Scrutinee, test, LocatePatternSource(test.Scrutinee, diagnostics, []));
+                    break;
+                case SwitchExpression choice when ReplaysHeldPatternLocation(choice.Scrutinee):
+                    var storage = LocatePatternSource(choice.Scrutinee, diagnostics, []);
+                    foreach(var nested in choice.Arms)
+                    {
+                        BindPatternLocations(nested.Pattern, choice.Scrutinee, nested, storage);
+                    }
+
+                    break;
             }
         }
     }
@@ -113,7 +140,8 @@ internal static partial class BodyEmitter
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
         var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
-        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, owner is not null)).ToArray();
+        var heldField = owner is not null || ReplaysHeldPatternLocation(choice.Scrutinee);
+        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, heldField)).ToArray();
         if(bindings.Length == 0)
         {
             return null;

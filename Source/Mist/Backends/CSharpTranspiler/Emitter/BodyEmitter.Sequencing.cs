@@ -135,6 +135,13 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(step.Kind == UnitHoisting.StepKind.HeldCompoundUpdate)
+            {
+                var updated = EmitHeldCompoundUpdate((CompoundAssignmentExpression)step.Expression, writer, diagnostics);
+                hoisting.Bind(step.Expression, updated);
+                continue;
+            }
+
             if(step.Kind == UnitHoisting.StepKind.Defer)
             {
                 var name = TemporaryName();

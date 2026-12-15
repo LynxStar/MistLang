@@ -276,7 +276,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray();
+        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false,
+            heldField: ReplaysHeldPatternLocation(test.Scrutinee)).ToArray();
         var storage = bindings.Length == 0 ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
         if(storage?.Selection is { } selection)
@@ -459,6 +460,11 @@ internal static partial class BodyEmitter
                 EmitWrapped(held, 0, () =>
                     EmitWithPatternOwners(LifetimeLowering.Active.Bound(arm), () =>
                     {
+                        if(storage is { HeldField: true })
+                        {
+                            BindHeldPatternReborrows(arm, diagnostics);
+                        }
+
                         if(arm.Guard is { } guard)
                         {
                             GuardChain.EmitBreaks(GuardChain.Split(guard), writer, diagnostics, () =>

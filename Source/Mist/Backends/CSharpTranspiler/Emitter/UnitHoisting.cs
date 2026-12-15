@@ -103,6 +103,7 @@ internal static partial class UnitHoisting
         var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
+            || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
     }
 
@@ -213,6 +214,12 @@ internal static partial class UnitHoisting
             if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
             {
                 return Visit(converted, isValue, reading);
+            }
+
+            if(BodyEmitter.SavesHeldCompoundTarget(expression))
+            {
+                Steps.Add(new Step(expression, StepKind.HeldCompoundUpdate, isValue));
+                return true;
             }
 
             var operands = Operands(expression, reading);
@@ -520,6 +527,7 @@ internal static partial class UnitHoisting
         SpillLocation,
         PrepareLocation,
         Defer,
+        HeldCompoundUpdate,
     }
 
     private enum Reading
@@ -565,7 +573,8 @@ internal static partial class UnitHoisting
 
         public bool Consumes(Expression root)
         {
-            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
+            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist or StepKind.HeldCompoundUpdate, Valued: false } last]
+                && ReferenceEquals(last.Expression, root);
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, string? selectedRelease = null)

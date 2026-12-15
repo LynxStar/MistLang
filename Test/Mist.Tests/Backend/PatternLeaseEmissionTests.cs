@@ -103,24 +103,8 @@ public sealed class PatternLeaseEmissionTests
         var choice = PatternFragments.Switch(source, f.Int32,
             PatternFragments.Arm(PatternFragments.Test(gauge, binding), HandBuiltModel.Literal(f.Int32, 1L), guard),
             PatternFragments.Arm(PatternFragments.Test(gauge, later), f.Count(later)));
-        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
-        plan.HoldSwitchFieldOwner(choice, owner);
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-        using var active = LifetimeLowering.Enter(plan);
-
-        using var names = LocalNames.Enter(HandBuiltModel.Block(Return(choice)), []);
-
-        BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitSequenced(choice, "return ", writer, diagnostics);
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-        var emitted = writer.ToString();
-        var holderMatch = Regex.Match(emitted, @"(?<slot>__e\d+) = Sink\.Make\(\);");
-        Assert.True(holderMatch.Success, emitted);
-        var holder = holderMatch.Groups["slot"].Value;
+        var (emitted, payload) = EmitHeldOptionalSwitch(choice, owner);
         var limit = Assert.Single(Regex.Matches(emitted, @"(?<slot>__e\d+) = await pending;"));
-        var payload = $"MistOwnership.PresentPayload(ref {holder}.Slot)[0]";
         var argument = limit.Groups["slot"].Value;
         if(receiver)
         {
@@ -135,6 +119,87 @@ public sealed class PatternLeaseEmissionTests
 
         Assert.True(limit.Index < emitted.IndexOf(payload, StringComparison.Ordinal), emitted);
         Assert.Contains($"{payload}.Count", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AShortCircuitedReborrowUsesTheHeldPayloadAfterAwait(bool nestedSwitch)
+    {
+        var gauge = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var owner = f.Call(f.Make);
+        var source = OwnedSlotFragments.Access(owner, OwnedSlotFragments.Hold(f.Token, "Slot", f.Optional(gauge)));
+        var binding = f.Local("gauge", gauge, OwnershipKind.Borrowed);
+        var lease = f.Local("lease", gauge, OwnershipKind.Borrowed);
+        var check = new Method("Check", f.Boolean, [Owned("value", gauge, OwnershipKind.Borrowed), new Parameter("limit", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+        };
+        var pending = f.Local("pending", f.ValueTaskOf(f.Int32));
+        var node = HandBuiltModel.Node();
+        var pattern = PatternFragments.Test(gauge, lease);
+        var useLease = f.Call(check, Ref(lease), Drop(pending));
+        Expression right = nestedSwitch
+            ? PatternFragments.Switch(Ref(binding), f.Boolean,
+                PatternFragments.Arm(pattern, HandBuiltModel.Literal(f.Boolean, true), useLease),
+                PatternFragments.Arm(PatternFragments.Any(gauge), HandBuiltModel.Literal(f.Boolean, false)))
+            : new BinaryExpression(node, new IsPatternExpression(node, Ref(binding), pattern, f.Boolean), BinaryOperatorKind.LogicalAnd, useLease, f.Boolean);
+        var guard = new BinaryExpression(node, f.Call(check, Ref(binding), Drop(pending)), BinaryOperatorKind.LogicalOr, right, f.Boolean);
+        var choice = PatternFragments.Switch(source, f.Int32, PatternFragments.Arm(PatternFragments.Test(gauge, binding), f.Count(binding), guard));
+
+        var (emitted, payload) = EmitHeldOptionalSwitch(choice, owner);
+
+        var awaits = Regex.Matches(emitted, @"(?<slot>__e\d+) = await pending;");
+        Assert.Equal(2, awaits.Count);
+        foreach(Match awaited in awaits)
+        {
+            Assert.Contains($"Sink.Check(ref {payload}, {awaited.Groups["slot"].Value})", emitted[awaited.Index..]);
+        }
+
+        Assert.Contains(nestedSwitch ? $"switch ({payload})" : $"{payload} is Value _", emitted);
+    }
+
+    [Fact]
+    public void ACompoundGuardReadsTheHeldFieldBeforeAwaitAndStoresAfter()
+    {
+        var gauge = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var owner = f.Call(f.Make);
+        var source = OwnedSlotFragments.Access(owner, OwnedSlotFragments.Hold(f.Token, "Slot", f.Optional(gauge)));
+        var binding = f.Local("gauge", gauge, OwnershipKind.Borrowed);
+        var field = new Field("Reading", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = (StructType)gauge };
+        var target = OwnedSlotFragments.Access(Ref(binding), field);
+        var node = HandBuiltModel.Node();
+        var update = new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add,
+            Drop(f.Local("pending", f.ValueTaskOf(f.Int32))), f.Int32, null, IncrementForm.None);
+        var guard = new BinaryExpression(node, update, BinaryOperatorKind.GreaterThan, HandBuiltModel.Literal(f.Int32, 1000L), f.Boolean);
+        var choice = PatternFragments.Switch(source, f.Int32, PatternFragments.Arm(PatternFragments.Test(gauge, binding), f.Count(binding), guard));
+
+        var (emitted, payload) = EmitHeldOptionalSwitch(choice, owner);
+
+        var read = Assert.Single(Regex.Matches(emitted, $@"(?<slot>__e\d+) = {Regex.Escape(payload)}\.Reading;"));
+        var temporary = read.Groups["slot"].Value;
+        var awaitIndex = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        var store = emitted.IndexOf($"{payload}.Reading = {temporary};", StringComparison.Ordinal);
+        Assert.True(read.Index < awaitIndex && awaitIndex < store, emitted);
+    }
+
+    private static (string Emitted, string Payload) EmitHeldOptionalSwitch(SwitchExpression choice, Expression owner)
+    {
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.HoldSwitchFieldOwner(choice, owner);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var active = LifetimeLowering.Enter(plan);
+        using var names = LocalNames.Enter(HandBuiltModel.Block(Return(choice)), []);
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitSequenced(choice, "return ", writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        var holder = Assert.Single(Regex.Matches(emitted, @"(?<slot>__e\d+) = Sink\.Make\(\);")).Groups["slot"].Value;
+        return (emitted, $"MistOwnership.PresentPayload(ref {holder}.Slot)[0]");
     }
 
     [Fact]

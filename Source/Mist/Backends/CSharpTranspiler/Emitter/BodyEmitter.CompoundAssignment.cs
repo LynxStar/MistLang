@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -33,6 +34,27 @@ internal static partial class BodyEmitter
         }
 
         return OperatorUpdate(compound, Target(compound, diagnostics), diagnostics);
+    }
+
+    internal static bool SavesHeldCompoundTarget(Expression expression)
+    {
+        return expression is CompoundAssignmentExpression compound && ReplaysHeldPatternLocation(compound.Target)
+            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+            && ContainsAwait(compound.Value);
+    }
+
+    internal static string EmitHeldCompoundUpdate(CompoundAssignmentExpression compound, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var target = Target(compound, diagnostics);
+        var value = TemporaryName();
+        writer.WriteLine($"{TypeNameEmitter.EmitInferable(compound.Target.Type)} {value} = {target};");
+        using var hoisted = EmitHoisted(compound.Value, writer, diagnostics);
+        var update = CarriedOperator.Applies(compound)
+            ? $"{value} = {Operation(compound, value, diagnostics)}"
+            : OperatorUpdate(compound, value, diagnostics);
+        writer.WriteLine($"{update};");
+        writer.WriteLine($"{target} = {value};");
+        return value;
     }
 
     private static string OperatorUpdate(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics, bool updatedLocation = false)

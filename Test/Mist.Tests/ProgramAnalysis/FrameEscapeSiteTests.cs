@@ -114,6 +114,40 @@ public sealed class FrameEscapeSiteTests
         AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0266", $"cannot be stored in {destination}:");
     }
 
+    [Theory]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    public void OperatorStoresRespectTheDeclarationScope(bool compound, bool frameLocal, bool stackOperand, bool escapes)
+    {
+        var p = Ref(Parameter("p", f.Span));
+        var st = Local("st", f.Span);
+        var h = Local("h", f.Holder);
+        var operand = stackOperand ? Ref(st) : p;
+        var op = new Operator(
+            OperatorKind.Plus, f.Holder, [new Parameter("a", f.Holder), new Parameter("b", f.Span)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Holder };
+        var node = HandBuiltModel.Node(37);
+        Expression store = compound
+            ? new CompoundAssignmentExpression(node, Ref(h), BinaryOperatorKind.Add, operand, f.Holder, op, IncrementForm.None)
+            : Assign(Ref(h), new BinaryExpression(node, Ref(h), BinaryOperatorKind.Add, operand, f.Holder) { Operator = op });
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(h, f.NewHolder(frameLocal ? Ref(st) : p)), Run(store));
+
+        var diagnostics = f.Model.Analyze(new EscapeAnalyzer(), body);
+        if(escapes)
+        {
+            AssertSite(diagnostics, "MIST0266", "This 'Holder' refers to stackalloc memory, so it cannot be stored in local 'h'");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
     [Fact]
     public void StackMemoryLentBesideAHeapHolderTheCallCouldStoreItInIsRefusedAtTheArgument()
     {

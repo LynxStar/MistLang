@@ -222,8 +222,9 @@ internal static partial class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
+            var sequencesConditionalArguments = !taken && expression is InvocationExpression conditional && BodyEmitter.SequencesConditionalArguments(conditional);
             var suspension = SuspensionIndex(operands);
-            if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root)
+            if(!sequencesConditionalArguments && suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root)
                 && expression is InvocationExpression callValue && !YieldsNothing(callValue) && !ContainsPropagation(expression))
             {
                 // A nested call can follow effects that have no operand, such as construction before an initializer.
@@ -236,14 +237,20 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension);
-
-            if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            var lower = (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || conditionalSlotCall
-                || (expression is InvocationExpression conditional && BodyEmitter.SequencesConditionalArguments(conditional))
-                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
+                || sequencesConditionalArguments
+                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location)));
+            if(lower && !taken && expression is InvocationExpression lending && BodyEmitter.LendsConditionalReceiver(lending))
+            {
+                // The conditional branch owns evaluation and capture of the receiver location.
+                return Lower(expression, operands.FindAll(operand => operand.Conditional), isValue, reading, conditionalSlotCall: null);
+            }
+
+            var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension);
+            if(lower)
             {
                 return Lower(expression, operands, isValue, reading, conditionalSlotCall ? slotCall : null) || hoisted;
             }

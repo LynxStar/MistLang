@@ -23,7 +23,7 @@ internal static partial class BodyEmitter
                 || Unconsumed(call).Any(Evaluates));
     }
 
-    private static bool LendsConditionalReceiver(InvocationExpression call)
+    internal static bool LendsConditionalReceiver(InvocationExpression call)
     {
         return call is { Receiver: MemberAccessExpression { IsConditional: true, Receiver: var receiver }, Method: { Modifiers.IsStatic: false } method }
             && ConditionalPayload(receiver) is { } payload
@@ -82,11 +82,27 @@ internal static partial class BodyEmitter
             return;
         }
 
-        using var location = BindPresentCall(call, lends, diagnostics, out var present, out var test, resumes ? writer : null);
+        using var location = BindPresentCall(call, lends, diagnostics, out var present, out var test, resumes ? writer : null, out var resumedTest);
         writer.WriteLine($"if ({test})");
         using(writer.Block())
         {
-            using var arguments = resumes ? EmitHoisted(UnitHoisting.PlanConditionalArguments(present), writer, diagnostics) : null;
+            if(resumedTest is null)
+            {
+                emitPresent();
+            }
+            else
+            {
+                using var arguments = EmitHoisted(UnitHoisting.PlanConditionalArguments(present), writer, diagnostics);
+                writer.WriteLine($"if ({resumedTest})");
+                using(writer.Block())
+                {
+                    emitPresent();
+                }
+            }
+        }
+
+        void emitPresent()
+        {
             if(lends && lead is null && LifetimeLowering.Active.EndsAtStatement(call))
             {
                 var result = TemporaryName();
@@ -115,14 +131,15 @@ internal static partial class BodyEmitter
             return;
         }
 
-        using var location = BindPresentCall(call, LendsConditionalReceiver(call), diagnostics, out var present, out var test, resume: null);
+        using var location = BindPresentCall(call, LendsConditionalReceiver(call), diagnostics, out var present, out var test, resume: null, out _);
         writer.Append($"({test} ? ");
         EmitExpression(present, writer, diagnostics);
         writer.Append($" : default({TypeNameEmitter.Emit(call.Type)}))");
     }
 
     private static BoundCallScope? BindPresentCall(
-        InvocationExpression call, bool lends, DiagnosticBag diagnostics, out InvocationExpression invocation, out string test, CSharpWriter? resume)
+        InvocationExpression call, bool lends, DiagnosticBag diagnostics, out InvocationExpression invocation, out string test,
+        CSharpWriter? resume, out string? resumedTest)
     {
         var access = (MemberAccessExpression)call.Receiver;
         var name = TemporaryName();
@@ -148,6 +165,7 @@ internal static partial class BodyEmitter
             IsImplicit = call.IsImplicit,
             WrittenRef = call.WrittenRef,
         };
+        resumedTest = null;
         if(!lends)
         {
             test = $"{RenderAt(access.Receiver, RelationalPrecedence, diagnostics)} is {{ }} {name}";
@@ -155,14 +173,17 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
+        var slot = resume is null
+            ? RenderBoundLocation(access.Receiver, readOnly: false, diagnostics)
+            : ResumableOptionalSlot(access.Receiver, resume, diagnostics);
+        var presentTest = $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref {slot}) is {{ IsEmpty: false }} {name}";
+        test = presentTest;
         if(resume is not null)
         {
-            var slot = ResumableOptionalSlot(access.Receiver, resume, diagnostics);
             test = $"{slot} is not null";
-            return new BoundCallScope(new() { [receiver] = $"{TypeNames.Of("MistOwnership")}.NarrowedPayload(in {slot})" });
+            resumedTest = presentTest;
         }
 
-        test = $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref {RenderBoundLocation(access.Receiver, readOnly: false, diagnostics)}) is {{ IsEmpty: false }} {name}";
         return new BoundCallScope(new() { [receiver] = $"{name}[0]" });
     }
 

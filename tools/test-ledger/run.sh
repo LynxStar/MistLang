@@ -46,25 +46,46 @@ if [ $# -gt 0 ]; then
     shift
 fi
 
-point_latest() {
-    local latest="$ledger_root/latest" staged="$dir/.latest"
-    if [ -n "$windows" ]; then
-        point_latest_windows
-        return
+lock_latest() {
+    if command -v lockf > /dev/null; then
+        lockf 9
+    elif command -v flock > /dev/null; then
+        flock 9
+    elif [ -n "$python" ]; then
+        $python -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
+    else
+        printf 'Ledger startup requires lockf, flock or Python 3\n' >&2
+        return 1
     fi
+}
+
+# The lock file grows by one byte per reservation, so startup order survives interruption and clock changes.
+reserve_order() (
+    lock_latest || return
+    printf '.' >&9 || return
+    wc -c < "$ledger_root/latest.lock"
+) 9>> "$ledger_root/latest.lock"
+
+point_latest() (
+    local latest="$ledger_root/latest" staged="$dir/.latest"
+    lock_latest || return
     if [ -d "$latest" ] && [ ! -L "$latest" ]; then
         printf 'Cannot replace ledger pointer: %s is a directory\n' "$latest" >&2
         return 1
+    fi
+    if [ -L "$latest" ] && [[ $(readlink "$latest") =~ ^[0-9]{8}-[0-9]{6}-([1-9][0-9]*)-[[:alnum:]]{6}$ ]] &&
+        (( BASH_REMATCH[1] >= order )); then
+        return 0
     fi
     ln -s "${dir##*/}" "$staged" || return
     case "$os" in
         Darwin | *BSD | DragonFly) mv -fh "$staged" "$latest" ;;
         *) mv -fT "$staged" "$latest" ;;
     esac
-}
+) 9>> "$ledger_root/latest.lock"
 
-point_latest_windows() {
-    LEDGER_LATEST="$(cygpath -w "$ledger_root/latest")" LEDGER_RUN="$(cygpath -w "$dir")" \
+manage_latest_windows() {
+    LEDGER_LATEST="$(cygpath -w "$ledger_root/latest")" LEDGER_RUN="${1-}" LEDGER_ORDER="${order-}" \
         MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -NonInteractive -Command '
     $ErrorActionPreference = "Stop"
     $latest = $env:LEDGER_LATEST
@@ -83,10 +104,21 @@ point_latest_windows() {
         }
     }
     try {
+        if (!$env:LEDGER_RUN) {
+            $lock.Position = $lock.Length
+            $lock.WriteByte(46)
+            $lock.Length
+            return
+        }
         $entry = Get-Item -LiteralPath $latest -Force -ErrorAction SilentlyContinue
         if ($entry) {
             if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
                 throw "Cannot replace ledger pointer: $latest is not a link"
+            }
+            $current = Split-Path -Leaf (@($entry.Target)[0])
+            if ($current -match "^[0-9]{8}-[0-9]{6}-([1-9][0-9]*)-[A-Za-z0-9]{6}$" -and
+                [long]$Matches[1] -ge [long]$env:LEDGER_ORDER) {
+                return
             }
             [IO.Directory]::Delete($latest)
         }
@@ -189,12 +221,22 @@ finish_if_interrupted() {
     fi
 }
 
-stamp="$(date +%Y%m%d-%H%M%S)"
 ledger_root="$repo/TestResults/ledger"
 mkdir -p "$ledger_root" || exit 1
-dir="$(mktemp -d "$ledger_root/$stamp-XXXXXX")" || exit 1
+if [ -n "$windows" ]; then
+    order="$(manage_latest_windows)" || exit 1
+else
+    order="$(reserve_order)" || exit 1
+fi
+order="${order//[[:space:]]/}"
+stamp="$(date +%Y%m%d-%H%M%S)"
+dir="$(mktemp -d "$ledger_root/$stamp-$order-XXXXXX")" || exit 1
 mkdir "$dir/trx" || exit 1
-point_latest || exit 1
+if [ -n "$windows" ]; then
+    manage_latest_windows "$(cygpath -w "$dir")" || exit 1
+else
+    point_latest || exit 1
+fi
 since=$(date +%s)
 
 echo "ledger: $dir"

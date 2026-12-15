@@ -464,7 +464,7 @@ internal static partial class PostfixBinder
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
 
         return new MemberAccessExpression(
-            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported)
+            node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
         { BoundReceiverType = projected };
     }
 
@@ -587,7 +587,7 @@ internal static partial class PostfixBinder
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
-        return new MemberAccessExpression(node, receiver, memberName, resolved, member: found, isFailed: reported)
+        return new MemberAccessExpression(node, receiver, MemberResolution.StorageName(found, memberName), resolved, member: found, isFailed: reported)
         {
             Captures = ReceiverSlots.Used([.. captures, .. reached], [resolved]),
         };

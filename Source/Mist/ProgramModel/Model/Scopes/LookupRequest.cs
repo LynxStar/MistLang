@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Scopes;
@@ -63,6 +64,8 @@ internal readonly record struct LookupRequest(
     }
 
     public bool IsQualified { get; init; }
+
+    public Func<ConcreteType, MistType?>? ResolveBase { get; init; }
 
     public bool Permits(bool isStatic)
     {

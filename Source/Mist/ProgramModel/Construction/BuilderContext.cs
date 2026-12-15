@@ -25,6 +25,7 @@ internal sealed class BuilderContext
         programScope = new ProgramScope(programModel);
         Resolver = new ScopeResolver(this);
         Domains = new TypeParameterDomainResolver(this, Resolver);
+        Bases = new BaseTypeResolver(this, Resolver);
         Attributes = new AttributeBuilder(this);
     }
 
@@ -49,6 +50,8 @@ internal sealed class BuilderContext
     }
 
     public TypeParameterDomainResolver Domains { get; }
+
+    public BaseTypeResolver Bases { get; }
 
     public Model.ProgramModel ProgramModel { get; }
 

@@ -41,7 +41,7 @@ internal sealed partial class ScopeResolver
             return UnknownType.Instance;
         }
 
-        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode));
+        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode) { ResolveBase = ResolveBase });
 
         switch(result)
         {

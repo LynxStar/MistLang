@@ -79,7 +79,7 @@ internal static partial class PatternBinder
                 return null;
             }
 
-            subpatterns.Add(new PropertySubpattern(subpattern, memberName, bound, memberType, found) { IsMemberFailed = memberFailed });
+            subpatterns.Add(new PropertySubpattern(subpattern, MemberResolution.StorageName(found, memberName), bound, memberType, found) { IsMemberFailed = memberFailed });
         }
 
         var binding = node.Name is { } name

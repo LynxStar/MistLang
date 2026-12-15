@@ -9,6 +9,7 @@ internal sealed class BaseTypeResolver
 {
     private readonly BuilderContext context;
     private readonly ScopeResolver scopeResolver;
+    private readonly HashSet<MemberType> resolvedTypes = [];
 
     public BaseTypeResolver(BuilderContext context, ScopeResolver scopeResolver)
     {
@@ -18,6 +19,11 @@ internal sealed class BaseTypeResolver
 
     public void Resolve(TypeDeclarationNode typeDecl, MemberType typeDef)
     {
+        if(!resolvedTypes.Add(typeDef))
+        {
+            return;
+        }
+
         var baseList = typeDecl switch
         {
             BodyTypeTypeDeclarationNode body => body.TypeBody.BaseList,

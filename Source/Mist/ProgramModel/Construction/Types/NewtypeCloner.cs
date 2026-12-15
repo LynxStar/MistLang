@@ -1,6 +1,5 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -18,14 +17,23 @@ internal static class NewtypeCloner
     public static void CloneAll(BuilderContext context)
     {
         var clones = new Dictionary<Newtype, ConcreteType?>();
+        var sources = new NewtypeSourceDeclarations(context.Resolver);
         var placeholders = context.ProgramModel.TypesByFQN.Values
             .OfType<Newtype>()
             .Where(newtype => newtype.Assembly.HasMistSource)
             .ToList();
 
-        foreach(var newtype in placeholders)
+        context.Resolver.ResolveBase = sources.BaseOf;
+        try
         {
-            _ = CloneOf(newtype, context, clones, []);
+            foreach(var newtype in placeholders)
+            {
+                _ = CloneOf(newtype, context, sources, clones, []);
+            }
+        }
+        finally
+        {
+            context.Resolver.ResolveBase = null;
         }
     }
 
@@ -73,7 +81,8 @@ internal static class NewtypeCloner
     }
 
     private static ConcreteType? CloneOf(
-        Newtype newtype, BuilderContext context, Dictionary<Newtype, ConcreteType?> clones, HashSet<Newtype> visiting)
+        Newtype newtype, BuilderContext context, NewtypeSourceDeclarations sources,
+        Dictionary<Newtype, ConcreteType?> clones, HashSet<Newtype> visiting)
     {
         if(clones.TryGetValue(newtype, out var known))
         {
@@ -85,46 +94,26 @@ internal static class NewtypeCloner
             return null;
         }
 
-        var clone = newtype.DeclarationNode.SourceType is { SingleTypeRefs.IsEmpty: true } reference
-            && DefinitionOf(reference.First, newtype.Scope, context, clones, visiting, []) is { } source
-            ? Replace(newtype, source, context.ProgramModel)
-            : null;
+        var source = sources.Find(newtype.DeclarationNode.SourceType, newtype.Scope);
+        if(source is Newtype other)
+        {
+            source = CloneOf(other, context, sources, clones, visiting);
+        }
 
+        var clone = source switch
+        {
+            TupleType or TupleNewtype => Replace(newtype,
+                new TupleNewtype(newtype.Name, newtype.NamespaceName, newtype.Scope.Parent, newtype.DeclaringType),
+                context.ProgramModel),
+            ConcreteType { CloneSource: { } root } => Replace(newtype, CreateClone(newtype, root), context.ProgramModel),
+            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } concrete
+                when Cloneable(body.TypeBody.Modifiers) => Replace(newtype, CreateClone(newtype, concrete), context.ProgramModel),
+            _ => null,
+        };
+
+        _ = visiting.Remove(newtype);
         clones[newtype] = clone;
         return clone;
-    }
-
-    private static ConcreteType? DefinitionOf(
-        SingleTypeRefNode reference,
-        Scope scope,
-        BuilderContext context,
-        Dictionary<Newtype, ConcreteType?> clones,
-        HashSet<Newtype> visiting,
-        HashSet<TypeAlias> aliases)
-    {
-        var named = reference switch
-        {
-            PrimitiveSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } keyword => context.Resolver.Resolve(keyword, scope),
-            NamedSingleTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null } name
-                => context.Resolver.FindGenericDefinition(Stem(name.Name), Arity(name.TypeArgs), scope),
-            NestedGenericSingleTypeRefSingleTypeRefNode { TypeArgs: null, ArrayRank: null, Optional: null, Nested.IDENTIFIERs.IsEmpty: true } nested
-                => (context.Resolver.FindGenericDefinition(Stem(nested.Outer), Arity(nested.OuterArgs), scope) as MistType)?.NestedTypes
-                    .Find(member => member.Name == nested.Nested.IDENTIFIER.Lexeme),
-            ParenthesizedTypeRefSingleTypeRefNode { ArrayRank: null, Optional: null, Inner.SingleTypeRefs.IsEmpty: true } parenthesized
-                => DefinitionOf(parenthesized.Inner.First, scope, context, clones, visiting, aliases),
-            _ => null,
-        };
-
-        return named switch
-        {
-            Newtype other => CloneOf(other, context, clones, visiting)?.CloneSource,
-            TypeAlias { DeclarationNode.Type: { RefinableSingleTypeExprs.IsEmpty: true, First.Refinement: null } aliased } alias
-                when aliases.Add(alias) => DefinitionOf(aliased.First.Type, alias.Scope, context, clones, visiting, aliases),
-            ConcreteType { CloneSource: { } root } => root,
-            ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } concrete
-                when Cloneable(body.TypeBody.Modifiers) => concrete,
-            _ => null,
-        };
     }
 
     /// <summary>
@@ -166,17 +155,7 @@ internal static class NewtypeCloner
         };
     }
 
-    private static string Stem(QualifiedIdentifierNode name)
-    {
-        return name.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(name) : name.IDENTIFIER.Lexeme;
-    }
-
-    private static int Arity(TypeArgumentListNode? typeArgs)
-    {
-        return typeArgs is null ? 0 : 1 + typeArgs.TypeArguments.Length;
-    }
-
-    private static ConcreteType Replace(Newtype newtype, ConcreteType source, Model.ProgramModel programModel)
+    private static ConcreteType CreateClone(Newtype newtype, ConcreteType source)
     {
         var scope = new CloneScope(source.Scope.Parent, source, newtype.Scope);
         ConcreteType clone = source is StructType
@@ -185,6 +164,11 @@ internal static class NewtypeCloner
 
         scope.Clone = clone;
         clone.CloneSource = source;
+        return clone;
+    }
+
+    private static ConcreteType Replace(Newtype newtype, ConcreteType clone, Model.ProgramModel programModel)
+    {
         clone.NewtypeDeclaration = newtype.DeclarationNode;
         clone.Assembly = newtype.Assembly;
         clone.TypeParametersList.AddRange(newtype.TypeParametersList);
@@ -194,6 +178,15 @@ internal static class NewtypeCloner
         if(newtype.DeclaringType is { } declaring)
         {
             declaring.NestedTypes[declaring.NestedTypes.IndexOf(newtype)] = clone;
+        }
+
+        for(var scope = newtype.Scope.Parent; scope is not null; scope = scope.Parent)
+        {
+            if(scope is FileScope file)
+            {
+                file.ReplaceTopLevelType(newtype, clone);
+                break;
+            }
         }
 
         foreach(var unit in newtype.Assembly.CompilationUnits)

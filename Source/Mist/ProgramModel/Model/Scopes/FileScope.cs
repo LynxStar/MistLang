@@ -22,6 +22,14 @@ internal sealed class FileScope(Scope parent, ProgramModel programModel, Diagnos
         topLevelTypes[name] = type;
     }
 
+    public void ReplaceTopLevelType(IMistType oldType, IMistType replacement)
+    {
+        if(ReferenceEquals(topLevelTypes.GetValueOrDefault(oldType.Name), oldType))
+        {
+            topLevelTypes[oldType.Name] = replacement;
+        }
+    }
+
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         // Own declarations before usings: what is written here outranks what is merely named here.

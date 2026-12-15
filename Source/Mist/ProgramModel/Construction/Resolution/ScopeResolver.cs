@@ -21,6 +21,8 @@ internal sealed partial class ScopeResolver
 
     internal Action<TypeParameter>? DomainCompleter { get; set; }
 
+    internal Func<ConcreteType, MistType?>? ResolveBase { get; set; }
+
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
     /// <summary>
@@ -333,7 +335,9 @@ internal sealed partial class ScopeResolver
             return Construct(baseType, typeArgs, scope, enclosing);
         }
 
-        return baseType;
+        return InheritedEnclosing(baseType, scope) is { } inherited
+            ? Construct(baseType, [], scope, inherited)
+            : baseType;
     }
 
     /// <summary>
@@ -343,7 +347,7 @@ internal sealed partial class ScopeResolver
     /// substitution. Two parameters constrained by the same abstract therefore share the slot type,
     /// which is the one distinction this reading cannot draw.
     /// </summary>
-    private static IMistType? SlotThrough(string parameterName, string slotName, Scope scope)
+    private IMistType? SlotThrough(string parameterName, string slotName, Scope scope)
     {
         if(TryLookupType(parameterName, scope) is not TypeParameter parameter || parameter is TypeSlot)
         {
@@ -421,7 +425,7 @@ internal sealed partial class ScopeResolver
             var lookupName = generic ? BuildArityName(name, GetTypeArgumentArity(typeArgs)) : name;
 
             if(current is not ConstructedType instantiation || instantiation.Definition is not MistType declaring
-                || TypeMemberLookup.Find(declaring, LookupRequest.Member(lookupName, MemberVisibility.None, node))
+                || TypeMemberLookup.Find(declaring, LookupRequest.Member(lookupName, MemberVisibility.None, node) with { ResolveBase = ResolveBase })
                     is not TypeResult { Type: DeclaredType member } found)
             {
                 ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, node, null, new NameValue($"{TypeDisplay.Mist(current)}.{name}"));
@@ -440,9 +444,11 @@ internal sealed partial class ScopeResolver
                 context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: i < segments.Count - 1);
             }
 
-            current = generic
-                ? interner.GetOrCreateConstructedType(member, own, enclosing)
-                : substitution.Apply(member is TypeAlias { AliasedType: { } aliased } ? aliased : member, interner);
+            current = member is TypeAlias aliasMember
+                ? substitution.Apply(ExpandAlias(aliasMember, generic ? own : null), interner)
+                : generic
+                    ? interner.GetOrCreateConstructedType(member, own, enclosing)
+                    : substitution.Apply(member, interner);
         }
 
         return current;
@@ -471,7 +477,7 @@ internal sealed partial class ScopeResolver
     public ConstructedType? InheritedEnclosing(IMistType definition, Scope scope)
     {
         if(definition is not MemberType { DeclaringType: { } declaring } nested
-            || scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null))
+            || scope.Lookup(new LookupRequest(nested.Name, MemberVisibility.None, null) { ResolveBase = ResolveBase })
                 is not TypeResult { BaseConstructions: [_, ..] path } found
             || !ReferenceEquals(found.Type, nested))
         {
@@ -542,9 +548,9 @@ internal sealed partial class ScopeResolver
             && PackBinding.AbsorbingSlot(generic.TypeParametersList) is not null;
     }
 
-    private static IMistType? TryLookupType(string name, Scope scope)
+    private IMistType? TryLookupType(string name, Scope scope)
     {
-        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, null)) is TypeResult found
+        return scope.Lookup(new LookupRequest(name, MemberVisibility.None, null) { ResolveBase = ResolveBase }) is TypeResult found
             ? found.Type
             : null;
     }

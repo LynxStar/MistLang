@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -25,9 +26,38 @@ internal static class TypeMemberLookup
             return new NotFoundResult();
         }
 
+        if(type is TupleNewtype { Shape: not null } tuple && request.Permits(isStatic: false)
+            && TupleCloneField(tuple, receiver as ConstructedType, request.Name) is { } field)
+        {
+            return new FieldResult(field, type, []);
+        }
+
         var candidates = new CandidateSet(type is TypeParameter);
         Gather(type, request, candidates);
         return candidates.Resolve(receiver);
+    }
+
+    private static Field? TupleCloneField(TupleNewtype clone, ConstructedType? receiver, string name)
+    {
+        var shape = clone.Shape!;
+        if(!shape.ElementTypes.Any(element => element is SpreadType))
+        {
+            return fieldAt(TupleNewtypes.IndexOf(shape, name));
+        }
+
+        var closed = (ITupleType)TypeSubstitution.ForReceiver(receiver).Apply(shape, interner: null);
+        var index = TupleNewtypes.IndexOf(closed, name);
+        var positions = PackTupleElements.Positions(closed.ElementTypes)!;
+
+        return fieldAt(index)
+            ?? (index >= 0 && index < positions.Count && !positions.Take(index + 1).Any(element => element is SpreadType)
+                ? TupleNewtypes.CreateField(clone, index, positions[index])
+                : null);
+
+        Field? fieldAt(int index)
+        {
+            return index >= 0 && index < clone.FieldsList.Count ? clone.FieldsList[index] : null;
+        }
     }
 
     /// <summary>
@@ -56,7 +86,7 @@ internal static class TypeMemberLookup
             var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
             AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
 
-            EnqueueBases(reach, queue, seen, closings);
+            EnqueueBases(reach, queue, seen, closings, request.ResolveBase);
         }
     }
 
@@ -70,7 +100,8 @@ internal static class TypeMemberLookup
     /// </para>
     /// </summary>
     private static void EnqueueBases(
-        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
+        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings,
+        Func<ConcreteType, MistType?>? resolveBase)
     {
         var type = reach.Type;
         if(type is AbstractType abstractType && closings is not null)
@@ -78,7 +109,7 @@ internal static class TypeMemberLookup
             reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
         }
 
-        if(type is ConcreteType { BaseType: { } concreteBase })
+        if(type is ConcreteType concrete && (concrete.BaseType ?? resolveBase?.Invoke(concrete)) is { } concreteBase)
         {
             Enqueue(concreteBase, reach, queue, seen, closings);
         }

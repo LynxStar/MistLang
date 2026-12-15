@@ -202,7 +202,7 @@ internal static class NewtypeConversions
         return conversion;
     }
 
-    private static CastOperator Copy(IMistType from, IMistType to, ConcreteType clone, bool isImplicit, bool derived = false)
+    internal static CastOperator Copy(IMistType from, IMistType to, ConcreteType clone, bool isImplicit, bool derived = false)
     {
         var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
 

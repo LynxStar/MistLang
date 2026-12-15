@@ -103,6 +103,12 @@ internal static class TypeEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
+        if(type is TupleNewtype tupleNewtype)
+        {
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            return;
+        }
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 

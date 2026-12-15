@@ -16,6 +16,7 @@ internal static class Declarations
     {
         return type switch
         {
+            TupleNewtype tuple => tuple.NewtypeDeclaration,
             MemberType member => member.DeclarationNode,
             TypeAlias alias => alias.DeclarationNode,
             Newtype newtype => newtype.DeclarationNode,

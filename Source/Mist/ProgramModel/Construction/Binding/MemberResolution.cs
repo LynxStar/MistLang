@@ -165,6 +165,11 @@ internal static class MemberResolution
         return new StorageLookup(result, found) { Reported = reported };
     }
 
+    internal static string StorageName(LookupResult found, string written)
+    {
+        return found is FieldResult { DeclaringType: TupleNewtype, Field: { } field } ? field.Name : written;
+    }
+
     internal static bool IsStaticStorage(LookupResult found)
     {
         return found is FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property.Modifiers.IsStatic: true };

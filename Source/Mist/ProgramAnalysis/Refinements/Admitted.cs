@@ -140,14 +140,19 @@ internal sealed class Admitted : IEquatable<Admitted>
 
     public Admitted WidenedAgainst(Admitted previous)
     {
-        if(Intervals.Length == 0 || previous.Intervals.Length == 0)
+        if(Intervals.Length == 0)
+        {
+            return previous;
+        }
+
+        if(previous.Intervals.Length == 0)
         {
             return this;
         }
 
-        var low = Intervals[0].Low < previous.Intervals[0].Low ? long.MinValue : Intervals[0].Low;
-        var high = Intervals[^1].High > previous.Intervals[^1].High ? long.MaxValue : Intervals[^1].High;
-        return Between(low, high);
+        var low = previous.Intervals[0].Low;
+        var high = previous.Intervals[^1].High;
+        return Between(Intervals[0].Low < low ? long.MinValue : low, Intervals[^1].High > high ? long.MaxValue : high);
     }
 
     public bool Equals(Admitted? other)

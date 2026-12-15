@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -26,51 +27,57 @@ internal sealed class CompositeApplicationRegistry
     public void RecordClosing(
         IMistType open, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, SyntaxNode node, Scope? boundIn)
     {
+        RecordClosing(open, TypeSubstitution.ForParameters(parameters, arguments).Bindings, node, boundIn);
+    }
+
+    public void RecordClosing(
+        IMistType open, IReadOnlyDictionary<TypeParameter, IMistType> bindings, SyntaxNode node, Scope? boundIn)
+    {
         switch(open)
         {
             case UnionType union:
-                RecordClosed(CompositeKind.Union, union.Constituents, parameters, arguments, node, boundIn);
-                Recurse(union.Constituents, parameters, arguments, node, boundIn);
+                RecordClosed(CompositeKind.Union, union.Constituents, bindings, node, boundIn);
+                Recurse(union.Constituents, bindings, node, boundIn);
                 break;
 
             case NamedTupleType named:
-                RecordClosing(named.Underlying, parameters, arguments, node, boundIn);
+                RecordClosing(named.Underlying, bindings, node, boundIn);
                 break;
 
             case TupleType tuple:
-                RecordClosed(CompositeKind.Tuple, tuple.ElementTypes, parameters, arguments, node, boundIn);
-                Recurse(tuple.ElementTypes, parameters, arguments, node, boundIn);
+                RecordClosed(CompositeKind.Tuple, tuple.ElementTypes, bindings, node, boundIn);
+                Recurse(tuple.ElementTypes, bindings, node, boundIn);
                 break;
 
             case ConstructedType { TypeArguments.Count: > 0 } constructed:
                 var array = constructed.Definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
                 RecordClosed(
                     array ? CompositeKind.Array : CompositeKind.TypeArgument, array ? [constructed.TypeArguments[0]] : constructed.TypeArguments,
-                    parameters, arguments, node, boundIn);
-                Recurse(constructed.TypeArguments, parameters, arguments, node, boundIn);
+                    bindings, node, boundIn);
+                Recurse(constructed.TypeArguments, bindings, node, boundIn);
                 break;
 
             case FunctionType function:
-                Recurse([.. function.ParameterTypes, function.ReturnType], parameters, arguments, node, boundIn);
+                Recurse([.. function.ParameterTypes, function.ReturnType], bindings, node, boundIn);
                 break;
         }
     }
 
     private void Recurse(
-        IReadOnlyList<IMistType> parts, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, SyntaxNode node, Scope? boundIn)
+        IReadOnlyList<IMistType> parts, IReadOnlyDictionary<TypeParameter, IMistType> bindings, SyntaxNode node, Scope? boundIn)
     {
         foreach(var part in parts)
         {
-            RecordClosing(part, parameters, arguments, node, boundIn);
+            RecordClosing(part, bindings, node, boundIn);
         }
     }
 
     private void RecordClosed(
-        CompositeKind kind, IReadOnlyList<IMistType> parts, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments,
+        CompositeKind kind, IReadOnlyList<IMistType> parts, IReadOnlyDictionary<TypeParameter, IMistType> bindings,
         SyntaxNode node, Scope? boundIn)
     {
         var closed = parts
-            .Select(part => part is TypeParameter parameter && Ordinal(parameters, parameter) is var index and >= 0 && index < arguments.Count ? arguments[index] : null)
+            .Select(part => part is TypeParameter parameter ? bindings.GetValueOrDefault(parameter) : null)
             .OfType<IMistType>()
             .ToList();
 
@@ -78,19 +85,6 @@ internal sealed class CompositeApplicationRegistry
         {
             applications.Add(new CompositeApplication(kind, closed, node, boundIn, ThroughAlias: true));
         }
-    }
-
-    private static int Ordinal(IReadOnlyList<TypeParameter> parameters, TypeParameter parameter)
-    {
-        for(var i = 0; i < parameters.Count; i++)
-        {
-            if(ReferenceEquals(parameters[i], parameter))
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 }
 

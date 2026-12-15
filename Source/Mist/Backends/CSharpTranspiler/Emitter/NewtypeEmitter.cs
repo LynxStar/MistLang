@@ -105,7 +105,6 @@ internal static class NewtypeEmitter
             foreach(var method in source.MethodsList)
             {
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                MethodEmitter.ReportReadonlyRefReturn(method, source.DeclarationNode, diagnostics);
                 MethodEmitter.Emit(method, inStruct && method.Modifiers.IsReadonly, writer, diagnostics);
             }
         }

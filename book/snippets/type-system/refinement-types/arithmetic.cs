@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,13 +11,13 @@ public class Program
         int negated = -a;
         bool yes = true;
         bool opposite = !yes;
-        global::System.Console.WriteLine(negated.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(opposite);
+        System.Console.WriteLine(negated.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(opposite);
         int computed = a + 10;
         {
             if (computed is int and >= 18 and var verified)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Still adult: {verified}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"Still adult: {verified}"));
             }
         }
     }

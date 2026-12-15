@@ -13,11 +13,20 @@ internal enum LifetimeRelease
     Guarded,
 }
 
-internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null);
+internal enum SelectedRelease
+{
+    None,
+    Always,
+    Conditional,
+}
+
+internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null, bool AtArgument = false,
+    ArgumentChoice? Choice = null);
 
 /// <summary>
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
-/// mid-expression must see who owns the value.
+/// mid-expression must see who owns the value. An argument mark applies after the argument's conversion
+/// or location evaluation, including when the emitter prepares that operand before writing the call.
 /// </summary>
 internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, LocalDeclarationStatement> declarations)
 {
@@ -32,23 +41,57 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
 
-    public IEnumerable<Expression> Discarded => discarded;
+    public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
 
     public bool EndsAtStatement(Expression expression)
     {
         return discarded.Contains(expression);
     }
 
+    public SelectedRelease ReleaseOfSelection(Expression expression)
+    {
+        if(selectedEnds.Count == 0)
+        {
+            return SelectedRelease.None;
+        }
+
+        var leaves = Operands.Selected(expression);
+        if(!leaves.Any(selectedEnds.Contains))
+        {
+            return SelectedRelease.None;
+        }
+
+        return leaves.All(selectedEnds.Contains) ? SelectedRelease.Always : SelectedRelease.Conditional;
+    }
+
     internal void DiscardAt(object site)
     {
         if(EndedValues.DiscardedBy(site) is { } expression)
         {
-            foreach(var ending in EndedValues.Ending(expression, scopeless: site is ForStatement or LambdaExpression))
+            DiscardValue(expression, scopeless: site is ForStatement or LambdaExpression);
+        }
+    }
+
+    internal void DiscardValue(Expression expression, bool scopeless)
+    {
+        foreach(var ending in EndedValues.Ending(expression, scopeless))
+        {
+            if(ending.WhenSelected)
             {
-                EndAtStatement(ending);
+                EndWhenSelected(ending.Value);
+            }
+            else
+            {
+                EndAtStatement(ending.Value);
             }
         }
+    }
+
+    internal void EndWhenSelected(Expression expression)
+    {
+        _ = selectedEnds.Add(expression);
     }
 
     internal void EndAtStatement(Expression expression)
@@ -107,10 +150,10 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return (found.Owner, release);
     }
 
-    public IReadOnlyList<LifetimeMark> MarksAfter(Expression node)
+    public IReadOnlyList<LifetimeMark> MarksAfter(Expression node, bool atArgument = false)
     {
         return marks.TryGetValue(node, out var found)
-            ? found.Where(mark => NeedsFlag(mark.Owner)).ToList()
+            ? found.Where(mark => mark.AtArgument == atArgument && NeedsFlag(mark.Owner)).ToList()
             : [];
     }
 
@@ -139,7 +182,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         _ = owed.Add(owner);
     }
 
-    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null)
+    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,
+        ArgumentChoice? choice = null)
     {
         _ = changing.Add(owner);
 
@@ -149,9 +193,10 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
             marks.Add(at, found);
         }
 
-        if(!found.Contains(new LifetimeMark(owner, owned, gate)))
+        var mark = new LifetimeMark(owner, owned, gate, atArgument, choice);
+        if(!found.Contains(mark))
         {
-            found.Add(new LifetimeMark(owner, owned, gate));
+            found.Add(mark);
         }
 
         if(owned)

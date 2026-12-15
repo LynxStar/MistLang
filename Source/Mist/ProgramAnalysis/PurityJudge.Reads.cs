@@ -79,10 +79,48 @@ internal static partial class PurityJudge
 
             if(IsValueStorage(index.Receiver))
             {
+                if(Origins.IsView(index.Receiver.Type))
+                {
+                    deferredViewReads.Add(index);
+                }
+
                 return;
             }
 
-            JudgeStorageRead(origins.Of(index.Receiver), $"an element of {Spell(index.Receiver)}", index.Node, [index], index.Receiver);
+            JudgeElementRead(index);
+        }
+
+        private void JudgeDeferredViewReads()
+        {
+            // Receiver diagnostics take precedence. Walk the deferred indexes inside out because the body walk visits enclosing indexes first.
+            for(var i = deferredViewReads.Count - 1; i >= 0; i--)
+            {
+                var index = deferredViewReads[i];
+
+                if(!HasRefusedHop(index))
+                {
+                    JudgeElementRead(index);
+                }
+            }
+        }
+
+        private bool HasRefusedHop(Expression expression)
+        {
+            for(var hop = (Expression?)expression; hop is not null; hop = ChainOf(hop))
+            {
+                if(silenced.Contains(hop))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void JudgeElementRead(IndexExpression index)
+        {
+            var receiver = index.Receiver;
+            JudgeStorageRead(origins.Of(receiver), $"an element of {Spell(receiver)}", index.Node, [index], receiver);
         }
 
         private void JudgeSlice(CountedSlice slice, Origin holder, SyntaxNode at, Expression about)
@@ -177,6 +215,7 @@ internal static partial class PurityJudge
                 FieldReferenceExpression field => $"read '{field.Field.Name}'",
                 PropertyReferenceExpression property => $"read '{property.Property.Name}'",
                 BinaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
+                CompoundAssignmentExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 UnaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 CastExpression { Operator: null } cast => $"convert to '{TypeDisplay.Mist(cast.TargetType)}'",
                 CastExpression cast => $"call the conversion to '{TypeDisplay.Mist(cast.TargetType)}'",

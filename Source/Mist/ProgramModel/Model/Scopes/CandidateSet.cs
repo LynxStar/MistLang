@@ -60,32 +60,6 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     /// <summary>
-    /// Overloads the request does not admit are excluded rather than matched and rejected, which is
-    /// what lets the lookup continue outward.
-    /// </summary>
-    public void AddMethods(Dictionary<string, List<Method>> table, LookupRequest request)
-    {
-        if(!table.TryGetValue(request.Name, out var methods))
-        {
-            return;
-        }
-
-        var visible = new List<Method>(methods.Count);
-        foreach(var method in methods)
-        {
-            if(request.Permits(method.Modifiers.IsStatic))
-            {
-                visible.Add(method);
-            }
-        }
-
-        if(visible.Count > 0)
-        {
-            Add(new MethodGroupResult(visible));
-        }
-    }
-
-    /// <summary>
     /// One surviving kind wins, several are ambiguous, none is a miss. Ambiguity is per unit, not
     /// global: an inner scope's single answer beats an outer scope's conflict, because the outer
     /// scope is never asked.

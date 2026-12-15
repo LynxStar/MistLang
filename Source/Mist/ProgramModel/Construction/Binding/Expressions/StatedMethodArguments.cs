@@ -57,7 +57,9 @@ internal static class StatedMethodArguments
         var spreads = Enumerable.Range(0, shape.Count).Where(index => shape[index] is SpreadType).ToList();
         if(spreads.Count > 0 && arguments is not null)
         {
-            var byArity = candidates.Where(candidate => candidate.TypeParametersList.Count == arguments.Count).ToList();
+            var byArity = candidates.Where(candidate => candidate.TypeParametersList.Count == arguments.Count
+                || (PackBinding.AbsorbingSlot(candidate.TypeParametersList) is not null
+                    && candidate.TypeParametersList.Count - 1 <= arguments.Count)).ToList();
             if(byArity.Count > 0)
             {
                 candidates = byArity.Where(candidate => spreads.All(index =>
@@ -74,12 +76,25 @@ internal static class StatedMethodArguments
                         ProjectedWithholding.Frames(group, ctx.Scope, context.ProgramModel.TypeInterner), new NameValue(spread.Operand.Name), new NameValue(name));
                     return new ErrorExpression(node, [group]);
                 }
+            }
+        }
 
-                var parameters = candidates[0].TypeParametersList;
-                var absorbing = PackBinding.AbsorbingSlot(parameters)!.Value;
-                var domain = parameters[absorbing].Domain
-                    ?? context.Resolver.ConstructArray(context.Resolver.LookupWellKnown(WellKnownTypes.Type), length: null);
-                arguments = PackBinding.Bind(parameters, arguments, absorbing, context.ProgramModel.TypeInterner, domain)!;
+        foreach(var candidate in candidates)
+        {
+            var parameters = candidate.TypeParametersList;
+            if(PackBinding.AbsorbingSlot(parameters) is not { } absorbing
+                || (perCandidate?.GetValueOrDefault(candidate)?.Arguments ?? arguments) is not { } writtenArguments)
+            {
+                continue;
+            }
+
+            var domain = parameters[absorbing].Domain
+                ?? context.Resolver.ConstructArray(context.Resolver.LookupWellKnown(WellKnownTypes.Type), length: null);
+            if(PackBinding.Bind(parameters, writtenArguments, absorbing, context.ProgramModel.TypeInterner, domain) is { } bound)
+            {
+                perCandidate ??= new(ReferenceEqualityComparer.Instance);
+                var resolved = perCandidate.GetValueOrDefault(candidate);
+                perCandidate[candidate] = new StatedResolution(bound, resolved?.Captures ?? values.Captures, resolved?.Withheld);
             }
         }
 

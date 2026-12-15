@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Program
         {
             pool /= divisor;
         }
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"pool is {pool}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"pool is {pool}"));
     }
 
     public Program()

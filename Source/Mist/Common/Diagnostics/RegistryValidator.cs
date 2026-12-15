@@ -5,7 +5,7 @@ namespace Mist.Common.Diagnostics;
 
 internal static partial class RegistryValidator
 {
-    [GeneratedRegex(@"^MIST(?!0000)[0-9]{4}$")]
+    [GeneratedRegex(@"\AMIST(?!0000)[0-9]{4}\z")]
     private static partial Regex NumberShape();
 
     public static ImmutableArray<string> Validate(IEnumerable<RegistryEntry> entries, IEnumerable<Tombstone> tombstones)

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -133,11 +134,31 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// Refuses the one <c>ref</c> spelling <see cref="EmitSignature"/> cannot resolve. Kept apart from
-    /// the signature because that is also spelled for an interface member and for a restated default,
-    /// so the report belongs at the sites that OWN a declaration -- restating someone else's must not
-    /// report it twice.
+    /// A source declaration walk gives every flattened, cloned or specialized copy the same owner.
     /// </summary>
+    internal static void ReportReadonlyRefReturns(IEnumerable<DeclaredType> declarations, DiagnosticBag diagnostics)
+    {
+        foreach(var declaration in declarations)
+        {
+            if(declaration is ConcreteType { CloneSource: not null } || declaration is not MemberType owner
+                || !TypeEmitter.ProducesDeclaration(owner))
+            {
+                continue;
+            }
+
+            // A nested declaration's wrapper leaves the source origin on the parsed type body.
+            Storm.Runtime.SyntaxNode? locationNode = owner.DeclarationNode is BodyTypeTypeDeclarationNode { Origin: null, TypeBody: { } body }
+                ? body
+                : owner.DeclarationNode;
+            foreach(var method in owner.MethodsList)
+            {
+                ReportReadonlyRefReturn(method, locationNode, diagnostics);
+            }
+
+            ReportReadonlyRefReturns(owner.NestedTypes.OfType<DeclaredType>(), diagnostics);
+        }
+    }
+
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {

@@ -29,6 +29,28 @@ internal sealed class TupleType : MistType, ITupleType
         return $"Item{oneBasedIndex}";
     }
 
+    public int? DeclaredIndex(Field field, IReadOnlyList<string?>? aliases)
+    {
+        for(var index = 0; index < PositionalFields.Count; index++)
+        {
+            if(ReferenceEquals(PositionalFields[index], field))
+            {
+                return index;
+            }
+        }
+
+        for(var index = 0; index < PositionalFields.Count; index++)
+        {
+            if(field.Name == PositionalName(index + 1)
+                || (aliases is not null && index < aliases.Count && aliases[index] == field.Name))
+            {
+                return index;
+            }
+        }
+
+        return null;
+    }
+
     private static List<Field> BuildPositionalFields(IReadOnlyList<IMistType> elementTypes)
     {
         var fields = new List<Field>(elementTypes.Count);

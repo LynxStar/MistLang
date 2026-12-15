@@ -1,18 +1,18 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class Program
 {
-    private static void PrintTemperature(global::Snippet.Fahrenheit f)
+    private static void PrintTemperature(Fahrenheit f)
     {
-        global::System.Console.WriteLine($"Temperature: {f.Describe()}");
+        System.Console.WriteLine($"Temperature: {f.Describe()}");
     }
 
     public static void Main(string[] args)
     {
-        global::Snippet.Celsius freezing = new global::Snippet.Celsius(0.0);
-        PrintTemperature(((global::Snippet.Fahrenheit)(freezing)));
+        Celsius freezing = new Celsius(0.0);
+        PrintTemperature(((Fahrenheit)(freezing)));
     }
 
     public Program()

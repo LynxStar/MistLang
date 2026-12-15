@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -76,7 +77,7 @@ internal sealed partial class FactFlow
 
             if(known.Length is { } length && prior.Length is { } earlierLength)
             {
-                known = known with { Length = length.WidenedAgainst(earlierLength) };
+                known = known with { Length = length.WidenedAgainst(earlierLength).And(Admitted.AtLeast(0)) };
             }
 
             summary = summary.SetItem(holder, known);

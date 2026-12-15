@@ -110,4 +110,43 @@ public sealed class ConstructedTupleAndAnonymousInterningTests
         Assert.NotSame(ofInteger, ofText);
         Assert.Same(Text, Assert.Single(ofText.Fields).Type);
     }
+
+    [Fact]
+    public void AnAnonymousTypeWhoseMemberHasANamesakeType_IsAnotherType()
+    {
+        var interner = new TypeInterner();
+        var original = interner.GetOrCreateAnonymousType(["X"], [Integer]);
+
+        var namesake = interner.GetOrCreateAnonymousType(["X"], [NamesakeInteger]);
+
+        Assert.NotSame(original, namesake);
+        Assert.Same(NamesakeInteger, Assert.Single(namesake.Fields).Type);
+        Assert.Same(namesake, interner.GetOrCreateAnonymousType(["X"], [NamesakeInteger]));
+    }
+
+    [Fact]
+    public void AnAnonymousTypeKeepsTheTypeParameterFromItsOwnScope()
+    {
+        var interner = new TypeInterner();
+        var first = new TypeParameter("T", 0, new Scope(null), null);
+        var second = new TypeParameter("T", 0, new Scope(null), null);
+        var original = interner.GetOrCreateAnonymousType(["Value"], [first]);
+
+        var other = interner.GetOrCreateAnonymousType(["Value"], [second]);
+
+        Assert.NotSame(original, other);
+        Assert.Same(second, Assert.Single(other.Fields).Type);
+    }
+
+    [Fact]
+    public void AnAnonymousTypeWithItsMembersReordered_IsAnotherType()
+    {
+        var interner = new TypeInterner();
+        var original = interner.GetOrCreateAnonymousType(["X", "Y"], [Integer, Text]);
+
+        var reordered = interner.GetOrCreateAnonymousType(["Y", "X"], [Text, Integer]);
+
+        Assert.NotSame(original, reordered);
+        Assert.Same(original, interner.GetOrCreateAnonymousType(["X", "Y"], [Integer, Text]));
+    }
 }

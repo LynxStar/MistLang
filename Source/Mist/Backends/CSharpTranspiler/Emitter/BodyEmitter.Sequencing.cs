@@ -57,7 +57,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         bool branchTaken = false,
         IMistType? slot = null,
-        bool lendsResult = false)
+        bool lendsResult = false,
+        string? selectedRelease = null)
     {
         if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
@@ -86,6 +87,11 @@ internal static partial class BodyEmitter
             writer.Append(";");
             writer.AppendLine();
         }, writer);
+
+        if(selectedRelease is not null)
+        {
+            ConditionalLowering.AssignSelectedRelease(value, selectedRelease, writer);
+        }
     }
 
     internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -170,9 +176,9 @@ internal static partial class BodyEmitter
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
                 var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly) is { } result)
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease) is { } result)
                 {
-                    hoisting.Bind(step.Expression, result, isLocation: location);
+                    hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease);
                 }
 
                 continue;

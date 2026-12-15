@@ -117,13 +117,19 @@ internal static partial class BodyEmitter
             return null;
         }
 
+        if(LifetimeLowering.Active.SwitchFieldOwner(choice) is { } owner)
+        {
+            var source = LocationOperand(choice.Scrutinee);
+            return LenderStorage.Of(source, WritableField, held: owner) is null ? null : new PatternStorage(RenderDirectLocation(source, diagnostics));
+        }
+
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
             ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics, bindings);
     }
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(storage is not null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
+        if(storage is not null && LifetimeLowering.Active.SwitchFieldOwner(choice) is null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
         {
             if(storage.Selection is { } selection)
             {

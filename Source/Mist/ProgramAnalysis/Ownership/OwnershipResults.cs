@@ -26,6 +26,7 @@ internal sealed class OwnershipResults
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SwitchExpression, Expression> switchFieldOwners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
 
@@ -54,6 +55,11 @@ internal sealed class OwnershipResults
             foreach(var (clone, runs) in found.Annotation.Clones)
             {
                 clones[clone] = runs;
+            }
+
+            foreach(var (choice, owner) in found.Annotation.SwitchFieldOwners)
+            {
+                switchFieldOwners[choice] = owner;
             }
 
             foreach(var scope in body.Roots.SelectMany(PurityJudge.ScopeNodes).OfType<WithBlockStatement>().Where(scope => found.View.IsOwnedValue(scope.Value.Type)))
@@ -97,6 +103,11 @@ internal sealed class OwnershipResults
     public bool? RunsClone(CloneExpression clone)
     {
         return clones.TryGetValue(clone, out var runs) ? runs : null;
+    }
+
+    public Expression? SwitchFieldOwner(SwitchExpression choice)
+    {
+        return switchFieldOwners.GetValueOrDefault(choice);
     }
 
     public bool? Takes(object scope)

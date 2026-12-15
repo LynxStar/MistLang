@@ -22,6 +22,7 @@ namespace Mist.ProgramAnalysis.Flow;
 /// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or
 /// for, at its false exit and after each branch or round; a foreach, at its exit; a switch arm, after its result
 /// and where it is passed over (Holds is false on the latter path).
+/// EndSelection carries the switch itself as control leaves its arms, before the result is used.
 /// </summary>
 internal readonly record struct FlowStep(
     FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false, SwitchExpression? SelectionTarget = null);
@@ -37,4 +38,5 @@ internal enum FlowStepKind
     AssumePresence,
     Run,
     End,
+    EndSelection,
 }

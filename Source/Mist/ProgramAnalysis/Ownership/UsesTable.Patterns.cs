@@ -88,12 +88,16 @@ internal static partial class UsesTable
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
-        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && ArmOf(pattern, view) is { Guard: not null } arm
-            && view.Taker(arm) is SwitchExpression choice
+        var arm = ArmOf(pattern, view);
+        var choice = arm is null ? null : view.Taker(arm) as SwitchExpression;
+        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && arm?.Guard is not null && choice is not null
             ? new ArmHandoff(choice, named)
             : null;
 
-        return [new Call { Uses = uses, Starts = [named], Handoff = handoff }];
+        var limit = !Moves(pattern) && LendingConvention.LocatedStruct(name.Type) && choice is not null && ReadonlySwitchField(choice, view)
+            ? Holder.Frozen : (Holder?)null;
+
+        return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
     private static bool LentInPlace(IMistType type, Stands stands, BodyView view)

@@ -33,7 +33,9 @@ internal static partial class UsesTable
                 .. loop.GetEnumerator?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
                 .. Finished(loop.Collection, view),
             ],
-            (FlowStepKind.End, SwitchArm arm) => [.. Names([.. arm.Guard is null ? [] : Within(arm.Guard), .. Within(arm.Pattern)], view, Operand(arm, view).Places)],
+            (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.SelectionTarget, view),
+            (FlowStepKind.EndSelection, SwitchExpression choice) => SwitchFieldOwner(choice, view) is { } owner
+                ? [Ending(new Place(owner), owner.Type, owner, view)] : [],
             (FlowStepKind.End, Expression full) => view.Taker(full) switch
             {
                 IfStatement or WhileStatement => Finished(full, view, names: false),
@@ -115,9 +117,25 @@ internal static partial class UsesTable
         return new Call { Releases = [name], Uses = TaskResult.Awaits(name.Type) ? DropReads(name.Type, made, view) : [] };
     }
 
+    private static ImmutableArray<Call> EndingArm(SwitchArm arm, SwitchExpression? choice, BodyView view)
+    {
+        var names = Names([.. arm.Guard is null ? [] : Within(arm.Guard), .. Within(arm.Pattern)], view, Operand(arm, view).Places);
+        if(choice is null || SwitchFieldOwner(choice, view) is not { } owner)
+        {
+            return [.. names];
+        }
+
+        // A location yielded by the arm remains leased by the result when the switch ends its owner.
+        var chosen = Chosen(arm, view);
+        var places = chosen.As == StandsAs.Places ? chosen.Places.Where(place => ReferenceEquals(place.Root, owner)) : [];
+        return [.. names, .. Made([.. places.Select(place => new Use(place, Holder.Owner, UseAction.Borrow, arm.Result, Until: choice))])];
+    }
+
     private static ImmutableArray<Call> Finished(object full, BodyView view, bool names = true, ImmutableArray<Place> taken = default)
     {
         var nodes = Within(full).ToList();
+        var held = nodes.OfType<SwitchExpression>().Select(choice => SwitchFieldOwner(choice, view)).OfType<Expression>()
+            .ToHashSet<object>(ReferenceEqualityComparer.Instance);
         var ended = new List<(Place Place, IMistType? Type)>();
 
         foreach(var node in nodes)
@@ -127,7 +145,8 @@ internal static partial class UsesTable
                 continue;
             }
 
-            foreach(var place in made.Places.Where(place => !ended.Exists(known => known.Place == place) && (taken.IsDefault || !taken.Contains(place))))
+            foreach(var place in made.Places.Where(place => !held.Contains(place.Root) && !ended.Exists(known => known.Place == place)
+                && (taken.IsDefault || !taken.Contains(place))))
             {
                 ended.Add((place, Yields(place.Root) ?? Yields(node)));
             }

@@ -249,6 +249,33 @@ public sealed class LocalLifetimeEmissionTests
     }
 
     [Fact]
+    public void OnlyTheSelectedGuardClearsAfterTheLaterArgument()
+    {
+        var first = f.Local("first");
+        var second = f.Local("second");
+        var firstDeclaration = Declare(first, f.New(1));
+        var secondDeclaration = Declare(second, f.New(2));
+        var left = Ref(first);
+        var right = Ref(second);
+        var node = HandBuiltModel.Node();
+        var choice = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), left),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, right)], f.Token);
+        var later = f.Call(f.Risky);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement> { [first] = firstDeclaration, [second] = secondDeclaration });
+        var selection = new ArgumentSelection(later, [left, right]);
+        plan.DeferSelection(selection, left, first, null);
+        plan.DeferSelection(selection, right, second, null);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var text = Emitted(HandBuiltModel.Block(firstDeclaration, secondDeclaration, Run(f.Call(f.Pair, choice, later))));
+
+        Assert.Contains("var __e2 = 0;", text, StringComparison.Ordinal);
+        Assert.Contains("=> MistOwnership.Selected(first, ref __e2, 1), var _ => MistOwnership.Selected(second, ref __e2, 2) }", text, StringComparison.Ordinal);
+        Assert.Contains("MistOwnership.Handed<int>(MistOwnership.Handed<int>(Sink.Risky(), ref __e3, __e2 == 2), ref __e1, __e2 == 1)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AValueHandedOnBeforeAnythingCanThrowNeedsNoRelease()
     {
         var t = f.Local("t");

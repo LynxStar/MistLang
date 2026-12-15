@@ -117,7 +117,7 @@ internal static partial class BodyEmitter
         Expression argument, IMistType? target, string keyword, Action emit, CSharpWriter writer,
         Parameter? parameter = null, Method? callee = null)
     {
-        var marks = LifetimeLowering.MarksAfter(argument, atArgument: true);
+        var marks = LifetimeLowering.ArgumentHandoffsAfter(argument);
         if(marks.Count == 0)
         {
             emit();
@@ -142,8 +142,8 @@ internal static partial class BodyEmitter
         emit();
         for(var i = marks.Count - 1; i >= 0; i--)
         {
-            var (flag, _, receiver) = marks[i];
-            writer.Append(receiver is null ? $", ref {flag})" : $", ref {flag}, {receiver} is not null)");
+            var (flag, condition) = marks[i];
+            writer.Append(condition is null ? $", ref {flag})" : $", ref {flag}, {condition})");
         }
     }
 

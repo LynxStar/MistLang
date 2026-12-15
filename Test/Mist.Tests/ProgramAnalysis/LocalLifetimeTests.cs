@@ -131,6 +131,35 @@ public sealed class LocalLifetimeTests
         Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
     }
 
+    [Fact]
+    public void ASelectedOwnerIsHandedOnOnlyAfterTheLaterArgument()
+    {
+        var token = f.Local("token");
+        var chosen = Ref(token);
+        var fresh = f.New(2);
+        var node = HandBuiltModel.Node();
+        var selection = new SwitchExpression(node, f.Condition(),
+            [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), f.Condition(), chosen),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, fresh)], f.Token);
+        var location = new IndexExpression(node, Ref(f.Local("items", f.Model.Interner.GetOrCreateConstructedType(
+            f.Model.Type("Array<,>"), [f.Int32]))), f.Call(f.Risky), f.Int32);
+        var pair = new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32,
+            new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(pair, selection, location)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(chosen));
+        var handoff = Assert.Single(plan.MarksAfter(location, atArgument: true));
+        var choice = Assert.IsType<ArgumentChoice>(handoff.Choice);
+        Assert.Same(token, handoff.Owner);
+        Assert.False(handoff.Owned);
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(chosen));
+        Assert.Same(choice.Selection, plan.Lifetimes.ArgumentSelectionAt(fresh));
+        Assert.Equal(choice.OwnerIndex, choice.Selection.ChoiceAt(chosen));
+        Assert.Equal(0, choice.Selection.ChoiceAt(fresh));
+    }
+
     [Theory]
     [InlineData("conversion")]
     [InlineData("switch")]

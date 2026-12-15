@@ -35,6 +35,9 @@ internal static class LifetimeLowering
     private static Dictionary<object, string>? receivers;
 
     [ThreadStatic]
+    private static Dictionary<ArgumentSelection, string>? choices;
+
+    [ThreadStatic]
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
@@ -77,6 +80,7 @@ internal static class LifetimeLowering
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
+        choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
     }
 
@@ -174,6 +178,16 @@ internal static class LifetimeLowering
         var flag = BodyEmitter.TemporaryName();
         flags[owner] = flag;
         writer.WriteLine($"var {flag} = {(owned ? "true" : "false")};");
+        foreach(var selection in Active.ArgumentSelectionsOf(owner))
+        {
+            if(!choices!.ContainsKey(selection))
+            {
+                var choice = BodyEmitter.TemporaryName();
+                choices.Add(selection, choice);
+                writer.WriteLine($"var {choice} = 0;");
+            }
+        }
+
         return flag;
     }
 
@@ -193,9 +207,9 @@ internal static class LifetimeLowering
         return new ScopeFlag(owner);
     }
 
-    public static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> MarksAfter(Expression node, bool atArgument = false)
+    public static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> MarksAfter(Expression node)
     {
-        if(active is null || flags is null || active.MarksAfter(node, atArgument) is not { Count: > 0 } planned)
+        if(active is null || flags is null || active.MarksAfter(node) is not { Count: > 0 } planned)
         {
             return [];
         }
@@ -211,6 +225,41 @@ internal static class LifetimeLowering
         }
 
         return marks;
+    }
+
+    public static (string Slot, int Index)? ChoiceAt(Expression node)
+    {
+        return Active.ArgumentSelectionAt(node) is { } selection && choices?.GetValueOrDefault(selection) is { } slot
+            ? (slot, selection.ChoiceAt(node)) : null;
+    }
+
+    public static IReadOnlyList<(string Flag, string? Condition)> ArgumentHandoffsAfter(Expression node)
+    {
+        if(active is null || active.MarksAfter(node, atArgument: true) is not { Count: > 0 } planned)
+        {
+            return [];
+        }
+
+        var handoffs = new List<(string, string?)>();
+        foreach(var mark in planned)
+        {
+            if(FlagOf(mark.Owner) is not { } flag)
+            {
+                continue;
+            }
+
+            var receiver = mark.Gate is { } gate ? receivers?.GetValueOrDefault(gate) : null;
+            var condition = receiver is null ? null : $"{receiver} is not null";
+            if(mark.Choice is { } choice)
+            {
+                var selected = $"{choices![choice.Selection]} == {choice.OwnerIndex}";
+                condition = condition is null ? selected : $"{condition} && {selected}";
+            }
+
+            handoffs.Add((flag, condition));
+        }
+
+        return handoffs;
     }
 
     public static void Capture(InvocationExpression call)
@@ -295,6 +344,14 @@ internal static class LifetimeLowering
             EmitLocationHandoff(writer, "HandedRef", "ref");
             EmitLocationHandoff(writer, "HandedIn", "in", readOnly: true);
             EmitLocationHandoff(writer, "HandedOut", "out");
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T Selected<T>(T value, scoped ref int selection, int owner) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("selection = owner;");
+                writer.WriteLine("return value;");
+            }
 
             writer.WriteBlankLine();
             writer.WriteLine("public static ref T NoMatchingLocation<T>() where T : allows ref struct");
@@ -488,6 +545,7 @@ internal static class LifetimeLowering
             lending = null;
             renewed = null;
             receivers = null;
+            choices = null;
         }
     }
 

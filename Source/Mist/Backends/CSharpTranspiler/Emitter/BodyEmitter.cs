@@ -908,15 +908,22 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(LifetimeLowering.MarksAfter(expression) is { Count: > 0 } marks)
+        var choice = LifetimeLowering.ChoiceAt(expression);
+        if(choice is not null)
         {
-            LifetimeLowering.Open(marks, writer);
-            EmitUnmarked(expression, writer, diagnostics);
-            LifetimeLowering.Close(marks, writer);
-            return;
+            var type = expression is DefaultExpression or VoidLiteralExpression or LiteralExpression { Value: null }
+                ? $"<{TypeNameEmitter.Emit(expression.Type)}>" : "";
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Selected{type}(");
         }
 
+        var marks = LifetimeLowering.MarksAfter(expression);
+        LifetimeLowering.Open(marks, writer);
         EmitUnmarked(expression, writer, diagnostics);
+        LifetimeLowering.Close(marks, writer);
+        if(choice is { } selected)
+        {
+            writer.Append($", ref {selected.Slot}, {selected.Index})");
+        }
     }
 
     private static void EmitUnmarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)

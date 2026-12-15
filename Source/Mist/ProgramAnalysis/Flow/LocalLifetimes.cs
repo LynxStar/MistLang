@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -33,7 +34,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     private readonly LifetimePlan plan;
     private readonly HashSet<object> callees;
     private readonly Dictionary<object, List<WithBlockStatement>> enclosing = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Expression, InvocationExpression?> selected = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, (InvocationExpression? Call, ArgumentSelection? Deferred)> selected = new(ReferenceEqualityComparer.Instance);
 
     private LocalLifetimes(LifetimeOwners owners, object root, LifetimePlan plan)
     {
@@ -50,20 +51,25 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             Enclose(scope);
         }
 
-        foreach(var (taken, call) in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
+        foreach(var (taken, call, settlesAt) in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
         {
             if(Peeled(taken) is var selection && selection is SwitchExpression or CoalesceExpression && owners.OwnerOf(selection) is null)
             {
-                foreach(var leaf in Operands.Selected(selection))
+                var leaves = Operands.Selected(selection).ToList();
+                var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
+                var inside = deferred is null ? null : BodyWalker.DescendantsAndSelf(taken).ToHashSet(ReferenceEqualityComparer.Instance);
+                foreach(var leaf in leaves)
                 {
-                    _ = selected.TryAdd(leaf, call);
+                    var delayed = inside is not null && owners.OwnerOf(leaf) is (LocalVariable or Parameter or Field) and var owner
+                        && !owners.HasHomeIn(owner, inside);
+                    _ = selected.TryAdd(leaf, (call, delayed ? deferred : null));
                 }
             }
         }
 
         foreach(var leaf in owners.Selections)
         {
-            _ = selected.TryAdd(leaf, null);
+            _ = selected.TryAdd(leaf, default);
         }
     }
 
@@ -268,12 +274,27 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
         var ending = EndsAt(step);
         var atExit = state;
-        foreach(var (owner, owned, at, atArgument) in Changes(state, step))
+        foreach(var (owner, owned, at, atArgument, deferred) in Changes(state, step))
         {
-            var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var taker) ? taker : CallOf(step);
+            var call = ReferenceEquals(at, step.Node) && selected.TryGetValue(at, out var selection) ? selection.Call : CallOf(step);
             var entry = call is null ? CallEntry.Certain : CallEntries.Of(call, receiver => owners.OwnerOf(receiver) is not null);
             var passed = !owned && entry is not CallEntry.Certain && !(call?.Receiver is MemberAccessExpression { Receiver: var receiver } && ReferenceEquals(receiver, at));
-            plan.Mark(at, owner, owned, passed && entry is CallEntry.Absentable ? call : null, atArgument);
+            var gate = passed && entry is CallEntry.Absentable ? call : null;
+            if(deferred is not null)
+            {
+                plan.DeferSelection(deferred, at, owner, gate);
+                foreach(var scope in Enclosing(at))
+                {
+                    if(owners.ScopeEndingAt(scope.Body) is { Owner: var released } && ReferenceEquals(released, owner))
+                    {
+                        plan.Scope(scope, owner, Holding.Owned);
+                    }
+                }
+            }
+            else
+            {
+                plan.Mark(at, owner, owned, gate, atArgument);
+            }
 
             if(passed && state.TryGetValue(owner, out var holding) && holding.HasFlag(Holding.Owned))
             {
@@ -362,7 +383,7 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
         return enclosing.GetValueOrDefault(node) ?? [];
     }
 
-    private readonly record struct Change(object Owner, bool Owned, Expression At, bool AtArgument = false);
+    private readonly record struct Change(object Owner, bool Owned, Expression At, bool AtArgument = false, ArgumentSelection? Deferred = null);
 
     private IEnumerable<Change> Changes(Holdings state, FlowStep step)
     {
@@ -372,9 +393,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             yield return new(previous, false, expression);
         }
 
-        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.ContainsKey(leaf) && Source(leaf, state) is { } chosen)
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection) && Source(leaf, state) is { } chosen)
         {
-            yield return new(chosen, false, leaf);
+            yield return new(chosen, false, leaf, Deferred: selection.Deferred);
         }
 
         switch(step)
@@ -490,23 +511,37 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
             && (!IsScoped(arguments[i].Type) || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned));
     }
 
-    private IEnumerable<(Expression Value, InvocationExpression? Call)> Taken(object node)
+    private readonly record struct TakenValue(Expression Value, InvocationExpression? Call = null, Expression? SettlesAt = null);
+
+    private IEnumerable<TakenValue> Taken(object node)
     {
         return node switch
         {
-            LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [(initializer, null)],
-            ReturnStatement { Value: { } returned } => [(returned, null)],
-            ReplaceExpression { IsTake: false } replace => [(replace.Value, null)],
-            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [(assignment.Value, null)],
-            TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => (element, (InvocationExpression?)null)),
-            InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [(dropped, null)],
-            InvocationExpression invocation => invocation.Arguments.Where((_, i) => Hands(invocation.Arguments, invocation.Parameters, i))
-                .Select(argument => (argument, (InvocationExpression?)invocation)),
-            NewExpression creation => creation.Arguments.Where((_, i) => Hands(creation.Arguments, creation.Constructor?.ParametersList, i))
-                .Concat(creation.Initializer.Where(entry => entry.Member is FieldResult { Field: var field } && Keeps(field)).Select(entry => entry.Value))
-                .Select(value => (value, (InvocationExpression?)null)),
+            LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [new(initializer)],
+            ReturnStatement { Value: { } returned } => [new(returned)],
+            ReplaceExpression { IsTake: false } replace => [new(replace.Value)],
+            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target) => [new(assignment.Value)],
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
+            InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],
+            InvocationExpression invocation => TakenArguments(invocation.Arguments, invocation.Parameters, invocation),
+            NewExpression creation => TakenArguments(creation.Arguments, creation.Constructor?.ParametersList, null)
+                .Concat(creation.Initializer.Where(entry => entry.Member is FieldResult { Field: var field } && Keeps(field))
+                    .Select(entry => new TakenValue(entry.Value))),
             _ => [],
         };
+    }
+
+    private static IEnumerable<TakenValue> TakenArguments(
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, InvocationExpression? call)
+    {
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            if(Peeled(arguments[i]) is SwitchExpression or CoalesceExpression && Hands(arguments, parameters, i))
+            {
+                var settled = Settled(arguments, i);
+                yield return new TakenValue(arguments[i], call, settled == i ? null : arguments[settled]);
+            }
+        }
     }
 
     private static Expression Peeled(Expression taken)

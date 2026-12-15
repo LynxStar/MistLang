@@ -13,7 +13,8 @@ internal enum LifetimeRelease
     Guarded,
 }
 
-internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null, bool AtArgument = false);
+internal readonly record struct LifetimeMark(object Owner, bool Owned, InvocationExpression? Gate = null, bool AtArgument = false,
+    ArgumentChoice? Choice = null);
 
 /// <summary>
 /// A mark sits on the expression, not its statement, because a throw on either side of a hand-off made
@@ -140,7 +141,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         _ = owed.Add(owner);
     }
 
-    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false)
+    internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,
+        ArgumentChoice? choice = null)
     {
         _ = changing.Add(owner);
 
@@ -150,7 +152,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
             marks.Add(at, found);
         }
 
-        var mark = new LifetimeMark(owner, owned, gate, atArgument);
+        var mark = new LifetimeMark(owner, owned, gate, atArgument, choice);
         if(!found.Contains(mark))
         {
             found.Add(mark);

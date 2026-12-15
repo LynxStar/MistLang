@@ -6,6 +6,27 @@ namespace Mist.Parsing;
 
 public sealed partial class MistPrettyPrinter
 {
+    private string EmitInlineBlock(BlockNode block)
+    {
+        var printer = new MistPrettyPrinter(sourceText, inline: true);
+        printer.EmitStatementBlock("{", block);
+        return printer.sb.ToString();
+    }
+
+    private void EmitStatementBlock(string opening, BlockNode block)
+    {
+        AppendLine(opening);
+        indentLevel++;
+
+        foreach(var statement in block.Statements)
+        {
+            EmitStatement(statement);
+        }
+
+        indentLevel--;
+        AppendLine("}");
+    }
+
     private void EmitStatement(StatementNode stmt)
     {
         switch(stmt)
@@ -32,26 +53,10 @@ public sealed partial class MistPrettyPrinter
                 AppendLine("break;");
                 break;
             case ReadonlyBlockStatementStatementNode readonlyBlockStmt:
-                AppendLine("readonly {");
-                indentLevel++;
-                foreach(var bodyStmt in readonlyBlockStmt.ReadonlyBlock.Body.Statements)
-                {
-                    EmitStatement(bodyStmt);
-                }
-
-                indentLevel--;
-                AppendLine("}");
+                EmitStatementBlock("readonly {", readonlyBlockStmt.ReadonlyBlock.Body);
                 break;
             case BlockStatementStatementNode blockStmt:
-                AppendLine("{");
-                indentLevel++;
-                foreach(var bodyStmt in blockStmt.BlockStatement.Statements)
-                {
-                    EmitStatement(bodyStmt);
-                }
-
-                indentLevel--;
-                AppendLine("}");
+                EmitStatementBlock("{", blockStmt.BlockStatement);
                 break;
             case WithVarDeclarationStatementStatementNode withVarStmt:
                 EmitWithVarDeclarationStatement(withVarStmt.WithVarDeclaration);
@@ -65,8 +70,14 @@ public sealed partial class MistPrettyPrinter
             case WithPushStatementStatementNode withPushStmt:
                 EmitWithPushStatement(withPushStmt.WithPushStatement);
                 break;
+            case WithVarBlockStatementStatementNode withVarBlockStmt:
+                EmitWithVarBlockStatement(withVarBlockStmt.WithVarBlockStatement);
+                break;
             case WithBlockStatementStatementNode withBlockStmt:
                 EmitWithBlockStatement(withBlockStmt.WithBlockStatement);
+                break;
+            case UninitializedVariableStatementStatementNode uninitializedStmt:
+                EmitUninitializedVariableDeclaration(uninitializedStmt.UninitializedVariable);
                 break;
             case ExpressionStatementStatementNode exprStmt:
                 AppendLine($"{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
@@ -135,15 +146,21 @@ public sealed partial class MistPrettyPrinter
     private void EmitWithBlockStatement(WithBlockStatementNode withBlockStmt)
     {
         var expr = EmitExpression(withBlockStmt.Expression);
-        AppendLine($"with ({expr}) {{");
-        indentLevel++;
-        foreach(var bodyStmt in withBlockStmt.Body.Statements)
-        {
-            EmitStatement(bodyStmt);
-        }
+        EmitStatementBlock($"with ({expr}) {{", withBlockStmt.Body);
+    }
 
-        indentLevel--;
-        AppendLine("}");
+    private void EmitWithVarBlockStatement(WithVarBlockStatementNode withVarBlockStmt)
+    {
+        var name = withVarBlockStmt.Name.Lexeme;
+        var initializer = EmitExpression(withVarBlockStmt.Initializer);
+        EmitStatementBlock($"with (var {name} = {initializer}) {{", withVarBlockStmt.Body);
+    }
+
+    private void EmitUninitializedVariableDeclaration(UninitializedVariableDeclarationNode declaration)
+    {
+        var ownership = EmitOwnershipSpecifier(declaration.OwnershipSpecifier);
+        var type = EmitTypeReference(declaration.Type);
+        AppendLine($"{ownership}{type} {declaration.Name.Lexeme};");
     }
 
     private string EmitWithClauses(ImmutableArray<WithClauseNode> withClauses)

@@ -30,6 +30,9 @@ public sealed partial class MistPrettyPrinter
                 case ExtensionItemTopLevelItemNode extensionItem:
                     EmitExtensionBlockDeclaration(extensionItem.ExtensionDeclaration);
                     break;
+                case WithItemTopLevelItemNode withItem:
+                    EmitWithDeclaration(withItem.WithDeclaration);
+                    break;
                 case UsingItemTopLevelItemNode usingItem:
                     EmitUsingDeclaration(usingItem.UsingDeclaration);
                     break;
@@ -95,6 +98,22 @@ public sealed partial class MistPrettyPrinter
                 EmitNamespaceDeclaration(nsItem.NamespaceDeclaration);
                 break;
         }
+    }
+
+    private void EmitWithDeclaration(WithDeclarationNode declaration)
+    {
+        var type = declaration.TypeName.Lexeme;
+        var abstractType = declaration.AbstractName.Lexeme + EmitTypeArgumentList(declaration.AbstractTypeArgs);
+        AppendLine($"with {type} : {abstractType} {{");
+        indentLevel++;
+
+        foreach(var mapping in declaration.Mappings)
+        {
+            AppendLine($"{mapping.SourceName.Lexeme} as {mapping.TargetName.Lexeme};");
+        }
+
+        indentLevel--;
+        AppendLine("}");
     }
 
     private void EmitTypeAliasDeclaration(TypeAliasDeclarationNode aliasDecl)
@@ -169,7 +188,7 @@ public sealed partial class MistPrettyPrinter
 
     private void EmitTypeBodyDeclaration(TypeBodyDeclarationNode typeBody)
     {
-        var modifiers = EmitModifiers(typeBody.Modifiers);
+        var prefix = EmitAttributeLists(typeBody.Attributes) + EmitModifiers(typeBody.Modifiers);
         var keyword = typeBody.Keyword switch
         {
             ClassKeywordTypeKeywordNode => "class",
@@ -186,7 +205,7 @@ public sealed partial class MistPrettyPrinter
         }
 
         var constraints = EmitConstraintClauses(typeBody.Constraints);
-        AppendLine($"{modifiers}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
+        AppendLine($"{prefix}{keyword} {name}{typeParams}{baseClause}{constraints} {{");
         indentLevel++;
 
         EmitMembers(typeBody.Members);
@@ -328,7 +347,7 @@ public sealed partial class MistPrettyPrinter
 
     private void EmitEnumDeclaration(EnumDeclarationNode enumDecl)
     {
-        var modifiers = EmitModifiers(enumDecl.Modifiers);
+        var prefix = EmitAttributeLists(enumDecl.Attributes) + EmitModifiers(enumDecl.Modifiers);
         var name = enumDecl.Name.Lexeme;
 
         var typeAnnotation = "";
@@ -339,12 +358,12 @@ public sealed partial class MistPrettyPrinter
 
         if(enumDecl.Members is null)
         {
-            AppendLine($"{modifiers}enum {name}{typeAnnotation} {{");
+            AppendLine($"{prefix}enum {name}{typeAnnotation} {{");
             AppendLine("}");
             return;
         }
 
-        AppendLine($"{modifiers}enum {name}{typeAnnotation} {{");
+        AppendLine($"{prefix}enum {name}{typeAnnotation} {{");
         indentLevel++;
 
         EmitEnumMemberList(enumDecl.Members);
@@ -437,61 +456,31 @@ public sealed partial class MistPrettyPrinter
 
     private static string EmitModifiers(ImmutableArray<ModifierNode> modifiers)
     {
-        if(modifiers.IsEmpty)
-        {
-            return "";
-        }
+        return modifiers.IsDefaultOrEmpty ? "" : string.Concat(modifiers.Select(EmitModifier));
+    }
 
-        var parts = new List<string>();
-        foreach(var mod in modifiers)
+    private static string EmitModifier(ModifierNode? modifier)
+    {
+        return modifier switch
         {
-            switch(mod)
-            {
-                case PublicModifierModifierNode:
-                    parts.Add("public");
-                    break;
-                case PrivateModifierModifierNode:
-                    parts.Add("private");
-                    break;
-                case StaticModifierModifierNode:
-                    parts.Add("static");
-                    break;
-                case IntrinsicModifierModifierNode:
-                    parts.Add("intrinsic");
-                    break;
-                case ReadonlyModifierModifierNode:
-                    parts.Add("readonly");
-                    break;
-                case PureModifierModifierNode:
-                    parts.Add("pure");
-                    break;
-                case LocalModifierModifierNode:
-                    parts.Add("local");
-                    break;
-                case StampableModifierModifierNode:
-                    parts.Add("stampable");
-                    break;
-                case OwnedModifierModifierNode:
-                    parts.Add("owned");
-                    break;
-                case AffineModifierModifierNode:
-                    parts.Add("affine");
-                    break;
-                case LinearModifierModifierNode:
-                    parts.Add("linear");
-                    break;
-                case RelevantModifierModifierNode:
-                    parts.Add("relevant");
-                    break;
-                case AsyncModifierModifierNode:
-                    parts.Add("async");
-                    break;
-                case RefModifierModifierNode:
-                    parts.Add("ref");
-                    break;
-            }
-        }
-
-        return string.Join(" ", parts) + " ";
+            PublicModifierModifierNode => "public ",
+            PrivateModifierModifierNode => "private ",
+            ProtectedModifierModifierNode => "protected ",
+            InternalModifierModifierNode => "internal ",
+            SealedModifierModifierNode => "sealed ",
+            StaticModifierModifierNode => "static ",
+            IntrinsicModifierModifierNode => "intrinsic ",
+            ReadonlyModifierModifierNode => "readonly ",
+            PureModifierModifierNode => "pure ",
+            LocalModifierModifierNode => "local ",
+            StampableModifierModifierNode => "stampable ",
+            OwnedModifierModifierNode => "owned ",
+            AffineModifierModifierNode => "affine ",
+            LinearModifierModifierNode => "linear ",
+            RelevantModifierModifierNode => "relevant ",
+            AsyncModifierModifierNode => "async ",
+            RefModifierModifierNode => "ref ",
+            _ => "",
+        };
     }
 }

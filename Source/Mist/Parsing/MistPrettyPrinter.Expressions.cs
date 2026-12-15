@@ -24,7 +24,7 @@ public sealed partial class MistPrettyPrinter
             ExpressionLambdaLambdaExpressionNode exprLambda =>
                 $"{EmitLambdaModifiers(exprLambda.Modifiers)}{EmitLambdaParameterList(exprLambda.Params)} => {EmitExpression(exprLambda.Body)}",
             BlockLambdaLambdaExpressionNode blockLambda =>
-                $"{EmitLambdaModifiers(blockLambda.Modifiers)}{EmitLambdaParameterList(blockLambda.Params)} => {EmitBlockBody(blockLambda.Body)}",
+                $"{EmitLambdaModifiers(blockLambda.Modifiers)}{EmitLambdaParameterList(blockLambda.Params)} => {EmitInlineBlock(blockLambda.Body)}",
             _ => throw new InvalidOperationException(
                 $"Unknown LambdaExpressionNode variant: {lambda.GetType().Name}"),
         };
@@ -266,16 +266,25 @@ public sealed partial class MistPrettyPrinter
     {
         return unary switch
         {
+            AsyncBlockExpressionUnaryNode asyncBlock => $"async {EmitInlineBlock(asyncBlock.Body)}",
+            AsyncHintBlockExpressionUnaryNode hintedBlock => $"async {hintedBlock.Hint.Lexeme} {EmitInlineBlock(hintedBlock.Body)}",
             AsyncExpressionUnaryNode asyncExpr => $"async {EmitUnary(asyncExpr.Operand)}",
             AwaitExpressionUnaryNode awaitExpr => $"await {EmitUnary(awaitExpr.Operand)}",
             CastExpressionUnaryNode castExpr => $"({EmitTypeReference(castExpr.TargetType)}){EmitUnary(castExpr.Operand)}",
             LogicalNotUnaryNode logicalNot => $"!{EmitUnary(logicalNot.Operand)}",
-            NegateUnaryNode negate => $"-{EmitUnary(negate.Operand)}",
+            PrefixIncrementUnaryNode prefix => $"{prefix.Operator.Lexeme}{EmitUnary(prefix.Operand)}",
+            NegateUnaryNode negate => EmitNegation(negate),
             // Mist source spells this without the parentheses the C# emitter adds, `^(k)`.
             FromEndExpressionUnaryNode fromEnd => $"^{EmitUnary(fromEnd.Operand)}",
             PostfixExpressionUnaryNode postfix => EmitPostfix(postfix.Primary),
             _ => "",
         };
+    }
+
+    private string EmitNegation(NegateUnaryNode negate)
+    {
+        var operand = EmitUnary(negate.Operand);
+        return operand.StartsWith('-') ? $"- {operand}" : $"-{operand}";
     }
 
     private string EmitPostfix(PostfixNode postfix)
@@ -324,6 +333,8 @@ public sealed partial class MistPrettyPrinter
                 return $"{target}?.{optional.Name.Lexeme}";
             case OptionalMethodCallSuffixPostfixSuffixNode optionalCall:
                 return $"{target}?.{optionalCall.Name.Lexeme}{EmitTypeArgumentList(optionalCall.TypeArgs)}({EmitArgumentList(optionalCall.Arguments)})";
+            case IncrementSuffixPostfixSuffixNode increment:
+                return $"{target}{increment.Operator.Lexeme}";
             case SpreadSuffixPostfixSuffixNode:
                 return $"{target}...";
             case SwitchExpressionSuffixPostfixSuffixNode switchExpr:

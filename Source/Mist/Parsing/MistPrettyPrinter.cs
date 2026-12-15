@@ -13,10 +13,12 @@ public sealed partial class MistPrettyPrinter
     private int indentLevel;
     private const string IndentUnit = "    ";
     private readonly string? sourceText;
+    private readonly bool inline;
 
-    private MistPrettyPrinter(string? sourceText = null)
+    private MistPrettyPrinter(string? sourceText = null, bool inline = false)
     {
         this.sourceText = sourceText;
+        this.inline = inline;
     }
 
     public static string Print(SyntaxNode ast)
@@ -50,6 +52,21 @@ public sealed partial class MistPrettyPrinter
 
     private void AppendLine(string text = "")
     {
+        if(inline)
+        {
+            if(text.Length > 0)
+            {
+                if(sb.Length > 0)
+                {
+                    _ = sb.Append(' ');
+                }
+
+                _ = sb.Append(text);
+            }
+
+            return;
+        }
+
         if(string.IsNullOrEmpty(text))
         {
             _ = sb.AppendLine();

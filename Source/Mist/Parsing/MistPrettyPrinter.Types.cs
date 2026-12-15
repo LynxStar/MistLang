@@ -32,7 +32,12 @@ public sealed partial class MistPrettyPrinter
 
     private string EmitParameter(ParameterNode param)
     {
-        var prefix = param.ParamsModifier is not null ? "params " : "";
+        var prefix = EmitAttributeLists(param.Attributes);
+        if(param.ParamsModifier is not null)
+        {
+            prefix += "params ";
+        }
+
         if(param.Modifier is not null)
         {
             prefix += "readonly ";
@@ -453,6 +458,12 @@ public sealed partial class MistPrettyPrinter
                 return "mutable";
             case OwnedConstraintConstraintNode:
                 return "owned";
+            case LinearConstraintConstraintNode:
+                return "linear";
+            case AffineConstraintConstraintNode:
+                return "affine";
+            case RelevantConstraintConstraintNode:
+                return "relevant";
             case DefaultConstraintConstraintNode:
                 return "default";
             case ConstructorConstraintConstraintNode ctorConstraint:

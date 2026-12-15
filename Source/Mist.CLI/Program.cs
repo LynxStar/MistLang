@@ -250,6 +250,7 @@ internal partial class Program
         {
             DiagnosticOperation = output.Operation,
             Configuration = config,
+            WarnOnMissingTestFrameworkPackage = cliArgs.Command == CliCommand.Test,
         };
 
         var driver = new CompilerDriver(new MistLexer(), new MistParser(), progressReporter, resolutionListener);

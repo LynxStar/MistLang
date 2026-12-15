@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
 namespace Mist.Tests.Backend;
@@ -33,6 +34,22 @@ public sealed class AsyncLentSlotDecisionTests
         };
 
         Assert.Equal(expected, AsyncLentLocations.TakesCell(member, parameter));
+    }
+
+    [Theory]
+    [InlineData("type parameter", "borrowed", false, true)]
+    [InlineData("type parameter", "borrowed", true, false)]
+    [InlineData("type parameter", "frozen", false, false)]
+    [InlineData("type parameter", "readonly ref", false, true)]
+    [InlineData("linear type parameter", "borrowed", true, true)]
+    [InlineData("affine type parameter", "borrowed", true, true)]
+    [InlineData("owned type parameter", "borrowed", true, false)]
+    public void AsyncTransportRetainsGenericStorageWhenCopyingIsForbidden(string shape, string tier, bool asynchronous, bool expected)
+    {
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type(shape), tier);
+        var method = new Method("Use", parameter.Type, [parameter], new MemberModifiers { IsAsync = asynchronous });
+
+        Assert.Equal(expected, AsyncLentLocations.PassesLocation(method, parameter));
     }
 
     [Theory]

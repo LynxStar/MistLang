@@ -108,28 +108,6 @@ public sealed class LendingConventionTests
         Assert.Equal(expected, LendingConvention.LendsStorage(parameter, Type(closing)));
     }
 
-    [Theory]
-    [InlineData("borrowed", false, true)]
-    [InlineData("borrowed", true, false)]
-    [InlineData("frozen", false, false)]
-    [InlineData("readonly ref", false, false)]
-    public void ATypeParameterBorrowsByLocationOnlyInASynchronousSignature(string tier, bool asynchronous, bool expected)
-    {
-        var type = new TypeParameter("T", 0, new Scope(null), null);
-        Assert.Equal(expected, LendingConvention.ByLocation(Declared(type, tier), asynchronous));
-    }
-
-    [Theory]
-    [InlineData("linear type parameter", true)]
-    [InlineData("affine type parameter", true)]
-    [InlineData("owned type parameter", false)]
-    public void AnAsyncGenericBorrowRetainsStorageWhenTheConstraintForbidsCopying(string shape, bool expected)
-    {
-        var parameter = Declared(Type(shape), "borrowed");
-
-        Assert.Equal(expected, LendingConvention.ByLocation(parameter, asynchronous: true));
-    }
-
     [Fact]
     public void AFieldThatWouldRequireCloningDoesNotChangeTheLend()
     {

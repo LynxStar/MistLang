@@ -5,11 +5,9 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
-using OwnershipHolder = Mist.ProgramAnalysis.Ownership.Holder;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -19,7 +17,7 @@ internal static partial class BodyEmitter
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
         {
-            var awaitFollows = AwaitFollows(loop, declaration);
+            var awaitFollows = AwaitFollows(loop, declaration, LifetimeLowering.Active.Tiers);
             var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
@@ -48,9 +46,9 @@ internal static partial class BodyEmitter
         EmitLoop(loop, initialized: false, writer, diagnostics);
     }
 
-    private static bool AwaitFollows(ForStatement loop, LocalDeclarationStatement declaration)
+    internal static bool AwaitFollows(ForStatement loop, LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        return AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), repeated: true);
+        return AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), tiers, repeated: true);
     }
 
     private static void EmitLocalDeclaration(
@@ -96,11 +94,8 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(CanResumeByCopy(local, tiers))
-            {
-                lease = StructLease.Clone;
-            }
-            else if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+            lease = StructLeases.WithoutResumableLocation(local, tiers, lease);
+            if(lease == StructLease.AsyncLocation && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
             {
                 var reason = lender is null
                     ? "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location"
@@ -219,13 +214,8 @@ internal static partial class BodyEmitter
 
     internal static bool ResumesByCopy(LocalDeclarationStatement declaration, LocalTiers tiers, IEnumerable<Statement>? following)
     {
-        return CanResumeByCopy(declaration.Local, tiers)
+        return StructLeases.WithoutResumableLocation(declaration.Local, tiers, StructLease.AsyncLocation) == StructLease.Clone
             && (StructLeases.ResumableLender(declaration.Initializer, tiers) is null || following is null || ReplayRefusal(following, declaration.Local) is not null);
-    }
-
-    private static bool CanResumeByCopy(LocalVariable local, LocalTiers tiers)
-    {
-        return tiers.Of(local) == OwnershipHolder.Borrowed && tiers.Located(local) && LendingConvention.AllowsCopy(local.Type);
     }
 
     private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local)
@@ -250,9 +240,9 @@ internal static partial class BodyEmitter
         return null;
     }
 
-    private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)
+    internal static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, LocalTiers tiers, bool repeated = false)
     {
-        var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
+        var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
         var ordinaryRef = lease == StructLease.AsDeclared && declaration.Local.IsRef;
         if(blockingAwaits || (!ordinaryRef && lease is not (StructLease.Location or StructLease.ReadonlyLocation)))
         {

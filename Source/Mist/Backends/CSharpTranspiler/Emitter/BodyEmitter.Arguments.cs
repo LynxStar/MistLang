@@ -87,7 +87,7 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    private static void EmitFilledArgument(
+    internal static void EmitFilledArgument(
         IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
         CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
     {

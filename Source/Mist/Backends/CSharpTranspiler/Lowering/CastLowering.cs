@@ -25,7 +25,7 @@ internal static class CastLowering
     public static bool ByLocation(CastOperator? operation)
     {
         return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
-            && ArgumentKeywords.BorrowsByRef(operation.SourceParameter, operation);
+            && ArgumentKeywords.BorrowsByRef(AsyncPromotion.Declaration(operation).ParametersList[0], operation);
     }
 
     public static string LocationName(CastOperator operation)
@@ -50,8 +50,7 @@ internal static class CastLowering
             writer.Append($"{value}, ");
         }
 
-        writer.Append("ref ");
-        BodyEmitter.EmitLocation(operand, writer, diagnostics);
+        BodyEmitter.EmitArguments([operand], operation.ParametersList, parameter is null ? null : [parameter], writer, diagnostics, operation);
         writer.Append(")");
         return writer.ToString();
     }

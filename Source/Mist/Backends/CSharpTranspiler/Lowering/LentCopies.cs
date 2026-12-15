@@ -3,7 +3,6 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -14,8 +13,7 @@ internal static class LentCopies
 {
     public static bool ClonesOperand(Parameter parameter, Expression operand, CloneDerivation clones, Func<CloneExpression, bool>? skipped = null)
     {
-        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
-            && !LendingConvention.ByLocation(parameter) && LendingConvention.Of(operand.Type, clones) == LendForm.Clone
+        return LendingConvention.BorrowsByValue(parameter) && LendingConvention.Of(operand.Type, clones) == LendForm.Clone
             && !Fresh(operand, clones, skipped);
     }
 

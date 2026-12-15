@@ -1,9 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -55,17 +58,23 @@ internal static partial class UnitHoisting
         };
     }
 
-    internal static IEnumerable<Expression> LocationsBeforeAwait(Block block)
+    internal static IEnumerable<(Expression Location, bool CanReplay)> LocationsBeforeAwait(Block block)
     {
-        foreach(var expression in BodyWalker.DescendantsAndSelf(block).OfType<Expression>())
+        foreach(var (node, statementValue) in BodyWalker.DescendantsAndSelf<Expression?>(block, null, SequencedPatternUse))
         {
+            if(node is not Expression expression)
+            {
+                continue;
+            }
+
             if(expression is AssignmentExpression assign && BodyEmitter.ContainsAwait(assign.Value))
             {
-                yield return assign.Target;
+                yield return (assign.Target, !assign.IsCoalescing && CanReplayAt(assign, statementValue, PlainPatternField(assign.Target)));
             }
             else if(expression is CompoundAssignmentExpression compound && BodyEmitter.ContainsAwait(compound.Value))
             {
-                yield return compound.Target;
+                yield return (compound.Target, ReplayableCompound(compound)
+                    && CanReplayAt(compound, statementValue, PlainPatternField(compound.Target)));
             }
 
             if(expression is not (InvocationExpression or NewExpression or IndexExpression or BinaryExpression))
@@ -80,12 +89,109 @@ internal static partial class UnitHoisting
                 var operand = operands[i];
                 if(awaits && (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference))
                 {
-                    yield return operand.Expression;
+                    yield return (operand.Expression, i == 0 && expression is InvocationExpression call
+                        && CanReplayAt(call, statementValue, ReplayableReceiver(call, operands)));
                 }
 
                 awaits |= BodyEmitter.ContainsAwait(operand.Expression);
             }
         }
+    }
+
+    private static Expression? SequencedPatternUse(object node, Expression? statementValue)
+    {
+        return node switch
+        {
+            ExpressionStatement statement => statement.Expression,
+            ReturnStatement { IsRef: false } statement => statement.Value,
+            LocalDeclarationStatement statement => statement.Initializer,
+            Statement or Pattern or SwitchArm or LambdaExpression or AsyncExpression { IsLift: true } => null,
+            _ => statementValue,
+        };
+    }
+
+    private static bool CanReplayAt(Expression operation, Expression? statementValue, LocalReferenceExpression? receiver)
+    {
+        return statementValue is not null && receiver is not null
+            && (ReferenceEquals(operation, statementValue) || CanInlinePatternReplay(operation, statementValue)
+                || CanDeferPatternReplay(operation, receiver));
+    }
+
+    private static bool CanInlinePatternReplay(Expression operation, Expression? root)
+    {
+        // A direct static call has no receiver or earlier argument to evaluate before this operand.
+        return root is InvocationExpression { Method.Modifiers.IsStatic: true, Captures.Count: 0, ContextTypes.Count: 0 } call
+            && call.Arguments.Count > 0 && ReferenceEquals(call.Arguments[0], operation)
+            && call.Receiver is MethodReferenceExpression or MemberAccessExpression { IsConditional: false, Receiver: TypeReferenceExpression }
+            && !BodyEmitter.HasDependentCallSlot(call);
+    }
+
+    private static bool CanDeferPatternReplay(Expression operation, LocalReferenceExpression receiver)
+    {
+        return !RefStructs.Is(TypeNameEmitter.Closed(operation.Type)) && !BodyWalker.DescendantsAndSelf(operation).Any(node => node switch
+        {
+            LocalReferenceExpression { Local: var local } when !ReferenceEquals(local, receiver.Local) =>
+                RefStructs.Is(TypeNameEmitter.Closed(local.Type)) || local.IsRef
+                    || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter))
+                    || StructLeases.Of(local, LocalTiers.Current, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation,
+            ThisExpression self => IsStructInstance(self.Type),
+            FieldReferenceExpression field => !field.Field.Modifiers.IsStatic && IsStructInstance(field.Field.DeclaringType),
+            PropertyReferenceExpression property => !property.Property.Modifiers.IsStatic && IsStructInstance(property.Property.DeclaringType),
+            MethodReferenceExpression method => !method.Method.Modifiers.IsStatic && IsStructInstance(method.Method.DeclaringType),
+            FunctionReferenceExpression { Receiver: null } method =>
+                !method.Method.Modifiers.IsStatic && IsStructInstance(method.Method.DeclaringType),
+            _ => false,
+        });
+    }
+
+    private static bool IsStructInstance(IMistType? type)
+    {
+        return type is not null && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(type));
+    }
+
+    private static LocalReferenceExpression? ReplayableReceiver(InvocationExpression call, List<Operand> operands)
+    {
+        return call.Receiver is MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression local } access
+            && ((operands[0] is { Reading: Reading.Receiver, Expression: var receiver } && ReferenceEquals(receiver, local))
+                || (operands[0] is { Reading: Reading.Value, Expression: var callee } && ReferenceEquals(callee, access) && CallsMemberValue(call, access)))
+            && operands.Skip(1).All(operand => operand.Reading == Reading.Value && !operand.CaptureValue)
+            && call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
+            && call.Arguments.All(argument => argument is not SpreadExpression)
+            && (call.Method is null || !AsyncStructReceiver.NeedsCell(call.Method))
+            && !BodyEmitter.HasDependentCallSlot(call)
+                ? local : null;
+    }
+
+    private static bool CallsMemberValue(InvocationExpression call, MemberAccessExpression access)
+    {
+        return call.Method is null && (access.Type is IFunctionType || access.Member is FieldResult or PropertyResult);
+    }
+
+    private static LocalReferenceExpression? PlainPatternField(Expression target)
+    {
+        return target is MemberAccessExpression
+        {
+            IsConditional: false, Receiver: LocalReferenceExpression local,
+            Member: FieldResult { Field.Modifiers.IsStatic: false },
+        } ? local : null;
+    }
+
+    internal static bool ReplayableCompound(CompoundAssignmentExpression compound)
+    {
+        return !CarriedOperator.Applies(compound) && PlainPatternField(compound.Target) is not null;
+    }
+
+    private static bool ReplaysPattern(Expression operation, List<Operand> operands)
+    {
+        var receiver = operation switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: LocalReferenceExpression local } } call
+                when LocalNames.ReplaysPattern(local.Local) => ReplayableReceiver(call, operands),
+            AssignmentExpression { IsCoalescing: false } assign => PlainPatternField(assign.Target),
+            CompoundAssignmentExpression compound when ReplayableCompound(compound) => PlainPatternField(compound.Target),
+            _ => null,
+        };
+        return receiver is not null && LocalNames.ReplaysPattern(receiver.Local);
     }
 
     private static List<Operand> Links(BinaryExpression chain)
@@ -115,6 +221,8 @@ internal static partial class UnitHoisting
                     && BodyEmitter.ReadsSlotsFromOperands(call)
                 => [new Operand(access.Receiver, Reading: location == ByRefDirection.In ? Reading.ReadonlyLocation : Reading.ExplicitLocation,
                     ResumableLocation: BodyEmitter.ResumableCallLocation(access.Receiver, call.Arguments))],
+            MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression local } access
+                when LocalNames.ReplaysPattern(local.Local) && CallsMemberValue(call, access) => [new Operand(access)],
             MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.HasDependentCallSlot(call)
                 => [new Operand(access.Receiver)],
             MemberAccessExpression access => [Receiver(access.Receiver)],

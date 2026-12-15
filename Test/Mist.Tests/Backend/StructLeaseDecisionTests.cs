@@ -46,6 +46,8 @@ public sealed class StructLeaseDecisionTests
 
     [Theory]
     [InlineData("linear struct", "Borrowed", false, true)]
+    [InlineData("linear type parameter", "Borrowed", false, true)]
+    [InlineData("linear class", "Borrowed", false, false)]
     [InlineData("affine struct", "Owner", true, true)]
     [InlineData("linear struct", "Owner", false, false)]
     [InlineData("linear struct", "Frozen", true, false)]

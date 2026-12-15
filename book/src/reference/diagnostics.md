@@ -309,7 +309,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0636 | Modifier on a qualified member | A member whose name is qualified by a closing, such as 'int IA&lt;1&gt;.Size()', is reached only through that closing, so it takes no access modifier; it implements an instance slot, so it is not static; nothing reaches it by name, so 'sealed' closes nothing; and it has a Mist body, so it is not intrinsic. Remove the modifier. | Error | Fixed | modifier: Enum, member: Name | None |
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
-| MIST0644 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
+| MIST0645 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
 
 ## FLW
 

@@ -223,7 +223,7 @@ internal static partial class PurityJudge
         {
             var through = Operands.ReceiverOf(invocation);
 
-            if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
+            if(method is not { Modifiers.IsStatic: false, DeclaringType: { } declaring } || origins.LevelOf(method) != ThisTier.Frozen
                 || silenced.Contains(invocation)
                 || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))

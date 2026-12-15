@@ -155,7 +155,7 @@ internal sealed partial class ReadonlyInference(
     {
         foreach(var root in Roots(member))
         {
-            var origins = new Origins(root, member, ScopeKind.Readonly);
+            var origins = new Origins(root, member, ScopeKind.Readonly, promiseOf: inferred);
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root))
             {

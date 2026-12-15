@@ -22,10 +22,9 @@ internal static class ThisEscapes
 
     private static readonly ConditionalWeakTable<PropertyAccessor, StrongBox<bool>> KnownThroughReceiver = [];
 
-    public static bool Of(NewExpression allocation)
-    {
-        return (allocation.Constructor ?? (object?)PurityJudge.ImplicitConstructorOf(allocation)) is { } constructor && Leaks(constructor);
-    }
+    private static readonly ConditionalWeakTable<object, ReceiverSummary> Summaries = [];
+
+    private static readonly ConditionalWeakTable<PropertyAccessor, ReceiverSummary> SummariesThroughReceiver = [];
 
     public static bool Leaks(object member)
     {
@@ -40,40 +39,57 @@ internal static class ThisEscapes
     private static bool Walk(object start, LocalVariable? receiver)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<(object Member, LocalVariable? Self)>();
-        pending.Push((start, receiver));
+        var pending = new Stack<ReceiverUse>();
+        pending.Push(new ReceiverUse(start, receiver));
 
         while(pending.TryPop(out var next))
         {
             var member = Declared(next.Member);
 
-            if(!visited.Add(member) || Trusted(member))
+            if(!visited.Add(member))
             {
                 continue;
             }
 
-            if(member is (Method { Body: null } and not Constructor) or PropertyAccessor { IsAuto: false, Body: null, ExpressionBody: null })
+            var summary = next.Self is { } self && member is PropertyAccessor accessor
+                ? SummariesThroughReceiver.GetValue(accessor, key => Summarize(key, self))
+                : Summaries.GetValue(member, key => Summarize(key, ReceiverOf(key)));
+
+            if(summary.Leaks)
             {
                 return true;
             }
 
-            var self = next.Self ?? ReceiverOf(member);
-
-            foreach(var root in Roots(member))
+            foreach(var call in summary.Calls)
             {
-                if(Leaks(root, parent: null, self, pending))
-                {
-                    return true;
-                }
-            }
-
-            if(PurityJudge.ChainedOf(member) is { } chained)
-            {
-                pending.Push((chained, null));
+                pending.Push(call);
             }
         }
 
         return false;
+    }
+
+    private static ReceiverSummary Summarize(object member, LocalVariable? receiver)
+    {
+        if(Trusted(member))
+        {
+            return new ReceiverSummary(false, []);
+        }
+
+        var calls = new List<ReceiverUse>();
+
+        if(member is (Method { Body: null } and not Constructor) or PropertyAccessor { IsAuto: false, Body: null, ExpressionBody: null }
+            || Roots(member).Any(root => Leaks(root, parent: null, receiver, calls)))
+        {
+            return new ReceiverSummary(true, []);
+        }
+
+        if(PurityJudge.ChainedOf(member) is { } chained)
+        {
+            calls.Add(new ReceiverUse(chained, null));
+        }
+
+        return new ReceiverSummary(false, calls);
     }
 
     private static object Declared(object member)
@@ -146,7 +162,7 @@ internal static class ThisEscapes
         }
     }
 
-    private static bool Leaks(object node, object? parent, LocalVariable? self, Stack<(object Member, LocalVariable? Self)> pending)
+    private static bool Leaks(object node, object? parent, LocalVariable? self, List<ReceiverUse> calls)
     {
         switch(node)
         {
@@ -160,23 +176,23 @@ internal static class ThisEscapes
                 return true;
 
             case InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when Operands.ReceiverOf(call) is not { } receiver || IsThis(receiver, self):
-                pending.Push((method, null));
+                calls.Add(new ReceiverUse(method, null));
                 break;
 
             case MemberAccessExpression { Member: PropertyResult { Property: var property } } access when IsThis(access.Receiver, self):
-                Push(property.Getter, property.Setter, null, pending);
+                AddAccessors(property.Getter, property.Setter, null, calls);
                 break;
 
             case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property }:
-                Push(property.Getter, property.Setter, null, pending);
+                AddAccessors(property.Getter, property.Setter, null, calls);
                 break;
 
             case IndexExpression { Indexer: { } indexer } index when IsThis(index.Receiver, self):
-                Push(indexer.Getter, indexer.Setter, null, pending);
+                AddAccessors(indexer.Getter, indexer.Setter, null, calls);
                 break;
 
             case ExtensionPropertyAccessExpression { Block.Receiver: { } blockReceiver } extension when IsThis(extension.Receiver, self):
-                Push(extension.Property.Getter, extension.Property.Setter, blockReceiver, pending);
+                AddAccessors(extension.Property.Getter, extension.Property.Setter, blockReceiver, calls);
                 break;
 
             case ExtensionPropertyAccessExpression extension when IsThis(extension.Receiver, self):
@@ -185,7 +201,7 @@ internal static class ThisEscapes
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            if(Leaks(child, node, self, pending))
+            if(Leaks(child, node, self, calls))
             {
                 return true;
             }
@@ -217,14 +233,18 @@ internal static class ThisEscapes
             || (node is InvocationExpression { Method: { Modifiers.IsStatic: false, DeclaringType: not null } } call && Operands.ReceiverOf(call) is null);
     }
 
-    private static void Push(PropertyAccessor? getter, PropertyAccessor? setter, LocalVariable? receiver, Stack<(object Member, LocalVariable? Self)> pending)
+    private static void AddAccessors(PropertyAccessor? getter, PropertyAccessor? setter, LocalVariable? receiver, List<ReceiverUse> calls)
     {
         foreach(var accessor in new[] { getter, setter })
         {
             if(accessor is { IsAuto: false })
             {
-                pending.Push((accessor, receiver));
+                calls.Add(new ReceiverUse(accessor, receiver));
             }
         }
     }
+
+    private sealed record ReceiverSummary(bool Leaks, IReadOnlyList<ReceiverUse> Calls);
+
+    private readonly record struct ReceiverUse(object Member, LocalVariable? Self);
 }

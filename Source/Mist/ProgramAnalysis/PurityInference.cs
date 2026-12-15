@@ -130,6 +130,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
         {
             changed = false;
             dirty = false;
+            origins.Clear();
             readonlyInference = new ReadonlyInference(Answer, Formatting, Clones);
 
             foreach(var member in inferred.Keys.ToList())
@@ -191,7 +192,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
                 new Origins(lambda, lambda, kind, OriginsFor(outer, kind), capturesAreInputs: kind is ScopeKind.Pure),
             LocalFunctionStatement function when enclosingOf.TryGetValue(function, out var outer) =>
                 new Origins(function, function.Function, kind, OriginsFor(outer, kind), capturesAreInputs: kind is ScopeKind.Pure),
-            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind),
+            _ => new Origins(scope, OriginsMember(memberOfRoot.GetValueOrDefault(scope)), kind, promiseOf: Answer),
         };
 
         origins[(scope, kind)] = made;

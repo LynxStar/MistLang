@@ -29,7 +29,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         foreach(var root in context.Bodies)
         {
-            var frame = Frame.For(root);
+            var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
             if(frame.IsReadonly)

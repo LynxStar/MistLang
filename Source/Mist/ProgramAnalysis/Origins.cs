@@ -42,6 +42,8 @@ internal enum ScopeKind
 internal sealed partial class Origins
 {
     private readonly Origins? enclosing;
+    private readonly Func<object, Promise>? promiseOf;
+    private readonly Signatures? signatures;
     private readonly bool capturesAreInputs;
     private readonly IMistType? thisType;
     private readonly HashSet<LocalVariable> declared;
@@ -57,11 +59,14 @@ internal sealed partial class Origins
     private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Origin> captures = new(ReferenceEqualityComparer.Instance);
 
-    public Origins(object root, object? member, ScopeKind kind, Origins? enclosing = null, bool capturesAreInputs = false)
+    public Origins(object root, object? member, ScopeKind kind, Origins? enclosing = null, bool capturesAreInputs = false,
+        Func<object, Promise>? promiseOf = null, Signatures? signatures = null)
     {
         Kind = kind;
         Member = member;
         this.enclosing = enclosing;
+        this.promiseOf = promiseOf ?? enclosing?.promiseOf;
+        this.signatures = signatures ?? enclosing?.signatures;
         this.capturesAreInputs = capturesAreInputs;
         IsClosure = enclosing is not null && root is LambdaExpression or LocalFunctionStatement;
         thisType = enclosing is not null ? enclosing.thisType : ThisTypeOf(member);
@@ -103,7 +108,7 @@ internal sealed partial class Origins
         return expression switch
         {
             NewExpression allocation when IsView(allocation.Type) => Origin.External,
-            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
+            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || KeepsAllocation(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression
@@ -139,6 +144,14 @@ internal sealed partial class Origins
             IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
             _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
+    }
+
+    private bool KeepsAllocation(NewExpression allocation)
+    {
+        var constructor = allocation.Constructor ?? (object?)PurityJudge.ImplicitConstructorOf(allocation);
+
+        // A pure constructor can retain its receiver within its own storage.
+        return constructor is null || promiseOf?.Invoke(constructor).Pure == true || !ThisEscapes.Leaks(constructor);
     }
 
     public static Origin Through(Origin holder, Field field, IMistType? holderType)
@@ -453,9 +466,19 @@ internal sealed partial class Origins
         return (Kind, Member) switch
         {
             (ScopeKind.Pure, Constructor or ConcreteType) => Origin.Own,
-            (ScopeKind.Pure, Method { DeclaredThisTier: ThisTier.Frozen }) => Origin.Frozen,
+            (ScopeKind.Pure, Method method) when ReceiverLevel(method, signatures) == ThisTier.Frozen => Origin.Frozen,
             _ => Origin.External,
         };
+    }
+
+    public ThisTier LevelOf(Method method)
+    {
+        return ReceiverLevel(method, signatures);
+    }
+
+    public static ThisTier ReceiverLevel(Method method, Signatures? signatures = null)
+    {
+        return (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level ?? method.DeclaredThisTier ?? ThisTier.None;
     }
 
     private Origin OfLocal(LocalVariable local)

@@ -87,7 +87,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
             foreach(var initializer in PurityInference.ImplicitConstructorInitializers(type))
             {
-                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, new Origins(initializer, type, ScopeKind.Pure), inference.Of));
+                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, new Origins(initializer, type, ScopeKind.Pure, promiseOf: inference.Of), inference.Of));
             }
 
             if(PurityJudge.JudgeChain(type, ScopeKind.Pure, scope, inference.Of) is { } chain)
@@ -188,7 +188,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             {
                 foreach(var initializer in PurityInference.InstanceInitializers(constructor))
                 {
-                    Report(PurityJudge.Judge(initializer, kind, scope, new Origins(initializer, constructor, kind), inference.Of));
+                    Report(PurityJudge.Judge(initializer, kind, scope, new Origins(initializer, constructor, kind, promiseOf: inference.Of), inference.Of));
                 }
             }
 
@@ -233,7 +233,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type), new NameValue(promise.Display));
             }
-            else if(reference.Method.DeclaredThisTier == ThisTier.Frozen && reference.Receiver is { } receiver && !Origins.IsUnchangeable(receiver.Type)
+            else if(reference.Receiver is { } receiver && Origins.ReceiverLevel(reference.Method) == ThisTier.Frozen && !Origins.IsUnchangeable(receiver.Type)
                 && OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones))
             {
                 context.Report(
@@ -304,7 +304,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
         private void JudgeDefault(Expression root, object? member, ScopeDescription scope, ConcreteType type)
         {
-            var noInputs = new Origins(root, member, ScopeKind.Pure);
+            var noInputs = new Origins(root, member, ScopeKind.Pure, promiseOf: inference.Of);
 
             var findings = PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of)
                 .DistinctBy(finding => (finding.At, finding.Descriptor.Number, DiagnosticRenderer.Render(finding.Descriptor, [.. finding.Args])));
@@ -328,8 +328,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             {
                 LambdaExpression lambda => new Origins(lambda, lambda, kind, OriginsFor(enclosingOf[lambda], kind), capturesAreInputs: kind is ScopeKind.Pure),
                 LocalFunctionStatement function => new Origins(function, function.Function, kind, OriginsFor(enclosingOf[function], kind), capturesAreInputs: kind is ScopeKind.Pure),
-                SourceRoot source => new Origins(source.Root, source.Member, kind),
-                _ => new Origins(scope, context.MemberOf(scope), kind),
+                SourceRoot source => new Origins(source.Root, source.Member, kind, promiseOf: inference.Of),
+                _ => new Origins(scope, context.MemberOf(scope), kind, promiseOf: inference.Of),
             };
 
             origins[(scope, kind)] = made;

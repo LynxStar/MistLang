@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -15,6 +17,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class PurityOwnedTypeTests
 {
     private const string CallsImpure = "MIST0139";
+    private const string ReadsMutable = "MIST0138";
     private const string StoresUnowned = "MIST0141";
 
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
@@ -86,6 +89,36 @@ public sealed class PurityOwnedTypeTests
 
         Assert.Equal(expected, Single(findings));
         Assert.All(findings, finding => Assert.Contains("only while its receiver is frozen", finding.Message, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, ReadsMutable)]
+    public void APureBodyUsesItsPublishedReceiverLevel(bool frozen, string? expected)
+    {
+        var peek = new Method("Peek", integer, [], Public)
+        {
+            DeclaringType = hoard,
+            DeclaredThisTier = ThisTier.Frozen,
+        };
+        Expression result = frozen
+            ? new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), peek), [], integer, peek, [])
+            : new FieldReferenceExpression(HandBuiltModel.Node(), Assert.Single(hoard.FieldsList));
+        var method = new Method("Read", integer, [], Public with { IsPure = true })
+        {
+            DeclaringType = hoard,
+            Body = HandBuiltModel.Block(new ReturnStatement(result, integer)),
+        };
+        var signatures = new Signatures(new Dictionary<object, MemberSignature>
+        {
+            [method] = MemberSignature.Nothing with { Level = frozen ? ThisTier.Frozen : ThisTier.ReadonlyRef },
+            [peek] = MemberSignature.Nothing with { Level = ThisTier.Frozen },
+        }, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
+        var origins = new Origins(method.Body, method, ScopeKind.Pure, signatures: signatures);
+        var findings = PurityJudge.Judge(method.Body, ScopeKind.Pure, ScopeDescription.Of(ScopeKind.Pure, method), origins,
+            _ => new Promise(Readonly: true, Local: true, Pure: false)).ToList();
+
+        Assert.Equal(expected, findings.Count == 0 ? null : Assert.Single(findings).Descriptor.Number.Value);
     }
 
     private static string? Single(IReadOnlyList<Diagnostic> findings)

@@ -37,6 +37,31 @@ public sealed class ReadonlyRefReturnRefusalTests
     }
 
     [Fact]
+    public void ANestedStructIsRefusedOnceAtItsParsedDeclaration()
+    {
+        var holder = new ClassType("Holder", "Probe", new Scope(null), null, Declaration("nested.mist", 0, 40));
+        var cellDeclaration = new BodyTypeTypeDeclarationNode
+        {
+            TypeBody = new TypeBodyDeclarationNode
+            {
+                Span = new Storm.Runtime.SourceSpan(12, 20),
+                Origin = new ParsedOrigin(new SourceText("nested.mist", new string(' ', 40))),
+            },
+        };
+        var cell = new StructType("Cell", "Probe", holder.Scope, holder, cellDeclaration);
+        holder.NestedTypes.Add(cell);
+        _ = Declare(cell, "Both", isRef: true, isReadonly: true);
+
+        var (_, diagnostics) = Emit(holder);
+
+        var refusal = Assert.Single(diagnostics);
+        Assert.Equal(("MIST0009", DiagnosticSeverity.Error), (refusal.Number.Value, refusal.Severity));
+        var at = Assert.IsType<SourceRange>(refusal.Location);
+        Assert.Equal(("nested.mist", 12, 20), (at.Path, at.Offset, at.Length));
+        Assert.Contains("Method 'Both'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AFlattenedStructReportsOnlyTheMethodItDeclares()
     {
         var parent = new StructType("Base", "Probe", new Scope(null), null, Declaration("base.mist", 4, 4));

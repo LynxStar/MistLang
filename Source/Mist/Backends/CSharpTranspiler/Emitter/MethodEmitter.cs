@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -145,9 +146,13 @@ internal static class MethodEmitter
                 continue;
             }
 
+            // A nested declaration's wrapper leaves the source origin on the parsed type body.
+            Storm.Runtime.SyntaxNode? locationNode = owner.DeclarationNode is BodyTypeTypeDeclarationNode { Origin: null, TypeBody: { } body }
+                ? body
+                : owner.DeclarationNode;
             foreach(var method in owner.MethodsList)
             {
-                ReportReadonlyRefReturn(method, owner.DeclarationNode, diagnostics);
+                ReportReadonlyRefReturn(method, locationNode, diagnostics);
             }
 
             ReportReadonlyRefReturns(owner.NestedTypes.OfType<DeclaredType>(), diagnostics);

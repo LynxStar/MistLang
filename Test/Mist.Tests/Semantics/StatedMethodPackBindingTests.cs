@@ -56,4 +56,39 @@ public sealed class StatedMethodPackBindingTests
         Assert.Equal(width, Assert.Single(Assert.Single(f.Built.Model.VariadicUses.WidthsOf(method))));
         Assert.Empty(f.Diagnostics.Admitted);
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void AFixedTypeArityWinsAnExplicitPackTieInEitherDeclarationOrder(bool packFirst, bool fixedApplicable)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Meter");
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var array = f.Built.Type("Array<,>");
+        f.Register(array);
+        var fixedArity = BindingFragments.Member(owner, "Pick", integer, fixedApplicable ? text : integer);
+        _ = BindingFragments.Parameter(fixedArity, "T");
+        _ = BindingFragments.Parameter(fixedArity, "U");
+        var variadic = BindingFragments.Member(owner, "Pick", integer, text);
+        var pack = BindingFragments.Parameter(variadic, "Ts");
+        pack.IsDependent = true;
+        pack.PackKind = TypePackKind.Unbracketed;
+        pack.Domain = new ConstructedType(array, [f.Built.Type("Type"), f.Built.Interner.GetOrCreateUnknownValue(integer)]);
+        var node = HandBuiltModel.Node();
+        var group = new MethodGroupExpression(node, f.Local("meter", owner), "Pick",
+            packFirst ? [variadic, fixedArity] : [fixedArity, variadic], null);
+        var target = Assert.IsType<MethodGroupExpression>(
+            StatedMethodArguments.Bind(group, BindingFragments.TypeArguments("Int32", "String"), group.MemberName, node, f.Binding, f.Builder));
+        var value = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"t\"") });
+
+        var call = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(node, target,
+            BindingFragments.Arguments(value), target.StatedTypeArguments, f.Binding, f.Builder));
+
+        Assert.Same(fixedApplicable ? fixedArity : variadic, call.Method);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
 }

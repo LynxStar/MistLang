@@ -4,7 +4,7 @@
 #   tools/test-ledger/run.sh [target] [extra dotnet test arguments...]
 #
 # target defaults to Mist.slnx. Set LEDGER_NO_BUILD=1 to skip the build step when the
-# binaries are known to be current. Everything lands in TestResults/ledger/<stamp>/, and
+# binaries are known to be current. Everything lands in TestResults/ledger/<stamp>-<id>/, and
 # TestResults/ledger/latest points at the newest run from the moment it starts (a symlink, or on
 # Windows a directory junction, since Git Bash's ln -s copies a directory instead of linking it):
 #   env.txt       machine state and every other dotnet process at the start, then how the run ended
@@ -27,7 +27,8 @@ cd "$repo"
 ledger=$$
 parent=$PPID
 windows=
-case "$(uname -s)" in
+os="$(uname -s)"
+case "$os" in
     Darwin) export MSBUILDDISABLENODEREUSE="${MSBUILDDISABLENODEREUSE-1}" ;;
     MINGW* | MSYS* | CYGWIN*) windows=1 ;;
 esac
@@ -46,27 +47,55 @@ if [ $# -gt 0 ]; then
 fi
 
 point_latest() {
-    local latest="$repo/TestResults/ledger/latest"
-    if [ -z "$windows" ]; then
-        ln -sfn "$stamp" "$latest"
+    local latest="$ledger_root/latest" staged="$dir/.latest"
+    if [ -n "$windows" ]; then
+        point_latest_windows
         return
     fi
-    if [ -L "$latest" ]; then
-        rm -f "$latest"
-    elif [ -d "$latest" ]; then
-        rm -rf "$latest"
+    if [ -d "$latest" ] && [ ! -L "$latest" ]; then
+        printf 'Cannot replace ledger pointer: %s is a directory\n' "$latest" >&2
+        return 1
     fi
-    MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$latest")" "$(cygpath -w "$dir")" > /dev/null
+    ln -s "${dir##*/}" "$staged" || return
+    case "$os" in
+        Darwin | *BSD | DragonFly) mv -fh "$staged" "$latest" ;;
+        *) mv -fT "$staged" "$latest" ;;
+    esac
 }
 
-stamp="$(date +%Y%m%d-%H%M%S)"
-dir="$repo/TestResults/ledger/$stamp"
-mkdir -p "$dir/trx"
-point_latest
-since=$(date +%s)
-
-echo "ledger: $dir"
-echo "follow: tail -f $dir/test.log"
+point_latest_windows() {
+    LEDGER_LATEST="$(cygpath -w "$ledger_root/latest")" LEDGER_RUN="$(cygpath -w "$dir")" \
+        MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -NonInteractive -Command '
+    $ErrorActionPreference = "Stop"
+    $latest = $env:LEDGER_LATEST
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ($true) {
+        try {
+            $lock = [IO.File]::Open("$latest.lock", "OpenOrCreate", "ReadWrite", "None")
+            break
+        }
+        catch [IO.IOException] {
+            $errorCode = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($errorCode -ne 32 -or [DateTime]::UtcNow -ge $deadline) {
+                throw
+            }
+            Start-Sleep -Milliseconds 25
+        }
+    }
+    try {
+        $entry = Get-Item -LiteralPath $latest -Force -ErrorAction SilentlyContinue
+        if ($entry) {
+            if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) {
+                throw "Cannot replace ledger pointer: $latest is not a link"
+            }
+            [IO.Directory]::Delete($latest)
+        }
+        New-Item -ItemType Junction -Path $latest -Target $env:LEDGER_RUN | Out-Null
+    }
+    finally {
+        $lock.Dispose()
+    }'
+}
 
 child=
 interrupted=
@@ -159,6 +188,17 @@ finish_if_interrupted() {
         finish "$interrupted_status" "interrupted by $interrupted during $1 after $(( $(date +%s) - since ))s"
     fi
 }
+
+stamp="$(date +%Y%m%d-%H%M%S)"
+ledger_root="$repo/TestResults/ledger"
+mkdir -p "$ledger_root" || exit 1
+dir="$(mktemp -d "$ledger_root/$stamp-XXXXXX")" || exit 1
+mkdir "$dir/trx" || exit 1
+point_latest || exit 1
+since=$(date +%s)
+
+echo "ledger: $dir"
+echo "follow: tail -f $dir/test.log"
 
 {
     echo "date:     $(date -u +%Y-%m-%dT%H:%M:%SZ)"

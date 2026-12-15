@@ -287,6 +287,28 @@ public sealed class UnionMemberLeaseEmissionTests
         Assert.Matches(@"(?s)(\w+) = m\.StoredGauge\.Operation;.*int (\w+) = await pending;.*return \1\(\2\);", emitted);
     }
 
+    [Fact]
+    public void AMethodGroupArgumentCapturesItsValueBeforeTheNextArgumentAwaits()
+    {
+        var node = HandBuiltModel.Node();
+        var owner = f.Local("m", new UnionType([gauge, meter]), OwnershipKind.Owned);
+        var binding = f.Local("e", gauge, OwnershipKind.Borrowed);
+        var function = new FunctionType([], f.Int32);
+        var capture = new SlotCapture("Sink.Risky()", f.Int32, f.Int32, f.Call(f.Risky), 0);
+        var size = new TypeParameter("N", 0, new Scope(null), null) { IsDependent = true, Domain = f.Int32 };
+        var make = ValueRouteProbes.Inferring("Make", f.Int32, size);
+        var group = new FunctionReferenceExpression(node, null, make, function) { TypeArguments = [capture.Value], Captures = [capture] };
+        var call = new InvocationExpression(node, Member(binding, "Apply", f.Int32),
+            [group, Drop(f.Local("pending", f.Task))], f.Int32, null, [function, f.Int32]);
+        var branch = new IfStatement(Is(Ref(owner), binding, gauge), HandBuiltModel.Block(Return(call)), null);
+        using var routes = SlotRoutes.Enter([size]);
+
+        var emitted = EmittedIn(HandBuiltModel.Block(Declare(owner, null), branch));
+
+        Assert.Matches(@"(?s)System\.Func<int> (\w+) = [^;]*Sink\.Risky\(\)[^;]*;.*int (\w+) = await pending;.*return m\.StoredGauge\.Apply\(\1, \2\);", emitted);
+        _ = Assert.Single(Regex.Matches(emitted, @"Sink\.Risky\(\)"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -77,7 +78,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDrops(root, member))
+        foreach(var exit in PurityJudge.ExitDropEffects(root, member))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {
@@ -89,6 +90,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     private static void Judge(
         object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
     {
+        if(node is InvocationExpression { Method: { } method } && TaskResult.IsDrop(method))
+        {
+            return;
+        }
+
         promises.Observe(node);
 
         if(frame.IsReadonly)

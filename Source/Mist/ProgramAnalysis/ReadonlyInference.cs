@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -165,7 +166,7 @@ internal sealed partial class ReadonlyInference(
                 }
             }
 
-            foreach(var exit in PurityJudge.ExitDrops(root, member))
+            foreach(var exit in PurityJudge.ExitDropEffects(root, member))
             {
                 if(!IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees))
                 {
@@ -211,6 +212,7 @@ internal sealed partial class ReadonlyInference(
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } conversion } => Unproven(conversion, callees),
             CloneExpression clone => CloneWrites(clone, origins, callees),
             InvocationExpression { Method: null } call => CallsFunctionValue(call, origins, callees),
+            InvocationExpression { Method: { } method } when TaskResult.IsDrop(method) => false,
             InvocationExpression invocation => (!OwnLocalCallee(invocation, origins) && Unproven(invocation.Method, callees))
                 || ComparesWriting(ElementComparisons.Of(invocation, out _), callees),
             BinaryExpression { Operator: null } comparison => ComparesWriting(ElementComparisons.OfAnonymous(comparison), callees),

@@ -135,9 +135,9 @@ internal static partial class PurityJudge
                 JudgeNode(node);
             }
 
-            foreach(var exit in ExitDrops(root, origins.Member, nodes))
+            foreach(var exit in ExitDropEffects(root, origins.Member, nodes))
             {
-                _ = JudgeCall(exit.Drop, Origin.Own, $"{(exit.IsAwait ? "await" : "drop")} '{exit.Name}' at scope exit", exit.At, []);
+                _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
             }
         }
 

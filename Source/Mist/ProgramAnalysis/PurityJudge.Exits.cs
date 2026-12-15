@@ -44,6 +44,11 @@ internal static partial class PurityJudge
         }
     }
 
+    public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
+    {
+        return ExitDrops(root, member, nodes).Where(exit => !exit.IsAwait);
+    }
+
     public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
     {
         if(StartOf(root) is not { } start)

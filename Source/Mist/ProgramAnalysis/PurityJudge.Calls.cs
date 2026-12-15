@@ -171,9 +171,13 @@ internal static partial class PurityJudge
                 return;
             }
 
+            if(TaskResult.IsDrop(method))
+            {
+                return;
+            }
+
             var receiver = ReceiverOrigin(invocation, method);
-            var name = IsAwait(invocation, method) ? "await a task" : $"call '{method.Name}'";
-            var promise = JudgeCall(method, receiver, name, invocation.Node, [invocation]);
+            var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
             JudgeFrozenReceiver(invocation, method, receiver);
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
@@ -428,14 +432,6 @@ internal static partial class PurityJudge
             }
 
             return Operands.ReceiverOf(invocation) is { } receiver ? origins.Of(receiver) : origins.This;
-        }
-
-        private static bool IsAwait(InvocationExpression invocation, Method method)
-        {
-            return method.Name == "Drop"
-                && invocation.Arguments.Count == 0
-                && Operands.ReceiverOf(invocation) is { } task
-                && TaskResult.IsTask(task.Type);
         }
     }
 }

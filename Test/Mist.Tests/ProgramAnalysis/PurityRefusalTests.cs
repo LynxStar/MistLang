@@ -32,7 +32,7 @@ public sealed class PurityRefusalTests
     [InlineData("pure-function-type-tested-at-runtime", "MIST0145")]
     [InlineData("pure-lambda-writes-a-captured-local", "MIST0137")]
     [InlineData("pure-method-allocates-through-an-implicit-constructor-with-an-impure-initializer", "MIST0139")]
-    [InlineData("pure-method-awaits-a-task", "MIST0139")]
+    [InlineData("pure-method-awaits-an-impure-call", "MIST0139")]
     [InlineData("pure-method-calls-an-impure-conversion", "MIST0139")]
     [InlineData("pure-method-calls-an-impure-operator", "MIST0139")]
     [InlineData("pure-method-calls-an-unmarked-method", "MIST0139")]

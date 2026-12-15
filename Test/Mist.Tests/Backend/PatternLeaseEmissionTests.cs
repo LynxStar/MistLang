@@ -148,19 +148,27 @@ public sealed class PatternLeaseEmissionTests
         Assert.Contains("ref Lease e = ref m;", Emitted(HandBuiltModel.Block(branch)));
     }
 
-    [Fact]
-    public void DeclaringConstructorCanLendItsReadonlyField()
+    [Theory]
+    [InlineData(false, "Lease _")]
+    [InlineData(true, "Lease { } _")]
+    public void DeclaringConstructorCanLendItsReadonlyField(bool propertyPattern, string designation)
     {
         var field = new Field("G", f.Lease, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = f.Box };
         var binding = f.Local("e", f.Lease, OwnershipKind.Borrowed);
-        var branch = new IfStatement(f.Is(Ref(field), binding), HandBuiltModel.Block(Return(Ref(binding))), null);
+        var typeTest = new TypeTestPattern(HandBuiltModel.Node(), f.Lease, propertyPattern ? null : binding);
+        Pattern pattern = propertyPattern ? new PropertyPattern(HandBuiltModel.Node(), f.Lease, [], binding, typeTest) : typeTest;
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), Ref(field), pattern, f.Boolean);
+        var branch = new IfStatement(condition, HandBuiltModel.Block(Return(Ref(binding))), null);
         var constructor = new Constructor("Box", f.Box, [], default) { DeclaringType = f.Box, Body = HandBuiltModel.Block(branch) };
         var writer = new CSharpWriter();
         using var active = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()));
 
         BodyEmitter.EmitConstructorBody(constructor, f.Box, writer, new DiagnosticBag());
 
-        Assert.Contains("ref Lease e = ref this.G;", writer.ToString());
+        var emitted = writer.ToString();
+        Assert.Contains($"if (this.G is {designation})", emitted);
+        Assert.Contains("ref Lease e = ref this.G;", emitted);
+        Assert.Contains("return e;", emitted);
     }
 
     [Fact]

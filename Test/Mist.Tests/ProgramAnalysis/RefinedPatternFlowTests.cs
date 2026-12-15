@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -43,7 +42,7 @@ public sealed class RefinedPatternFlowTests
         TypeTestPattern tested(IMistType type, LocalVariable? binding = null, IMistType? constituent = null)
         {
             return new TypeTestPattern(HandBuiltModel.Node(), type, binding, constituent,
-                PatternBinder.ComposeRefinement(type, HandBuiltModel.Node(), refined => refined.Predicate));
+                RefinementPattern.Compose(type, HandBuiltModel.Node(), refined => refined.Predicate));
         }
 
         Statement[] matched(IMistType union, IMistType constituent, IMistType required)

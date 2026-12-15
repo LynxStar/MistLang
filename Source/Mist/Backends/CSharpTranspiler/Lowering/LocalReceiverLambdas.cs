@@ -44,6 +44,7 @@ internal sealed class LocalReceiverLambdas(
 
         var nodes = PurityJudge.ScopeNodes(body).ToList();
         var candidates = nodes.OfType<Block>().SelectMany(block => block.Statements.OfType<LocalDeclarationStatement>())
+            .Concat(nodes.OfType<ForStatement>().Select(loop => loop.Initializer).OfType<LocalDeclarationStatement>())
             .Where(CapturesReceiver).Select(declaration => declaration.Local).ToList();
         if(candidates.Count == 0)
         {

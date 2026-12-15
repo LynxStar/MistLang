@@ -46,6 +46,32 @@ public sealed class LocalReceiverLambdaEmissionTests
     }
 
     [Fact]
+    public void ForInitializer_DeclaresTheReceiverFunctionInTheLoopScope()
+    {
+        var boolean = model.Type("Boolean");
+        var advance = new Method("Advance", boolean, [], default) { DeclaringType = owner };
+        var function = new FunctionType([], boolean);
+        var local = new LocalVariable("next", function);
+        var node = HandBuiltModel.Node();
+        var result = new InvocationExpression(node, new MethodReferenceExpression(node, advance), [], boolean, advance, []);
+        var lambda = new LambdaExpression(node, [], result, null, false, function);
+        var condition = new InvocationExpression(node, new LocalReferenceExpression(node, local), [], boolean, null, []);
+        var loop = new ForStatement(new LocalDeclarationStatement(local, lambda), condition, null, HandBuiltModel.Block());
+        var method = new Method("Run", boolean, [], default)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(loop, new ReturnStatement(HandBuiltModel.Literal(boolean, false), boolean)),
+        };
+
+        var emitted = Emit(method).ReplaceLineEndings("\n");
+
+        Assert.StartsWith("{\n", emitted);
+        Assert.Contains("bool next(ref Counter @this)", emitted);
+        Assert.Contains("return @this.Advance();", emitted);
+        Assert.EndsWith("\n    for (; next(ref this); )\n    {\n    }\n}\nreturn false;\n", emitted);
+    }
+
+    [Fact]
     public void ReturnedDelegate_KeepsItsFunctionValueShape()
     {
         var integer = model.Type("Int32");

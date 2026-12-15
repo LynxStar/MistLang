@@ -58,14 +58,66 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
             || ElementsMismatch(declared, elements, Elements(closed)) ? closed : null;
     }
 
+    internal static bool CompositeArgumentMismatch(IMistType declared, IMistType supplied, IMistType closed, bool requiresIdentity)
+    {
+        declared = Ancestry.Unwrap(declared);
+        supplied = Ancestry.Unwrap(supplied);
+        closed = Ancestry.Unwrap(closed);
+        if(OptionalUnion.InnerType(closed) is { } inner)
+        {
+            return CompositeArgumentMismatch(OptionalUnion.InnerType(declared) ?? declared,
+                OptionalUnion.InnerType(supplied) ?? supplied, inner, requiresIdentity);
+        }
+
+        if(supplied is not IFunctionType from || closed is not IFunctionType to)
+        {
+            return ElementsMismatch(declared, Elements(supplied), Elements(closed));
+        }
+
+        var open = declared as IFunctionType;
+        if(NominalMismatch(open?.ReturnType ?? declared, from.ReturnType, to.ReturnType))
+        {
+            return true;
+        }
+
+        for(var i = 0; i < from.ParameterTypes.Count && i < to.ParameterTypes.Count; i++)
+        {
+            var input = from.ParameterTypes[i];
+            var target = to.ParameterTypes[i];
+            if(NominalMismatch(open?.ParameterTypes.ElementAtOrDefault(i) ?? declared, input, target)
+                && (requiresIdentity || !AcceptsNominalReference(input, target)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AcceptsNominalReference(IMistType supplied, IMistType closed)
+    {
+        supplied = Ancestry.Unwrap(supplied);
+        closed = Ancestry.Unwrap(closed);
+        supplied = OptionalUnion.InnerType(supplied) ?? supplied;
+        closed = OptionalUnion.InnerType(closed) ?? closed;
+        return IsDirectView(supplied) && IsDirectView(closed)
+            && Ancestry.Unwrap(closed) is ConstructedType { Definition: ClassType };
+    }
+
+    internal static bool NominalMismatch(IMistType declared, IMistType supplied, IMistType closed)
+    {
+        return (IsDirectView(supplied) && IsDirectView(closed)
+                && AbstractCallTypes.RequiresNominalConstruction(Ancestry.Unwrap(declared), closed))
+            || ElementsMismatch(declared, Elements(supplied), Elements(closed));
+    }
+
     private static bool ElementsMismatch(IMistType declared, IReadOnlyList<IMistType> supplied, IReadOnlyList<IMistType> closed)
     {
         var open = Elements(declared);
         for(var i = 0; i < supplied.Count && i < closed.Count; i++)
         {
             var origin = i < open.Count ? open[i] : declared;
-            var erased = IsDirectView(supplied[i]) && IsDirectView(closed[i]) && !IsDirectView(origin);
-            if(erased || ElementsMismatch(origin, Elements(supplied[i]), Elements(closed[i])))
+            if(NominalMismatch(origin, supplied[i], closed[i]))
             {
                 return true;
             }
@@ -78,6 +130,7 @@ internal sealed class AbstractSlotViews(AnalysisContext context)
     {
         return Ancestry.Unwrap(type) switch
         {
+            UnionType optional when OptionalUnion.InnerType(optional) is { } inner => [inner],
             ITupleType tuple => tuple.ElementTypes,
             IFunctionType function => [.. function.ParameterTypes, function.ReturnType],
             ConstructedType { TypeArguments: [var element, _] } array when IsArray(array) => [element],

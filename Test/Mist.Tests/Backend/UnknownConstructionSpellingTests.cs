@@ -89,6 +89,24 @@ public sealed class UnknownConstructionSpellingTests
         Assert.Equal(expected, TypeNameEmitter.Emit(ListOf(closesParameter ? parameter : UnknownType.Instance)));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AStructuralTypeSpellsEachComponentFromTheOpenSignature(bool function, bool explicitView)
+    {
+        var unknown = UnknownType.Instance;
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var sibling = explicitView ? ListOf(unknown) : (IMistType)unknown;
+        var siblingName = explicitView ? "dynamic" : "object";
+        var type = function ? (IMistType)new FunctionType([sibling], parameter) : new TupleType([parameter, sibling]);
+        const string nominal = "System.Collections.Generic.List<object>";
+        using var substitution = TypeNameEmitter.Substituting(TypeSubstitution.Empty.With(parameter, ListOf(unknown)), abstractSignature: true);
+
+        Assert.Equal(function ? $"System.Func<{siblingName}, {nominal}>" : $"({nominal}, {siblingName})", TypeNameEmitter.Emit(type));
+    }
+
     [Fact]
     public void AConstraintNamesTheConstructionWithItsUnknownArgument()
     {

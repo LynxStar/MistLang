@@ -105,6 +105,43 @@ public sealed class AbstractArgumentAssignabilityTests
         }
     }
 
+    [Fact]
+    public void AnIndependentMethodParameterCanStillInferAnErasedFunctionType()
+    {
+        var scope = new Scope(null);
+        var method = new Method("Use", UnknownType.Instance, [], default);
+        var parameter = new TypeParameter("T", 0, scope, null) { DeclaringMethod = method };
+        method.TypeParametersList.Add(parameter);
+        var box = new ConstructedType(HandBuiltModel.Class("Box<>"), [UnknownType.Instance]);
+        var view = new FunctionType([], box);
+
+        Assert.False(AbstractSlotViews.CompositeArgumentMismatch(parameter, view, view, requiresIdentity: false));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnOptionalAnswerPreservesTheRepresentationRequiredByItsSlot(bool function, bool closesParameter)
+    {
+        var built = new HandBuiltModel();
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var supplied = optionalOf(UnknownType.Instance);
+        var declared = closesParameter ? optionalOf(parameter) : supplied;
+        var target = TypeSubstitution.Empty.With(parameter, UnknownType.Instance);
+
+        Assert.Equal(closesParameter, AbstractSlotViews.SignatureMismatch(declared, supplied, target, interner: null) is not null);
+
+        UnionType optionalOf(IMistType argument)
+        {
+            var value = new ConstructedType(box, [argument]);
+            var integer = built.Type("Int32");
+            return new UnionType([function ? new FunctionType([value], integer) : value, built.Type("Void")]);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

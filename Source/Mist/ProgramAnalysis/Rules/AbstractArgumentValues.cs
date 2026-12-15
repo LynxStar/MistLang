@@ -1,3 +1,4 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -86,15 +87,71 @@ internal sealed class AbstractArgumentValues
         return exact;
     }
 
-    private static bool HasExactReturn(InvocationExpression call)
+    public bool ProvesComposite(Expression? value, IMistType declared, IMistType target)
     {
-        var declaration = call.Method?.SourceDeclaration ?? call.Method;
-        if(declaration is null || TypeParameterOccurrences.BearsUnknown(declaration.ReturnType)
-            || (Operands.ReceiverOf(call) is { } receiver && AbstractCallTypes.IsConstructedView(receiver.Type)))
+        declared = Ancestry.Unwrap(declared);
+        target = Ancestry.Unwrap(target);
+        if(OptionalUnion.InnerType(target) is { } inner)
         {
-            return false;
+            return (value is not null && Operands.Unwrapped(value) is VoidLiteralExpression { Reading: VoidReading.Absence })
+                || ProvesComposite(value, OptionalUnion.InnerType(declared) ?? declared, inner);
         }
 
+        return value is not null && Operands.Unwrapped(value) switch
+        {
+            InvocationExpression call => HasExactReturn(call),
+            FunctionReferenceExpression group => HasExactSignature(group),
+            LambdaExpression lambda when target is IFunctionType function
+                => ProvesLambdaResult(lambda, (declared as IFunctionType)?.ReturnType ?? declared, function.ReturnType),
+            TupleLiteralExpression tuple when target is ITupleType slots
+                => ProvesTupleElements(tuple, declared, slots),
+            _ => false,
+        };
+    }
+
+    private bool ProvesLambdaResult(LambdaExpression lambda, IMistType declared, IMistType target)
+    {
+        if(lambda.Result is { } result)
+        {
+            return ProvesComponent(result, declared, target);
+        }
+
+        return lambda.Body is { } body && BodyWalker.Returns(body).All(statement => statement.Value is not { } returned || ProvesComponent(returned, declared, target));
+    }
+
+    private bool ProvesTupleElements(TupleLiteralExpression tuple, IMistType declared, ITupleType target)
+    {
+        var open = (declared as ITupleType)?.ElementTypes;
+        for(var i = 0; i < tuple.Elements.Count && i < target.ElementTypes.Count; i++)
+        {
+            if(!ProvesComponent(tuple.Elements[i], open?.ElementAtOrDefault(i) ?? declared, target.ElementTypes[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool ProvesComponent(Expression value, IMistType declared, IMistType target)
+    {
+        if(AbstractCallTypes.RequiresNominalConstruction(declared, target))
+        {
+            return ProvesExact(value, target);
+        }
+
+        return !AbstractSlotViews.NominalMismatch(declared, value.Type, target) || ProvesComposite(value, declared, target);
+    }
+
+    private static bool HasExactSignature(FunctionReferenceExpression group)
+    {
+        var declaration = group.Method.SourceDeclaration ?? group.Method;
+        return HasExactReturn(declaration, group.Receiver, group.TypeArguments)
+            && declaration.ParametersList.All(parameter => !TypeParameterOccurrences.BearsUnknown(parameter.Type));
+    }
+
+    private static bool HasExactReturn(InvocationExpression call)
+    {
         var arguments = call.Receiver switch
         {
             MemberAccessExpression access => access.TypeArguments,
@@ -103,7 +160,15 @@ internal sealed class AbstractArgumentValues
             _ => [],
         };
 
-        return arguments.Count == declaration.TypeParametersList.Count
+        return HasExactReturn(call.Method?.SourceDeclaration ?? call.Method, Operands.ReceiverOf(call), arguments);
+    }
+
+    private static bool HasExactReturn(Method? declaration, Expression? receiver, IReadOnlyList<IMistType> arguments)
+    {
+        return declaration is not null
+            && !TypeParameterOccurrences.BearsUnknown(declaration.ReturnType)
+            && (receiver is null || !AbstractCallTypes.IsConstructedView(receiver.Type))
+            && arguments.Count == declaration.TypeParametersList.Count
             && arguments.All(argument => Ancestry.Unwrap(argument) is UnknownType or ConstructedType { Definition: AbstractType }
                 || !TypeParameterOccurrences.BearsUnknown(argument));
     }

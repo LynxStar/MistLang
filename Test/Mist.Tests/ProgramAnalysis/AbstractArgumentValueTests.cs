@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -63,6 +64,87 @@ public sealed class AbstractArgumentValueTests
         else
         {
             Assert.Equal(diagnostic, Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Theory]
+    [InlineData("local", false, true, "MIST0649")]
+    [InlineData("local", true, true, "MIST0649")]
+    [InlineData("local", false, false, null)]
+    [InlineData("lambda", false, true, null)]
+    [InlineData("widenedLambda", false, true, "MIST0649")]
+    [InlineData("factory", false, true, null)]
+    [InlineData("methodGroup", false, true, null)]
+    [InlineData("erasedMethodGroup", false, true, "MIST0649")]
+    [InlineData("absent", true, true, null)]
+    [InlineData("contravariant", false, true, null)]
+    [InlineData("tupleLocal", false, true, "MIST0649")]
+    [InlineData("tupleLiteral", false, true, null)]
+    public void ACompositeArgumentMustSupplyTheTypeRequiredByTheSlot(string form, bool optional, bool closesParameter, string? diagnostic)
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var @void = built.Type("Void");
+        var box = HandBuiltModel.Class("Box<>");
+        var contract = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
+        var parameter = new TypeParameter("A", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(parameter);
+        var receiver = HandBuiltRefinements.Local(new ConstructedType(contract, [UnknownType.Instance]), "target");
+        var view = shape(UnknownType.Instance);
+        var declaredType = closesParameter ? shape(parameter) : view;
+        var use = new Method("Use", @void, [new Parameter("x", optional ? new UnionType([declaredType, @void]) : declaredType)], default)
+        {
+            DeclaringType = contract,
+        };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, use.Name, use.ReturnType);
+        var factoryParameter = new TypeParameter("T", 0, new Scope(null), null);
+        var boxOfT = new ConstructedType(box, [factoryParameter]);
+        var boxOfUnknown = new ConstructedType(box, [UnknownType.Instance]);
+        var make = new Method("Make", form == "factory" ? shape(factoryParameter) : boxOfT, [], default);
+        make.TypeParametersList.Add(factoryParameter);
+        var exact = new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [UnknownType.Instance]),
+            [], form == "factory" ? view : boxOfUnknown, make, []);
+        var closed = optional ? new UnionType([view, @void]) : view;
+        var pick = new Method("Pick", form == "methodGroup" ? boxOfT : boxOfUnknown, [new Parameter("i", integer)], default);
+        if(form == "methodGroup")
+        {
+            pick.TypeParametersList.Add(factoryParameter);
+        }
+
+        Expression value = form switch
+        {
+            "factory" => exact,
+            "methodGroup" => new FunctionReferenceExpression(HandBuiltModel.Node(), null, pick, view) { TypeArguments = [UnknownType.Instance] },
+            "erasedMethodGroup" => new FunctionReferenceExpression(HandBuiltModel.Node(), null, pick, view),
+            "absent" => new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, closed),
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("i", integer)], exact, null, false, view),
+            "widenedLambda" => new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("i", integer)],
+                HandBuiltModel.Literal(new ConstructedType(box, [integer])), null, false, view),
+            "tupleLiteral" => new TupleLiteralExpression(HandBuiltModel.Node(), [exact, HandBuiltModel.Literal(integer, 1L)], [null, null], view),
+            _ => HandBuiltRefinements.Local(view, "value"),
+        };
+        var call = new InvocationExpression(HandBuiltModel.Node(10), callee, [value], use.ReturnType, use, [closed]);
+
+        var findings = built.Analyze(new AssignabilityAnalyzer(), root: call);
+        if(diagnostic is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(diagnostic, Assert.Single(findings).Number.Value);
+        }
+
+        IMistType shape(IMistType argument)
+        {
+            var element = new ConstructedType(box, [argument]);
+            return form switch
+            {
+                "tupleLocal" or "tupleLiteral" => new TupleType([element, integer]),
+                "contravariant" => new FunctionType([element], integer),
+                _ => new FunctionType([integer], element),
+            };
         }
     }
 }

@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -128,9 +129,8 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(descriptor is null && target.AbstractParameter is { } declared)
         {
             descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared.Type);
-            if(descriptor is null && AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From)
-                && (LendingConvention.PassesLocation(declared) || !abstractArguments.Value.ProvesExact(target.Value, target.To))
-                && target.At is { } argument)
+            if(descriptor is null && target.At is { } argument
+                && NeedsExactAbstractArgument(target, declared, abstractArguments))
             {
                 context.Report(ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType, argument, target.About, DiagnosticSnapshot.Type(target.To));
                 return;
@@ -142,5 +142,17 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             context.Report(descriptor, at, target.About, DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To));
         }
+    }
+
+    private static bool NeedsExactAbstractArgument(ValueTarget target, Parameter declared, Lazy<AbstractArgumentValues> values)
+    {
+        var passesLocation = LendingConvention.PassesLocation(declared);
+        if(AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From))
+        {
+            return passesLocation || !values.Value.ProvesExact(target.Value, target.To);
+        }
+
+        return AbstractSlotViews.CompositeArgumentMismatch(declared.Type, target.From, target.To, passesLocation)
+            && (passesLocation || !values.Value.ProvesComposite(target.Value, declared.Type, target.To));
     }
 }

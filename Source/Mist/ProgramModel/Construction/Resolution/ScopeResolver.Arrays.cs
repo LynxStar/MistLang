@@ -122,7 +122,7 @@ internal sealed partial class ScopeResolver
     /// </summary>
     private IMistType ResolveSpread(SpreadSingleTypeRefSingleTypeRefNode spread, Scope scope)
     {
-        var name = spread.Name.IDENTIFIER.Lexeme;
+        var name = QualifiedNameHelper.Build(spread.Name);
         var resolved = ResolveNamedType(name, scope, spread);
 
         if(resolved is ErrorType)

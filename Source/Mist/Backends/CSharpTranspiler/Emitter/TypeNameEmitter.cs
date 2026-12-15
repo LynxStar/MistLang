@@ -667,8 +667,9 @@ internal static class TypeNameEmitter
             return outer;
         }
 
-        var segment = IdentifierSpelling.Of(MistType.StripArity(nested.Definition.Name));
-        var args = Spelled(nested);
+        var specialized = UnionSpecialization.NameOf(nested);
+        var segment = IdentifierSpelling.Of(specialized ?? MistType.StripArity(nested.Definition.Name));
+        var args = Spelled(nested, anchorsOnly: specialized is not null);
 
         return args.Count == 0 ? $"{outer}.{segment}" : $"{outer}.{segment}<{string.Join(", ", args)}>";
     }

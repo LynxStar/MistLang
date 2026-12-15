@@ -167,6 +167,10 @@ internal sealed class UnionSpecializationDeclarations
             new LocalDeclarationStatement(chosen, new NewExpression(Node(), intLifted, [], null, [], [])), numberGroup,
             new ReturnStatement(Literal(integer, 0L), integer)));
 
+        AddConstrainedCall("Constrained", intLifted, numberOverload);
+        AddConstrainedCall("DerivedConstraint", Close(derived, integer), numberOverload);
+        AddConstrainedCall("NonCollidingConstraint", Close(lifted, Text), numberOverload);
+
         var valued = Declare("Valued<>", "K");
         var ownKey = valued.TypeParametersList[0];
         var ownLifted = Close(lifted, ownKey);
@@ -174,6 +178,16 @@ internal sealed class UnionSpecializationDeclarations
         _ = AddMethod(valued, "Go", integer, [new Parameter("lifted", ownLifted), new Parameter("key", Optional(ownKey))],
             Block(keyGroup, new ReturnStatement(Literal(integer, 0L), integer)));
         SelectForEmission(Close(valued, integer));
+    }
+
+    private void AddConstrainedCall(string name, ConstructedType constraint, Method selected)
+    {
+        var owner = Declare(name);
+        var receiver = new TypeParameter("X", 0, owner.Scope, null);
+        receiver.ConstraintsList.Add(new TypeConstraint(constraint));
+        var method = AddMethod(owner, "Use", integer, [new Parameter("item", receiver)],
+            Returning(Call(Reference("item", receiver), selected, Literal(integer, 3L))), isStatic: true);
+        AddParameters(method, receiver);
     }
 
     private void AddPacks(ClassType slot)

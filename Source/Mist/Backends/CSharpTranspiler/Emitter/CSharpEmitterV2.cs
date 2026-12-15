@@ -701,17 +701,6 @@ internal sealed partial class CSharpEmitterV2
         var anyEmitted = false;
         foreach(var type in types)
         {
-            if(type is MemberType member && UnionSpecialization.Specializes(member))
-            {
-                foreach(var instance in UnionSpecialization.InstancesOf(member))
-                {
-                    using var specializing = TypeEmitter.Specializing(instance);
-                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
-                }
-
-                continue;
-            }
-
             TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
         }
 

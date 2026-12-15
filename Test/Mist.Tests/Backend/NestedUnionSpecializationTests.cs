@@ -1,0 +1,105 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class NestedUnionSpecializationTests
+{
+    private readonly HandBuiltModel built = new();
+    private readonly StructType integer = new("Int32", "Standard", null, null, null) { Modifiers = Public };
+    private readonly StructType boolean = new("Boolean", "Standard", null, null, null) { Modifiers = Public };
+
+    [Fact]
+    public void EachReferencedNestedCopyIsDeclaredInItsOwnerWithAClosedCarrier()
+    {
+        var outer = Declare("Outer");
+        var inner = Declare("Inner<>", outer);
+        var parameter = AddParameter(inner, "T");
+        AddUnionField(inner, parameter, built.Type("String"));
+        var intInner = built.Interner.GetOrCreateConstructedType(inner, [integer]);
+        var boolInner = built.Interner.GetOrCreateConstructedType(inner, [boolean]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var emitted = Emit(outer, diagnostics);
+
+        Assert.Contains("    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+        Assert.Contains("    public class Inner__Standard_Boolean", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("class Inner<T>", emitted, StringComparison.Ordinal);
+        Assert.Equal("Probe.Outer.Inner__Standard_Int32", TypeNameEmitter.Emit(intInner));
+        Assert.Equal("Probe.Outer.Inner__Standard_Boolean", TypeNameEmitter.Emit(boolInner));
+        AssertCarrier(emitted, integer, built.Type("String"), "Union_Int32_String");
+        AssertCarrier(emitted, boolean, built.Type("String"), "Union_Boolean_String");
+    }
+
+    [Fact]
+    public void AClosedNestedCopyUsesTheCarrierAndScopeOfItsEnclosingInstance()
+    {
+        var outer = Declare("Outer<>");
+        var outerParameter = AddParameter(outer, "A");
+        var inner = Declare("Inner<>", outer);
+        var parameter = AddParameter(inner, "T");
+        AddUnionField(inner, parameter, outerParameter);
+        var closing = built.Interner.GetOrCreateConstructedType(outer, [boolean]);
+        var innerClosing = built.Interner.GetOrCreateConstructedType(inner, [integer], closing);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [integer]);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [], closing);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var emitted = Emit(outer, diagnostics);
+
+        Assert.Equal("Probe.Outer__Standard_Boolean.Inner__Standard_Int32", TypeNameEmitter.Emit(innerClosing));
+        Assert.StartsWith("public class Outer__Standard_Boolean", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(emitted.Split('\n'), line => line.Contains("class Inner", StringComparison.Ordinal));
+        AssertCarrier(emitted, integer, boolean, "Union_Boolean_Int32");
+    }
+
+    private ClassType Declare(string name, ClassType? declaring = null)
+    {
+        var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };
+        declaring?.NestedTypes.Add(type);
+        _ = built.Model.RegisterType(type);
+        return type;
+    }
+
+    private static TypeParameter AddParameter(ClassType owner, string name)
+    {
+        var parameter = new TypeParameter(name, 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+
+    private void AddUnionField(ClassType owner, IMistType first, IMistType second)
+    {
+        var union = built.Interner.GetOrCreateUnionType([first, second]);
+        owner.FieldsList.Add(new Field("Value", union, OwnershipKind.Unrestricted, Public) { DeclaringType = owner });
+    }
+
+    private void AssertCarrier(string emitted, IMistType first, IMistType second, string name)
+    {
+        Assert.Contains($"public {name} Value;", emitted, StringComparison.Ordinal);
+        Assert.Contains(built.Interner.UnionTypes, union =>
+            union.Constituents.Count == 2 && union.Constituents.Contains(first) && union.Constituents.Contains(second));
+    }
+
+    private static string Emit(ClassType type, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        TypeEmitter.Emit(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+}

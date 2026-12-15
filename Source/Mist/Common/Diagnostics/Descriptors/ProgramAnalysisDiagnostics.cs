@@ -5,7 +5,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class ProgramAnalysisDiagnostics
 {
     public static readonly MistDiagnostic AbstractArgumentNeedsExactType = new(
-        DiagnosticNumber.Mint("MIST0645"),
+        DiagnosticNumber.Mint("MIST0649"),
         Title: "Abstract argument needs an exact construction",
         Template: "This argument cannot supply the exact construction '{type}' required by the abstract parameter.",
         Description: "An abstract type argument fixes the runtime construction required by this parameter. A view containing unknown can hold a different construction even when the Mist types agree. Use a value produced with the exact type arguments, or a location declared with the exact type if the parameter is passed by reference.",
@@ -19,6 +19,26 @@ public static partial class ProgramAnalysisDiagnostics
         Title: "Reference type differs from abstract slot",
         Template: "Method '{method}' cannot implement the abstract slot by reference because the slot requires the exact construction '{type}'.",
         Description: "The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractReturnNeedsExactType = new(
+        DiagnosticNumber.Mint("MIST0647"),
+        Title: "Abstract return needs an exact construction",
+        Template: "Method '{method}' must return the exact construction '{type}' required by the abstract slot.",
+        Description: "An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic AbstractCompositeViewMismatch = new(
+        DiagnosticNumber.Mint("MIST0648"),
+        Title: "Composite type differs from abstract slot",
+        Template: "Method '{method}' uses an unknown view inside the composite type '{type}' required by the abstract slot.",
+        Description: "The abstract slot and its implementation must agree on the element types of an array or tuple. An unknown view embedded in the implementation's signature cannot provide the exact construction required by the slot.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

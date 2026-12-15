@@ -23,6 +23,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var inference = new PurityInference(context);
+        var slotViews = new AbstractSlotViews(context);
 
         foreach(var type in context.Types)
         {
@@ -37,15 +38,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
+                CheckSlots(context, inference, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
-            CheckConformances(context, inference, concrete, fillers);
+            CheckConformances(context, inference, slotViews, concrete, fillers);
         }
     }
 
-    private static void CheckConformances(AnalysisContext context, PurityInference inference, ConcreteType concrete, List<Filler> fillers)
+    private static void CheckConformances(AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, List<Filler> fillers)
     {
         var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
@@ -64,14 +65,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
+                CheckSlots(context, inference, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at,
+        AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, SyntaxNode at,
         (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
         List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
@@ -93,6 +94,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                     continue;
                 }
 
+                slotViews.Check(slot, answer!, answering.DeclarationNode ?? at);
                 _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))

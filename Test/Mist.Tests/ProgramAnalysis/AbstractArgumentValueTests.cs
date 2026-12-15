@@ -15,9 +15,9 @@ public sealed class AbstractArgumentValueTests
     [Theory]
     [InlineData(true, false, false, null)]
     [InlineData(true, true, false, null)]
-    [InlineData(false, false, false, "MIST0645")]
-    [InlineData(false, true, false, "MIST0645")]
-    [InlineData(true, false, true, "MIST0645")]
+    [InlineData(false, false, false, "MIST0649")]
+    [InlineData(false, true, false, "MIST0649")]
+    [InlineData(true, false, true, "MIST0649")]
     public void AnAbstractCallNeedsAnExactValueEvenWhenTheLocalTypeMatches(bool exact, bool reassigned, bool aliased, string? diagnostic)
     {
         var built = new HandBuiltModel();

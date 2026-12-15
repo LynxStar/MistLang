@@ -55,4 +55,30 @@ public sealed class AbstractArgumentAssignabilityTests
 
         Assert.Equal(expected, Assignability.JudgeAbstractArgument(derived ? derivedType : from, closed, declared)?.Number.Value);
     }
+
+    [Theory]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    public void ACompositeAnswerMustKeepTheSlotElementConstruction(bool tuple, bool constructedElement, bool slotClosesElement, bool mismatch)
+    {
+        var built = new HandBuiltModel();
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var declared = composite(slotClosesElement ? parameter : UnknownType.Instance);
+        var supplied = composite(UnknownType.Instance);
+        var closing = TypeSubstitution.Empty.With(parameter, UnknownType.Instance);
+
+        Assert.Equal(mismatch, AbstractSlotViews.CompositeMismatch(declared, supplied, closing, interner: null) is not null);
+
+        IMistType composite(IMistType argument)
+        {
+            var element = constructedElement ? new ConstructedType(box, [argument]) : argument;
+            return tuple
+                ? new TupleType([element, UnknownType.Instance])
+                : new ConstructedType(built.Type("Array<,>"), [element, UnknownType.Instance]);
+        }
+    }
 }

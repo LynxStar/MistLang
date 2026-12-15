@@ -65,7 +65,7 @@ internal static class ConstraintSlotBridgeEmitter
             || NeedsNominalBridge(slot, source, renaming, inherited);
     }
 
-    private static bool NeedsNominalBridge(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
+    internal static bool NeedsNominalBridge(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
     {
         if(AbstractDispatch.Dispatched(slot))
         {

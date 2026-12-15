@@ -137,6 +137,23 @@ public sealed class UnknownConstructionSpellingTests
         Assert.Equal(closesParameter, ConstraintSlotBridgeEmitter.Bridges(slot, answer, closing, TypeSubstitution.Empty));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AQualifiedReturnUsesTheSlotSignatureWhenTheInterfaceExpectsANominalType(bool closesParameter)
+    {
+        var contract = new AbstractType("IBuffer<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("A", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        var view = ListOf(UnknownType.Instance);
+        var slot = new Method("Read", closesParameter ? ListOf(element) : view, [], default) { DeclaringType = contract };
+        contract.MethodsList.Add(slot);
+        var closing = new ConstructedType(contract, [UnknownType.Instance]);
+        var answer = new Method("Read", view, [], default) { ImplementedClosing = closing };
+
+        Assert.Same(closesParameter ? slot : answer, MethodEmitter.Contract(answer, closing).Slot);
+    }
+
     [Fact]
     public void AnIntrinsicListWithoutUnknownKeepsItsClrSpelling()
     {

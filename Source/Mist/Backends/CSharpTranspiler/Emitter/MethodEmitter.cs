@@ -276,8 +276,10 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
-                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null)
+                && (candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
+                    || ConstraintSlotBridgeEmitter.NeedsNominalBridge(candidate, member,
+                        SlotSignatures.Closing(candidate, member, substitution), TypeSubstitution.Empty)));
             if(slot is not null)
             {
                 return (slot, substitution);

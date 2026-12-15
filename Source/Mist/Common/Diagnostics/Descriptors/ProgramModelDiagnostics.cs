@@ -123,7 +123,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("name", SlotKind.Name), new Slot("firstNamespace", SlotKind.Name), new Slot("secondNamespace", SlotKind.Name)]);
 
     public static readonly MistDiagnostic AmbiguousInheritedType = new(
-        DiagnosticNumber.Mint("MIST0643"),
+        DiagnosticNumber.Mint("MIST0646"),
         Title: "Ambiguous inherited type name",
         Template: "The type name '{name}' is ambiguous between inherited types {candidates}. Use a fully-qualified name to disambiguate.",
         Description: "Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type.",

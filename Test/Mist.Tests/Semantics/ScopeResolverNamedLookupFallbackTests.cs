@@ -63,7 +63,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0643", diagnostic.Number.Value);
+        Assert.Equal("MIST0646", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(13, diagnostic.Position().Start.Column);
         Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First.Part' and 'Amb.Second.Part'. Use a fully-qualified name to disambiguate.",
@@ -131,7 +131,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0643", diagnostic.Number.Value);
+        Assert.Equal("MIST0646", diagnostic.Number.Value);
         Assert.Equal(13, diagnostic.Position().Start.Column);
         var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
         Assert.Equal(expected, candidates.Items);

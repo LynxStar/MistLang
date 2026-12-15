@@ -85,7 +85,7 @@ if (Test-Path $stdlibSrc) {
     Copy-Item -Recurse -Path $stdlibSrc -Destination $stdlibDst
     Write-Host "Installed Standard Library to $stdlibDst"
 } else {
-    Write-Warning "Standard Library not found at $stdlibSrc — stdlib will not be available."
+    Write-Warning "Standard Library not found at $stdlibSrc. The standard library will be unavailable."
 }
 
 $steeringSrc = Join-Path $publishDir 'Steering'
@@ -97,7 +97,7 @@ if (Test-Path $steeringSrc) {
     Copy-Item -Recurse -Path $steeringSrc -Destination $steeringDst
     Write-Host "Installed steering files to $steeringDst"
 } else {
-    Write-Warning "Steering files not found at $steeringSrc — 'mist steering' will not be available."
+    Write-Warning "Steering files not found at $steeringSrc. 'mist steering' will be unavailable."
 }
 
 & $binaryDst --refresh-sdk-cache
@@ -112,7 +112,7 @@ $profileUpdated = $false
 $currentUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 
 if ($currentUserPath -split ';' | Where-Object { $_ -eq $installDir }) {
-    Write-Host "PATH already contains $installDir — skipping."
+    Write-Host "PATH already contains $installDir."
 } else {
     $newPath = "$installDir;$currentUserPath"
     [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
@@ -121,7 +121,7 @@ if ($currentUserPath -split ';' | Where-Object { $_ -eq $installDir }) {
 }
 
 Write-Host ""
-Write-Host "✓ Mist CLI installed to $binaryDst"
+Write-Host "Mist CLI installed to $binaryDst"
 
 if ($profileUpdated) {
     Write-Host ""

@@ -1,3 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -9,6 +12,17 @@ internal static class CarrierVisibility
 {
     public static Accessibility Restrict(Accessibility declared, IMistType? instance)
     {
+        if(instance is ConstructedType { Definition: MemberType { DeclaringType: MemberType owner } } closing)
+        {
+            foreach(var restriction in Restrictions(closing))
+            {
+                if(restriction.IsOwnedBy(owner, closing.Enclosing) || restriction.IsInheritedBy(closing.Enclosing ?? (IMistType)owner))
+                {
+                    declared = Declarations.Narrowest(declared, restriction.Access);
+                }
+            }
+        }
+
         return declared == Accessibility.Public && instance is not null && !IsPublic(instance) ? Accessibility.Internal : declared;
     }
 
@@ -29,5 +43,75 @@ internal static class CarrierVisibility
                 && (enumeration.DeclaringType is null || IsPublic(enumeration.DeclaringType)),
             _ => true,
         };
+    }
+
+    public static IEnumerable<Site> Restrictions(IMistType type)
+    {
+        type = BodyEmitter.Unaliased(type);
+        var construction = type as ConstructedType;
+        var definition = construction?.Definition ?? type;
+
+        if(definition is DeclaredType { DeclaringType: MemberType owner }
+            && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
+        {
+            yield return new Site(owner, construction?.Enclosing, access);
+        }
+
+        if(definition is DeclaredType { DeclaringType: MemberType declaring })
+        {
+            foreach(var restriction in Restrictions((IMistType?)construction?.Enclosing ?? declaring))
+            {
+                yield return restriction;
+            }
+        }
+
+        var parts = type switch
+        {
+            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(definition, ordinal) is null),
+            LiftedType { Value: TypePackValue pack } => pack.Elements,
+            SpreadType spread => [spread.Operand],
+            _ => Declarations.Parts(type),
+        };
+        foreach(var part in parts)
+        {
+            foreach(var restriction in Restrictions(part))
+            {
+                yield return restriction;
+            }
+        }
+    }
+
+    internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access)
+    {
+        public string Specialization => UnionSpecialization.SpecializationPath(Construction);
+
+        public bool IsOwnedBy(MemberType? definition, ConstructedType? construction)
+        {
+            return ReferenceEquals(Owner, definition) && Specialization == UnionSpecialization.SpecializationPath(construction);
+        }
+
+        public bool IsInheritedBy(IMistType type)
+        {
+            return Access == Accessibility.Protected && Owner is ClassType
+                && ConversionRelation.Inherits(type, (IMistType?)Construction ?? Owner);
+        }
+
+        public bool CanName(Site other, Accessibility accessibility)
+        {
+            for(var current = (IMistType?)Construction ?? Owner; current is not null;)
+            {
+                var enclosing = current as ConstructedType;
+                var definition = (enclosing?.Definition ?? current) as MemberType;
+                if(other.IsOwnedBy(definition, enclosing)
+                    || (accessibility == Accessibility.Protected && other.IsInheritedBy(current)))
+                {
+                    return true;
+                }
+
+                current = (IMistType?)enclosing?.Enclosing ?? definition?.DeclaringType;
+            }
+
+            return false;
+        }
     }
 }

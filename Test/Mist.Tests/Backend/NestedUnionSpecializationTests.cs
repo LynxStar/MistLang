@@ -136,6 +136,75 @@ public sealed class NestedUnionSpecializationTests
         Assert.DoesNotContain(name, global.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, "private")]
+    [InlineData(Accessibility.Protected, "protected")]
+    public void ClosedNestedCopyAndCarrierRespectTheArgumentAccessibility(Accessibility argumentAccess, string modifier)
+    {
+        var outer = Declare("Outer");
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = argumentAccess };
+        var inner = Declare("Inner<>", outer);
+        var parameter = AddParameter(inner, "T");
+        var text = built.Type("String");
+        AddUnionField(inner, parameter, text);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [integer]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var unions = built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList();
+        using var names = UnionCarrierNames.Disambiguating(unions);
+        using var carriers = UnionCarriers.Enter(unions);
+
+        var emitted = Emit(outer, diagnostics);
+        Assert.Contains($"\n    {modifier} class Inner__Probe_Outer_Token", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {modifier} readonly struct Union_String_Token", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Outer.Union_String_Token Value;", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DerivedCarrierWidensFromTheProtectedCarrierOfItsClosedBase(bool nestedBase)
+    {
+        var container = nestedBase ? Declare("Container") : null;
+        var outer = Declare("Outer<>", container);
+        var outerParameter = AddParameter(outer, "A");
+        var inner = Declare("Inner<>", outer);
+        inner.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        var innerParameter = AddParameter(inner, "T");
+        var text = built.Type("String");
+        AddUnionField(outer, outerParameter, text);
+        AddUnionField(inner, innerParameter, text);
+
+        var baseClosing = built.Interner.GetOrCreateConstructedType(outer, [boolean]);
+        var innerClosing = built.Interner.GetOrCreateConstructedType(inner, [integer], baseClosing);
+        var derived = Declare("Derived");
+        derived.BaseType = baseClosing;
+        var token = Declare("Token", derived);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var narrow = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([innerClosing, text]));
+        var wide = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([innerClosing, text, token]));
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var unions = built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList();
+        using var names = UnionCarrierNames.Disambiguating(unions);
+        using var carriers = UnionCarriers.Enter(unions);
+
+        var narrowName = UnionCarrierNames.CarrierName(narrow);
+        var wideName = UnionCarrierNames.CarrierName(wide);
+        var baseSource = Emit(container ?? outer, diagnostics);
+        var derivedSource = Emit(derived, diagnostics);
+        Assert.Contains($"protected readonly struct {narrowName}", baseSource, StringComparison.Ordinal);
+        Assert.DoesNotContain($"struct {wideName}", baseSource, StringComparison.Ordinal);
+        Assert.Contains($"private readonly struct {wideName}", derivedSource, StringComparison.Ordinal);
+        Assert.Contains($"operator {wideName}({TypeNameEmitter.Emit(baseClosing)}.{narrowName} value)",
+            derivedSource, StringComparison.Ordinal);
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null)
     {
         var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };

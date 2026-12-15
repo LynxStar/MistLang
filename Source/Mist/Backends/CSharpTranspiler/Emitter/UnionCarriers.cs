@@ -20,8 +20,10 @@ internal sealed class UnionCarriers
         foreach(var union in unions)
         {
             var name = UnionCarrierNames.CarrierName(union);
-            var site = Restrictions(union).OrderByDescending(site => Depth(site.Owner))
-                .ThenByDescending(site => site.Access == Accessibility.Private).FirstOrDefault();
+            var restrictions = CarrierVisibility.Restrictions(union).OrderByDescending(site => Depth(site.Owner))
+                .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
+            var site = restrictions.FirstOrDefault(candidate =>
+                restrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? restrictions.FirstOrDefault();
             carriers[name] = new Carrier(name, union, site);
         }
 
@@ -79,49 +81,13 @@ internal sealed class UnionCarriers
         }
     }
 
-    private IEnumerable<Carrier> VisibleFrom(Site site)
+    private IEnumerable<Carrier> VisibleFrom(CarrierVisibility.Site site)
     {
         foreach(var carrier in carriers.Values)
         {
-            if(carrier.Site is null || site.CanName(carrier.Site))
+            if(carrier.Site is null || site.CanName(carrier.Site, carrier.Access()))
             {
                 yield return carrier;
-            }
-        }
-    }
-
-    private static IEnumerable<Site> Restrictions(IMistType type)
-    {
-        type = BodyEmitter.Unaliased(type);
-        var construction = type as ConstructedType;
-        var definition = construction?.Definition ?? type;
-
-        if(definition is DeclaredType { DeclaringType: MemberType owner }
-            && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
-        {
-            yield return new Site(owner, construction?.Enclosing, access);
-        }
-
-        if(definition is DeclaredType { DeclaringType: MemberType declaring })
-        {
-            foreach(var restriction in Restrictions((IMistType?)construction?.Enclosing ?? declaring))
-            {
-                yield return restriction;
-            }
-        }
-
-        var parts = type switch
-        {
-            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(definition, ordinal) is null),
-            LiftedType { Value: TypePackValue pack } => pack.Elements,
-            SpreadType spread => [spread.Operand],
-            _ => Declarations.Parts(type),
-        };
-        foreach(var part in parts)
-        {
-            foreach(var restriction in Restrictions(part))
-            {
-                yield return restriction;
             }
         }
     }
@@ -137,29 +103,7 @@ internal sealed class UnionCarriers
         return depth;
     }
 
-    internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access)
-    {
-        public string Specialization => UnionSpecialization.SpecializationPath(Construction);
-
-        public bool CanName(Site other)
-        {
-            for(var current = (IMistType?)Construction ?? Owner; current is not null;)
-            {
-                var enclosing = current as ConstructedType;
-                var definition = (enclosing?.Definition ?? current) as MemberType;
-                if(ReferenceEquals(definition, other.Owner) && UnionSpecialization.SpecializationPath(enclosing) == other.Specialization)
-                {
-                    return true;
-                }
-
-                current = (IMistType?)enclosing?.Enclosing ?? definition?.DeclaringType;
-            }
-
-            return false;
-        }
-    }
-
-    internal sealed record Carrier(string Name, UnionType Union, Site? Site)
+    internal sealed record Carrier(string Name, UnionType Union, CarrierVisibility.Site? Site)
     {
         public string Reference()
         {

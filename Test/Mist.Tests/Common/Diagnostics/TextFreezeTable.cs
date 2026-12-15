@@ -317,6 +317,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.AwaitOfNonTask"] = "'await' requires a task, but 'arg0' is not one.",
         ["ProgramModelDiagnostics.UnresolvedType"] = "The type 'arg0' could not be found.",
         ["ProgramModelDiagnostics.AmbiguousType"] = "The type name 'arg0' is ambiguous between imported namespaces 'arg1' and 'arg2'. Use a fully-qualified name to disambiguate.",
+        ["ProgramModelDiagnostics.AmbiguousInheritedType"] = "The type name 'arg0' is ambiguous between inherited types arg1. Use a fully-qualified name to disambiguate.",
         ["ProgramModelDiagnostics.CyclicTypeAlias"] = "Type alias 'arg0' forms a cycle.",
         ["ProgramModelDiagnostics.UnresolvedMember"] = "'arg0' has no member named 'arg1'.",
         ["ProgramModelDiagnostics.AmbiguousMember"] = "The member 'arg1' on 'arg0' is ambiguous between arg2.",

@@ -1,5 +1,8 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -54,8 +57,21 @@ internal sealed partial class ScopeResolver
                 context.ProgramModel.TypeNamings.Record(typeResult.Type, scope, locationNode);
                 return typeResult.Type;
 
-            case AmbiguousResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousType, locationNode, null, new NameValue(name), new NameValue("<scope>"), new NameValue("<scope>"));
+            case AmbiguousResult ambiguous:
+                var candidates = ambiguous.Candidates.OfType<TypeResult>()
+                    .Select(candidate => DiagnosticSnapshot.Type(candidate.Type, candidate.Type.FullyQualifiedName))
+                    .ToImmutableArray<SlotValue>();
+                if(ambiguous.Depth > 0 && candidates.Length > 1)
+                {
+                    var types = new SequenceValue(SlotKind.Type, candidates,
+                        Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
+                    ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, locationNode, null, new NameValue(name), types);
+                }
+                else
+                {
+                    ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousIdentifier, locationNode, null, new NameValue(name), MemberResolution.Describe(ambiguous));
+                }
+
                 return ErrorType.Instance;
 
             case VariableResult:

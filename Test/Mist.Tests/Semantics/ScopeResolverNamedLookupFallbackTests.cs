@@ -43,11 +43,11 @@ public sealed class ScopeResolverNamedLookupFallbackTests
     public void ANestedTypeNameInheritedThroughTwoBasesIsAnAmbiguousTypeReference()
     {
         var f = new BindingFragments();
-        var owner = new AbstractType("Combined", "Probe", new Scope(null), null, null);
+        var owner = new AbstractType("Combined", "Amb", new Scope(null), null, null);
         foreach(var name in new[] { "First", "Second" })
         {
-            var parent = new AbstractType(name, "Probe", new Scope(null), null, null);
-            parent.NestedTypes.Add(new ClassType("Part", "Probe", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public });
+            var parent = new AbstractType(name, "Amb", new Scope(null), null, null);
+            parent.NestedTypes.Add(new ClassType("Part", "Amb", new Scope(null), parent, null) { Modifiers = DeclarationFragments.Public });
             owner.BaseAbstractTypes.Add(parent);
         }
 
@@ -58,9 +58,21 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0299", diagnostic.Number.Value);
+        Assert.Equal("MIST0643", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(13, diagnostic.Position().Start.Column);
+        Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First.Part' and 'Amb.Second.Part'. Use a fully-qualified name to disambiguate.",
+            diagnostic.Message);
+        Assert.Collection(diagnostic.Arguments,
+            name => Assert.Equal("Part", Assert.IsType<NameValue>(name).Name),
+            candidates =>
+            {
+                var types = Assert.IsType<SequenceValue>(candidates);
+                Assert.Equal(SlotKind.Type, types.ElementKind);
+                Assert.Collection(types.Items,
+                    first => Assert.Equal("Amb.First.Part", Assert.IsType<TypeValue>(first).Spelling),
+                    second => Assert.Equal("Amb.Second.Part", Assert.IsType<TypeValue>(second).Spelling));
+            });
     }
 
     [Fact]

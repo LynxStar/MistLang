@@ -352,9 +352,9 @@ public relevant class SharedResource
     }
 }
 
-// ─── Affine: at most once ───────────────────────────────────────────────────
+// ─── Affine: at most once, only in with ──────────────────────────────────────
 
-// PROOF: an owned affine local drops automatically at exit from its with installation
+// PROOF: affine class — owned, Drop only fires in with blocks
 public affine class AuthToken
 {
     string Token;

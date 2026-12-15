@@ -70,7 +70,7 @@ public sealed class ReadonlyInferenceReachTests
         box.PropertiesList.Add(level);
         var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), level.Name, One(), integer, member: new PropertyResult(level, box, []));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(Fresh(entry)))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Keep(Fresh(entry)))));
     }
 
     [Theory]
@@ -99,7 +99,7 @@ public sealed class ReadonlyInferenceReachTests
         box.MethodsList.Add(adds);
         var element = new ObjectInitializerAssignment(HandBuiltModel.Node(), null, One(), integer, adds);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(Fresh(element)))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Keep(Fresh(element)))));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ReadonlyInferenceReachTests
         holder.PropertiesList.Add(held);
         var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, Parameter("b", box), box, member: new PropertyResult(held, holder, []));
 
-        Assert.True(new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
+        Assert.True(new ReadonlyInference(constructors: ConstructorSignatures.Publish([holder], [])).IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
     }
 
     [Theory]
@@ -132,7 +132,7 @@ public sealed class ReadonlyInferenceReachTests
             member: new FieldResult(field, tuple, []));
         var store = new AssignmentExpression(HandBuiltModel.Node(), target, Parameter("b", element), element);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(new LocalDeclarationStatement(local, value), new ExpressionStatement(store))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([element], [])).IsReadonly(Make(new LocalDeclarationStatement(local, value), new ExpressionStatement(store))));
     }
 
     [Theory]
@@ -147,7 +147,7 @@ public sealed class ReadonlyInferenceReachTests
         seeded.FieldsList.Add(new Field("seed", integer, default, default) { Initializer = Assign(total), DeclaringType = seeded });
         seeded.FieldsList.Add(new Field("need", needy, default, default) { DeclaringType = seeded });
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), seeded, [], null, [], [])))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([seeded], [])).IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), seeded, [], null, [], [])))));
     }
 
     [Theory]
@@ -187,7 +187,7 @@ public sealed class ReadonlyInferenceReachTests
             ? new IndexExpression(HandBuiltModel.Node(), held, new RangeExpression(HandBuiltModel.Node(), One(), One(), model.Type("Range")), integer) { Slice = read }
             : new IsPatternExpression(HandBuiltModel.Node(), held, new ListPattern(HandBuiltModel.Node(), [middle], strip) { Slice = read }, boolean);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([strip], [])).IsReadonly(Make(
             new LocalDeclarationStatement(s, new NewExpression(HandBuiltModel.Node(), strip, [], null, [], [])),
             Run(sliced))));
     }
@@ -240,7 +240,7 @@ public sealed class ReadonlyInferenceReachTests
             Current = shape == "unrecorded" ? null : current,
         };
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box, cursor], [])).IsReadonly(Make(
             new LocalDeclarationStatement(made, new NewExpression(HandBuiltModel.Node(), box, [], null, [], [])),
             loop)));
     }
@@ -299,7 +299,7 @@ public sealed class ReadonlyInferenceReachTests
         var made = new LocalVariable("made", box);
         var read = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), Held(receiver, made), level, "BoxExtensions", integer);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Made(made), Keep(read))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Made(made), Keep(read))));
     }
 
     [Theory]
@@ -323,7 +323,7 @@ public sealed class ReadonlyInferenceReachTests
         var made = new LocalVariable("made", box);
         var set = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), Held(receiver, made), level, "BoxExtensions", integer);
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), set, One(), integer)))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), set, One(), integer)))));
     }
 
     [Theory]
@@ -343,7 +343,7 @@ public sealed class ReadonlyInferenceReachTests
         var made = new LocalVariable("made", box);
         var element = new IndexExpression(HandBuiltModel.Node(), Held(receiver, made), One(), integer) { Indexer = cell };
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), element, One(), integer)))));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([box], [])).IsReadonly(Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), element, One(), integer)))));
     }
 
     [Theory]

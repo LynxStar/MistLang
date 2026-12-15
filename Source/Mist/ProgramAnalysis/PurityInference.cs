@@ -76,7 +76,8 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
     private readonly Dictionary<object, Promise> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> shadowed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Method> answeringBodiless = new(ReferenceEqualityComparer.Instance);
-    private readonly Func<object, bool> constructorContracts = ThisEscapes.ConstructorContracts(seeded.Bodies.Select(root => root.Root), seeded.Types);
+    private readonly HashSet<object> constructors = ConstructorSignatures.Declarations(seeded.Types, seeded.Bodies.Select(root => root.Root));
+    private Func<object, bool> constructorRetention = _ => false;
     private ReadonlyInference readonlyInference = new();
     private bool built;
     private bool running;
@@ -99,7 +100,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
     public bool KeepsAllocation(object member)
     {
         var declaration = member is Method { SourceDeclaration: { } source } ? source : member;
-        return constructorContracts(declaration) || DeclaredOf(declaration).Pure || inferred.GetValueOrDefault(declaration).Pure;
+        return constructorRetention(declaration) || DeclaredOf(declaration).Pure || inferred.GetValueOrDefault(declaration).Pure;
     }
 
     public bool IsReadonly(Method method)
@@ -122,6 +123,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
         if(!built)
         {
             built = true;
+            constructorRetention = ThisEscapes.ConstructorRetention(constructors);
             Seed();
             Settle();
         }
@@ -152,7 +154,7 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
             changed = false;
             dirty = false;
             origins.Clear();
-            readonlyInference = new ReadonlyInference(Answer, Formatting, Clones, KeepsAllocation);
+            readonlyInference = new ReadonlyInference(Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
 
             foreach(var member in inferred.Keys.ToList())
             {
@@ -190,6 +192,11 @@ internal sealed partial class PurityInference(AnalysisScope seeded, TypeInterner
         }
 
         running = false;
+    }
+
+    private bool ConstructorIsReadonly(object constructor)
+    {
+        return ConstructorSignatures.DeclaresReadonly(constructor) || inferred.GetValueOrDefault(ConstructorSignatures.DeclarationOf(constructor)).Readonly;
     }
 
     private bool Refused(object member, ScopeKind kind, bool externalThis = false)

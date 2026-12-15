@@ -57,6 +57,18 @@ internal sealed partial class PurityInference
                 RegisterInitializers(built);
             }
         }
+
+        foreach(var constructor in constructors)
+        {
+            if(constructor is Constructor { Body: { } body } method)
+            {
+                _ = Discover(method, body);
+            }
+            else if(constructor is ConcreteType type)
+            {
+                _ = Discover(type);
+            }
+        }
     }
 
     /// <summary>

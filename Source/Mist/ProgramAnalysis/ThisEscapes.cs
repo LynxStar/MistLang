@@ -36,13 +36,8 @@ internal static class ThisEscapes
         return KnownThroughReceiver.GetValue(accessor, key => new StrongBox<bool>(Walk(key, receiver))).Value;
     }
 
-    // Publish receiver retention before purity checking, so allocating a type consumes a signature without opening its constructor.
-    public static Func<object, bool> ConstructorContracts(IEnumerable<object> roots, IEnumerable<MistType>? types = null)
+    public static Func<object, bool> ConstructorRetention(IReadOnlySet<object> constructors)
     {
-        var constructors = (types ?? []).OfType<ConcreteType>().SelectMany(ConstructorsOf)
-            .Concat(roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<NewExpression>()
-                .Select(PurityJudge.ConstructorOf).OfType<object>())
-            .Select(Declared).ToHashSet(ReferenceEqualityComparer.Instance);
         var leaking = LeakingMembers(constructors.Select(constructor => new ReceiverUse(constructor, null)));
 
         return constructor =>
@@ -50,12 +45,6 @@ internal static class ThisEscapes
             var declared = Declared(constructor);
             return constructors.Contains(declared) && !leaking.Contains(new ReceiverUse(declared, null));
         };
-    }
-
-    private static IEnumerable<object> ConstructorsOf(ConcreteType type)
-    {
-        var explicitConstructors = type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic).ToList();
-        return explicitConstructors.Count == 0 ? [type] : explicitConstructors;
     }
 
     private static bool Walk(object start, LocalVariable? receiver)

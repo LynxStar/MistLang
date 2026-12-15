@@ -14,9 +14,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// Reads judge the getter and writes the setter. A bodyless accessor needs declared readonly, auto storage
 /// or intrinsic status: a CLR getter may run supplied code. Delegate calls and creation keep no facts.
 /// </summary>
-internal sealed class FieldEffects
+internal sealed class FieldEffects(ConstructorSignatures? constructors = null)
 {
-    private readonly ReadonlyInference inference = new();
+    private readonly ReadonlyInference inference = new(constructors: constructors);
 
     public bool MayWrite(object node)
     {

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -32,6 +33,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private Dictionary<object, object>? members;
 
+    private ConstructorSignatures? constructors;
+
     private int making;
 
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
@@ -41,6 +44,14 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public static FlowGraphs Shared => entered ?? Unowned;
 
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
+
+    public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;
+
+    public void PublishConstructors(ProgramModelClass model, IEnumerable<MistType>? types = null, IEnumerable<object>? roots = null)
+    {
+        _ = LazyInitializer.EnsureInitialized(ref constructors, () =>
+            ConstructorSignatures.Publish(types ?? SourceTypes.Of(model), roots ?? SourceBodies.Of(model).Select(body => body.Root), model.Clones));
+    }
 
     public static IDisposable Enter(ProgramModelClass model)
     {

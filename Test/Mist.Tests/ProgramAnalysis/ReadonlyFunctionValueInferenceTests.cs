@@ -69,7 +69,9 @@ public sealed class ReadonlyFunctionValueInferenceTests
                 invokesCallback ? Invoke(callback, function) : new ReturnStatement(HandBuiltModel.Literal(integer, 0L), integer)),
         };
 
-        Assert.Equal(expectedReadonly, new ReadonlyInference().IsReadonly(caller));
+        var signatures = ConstructorSignatures.Publish([ticket], []);
+
+        Assert.Equal(expectedReadonly, new ReadonlyInference(constructors: signatures).IsReadonly(caller));
     }
 
     private static ReturnStatement Invoke(LocalVariable callback, FunctionType type)

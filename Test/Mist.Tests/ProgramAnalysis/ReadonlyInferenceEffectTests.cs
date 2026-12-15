@@ -102,7 +102,7 @@ public sealed class ReadonlyInferenceEffectTests
             new LocalDeclarationStatement(made, Fresh()),
             new LocalDeclarationStatement(new LocalVariable("kept", counter) { Ownership = OwnershipKind.Owned }, new CloneExpression(HandBuiltModel.Node(), copied)));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(keep));
+        Assert.Equal(expected, new ReadonlyInference(constructors: ConstructorSignatures.Publish([counter], [])).IsReadonly(keep));
     }
 
     private Method Method(string name, params Statement[] statements)

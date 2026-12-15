@@ -20,8 +20,8 @@ internal sealed record Exhausted : Proof;
 
 internal static class Chain
 {
-    // Each memo is keyed by everything its work reads, the projected facts in order, and a hit charges the meter the facts the first
-    // run derived: a remembered answer exhausts a budget exactly when recomputing it would.
+    // Each memo is keyed by everything its work reads. A hit charges the meter the facts the first run derived,
+    // so a remembered answer exhausts a budget exactly when recomputing it would.
     private static readonly ConditionalWeakTable<Value, ConcurrentDictionary<ImmutableArray<Fact>, (IntegralSet Values, int Derived)>> Projections = new();
     private static readonly ConditionalWeakTable<Value, ConcurrentDictionary<PairKey, (Proof? Proof, int Derived)>> Pairs = new();
 
@@ -88,7 +88,7 @@ internal static class Chain
     {
         var contract = contractValues.OrderBy(value => value.Id).ToImmutableArray();
         var known = contract.IsEmpty ? null : Pairs.GetValue(contract[0], _ => new());
-        var key = new PairKey(projected.Facts, contract);
+        var key = new PairKey(projected.Facts, broken, contract);
         if(known is not null && known.TryGetValue(key, out var memo))
         {
             return !meter.Derive(memo.Derived) ? new Exhausted() : memo.Proof;
@@ -411,16 +411,16 @@ internal static class Chain
         }
     }
 
-    private sealed record PairKey(ImmutableArray<Fact> Facts, ImmutableArray<Value> Contract)
+    private sealed record PairKey(ImmutableArray<Fact> Facts, Alternative Broken, ImmutableArray<Value> Contract)
     {
         public bool Equals(PairKey? other)
         {
-            return other is not null && Facts.SequenceEqual(other.Facts) && Contract.SequenceEqual(other.Contract);
+            return other is not null && Broken.Equals(other.Broken) && Facts.SequenceEqual(other.Facts) && Contract.SequenceEqual(other.Contract);
         }
 
         public override int GetHashCode()
         {
-            return HashCode.Combine(InOrder.Instance.GetHashCode(Facts), Contract.Length);
+            return HashCode.Combine(InOrder.Instance.GetHashCode(Facts), Broken, Contract.Length);
         }
     }
 }

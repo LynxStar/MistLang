@@ -40,6 +40,7 @@ internal static class TextFreezeTable
         ["CommandDiagnostics.InspectTypeNotProjected"] = "Could not resolve type 'arg0': it is not projected into Mist.",
         ["CommandDiagnostics.ProcessStartFailed"] = "Failed to start 'arg0' process.",
         ["CommandDiagnostics.ProcessLaunchFailed"] = "Failed to launch 'arg0': arg1",
+        ["CommandDiagnostics.CommandOrProjectRequired"] = "Build options require a command or project folder. Use 'mist build' for the current directory.",
         ["BackendDiagnostics.MissingIntrinsicEmissionTemplate"] = "No emission template found for intrinsic 'arg0' in backend 'CSharp'.",
         ["BackendDiagnostics.BuildError"] = "No C# source files found to compile.",
         ["BackendDiagnostics.CSharpError"] = "arg0",

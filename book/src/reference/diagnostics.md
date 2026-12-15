@@ -536,7 +536,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0091 | Framework reference value not boolean | The value of a \[framework\_references\] entry in mist.toml is a string, number or table where only a boolean is accepted. Write true to enable the shared framework or false to leave it out. | Error | Fixed | name: Name, path: Path | None |
 | MIST0092 | Csproj properties not a table | The 'csproj\_properties' key in mist.toml holds a scalar or an array where a table is required. Declare it as a table mapping MSBuild property names to string values. | Error | Fixed | path: Path | None |
 | MIST0093 | Csproj property key empty | A key under \[csproj\_properties\] in mist.toml is blank, so there is no MSBuild property to set. Remove the entry or give it the property's name. | Error | Fixed | path: Path | None |
-| MIST0094 | Csproj property key has invalid characters | A key under \[csproj\_properties\] in mist.toml contains characters that are not legal in an MSBuild property name, so the generated .csproj would be malformed. Use letters, digits and underscores only. | Error | Fixed | key: Name, path: Path, invalidCharacters: Sequence&lt;Name&gt; | None |
+| MIST0094 | Csproj property key has invalid characters | Use only ASCII letters and digits, hyphens, underscores, and periods in keys under \[csproj\_properties\] in mist.toml. | Error | Fixed | key: Name, path: Path, invalidCharacters: Sequence&lt;Name&gt; | None |
 | MIST0095 | Csproj property key too long | A key under \[csproj\_properties\] in mist.toml is longer than the compiler accepts for an MSBuild property name. Shorten it to the real property name. | Error | Fixed | key: Name, path: Path, maximumLength: Quantity, actualLength: Quantity | None |
 | MIST0096 | Csproj property value not string | The value of a \[csproj\_properties\] entry in mist.toml is a number, boolean or table, but MSBuild properties are always text. Quote the value, for example Nullable = "enable". | Error | Fixed | key: Name, path: Path | None |
 | MIST0097 | Csproj property value empty | The value of a \[csproj\_properties\] entry in mist.toml is a blank string. Give the property a value, or remove the entry if it should not be set. | Error | Fixed | key: Name, path: Path | None |
@@ -569,6 +569,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0450 | Cannot run a library | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | None | None |
 | MIST0452 | Inspection type required | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | None | None |
 | MIST0453 | Inspection type is not qualified | The command cannot proceed with this input. Correct the named argument or project setting and retry. | Error | Fixed | type: Name | None |
+| MIST0643 | Command or project folder required | Supply a command or a project folder with the build options. | Error | Fixed | None | None |
 
 ## DEP
 

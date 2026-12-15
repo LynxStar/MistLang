@@ -218,7 +218,13 @@ internal sealed class DelegateCeiling
 
         foreach(var root in SourceBodies.Of(model))
         {
-            var member = root.Member ?? root.Initializes ?? root.Root;
+            var member = root switch
+            {
+                { Member: { } declared } => declared,
+                { DefaultOverridePath.Count: 1, Initializes: { } field } => field,
+                { DefaultOverridePath: not null } => root,
+                _ => root.Root,
+            };
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
@@ -311,6 +317,7 @@ internal sealed class DelegateCeiling
             Method method => DiagnosticSnapshot.Symbol(method, method.Name).Identity,
             Property property => BackendFacts.Symbol(property.DeclaringType, property.Name).Identity,
             Field field => BackendFacts.Symbol(field.DeclaringType, field.Name).Identity,
+            SourceRoot { DefaultOverridePath: { } path } root => BackendFacts.Symbol(root.Owner, string.Join(".", path)).Identity,
             Indexer indexer => BackendFacts.Symbol(indexer.DeclaringType,
                 $"this[{string.Join(",", indexer.ParametersList.Select(parameter => DiagnosticSnapshot.Type(parameter.Type).Identity))}]").Identity,
             MistType type => DiagnosticSnapshot.Type(type).Identity,

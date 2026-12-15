@@ -97,19 +97,38 @@ public sealed class DelegateCeilingWrittenTests
                 DeclarationNode = AtLine(signatureLine),
             });
 
-            Expression value = new LiteralExpression(AtLine(valueLine), null, wide);
-            if(!oversizedField)
-            {
-                var arguments = wide.ParameterTypes.Select(type => new LiteralExpression(AtLine(valueLine), 0L, type)).ToArray();
-                value = new InvocationExpression(AtLine(valueLine), value, arguments, fieldType, null, wide.ParameterTypes);
-            }
-
+            var value = oversizedField ? new LiteralExpression(AtLine(valueLine), null, wide) : InvokeWideAt(valueLine);
             owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("f", value)], At<DefaultBlockDeclarationNode>(valueLine - 1));
         }
 
         Assert.Collection(Judge(),
             refusal => AssertField(refusal, firstLine, "First.Box.f"),
             refusal => AssertField(refusal, secondLine, "Second.Box.f"));
+    }
+
+    [Fact]
+    public void NestedDefaultEntries_ReportEachOverrideOfTheSameField()
+    {
+        var payload = new ClassType("Payload", "Shared", new Scope(null), null, null);
+        payload.FieldsList.Add(new Field("Text", wide.ReturnType, OwnershipKind.Unrestricted, Public) { DeclaringType = payload });
+        var first = new ClassType("Box", "First", new Scope(null), null, null);
+        var second = new ClassType("Box", "Second", new Scope(null), null, null);
+        unit.Types.AddRange([payload, first, second]);
+
+        first.DefaultBlock = new DefaultBlock([bindSlot(first, "Slot", 9), bindSlot(first, "Other", 13)], At<DefaultBlockDeclarationNode>(7));
+        second.DefaultBlock = new DefaultBlock([bindSlot(second, "Slot", 19)], At<DefaultBlockDeclarationNode>(17));
+
+        Assert.Collection(Judge(),
+            refusal => AssertField(refusal, 9, "First.Box.Slot.Text"),
+            refusal => AssertField(refusal, 13, "First.Box.Other.Text"),
+            refusal => AssertField(refusal, 19, "Second.Box.Slot.Text"));
+
+        DefaultBindingEntry bindSlot(ClassType owner, string name, int valueLine)
+        {
+            owner.FieldsList.Add(new Field(name, payload, OwnershipKind.Unrestricted, Public) { DeclaringType = owner });
+            return new DefaultBindingEntry(name, payload, [new DefaultValueEntry("Text", InvokeWideAt(valueLine))],
+                At<DefaultTypeBindingDefaultFieldInitializerNode>(valueLine - 1));
+        }
     }
 
     [Fact]
@@ -213,6 +232,13 @@ public sealed class DelegateCeilingWrittenTests
         }
 
         return diagnostics.ToImmutableArray();
+    }
+
+    private Expression InvokeWideAt(int line)
+    {
+        var at = AtLine(line);
+        var arguments = wide.ParameterTypes.Select(type => new LiteralExpression(at, 0L, type)).ToArray();
+        return new InvocationExpression(at, new LiteralExpression(at, null, wide), arguments, wide.ReturnType, null, wide.ParameterTypes);
     }
 
     private static SymbolValue Subject(Diagnostic refusal)

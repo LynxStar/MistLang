@@ -76,8 +76,8 @@ internal static partial class BodyEmitter
             : null;
     }
 
-    private static void EmitBorrowedCarrier(Expression argument, IMistType target, IReadOnlyList<Expression> arguments, int index,
-        CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitBorrowedCarrier(Expression argument, IMistType target, bool readOnly,
+        IReadOnlyList<Expression> arguments, int index, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(SameLocationType(argument.Type, target) && ForwardedBorrow(argument) is { } forwarded)
         {
@@ -87,26 +87,27 @@ internal static partial class BodyEmitter
 
         var operand = argument is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : argument;
         var source = LocationOperand(operand);
-        if(ForwardedBorrow(source) is { } loan && EmitWidenedBorrow(argument, source.Type, target, loan, writer, diagnostics))
+        if(ForwardedBorrow(source) is { } loan && EmitWidenedBorrow(argument, source.Type, target, loan, readOnly, writer, diagnostics))
         {
             return;
         }
 
         var member = BorrowedCarrier.Member(target, source.Type);
-        writer.Append($"new {BorrowedCarrier.Type(target)}(ref ");
+        writer.Append($"new {BorrowedCarrier.Type(target, readOnly)}({(readOnly ? "in" : "ref")} ");
         if(member is not null && !SpillsAsTemporary(source))
         {
-            EmitLocation(source, writer, diagnostics);
+            EmitLocation(source, writer, diagnostics, readOnly);
         }
         else if(!EmitHeldConversion(argument, target, writer, diagnostics))
         {
-            EmitLocation(argument, PlanArgument(arguments, index, target), writer, diagnostics, readOnly: false);
+            using var throughBase = readOnly ? LocatingThroughBase(argument) : null;
+            EmitLocation(argument, PlanArgument(arguments, index, target), writer, diagnostics, readOnly);
         }
 
         writer.Append(")");
     }
 
-    private static bool EmitWidenedBorrow(Expression argument, IMistType source, IMistType target, string loan,
+    private static bool EmitWidenedBorrow(Expression argument, IMistType source, IMistType target, string loan, bool readOnly,
         CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var members = BorrowedCarrier.WidenedMembers(source, target).ToArray();
@@ -116,15 +117,16 @@ internal static partial class BodyEmitter
         }
 
         var union = (UnionType)Requirement.Unrefined(TypeNameEmitter.Closed(source));
-        var type = BorrowedCarrier.Type(target);
+        var type = BorrowedCarrier.Type(target, readOnly);
+        var parameter = readOnly ? "in" : "ref";
         writer.Append($"({loan}.Value switch {{ ");
         foreach(var member in members)
         {
             var test = UnionCarrierNames.TagTest(member, union);
-            writer.Append($"{{ {test}: true }} => new {type}(ref {loan}.{BorrowedCarrier.Member(source, member)}), ");
+            writer.Append($"{{ {test}: true }} => new {type}({parameter} {loan}.{BorrowedCarrier.Member(source, member)}), ");
         }
 
-        writer.Append($"_ => new {type}(ref ");
+        writer.Append($"_ => new {type}({parameter} ");
         EmitTemporaryLocation(argument, writer, diagnostics, target: target);
         writer.Append(") })");
         return true;

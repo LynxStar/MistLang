@@ -117,7 +117,8 @@ internal static partial class BodyEmitter
 
         if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee))
         {
-            EmitBorrowedCarrier(argument, closedTarget ?? parameter.Type, arguments ?? [argument], index, writer, diagnostics);
+            EmitBorrowedCarrier(argument, closedTarget ?? parameter.Type, BorrowedCarrier.IsReadonly(parameter),
+                arguments ?? [argument], index, writer, diagnostics);
             return;
         }
 

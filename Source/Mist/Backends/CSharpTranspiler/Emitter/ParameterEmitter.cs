@@ -32,7 +32,7 @@ internal static class ParameterEmitter
                 type = AsyncLentLocations.CellType(type);
                 passing = "";
             }
-            else if(!isIndexer && ArgumentKeywords.BorrowsByRef(parameter, method))
+            else if(!isIndexer)
             {
                 if(BorrowMarker.Name(parameter, method) is { } marker)
                 {
@@ -42,10 +42,10 @@ internal static class ParameterEmitter
 
                 if(BorrowedCarrier.PassesLoan(parameter, method))
                 {
-                    type = BorrowedCarrier.Type(parameter.Type);
+                    type = BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
                     passing = "scoped ";
                 }
-                else
+                else if(ArgumentKeywords.BorrowsByRef(parameter, method))
                 {
                     passing = "scoped ref ";
                 }

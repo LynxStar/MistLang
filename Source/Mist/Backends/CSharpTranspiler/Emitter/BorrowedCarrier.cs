@@ -16,20 +16,35 @@ internal static class BorrowedCarrier
     public static bool PassesLoan(Parameter parameter, Method? method)
     {
         return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { Modifiers.IsIntrinsic: true })
-            && ArgumentKeywords.BorrowsByRef(parameter, method)
+            && (ArgumentKeywords.BorrowsByRef(parameter, method) || (IsReadonly(parameter) && !AsyncPromotion.EmitsAsync(method)))
             && Requirement.Unrefined(parameter.Type) is UnionType union
             && union.Constituents.Any(StoredLocations.InCarrier);
     }
 
-    public static string Type(IMistType type)
+    public static bool IsReadonly(Parameter parameter)
+    {
+        return parameter.Modifier.Direction == ByRefDirection.In;
+    }
+
+    public static string Type(IMistType type, bool readOnly)
     {
         if(OptionalUnion.InnerType(Requirement.Unrefined(TypeNameEmitter.Closed(type))) is { } payload)
         {
             UsesOptional = true;
-            return $"{TypeNames.Of("MistOptionalLoan")}<{TypeNameEmitter.EmitInferable(payload)}>";
+            return $"{TypeNames.Of(OptionalName(readOnly))}<{TypeNameEmitter.EmitInferable(payload)}>";
         }
 
-        return $"{TypeNameEmitter.EmitInferable(type)}.Borrow";
+        return $"{TypeNameEmitter.EmitInferable(type)}.{UnionName(readOnly)}";
+    }
+
+    private static string OptionalName(bool readOnly)
+    {
+        return readOnly ? "MistOptionalReadOnlyLoan" : "MistOptionalLoan";
+    }
+
+    private static string UnionName(bool readOnly)
+    {
+        return readOnly ? "ReadOnlyBorrow" : "Borrow";
     }
 
     public static string? Member(IMistType type, IMistType payload)
@@ -59,20 +74,37 @@ internal static class BorrowedCarrier
 
     public static void EmitOptional(CSharpWriter writer)
     {
-        writer.WriteLine("public readonly ref struct MistOptionalLoan<T> where T : struct");
+        EmitOptional(writer, readOnly: false);
+        writer.WriteBlankLine();
+        EmitOptional(writer, readOnly: true);
+    }
+
+    private static void EmitOptional(CSharpWriter writer, bool readOnly)
+    {
+        var name = OptionalName(readOnly);
+        var storage = readOnly ? "ref readonly" : "ref";
+        var parameter = readOnly ? "in" : "ref";
+        writer.WriteLine($"public readonly ref struct {name}<T> where T : struct");
         using(writer.Block())
         {
-            writer.WriteLine("private readonly ref T? native;");
-            writer.WriteLine("private readonly ref T member;");
+            writer.WriteLine($"private readonly {storage} T? native;");
+            writer.WriteLine($"private readonly {storage} T member;");
             writer.WriteLine("private readonly bool adapted;");
             writer.WriteBlankLine();
-            writer.WriteLine("public MistOptionalLoan(ref T? native) { this.native = ref native; }");
-            writer.WriteLine("public MistOptionalLoan(ref T member) { this.member = ref member; adapted = true; }");
+            writer.WriteLine($"public {name}({parameter} T? native) {{ this.native = ref native; }}");
+            writer.WriteLine($"public {name}({parameter} T member) {{ this.member = ref member; adapted = true; }}");
             writer.WriteBlankLine();
+            if(!readOnly)
+            {
+                var view = $"{OptionalName(readOnly: true)}<T>";
+                writer.WriteLine($"public static implicit operator {view}({name}<T> loan) => loan.adapted ? new {view}(in loan.member) : new {view}(in loan.native);");
+                writer.WriteLine("public ref T? Native => ref native;");
+            }
+
             writer.WriteLine("public T? Value => adapted ? member : native;");
-            writer.WriteLine("public ref T? Native => ref native;");
             writer.WriteLine("public ref readonly T? ReadonlyNative => ref (adapted ? ref (new T?[] { member })[0] : ref native);");
-            writer.WriteLine($"public ref T Member => ref (adapted ? ref member : ref {NullableLocations.Value("native")});");
+            var payload = NullableLocations.Value("native", readOnly);
+            writer.WriteLine($"public {storage} T Member => ref (adapted ? ref member : ref {payload});");
         }
     }
 
@@ -85,33 +117,62 @@ internal static class BorrowedCarrier
         }
 
         // A loan keeps either the carrier's address or the member's address so every payload write reaches its lender immediately.
+        EmitUnionLoan(name, union, entries, writer, readOnly: false);
+        EmitUnionLoan(name, union, entries, writer, readOnly: true);
+    }
+
+    private static void EmitUnionLoan(string name, UnionType union, UnionStorage.Entry[] entries, CSharpWriter writer, bool readOnly)
+    {
+        var loan = UnionName(readOnly);
+        var storage = readOnly ? "ref readonly" : "ref";
+        var parameter = readOnly ? "in" : "ref";
+        var native = readOnly && StoredLocations.StoresInline(union)
+            ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in native)" : "native";
         writer.WriteBlankLine();
-        writer.WriteLine("public readonly ref struct Borrow");
+        writer.WriteLine($"public readonly ref struct {loan}");
         using(writer.Block())
         {
-            writer.WriteLine($"private readonly ref {name} native;");
+            writer.WriteLine($"private readonly {storage} {name} native;");
             writer.WriteLine("private readonly byte tag;");
             foreach(var entry in entries)
             {
-                writer.WriteLine($"private readonly ref {TypeNameEmitter.EmitErased(entry.Member)} member{entry.Tag};");
+                writer.WriteLine($"private readonly {storage} {TypeNameEmitter.EmitErased(entry.Member)} member{entry.Tag};");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine($"public Borrow(ref {name} native) {{ this.native = ref native; }}");
+            writer.WriteLine($"public {loan}({parameter} {name} native) {{ this.native = ref native; }}");
+            var adapted = new List<int>();
             foreach(var entry in entries)
             {
                 var type = TypeNameEmitter.EmitErased(entry.Member);
                 var accessor = UnionCarrierNames.StoredAccessor(entry.Member, union);
                 if(Member(union, entry.Member) == accessor)
                 {
-                    writer.WriteLine($"public Borrow(ref {type} member) {{ member{entry.Tag} = ref member; tag = {entry.Tag}; }}");
+                    writer.WriteLine($"public {loan}({parameter} {type} member) {{ member{entry.Tag} = ref member; tag = {entry.Tag}; }}");
+                    adapted.Add(entry.Tag);
                 }
 
-                writer.WriteLine($"public ref {type} {accessor} => ref (tag == {entry.Tag} ? ref member{entry.Tag} : ref native.{accessor});");
+                writer.WriteLine($"public {storage} {type} {accessor} => ref (tag == {entry.Tag} ? ref member{entry.Tag} : ref {native}.{accessor});");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine($"public ref {name} Native => ref native;");
+            if(!readOnly)
+            {
+                var view = UnionName(readOnly: true);
+                writer.WriteLine($"public static implicit operator {view}({loan} loan) => loan.tag switch");
+                writer.WriteLine("{");
+                writer.Indent();
+                foreach(var tag in adapted)
+                {
+                    writer.WriteLine($"{tag} => new {view}(in loan.member{tag}),");
+                }
+
+                writer.WriteLine($"_ => new {view}(in loan.native),");
+                writer.Dedent();
+                writer.WriteLine("};");
+                writer.WriteLine($"public ref {name} Native => ref native;");
+            }
+
             writer.WriteLine($"public ref readonly {name} ReadonlyNative => ref (tag == 0 ? ref native : ref (new {name}[] {{ Value }})[0]);");
             writer.WriteLine($"public {name} Value => tag switch");
             writer.WriteLine("{");

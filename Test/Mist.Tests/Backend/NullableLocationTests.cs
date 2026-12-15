@@ -18,8 +18,13 @@ public sealed class NullableLocationTests
             {
                 public static ref T Value<T>(ref T? optional) where T : struct
                 {
+                    return ref System.Runtime.CompilerServices.Unsafe.AsRef(in ReadonlyValue(in optional));
+                }
+
+                public static ref readonly T ReadonlyValue<T>(in T? optional) where T : struct
+                {
                     _ = optional.Value;
-                    return ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(ref optional));
+                    return ref System.Nullable.GetValueRefOrDefaultRef(in optional);
                 }
             }
             """, writer.ToString().Trim());

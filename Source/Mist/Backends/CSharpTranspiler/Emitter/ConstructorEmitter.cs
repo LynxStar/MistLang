@@ -137,7 +137,7 @@ internal static class ConstructorEmitter
 
                 var call = new CSharpWriter();
                 if(StatementHost.Emit(argument, $"__ChainArgument{argument.Node.Span.Start}", argument.Type,
-                    constructor.ParametersList, call, diagnostics) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor) is { } host)
                 {
                     hosted.Add(host);
                 }

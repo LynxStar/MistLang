@@ -34,6 +34,46 @@ internal sealed partial class PurityFragments
         };
     }
 
+    public IReadOnlyList<Diagnostic> SpanFieldRead(bool throughThis, bool isReadonly)
+    {
+        var window = new StructType("Window", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsRef = true } };
+        var buf = Field(window, "Buf", SpanOfTwo(), isReadonly: isReadonly);
+        var w = Input("w", window);
+        Expression receiver = throughThis ? new FieldReferenceExpression(Node(19), buf) : Access(Ref(w), buf, 19);
+        var body = Returning(new IndexExpression(Node(37), receiver, Literal(integer, 0L), integer));
+        var method = throughThis ? Method(window, "First", integer, Pure, body) : Method(probe, "First", integer, PureStatic, body, w);
+        return Judge(new PurityAnalyzer(), method, window);
+    }
+
+    public IReadOnlyList<Diagnostic> NestedSpanFieldRead(string innerMember)
+    {
+        var window = new StructType("Window", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsRef = true } };
+        var nested = new StructType("InnerWindow", "Probe", new Scope(null), null, null) { Modifiers = Public with { IsRef = true } };
+        var buf = Field(nested, "Buf", SpanOfTwo(), isReadonly: true);
+        var w = Input("w", window);
+        var receiver = innerMember switch
+        {
+            "readonly-field" => Access(Ref(w), Field(window, "Inner", nested, isReadonly: true), 11),
+            "mutable-field" => Access(Ref(w), Field(window, "Inner", nested), 11),
+            "impure-getter" => ReadImpureInner(w, window, nested),
+            _ => throw new ArgumentOutOfRangeException(nameof(innerMember)),
+        };
+
+        var body = Returning(new IndexExpression(Node(37), Access(receiver, buf, 19), Literal(integer, 0L), integer));
+        return Judge(new PurityAnalyzer(), Method(probe, "First", integer, PureStatic, body, w), window, nested);
+    }
+
+    private MemberAccessExpression ReadImpureInner(LocalVariable w, StructType window, StructType nested)
+    {
+        var saved = Field(window, "Saved", nested);
+        var tick = Field(window, "Tick", integer);
+        var write = new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), tick), Literal(integer, 1L)));
+        var getter = new PropertyAccessor { Body = HandBuiltModel.Block(write, new ReturnStatement(new FieldReferenceExpression(Node(), saved), nested)) };
+        var property = new Property("Inner", nested, Public) { DeclaringType = window, Getter = getter };
+        window.PropertiesList.Add(property);
+        return new MemberAccessExpression(Node(11), Ref(w), property.Name, nested, member: new PropertyResult(property, window, []));
+    }
+
     public IReadOnlyList<Diagnostic> NoisyTriggers(string name)
     {
         return name switch

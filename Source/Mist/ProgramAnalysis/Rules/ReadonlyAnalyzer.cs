@@ -241,12 +241,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                     new NameValue($"operator {TypeDisplay.Mist(conversion.TargetType)}"), new NameValue(frame.Describe()));
                 break;
 
-            case CloneExpression { CopiesOwnedFields: false } clone when frame.IsReadonly:
-                if(PurityJudge.CloneOf(clone.Type) is { } copied && !inference.IsReadonly(copied) && !frame.LocalOn(clone.Source, copied, inference))
+            case CloneExpression clone when frame.IsReadonly:
+                if(CloneWrites(clone, frame, context, inference))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, clone.Node, [clone],
-                        new NameValue(copied.Name), new NameValue(frame.Describe()));
+                        new NameValue("Clone"), new NameValue(frame.Describe()));
                 }
 
                 break;
@@ -290,6 +290,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
         }
+    }
+
+    private static bool CloneWrites(CloneExpression clone, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        bool writes(Method method)
+        {
+            return !inference.IsReadonly(method) && !frame.LocalOn(clone.Source, method, inference);
+        }
+
+        return clone.CopiesOwnedFields
+            ? CloneCalls.ForOwnedFields(clone, context.Model.Clones).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
+            : PurityJudge.CloneOf(clone.Type) is { } method && writes(method);
     }
 
     private static void JudgeTriggers(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)

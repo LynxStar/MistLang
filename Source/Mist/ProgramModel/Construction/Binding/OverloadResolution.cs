@@ -82,7 +82,7 @@ internal static class OverloadResolution
         if(typeArguments is not null)
         {
             var byTypeArity = byArity.FindAll(
-                candidate => candidate.TypeParametersList.Count == typeArguments.Count);
+                candidate => candidate.TypeParametersList.Count == (statedFor?.Invoke(candidate) ?? typeArguments).Count);
 
             if(byTypeArity.Count == 0)
             {

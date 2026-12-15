@@ -38,6 +38,11 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                     new OptionalValue(SlotKind.Name, new NameValue($"Type[{closing.Parameter.PackLength}]")), new NameValue(closing.Parameter.Name));
             }
 
+            if(closing.Parameter.HasInvalidConstraints || closing.Argument is TypeParameter { HasInvalidConstraints: true })
+            {
+                continue;
+            }
+
             HashSet<IMistType>? refusedProducts = null;
 
             foreach(var constraint in closing.Parameter.ConstraintsList)
@@ -259,7 +264,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return kind switch
         {
             TypeParameterConstraintKind.Class => definition is not (StructType or EnumType),
-            TypeParameterConstraintKind.Struct => definition is not ClassType,
+            TypeParameterConstraintKind.Struct => definition is not (ClassType or AbstractType),
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
                 : Stampability.IsStampable(argument),
@@ -285,7 +290,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         if(definition is not ConcreteType concrete)
         {
-            return true;
+            return definition is not AbstractType;
         }
 
         var substitution = TypeSubstitution.ForReceiver(argument as ConstructedType);

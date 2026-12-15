@@ -155,8 +155,7 @@ public sealed class ConstraintKeywordValidationTests
             Assert.Equal(new SlotValue[] { new NameValue("T"), new EnumValue(keyword) }, finding.Arguments);
             Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
         });
-        Assert.NotEmpty(parameter.ConstraintsList);
-        Assert.All(parameter.ConstraintsList, constraint => Assert.Equal(kind, constraint.Kind));
+        Assert.Equal(kind, Assert.Single(parameter.ConstraintsList).Kind);
     }
 
     [Fact]
@@ -190,6 +189,83 @@ public sealed class ConstraintKeywordValidationTests
         Assert.Equal(new SlotValue[] { new NameValue("U"), new EnumValue("class") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(repeated).Location, finding.Location);
         Assert.Equal(40, Assert.IsType<SourceRange>(finding.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData("Animal", "Plant", "MIST0644")]
+    [InlineData("Animal", "struct", "MIST0645")]
+    [InlineData("struct", "Animal", "MIST0645")]
+    [InlineData("struct", "Value", "MIST0648")]
+    [InlineData("Animal", "IFoo", null)]
+    public void ResolvedBaseClassAndInterfaceBoundsAreDistinguished(string first, string second, string? number)
+    {
+        var f = new BindingFragments();
+        f.Register(HandBuiltModel.Class("Animal"));
+        f.Register(HandBuiltModel.Class("Plant"));
+        f.Register(HandBuiltModel.Struct("Value"));
+        f.Register(new AbstractType("IFoo", "Probe", f.Types, null, null));
+        var parameter = new TypeParameter("T", 0, f.Scope, null);
+        var clause = Clause("T", 12, Bound(first), Bound(second));
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
+
+        if(number is null)
+        {
+            Assert.Empty(f.Diagnostics.Admitted);
+            Assert.False(parameter.HasInvalidConstraints);
+            return;
+        }
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal(number, finding.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
+        Assert.True(parameter.HasInvalidConstraints);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StructWarnsOnlyForTheParameterlessConstructor(bool reversed)
+    {
+        var f = new BindingFragments();
+        var parameter = new TypeParameter("T", 0, f.Scope, null);
+        var kind = new StructConstraintConstraintNode();
+        var parameterless = new ConstructorConstraintConstraintNode();
+        var parameterized = new ConstructorConstraintConstraintNode
+        {
+            ParamTypes = new ConstraintParameterTypeListNode { TypeReference = BindingFragments.TypeName("Int32") },
+        };
+        var clause = reversed ? Clause("T", 12, parameterless, kind, parameterized) : Clause("T", 12, kind, parameterless, parameterized);
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0643", finding.Number.Value);
+        Assert.Equal(DiagnosticSeverity.Warning, finding.Severity);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
+        Assert.Equal(new[] { 0, 1 }, parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(ctor => ctor.ParameterTypes.Count));
+    }
+
+    [Fact]
+    public void AnAssociatedTypeBoundUsesTheSameKeywordValidation()
+    {
+        var f = new BindingFragments();
+        var slot = new TypeSlot("Item", 0, f.Scope, null);
+        var bound = BindingFragments.At<ConstraintListNode>(12);
+        bound.Constraint = Keyword("class");
+        bound.Constraints = [Keyword("stampable")];
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).ResolveConstraintList(bound, slot, f.Scope);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0339", finding.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(bound).Location, finding.Location);
+        Assert.True(slot.HasInvalidConstraints);
+    }
+
+    private static ConstraintNode Bound(string name)
+    {
+        return name == "struct" ? Keyword(name) : new TypeConstraintConstraintNode { Type = BindingFragments.TypeName(name) };
     }
 
     private static SlotValue[] ConflictArguments(string written, string then)

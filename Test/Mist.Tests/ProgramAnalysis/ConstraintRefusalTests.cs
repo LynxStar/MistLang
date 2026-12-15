@@ -85,6 +85,20 @@ public sealed class ConstraintRefusalTests
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, "MIST0178")]
+    [InlineData(true, "MIST0179")]
+    public void AnInterfaceSatisfiesNeitherTheStructNorTheConstructorConstraint(bool constructor, string expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = new AbstractType("IFoo", "Probe", new Scope(null), null, null);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        TypeParameterConstraint constraint = constructor ? new ConstructorConstraint([]) : new KeywordConstraint(TypeParameterConstraintKind.Struct);
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
     [Fact]
     public void FailedSiblingConstraintIsSilent()
     {

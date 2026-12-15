@@ -75,6 +75,9 @@ internal class TypeParameter : MistType, ITypeParameter
     /// </summary>
     public bool IsDependent { get; internal set; }
 
+    // Invalid generic clauses remain visible to binding while closing checks avoid reporting their consequences.
+    public bool HasInvalidConstraints { get; internal set; }
+
     public virtual List<TypeParameterConstraint> ConstraintsList { get; } = [];
 
     /// <summary>

@@ -33,6 +33,18 @@ public sealed class StampableConstraintEmissionTests
         Assert.Equal("where T : unmanaged", Emit(parameter));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(TypeParameterConstraintKind.Struct, "struct")]
+    [InlineData(TypeParameterConstraintKind.Class, "class, new()")]
+    public void OnlyAValueKindOmitsTheParameterlessConstructor(TypeParameterConstraintKind kind, string expected)
+    {
+        var parameter = Parameter(kind);
+        parameter.ConstraintsList.Insert(0, new ConstructorConstraint([]));
+
+        Assert.Equal(expected, string.Join(", ", ConstraintEmitter.Parts(parameter, liftSlots: false)));
+    }
+
     [Fact]
     public void StampableConstraint_IsAValueKindForOptionalTypeEmission()
     {

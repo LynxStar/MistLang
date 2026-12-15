@@ -528,6 +528,66 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Warning,
         Slots: [new Slot("parameter", SlotKind.Name), new Slot("constraint", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic RedundantStructConstructorConstraint = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Redundant struct constructor constraint",
+        Template: "The 'new()' constraint is redundant alongside 'struct' on type parameter '{parameter}'.",
+        Description: "A struct constraint already expresses the parameterless constructor bound in generated C#.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Promotable,
+        DefaultSeverity: DiagnosticSeverity.Warning,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic MultipleBaseClassConstraints = new(
+        DiagnosticNumber.Mint("MIST0644"),
+        Title: "Multiple base class constraints",
+        Template: "Type parameter '{parameter}' can have at most one base class constraint.",
+        Description: "Keep one base class constraint. Interface and trait constraints can accompany it.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic BaseClassWithStructConstraint = new(
+        DiagnosticNumber.Mint("MIST0645"),
+        Title: "Base class with struct constraint",
+        Template: "A base class constraint is incompatible with the 'struct' constraint on type parameter '{parameter}'.",
+        Description: "A struct cannot derive from a class. Keep the struct constraint or the base class constraint.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic DuplicateGenericConstraintClause = new(
+        DiagnosticNumber.Mint("MIST0646"),
+        Title: "Duplicate generic constraint clause",
+        Template: "Type parameter '{name}' cannot have multiple generic where clauses. Combine its constraints in a single where clause.",
+        Description: "A declaration can specify a generic constraint list for a given type parameter only once.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefinementOnPlainTypeParameter = new(
+        DiagnosticNumber.Mint("MIST0647"),
+        Title: "Refinement on a plain type parameter",
+        Template: "Refinement constraints cannot be applied to type parameter '{name}'. Refinement constraints apply only to dependent type parameters and value parameters.",
+        Description: "A plain type parameter has no value domain for a refinement predicate.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ValueTypeConstraint = new(
+        DiagnosticNumber.Mint("MIST0648"),
+        Title: "Value type as base constraint",
+        Template: "Value type '{type}' cannot be used as a base class constraint.",
+        Description: "A base class constraint must name a class. Use the struct keyword for a value type requirement.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic ThisTierOnConstructor = new(
         DiagnosticNumber.Mint("MIST0341"),
         Title: "This tier on constructor",

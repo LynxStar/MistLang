@@ -271,6 +271,60 @@ public sealed class ConstraintClauseTargetTests
         Assert.Equal(40, Assert.IsType<SourceRange>(finding.Location).Offset);
     }
 
+    [Fact]
+    public void SecondGenericClauseIsRefusedWithoutReplacingTheFirst()
+    {
+        var f = new BindingFragments();
+        var target = new TypeParameter("T", 0, f.Scope, null);
+        var other = new TypeParameter("U", 1, f.Scope, null);
+        var second = Generic("T", 48, new ConstructorConstraintConstraintNode());
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.Resolve(
+            [Generic("T", 12, new ClassConstraintConstraintNode()), Generic("U", 30, new StructConstraintConstraintNode()), second],
+            [target, other], f.Scope);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0646", finding.Number.Value);
+        Assert.Equal(new SlotValue[] { new NameValue("T") }, finding.Arguments);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
+        Assert.Equal(TypeParameterConstraintKind.Class, Assert.Single(target.ConstraintsList).Kind);
+        Assert.True(target.HasInvalidConstraints);
+        Assert.False(other.HasInvalidConstraints);
+    }
+
+    [Fact]
+    public void AnAdhocClauseOnAPlainTypeParameterIsRefusedWithoutRegisteringThePredicate()
+    {
+        var f = new BindingFragments();
+        var target = new TypeParameter("T", 0, f.Scope, null);
+        var clause = Adhoc("T", 12);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.Resolve([clause, Generic("T", 48, new ClassConstraintConstraintNode())], [target], f.Scope);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal("MIST0647", finding.Number.Value);
+        Assert.Equal(new SlotValue[] { new NameValue("T") }, finding.Arguments);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
+        Assert.Null(target.RefinementNode);
+        Assert.Equal(TypeParameterConstraintKind.Class, Assert.Single(target.ConstraintsList).Kind);
+        Assert.False(target.HasInvalidConstraints);
+    }
+
+    [Fact]
+    public void ACloneDoesNotRegisterAnInvalidPlainTypeParameterPredicate()
+    {
+        var f = new BindingFragments();
+        var target = new TypeParameter("M", 0, f.Scope, null);
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.ResolveRenamed([Adhoc("N", 12)], new Dictionary<string, TypeParameter> { ["N"] = target }, f.Scope);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Null(target.RefinementNode);
+    }
+
     private static GenericConstraintClauseWhereClauseNode Generic(string name, int offset, params ConstraintNode[] constraints)
     {
         var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);

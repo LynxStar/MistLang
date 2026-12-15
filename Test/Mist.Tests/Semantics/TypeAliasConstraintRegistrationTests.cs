@@ -1,49 +1,14 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-[Trait("Tier", "1")]
-public sealed class TypeAliasClauseSelectionTests
-{
-    [Fact]
-    public void EveryAdhocClauseIsResolvedInItsWrittenOrderRepeatsIncluded()
-    {
-        var first = AliasClauses.Adhoc("N", 12);
-        var other = AliasClauses.Adhoc("M", 30);
-        var repeat = AliasClauses.Adhoc("N", 48);
-
-        var resolved = TypeAliasBuilder.ResolvedClauses([first, other, repeat]);
-
-        Assert.Equal(new WhereClauseNode[] { first, other, repeat }, resolved);
-    }
-
-    [Fact]
-    public void OfTheGenericClausesOnlyThoseCarryingStampableAreResolved()
-    {
-        var stampable = AliasClauses.Generic("T", 12, new ClassConstraintConstraintNode(), new StampableConstraintConstraintNode());
-        var plain = AliasClauses.Generic("U", 30, new ClassConstraintConstraintNode());
-        var adhoc = AliasClauses.Adhoc("N", 48);
-
-        var resolved = TypeAliasBuilder.ResolvedClauses([plain, stampable, adhoc]);
-
-        Assert.Equal(new WhereClauseNode[] { stampable, adhoc }, resolved);
-    }
-
-    [Fact]
-    public void NoClausesResolveNothing()
-    {
-        Assert.Empty(TypeAliasBuilder.ResolvedClauses(default));
-        Assert.Empty(TypeAliasBuilder.ResolvedClauses(ImmutableArray<WhereClauseNode>.Empty));
-    }
-}
-
 [Trait("Tier", "2")]
-public sealed class TypeAliasRefinementRegistrationTests
+public sealed class TypeAliasConstraintRegistrationTests
 {
     [Fact]
     public void AnAliasAdhocClauseIsStashedOnItsDependentTypeParameter()
@@ -74,6 +39,39 @@ public sealed class TypeAliasRefinementRegistrationTests
         Assert.Equal(new SlotValue[] { new NameValue("N") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
         Assert.Same(first.Predicate, dependent.RefinementNode);
+    }
+
+    [Fact]
+    public void GenericAndAdhocClausesAreBothRegisteredOnAnAlias()
+    {
+        var f = new BindingFragments();
+        var predicate = AliasClauses.Adhoc("N", 30);
+        var (alias, dependent) = Alias(f, AliasClauses.Generic("T", 12, new StructConstraintConstraintNode()), predicate);
+        var parameter = new TypeParameter("T", 1, alias.Scope, alias);
+        alias.TypeParametersList.Add(parameter);
+
+        new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Equal(TypeParameterConstraintKind.Struct, Assert.Single(parameter.ConstraintsList).Kind);
+        Assert.Same(predicate.Predicate, dependent.RefinementNode);
+    }
+
+    [Theory]
+    [InlineData("T", "MIST0339")]
+    [InlineData("Q", "MIST0338")]
+    public void AGenericAliasClauseIsValidatedAtItsDeclaration(string target, string number)
+    {
+        var f = new BindingFragments();
+        var clause = AliasClauses.Generic(target, 12, new ClassConstraintConstraintNode(), new StructConstraintConstraintNode());
+        var (alias, _) = Alias(f, clause);
+        alias.TypeParametersList.Add(new TypeParameter("T", 1, alias.Scope, alias));
+
+        new TypeAliasBuilder(f.Builder, f.Builder.Resolver).Build(alias);
+
+        var finding = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Equal(number, finding.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
     }
 
     private static (TypeAlias Alias, TypeParameter Dependent) Alias(BindingFragments f, params WhereClauseNode[] clauses)

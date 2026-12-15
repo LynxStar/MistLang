@@ -174,8 +174,8 @@ internal sealed partial class ScopeResolver
             VoidSingleTypeRefSingleTypeRefNode => LookupWellKnown(WellKnownTypes.Void),
             UnknownSingleTypeRefSingleTypeRefNode => UnknownType.Instance,
             PrimitiveSingleTypeRefSingleTypeRefNode { Pure: not null } primitiveRef => PureFunctionReference.Apply(
-                ResolveReservedAlias(primitiveRef), primitiveRef, context, MarkResolutionFailure),
-            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef),
+                ResolveReservedAlias(primitiveRef.PrimitiveType), primitiveRef, context, MarkResolutionFailure),
+            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef.PrimitiveType),
             NamedSingleTypeRefSingleTypeRefNode { Pure: not null } namedRef => PureFunctionReference.Apply(
                 ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef), namedRef, context, MarkResolutionFailure),
             NamedSingleTypeRefSingleTypeRefNode namedRef => ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef),
@@ -248,9 +248,9 @@ internal sealed partial class ScopeResolver
             [inner, LookupWellKnown(WellKnownTypes.Void)]);
     }
 
-    private IMistType ResolveReservedAlias(PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef)
+    internal IMistType ResolveReservedAlias(PrimitiveTypeNode primitiveType)
     {
-        var wellKnown = primitiveRef.PrimitiveType switch
+        var wellKnown = primitiveType switch
         {
             IntTypePrimitiveTypeNode => WellKnownTypes.Int32,
             UintTypePrimitiveTypeNode => WellKnownTypes.UInt32,

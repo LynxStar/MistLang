@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -13,8 +14,46 @@ internal static class GenericReadonlyLoan
 
     public static bool Applies(Parameter parameter, Method? method)
     {
-        return method is not null && !method.Modifiers.IsRef && BorrowedCarrier.IsReadonly(parameter)
-            && Requirement.Unrefined(parameter.Type) is TypeParameter { IsDependent: false };
+        method = method?.SourceDeclaration ?? method;
+        return method is not null && (!method.Modifiers.IsRef || CanReturn(parameter, method))
+            && BorrowedCarrier.IsReadonly(parameter) && IsGeneric(parameter.Type);
+    }
+
+    private static bool IsGeneric(IMistType type)
+    {
+        return Requirement.Unrefined(type) is TypeParameter { IsDependent: false };
+    }
+
+    public static bool ReturnsLoan(Method? method)
+    {
+        method = method?.SourceDeclaration ?? method;
+        return method is { Modifiers.ReturnsReadonlyRef: true } && method.ParametersList.Any(parameter => CanReturn(parameter, method));
+    }
+
+    public static bool CanReturn(Parameter parameter, Method method)
+    {
+        return method.Modifiers is { ReturnsReadonlyRef: true, IsClrProjected: false, IsIntrinsic: false }
+            && !NativeSlotFills.Fills(method)
+            && BorrowedCarrier.IsReadonly(parameter)
+            && (IsGeneric(parameter.Type) || BorrowedCarrier.Supports(parameter.Type))
+            && BodyEmitter.SameLocationType(parameter.Type, method.ReturnType);
+    }
+
+    public static string RefPrefix(Method method)
+    {
+        return method.Modifiers.IsRef && !ReturnsLoan(method) ? "ref " : "";
+    }
+
+    public static string ForwardedResult(Method slot, Method? answer, string call)
+    {
+        var expectsLoan = ReturnsLoan(slot);
+        var suppliesLoan = ReturnsLoan(answer ?? slot);
+        if(expectsLoan == suppliesLoan)
+        {
+            return RefPrefix(slot) + call;
+        }
+
+        return expectsLoan ? $"new {Type(slot.ReturnType)}(in {call})" : $"ref {call}.ReadonlyNative";
     }
 
     public static string Type(IMistType type)

@@ -17,8 +17,12 @@ internal static class BorrowedCarrier
     {
         return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { Modifiers.IsIntrinsic: true })
             && (ArgumentKeywords.BorrowsByRef(parameter, method) || (IsReadonly(parameter) && !AsyncPromotion.EmitsAsync(method)))
-            && (GenericReadonlyLoan.Applies(parameter, method)
-                || (Requirement.Unrefined(parameter.Type) is UnionType union && union.Constituents.Any(StoredLocations.InCarrier)));
+            && (GenericReadonlyLoan.Applies(parameter, method) || Supports(parameter.Type));
+    }
+
+    public static bool Supports(IMistType type)
+    {
+        return Requirement.Unrefined(type) is UnionType union && union.Constituents.Any(StoredLocations.InCarrier);
     }
 
     public static bool IsReadonly(Parameter parameter)

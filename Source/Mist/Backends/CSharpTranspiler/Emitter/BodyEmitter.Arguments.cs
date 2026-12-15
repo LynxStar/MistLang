@@ -136,6 +136,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter?.Modifier.Direction == ByRefDirection.In && ReturnedLoanCall(argument) is { } returned)
+        {
+            EmitReturnedLoan(returned, writer, diagnostics, argument);
+            writer.Append(".ReadonlyNative");
+            return;
+        }
+
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))

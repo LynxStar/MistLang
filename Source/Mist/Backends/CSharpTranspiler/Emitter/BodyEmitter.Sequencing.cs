@@ -39,6 +39,15 @@ internal static partial class BodyEmitter
             EmitSequenced(exitCode, $"{TypeNames.Of("System.Environment")}.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
+        else if(returnStmt is { IsRef: true, Value: { } source, TargetType: { } target } && carrierScope?.ReturnsLoan == true)
+        {
+            using var evaluating = AtStatement(source, writer, diagnostics);
+            using var hoisted = EmitHoisted(source, writer, diagnostics);
+            writer.Write("return ");
+            EmitGenericReadonlyLoan(source, target, writer, diagnostics);
+            writer.Append(";");
+            writer.AppendLine();
+        }
         else if(returnStmt.Value is not null)
         {
             EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
@@ -77,7 +86,15 @@ internal static partial class BodyEmitter
         EmitStatementCall(value, () =>
         {
             writer.Write(lead ?? StatementLead(value));
-            if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
+            if(lead is null && ReturnedLoanCall(value) is { } call)
+            {
+                EmitDirectCore(call, writer, diagnostics);
+            }
+            else if(lendsResult && (ReturnedLoanCall(value) is not null || ForwardedBorrow(value) is not null))
+            {
+                EmitLocation(value, writer, diagnostics, readOnly: true);
+            }
+            else if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
                 || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
             {
                 EmitEntering(value, slot, writer, diagnostics);
@@ -155,6 +172,12 @@ internal static partial class BodyEmitter
                 if(step.ResumableLocation is { } root)
                 {
                     hoisting.Bind(step.Expression, BindResumableLocation(step.Expression, root, step.ReadOnly, writer, diagnostics), isLocation: true);
+                    continue;
+                }
+
+                if(step.ReadOnly && ReturnedLoanCall(step.Expression) is { } returned)
+                {
+                    hoisting.Bind(step.Expression, SpillReturnedLoan(returned, step.Expression, writer, diagnostics), isLoan: true);
                     continue;
                 }
 

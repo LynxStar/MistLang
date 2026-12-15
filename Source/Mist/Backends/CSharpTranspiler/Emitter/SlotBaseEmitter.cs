@@ -260,7 +260,7 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var call = MethodCall(type, forward, method, reached);
-                return $"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}{call};";
+                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
 
             case Indexer indexer:
                 string parameters;
@@ -295,7 +295,7 @@ internal static partial class SlotBaseEmitter
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
         var header = string.Join(" ", [signature, .. MethodEmitter.ConstraintLines(method)]);
         var arguments = AbstractDispatch.DefaultArguments(method);
-        var byRef = method.Modifiers.IsRef ? "ref " : "";
+        var byRef = GenericReadonlyLoan.RefPrefix(method);
         return $"{header} => {byRef}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}(default({marker}){Tail(arguments)});";
     }
 

@@ -18,17 +18,20 @@ internal static class SlotBridgeBody
         if(bridged.Add(signature))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            Emit(type, source, writer, signature, target, arguments, slot.Modifiers.IsRef ? "ref " : "");
+            using var closed = TypeNameEmitter.Substituting(substitution);
+            Emit(type, source, writer, signature, target, arguments, slot);
         }
     }
 
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,
-        string member, string arguments, string aliased = "")
+        string member, string arguments, Method? slot = null)
     {
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
         if(completion.Length == 0 || source is null || !AsyncStructReceiver.NeedsCell(source))
         {
-            writer.WriteLine($"{signature} => {aliased}this.{member}({arguments}){completion};");
+            var invocation = $"this.{member}({arguments}){completion}";
+            var resultExpression = slot is null ? invocation : GenericReadonlyLoan.ForwardedResult(slot, source, invocation);
+            writer.WriteLine($"{signature} => {resultExpression};");
             return;
         }
 

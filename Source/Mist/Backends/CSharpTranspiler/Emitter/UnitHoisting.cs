@@ -32,7 +32,12 @@ internal static partial class UnitHoisting
     [ThreadStatic]
     private static Block? body;
 
-    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered);
+    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered, bool IsLoan)
+    {
+        public string Value => IsLoan ? $"{Text}.Value" : Text;
+
+        public string Location => IsLoan ? $"{Text}.ReadonlyNative" : Text;
+    }
 
     public static Replacement? ReplacementOf(Expression expression)
     {
@@ -41,7 +46,7 @@ internal static partial class UnitHoisting
 
     public static string? Substitution(Expression expression)
     {
-        return ReplacementOf(expression)?.Text;
+        return ReplacementOf(expression)?.Value;
     }
 
     internal static string? EnteredArgument(Expression expression)
@@ -555,10 +560,10 @@ internal static partial class UnitHoisting
             return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
-        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false)
+        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false)
         {
             substitutions ??= [];
-            substitutions[expression] = new Replacement(text, isLocation, entered);
+            substitutions[expression] = new Replacement(text, isLocation || isLoan, entered, isLoan);
             bound.Add(expression);
         }
 

@@ -453,8 +453,7 @@ internal static class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? $"{returning}this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({MethodEmitter.ForwardingArguments(member, answer)})"
-                        + $"{(AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "")};"
+                    ? RoutedAnswer(member, answer, returning)
                     : member.Body is not null && hosted
                         ? $"{returning}{copy}({Joined(kept.ConvertAll(KeptName), DefaultArguments(member))});"
                     : member.Body is not null
@@ -662,6 +661,19 @@ internal static class AbstractDispatch
     public static string Returning(string signature)
     {
         return signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
+    }
+
+    private static string RoutedAnswer(Method slot, Method answer, string returning)
+    {
+        var name = DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name);
+        var call = $"this.{name}{MethodEmitter.ForwardingTypeArguments(slot, answer)}({MethodEmitter.ForwardingArguments(slot, answer)})";
+        if(AsyncPromotion.IsPromoted(answer))
+        {
+            call += ".GetAwaiter().GetResult()";
+        }
+
+        var lead = returning.Length == 0 ? "" : "return ";
+        return $"{lead}{GenericReadonlyLoan.ForwardedResult(slot, answer, call)};";
     }
 
     private static string Fallback(Method member, string returning, DiagnosticBag diagnostics)

@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<LocalVariable, string>? borrowerAliases;
 
-    internal static IDisposable EnterBorrowedCarriers(Method method)
+    internal static IDisposable EnterBorrowedCarriers(Method? method)
     {
         return new BorrowedCarrierScope(method);
     }
@@ -26,18 +26,20 @@ internal static partial class BodyEmitter
     {
         private readonly BorrowedCarrierScope? outer = carrierScope;
         private readonly Dictionary<LocalVariable, string>? outerAliases = borrowerAliases;
-        private readonly Method method;
+        private readonly Method? method;
 
-        public BorrowedCarrierScope(Method method)
+        public BorrowedCarrierScope(Method? method)
         {
             this.method = method;
             carrierScope = this;
             borrowerAliases ??= new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
         }
 
+        public bool ReturnsLoan => GenericReadonlyLoan.ReturnsLoan(method);
+
         public bool Holds(Parameter parameter)
         {
-            return method.ParametersList.Contains(parameter) ? BorrowedCarrier.PassesLoan(parameter, method) : outer?.Holds(parameter) == true;
+            return method?.ParametersList.Contains(parameter) == true ? BorrowedCarrier.PassesLoan(parameter, method) : outer?.Holds(parameter) == true;
         }
 
         public void Dispose()
@@ -80,7 +82,13 @@ internal static partial class BodyEmitter
     {
         if(SameLocationType(argument.Type, target) && ForwardedBorrow(argument) is { } loan)
         {
-            writer.Append(Requirement.Unrefined(target) is TypeParameter ? loan : $"{loan}.AsGenericLoan()");
+            writer.Append(BorrowedCarrier.Supports(argument.Type) ? $"{loan}.AsGenericLoan()" : loan);
+            return;
+        }
+
+        if(SameLocationType(argument.Type, target) && ReturnedLoanCall(argument) is { } call)
+        {
+            EmitReturnedLoan(call, writer, diagnostics, argument);
             return;
         }
 
@@ -103,6 +111,14 @@ internal static partial class BodyEmitter
         if(SameLocationType(argument.Type, target) && ForwardedBorrow(argument) is { } forwarded)
         {
             writer.Append(forwarded);
+            return;
+        }
+
+        if(readOnly && SameLocationType(argument.Type, target) && ReturnedLoanCall(argument) is { } call)
+        {
+            writer.Append($"{BorrowedCarrier.Type(target, readOnly: true)}.FromGenericLoan(");
+            EmitReturnedLoan(call, writer, diagnostics, argument);
+            writer.Append(")");
             return;
         }
 

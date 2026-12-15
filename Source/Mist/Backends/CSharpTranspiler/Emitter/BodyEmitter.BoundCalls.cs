@@ -260,11 +260,18 @@ internal static partial class BodyEmitter
         }
 
         var parts = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        var loans = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         foreach(var binding in bindings)
         {
             if(binding.ResumableLocation is { } root)
             {
                 parts.Add(binding.Part, BindResumableLocation(binding.Part, root, binding.ReadOnly, writer, diagnostics));
+                continue;
+            }
+
+            if(binding.ReadOnly && ReturnedLoanCall(binding.Part) is { } returned)
+            {
+                loans.Add(binding.Part, SpillReturnedLoan(returned, binding.Part, writer, diagnostics));
                 continue;
             }
 
@@ -278,15 +285,26 @@ internal static partial class BodyEmitter
             writer.WriteLine($"{modifier}{localType} {name} = {initializer};");
         }
 
-        return new BoundCallScope(parts);
+        return new BoundCallScope(parts, loans);
     }
 
     private sealed class BoundCallScope : IDisposable
     {
         private readonly Dictionary<Expression, string>? enclosing;
 
-        public BoundCallScope(Dictionary<Expression, string> parts)
+        private readonly UnitHoisting.Hoisting? loanScope;
+
+        public BoundCallScope(Dictionary<Expression, string> parts, Dictionary<Expression, string>? loans = null)
         {
+            if(loans is { Count: > 0 })
+            {
+                loanScope = new([], []);
+                foreach(var (expression, name) in loans)
+                {
+                    loanScope.Bind(expression, name, isLoan: true);
+                }
+            }
+
             enclosing = boundParts;
             boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
             foreach(var (part, replacement) in parts)
@@ -298,6 +316,7 @@ internal static partial class BodyEmitter
         public void Dispose()
         {
             boundParts = enclosing;
+            loanScope?.Dispose();
         }
     }
 
@@ -317,8 +336,9 @@ internal static partial class BodyEmitter
     {
         // A tuple cannot hold ref-like operands or location carriers.
         var replacements = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        var loans = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
         // An irrefutable pattern can bind each operand in a conditional ref expression.
-        var returnsLocation = call.Signature?.Modifiers.IsRef == true;
+        var returnsLocation = call.Signature?.Modifiers.IsRef == true && !GenericReadonlyLoan.ReturnsLoan(call.Method);
         if(returnsLocation)
         {
             writer.Append("(");
@@ -326,7 +346,7 @@ internal static partial class BodyEmitter
 
         foreach(var binding in bindings)
         {
-            if(returnsLocation && replacements.Count > 0)
+            if(returnsLocation && (replacements.Count > 0 || loans.Count > 0))
             {
                 writer.Append(" && ");
             }
@@ -338,6 +358,16 @@ internal static partial class BodyEmitter
                 var storage = TemporaryName();
                 replacements.Add(part, saved.Restore(part, storage, binding.ReadOnly, diagnostics));
                 writeBinding(saved.Value, storage);
+                continue;
+            }
+
+            if(binding.ReadOnly && ReturnedLoanCall(part) is { } returned)
+            {
+                var loan = new CSharpWriter();
+                EmitReturnedLoan(returned, loan, diagnostics, part);
+                var temporary = TemporaryName();
+                loans.Add(part, temporary);
+                writeBinding(loan.ToString(), temporary);
                 continue;
             }
 
@@ -359,7 +389,7 @@ internal static partial class BodyEmitter
             writeBinding(rendered, name);
         }
 
-        using var bound = new BoundCallScope(replacements);
+        using var bound = new BoundCallScope(replacements, loans);
         if(returnsLocation)
         {
             writer.Append(" ? ref ");

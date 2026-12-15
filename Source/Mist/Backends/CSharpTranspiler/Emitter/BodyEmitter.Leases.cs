@@ -76,6 +76,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!awaitFollows && (lease == StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
+            && declaration.Initializer is { } sourceLoan && SameLocationType(local.Type, sourceLoan.Type)
+            && ReturnedLoanCall(sourceLoan) is { } call)
+        {
+            EmitLoanAlias(local, call, writer, diagnostics);
+            return;
+        }
+
         var locationPlan = default(LentLocation);
         if(lease is StructLease.Location or StructLease.ReadonlyLocation)
         {

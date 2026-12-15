@@ -95,7 +95,9 @@ internal static class MethodEmitter
             var name = ExplicitName(closing, method.Name)!;
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
-            writer.WriteLine($"{bridge} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
+            using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+            var call = $"this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments})";
+            writer.WriteLine($"{bridge} => {GenericReadonlyLoan.ForwardedResult(slot, method, call)};");
         }
     }
 
@@ -418,6 +420,11 @@ internal static class MethodEmitter
             ? AsyncPromotion.WrapReturn(method.ReturnType)
             : method.ReturnType
             ;
+
+        if(GenericReadonlyLoan.ReturnsLoan(method))
+        {
+            return GenericReadonlyLoan.Type(emitted);
+        }
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"

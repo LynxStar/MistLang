@@ -45,7 +45,7 @@ internal static class ParameterEmitter
                     type = GenericReadonlyLoan.Applies(parameter, method)
                         ? GenericReadonlyLoan.Type(parameter.Type)
                         : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
-                    passing = "scoped ";
+                    passing = GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ";
                 }
                 else if(ArgumentKeywords.BorrowsByRef(parameter, method))
                 {

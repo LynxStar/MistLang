@@ -55,6 +55,7 @@ internal static partial class BodyEmitter
         Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
+        using var loans = borrowerAliases is null ? EnterBorrowedCarriers(null) : null;
         using var names = LocalNames.Enter(block, parameterNames);
         using var capturedReceivers = CapturedReceivers.Enter(block);
         using var lifetimes = LifetimeLowering.Enter(block);
@@ -462,7 +463,7 @@ internal static partial class BodyEmitter
                         }
                         else
                         {
-                            EmitExpression(exprStmt.Expression, writer, diagnostics);
+                            EmitDiscardedExpression(exprStmt.Expression, writer, diagnostics);
                         }
 
                         writer.Append(";");
@@ -830,7 +831,7 @@ internal static partial class BodyEmitter
         else if(initializer is ExpressionStatement initExpr)
         {
             using var emitting = Emitting(initExpr);
-            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
+            EmitStatementCall(initExpr.Expression, () => EmitDiscardedExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
         }
 
         writer.Append("; ");
@@ -861,7 +862,7 @@ internal static partial class BodyEmitter
             EmitStatementCall(forStmt.Iterator, () =>
             {
                 writer.Append(StatementLead(forStmt.Iterator));
-                EmitExpression(forStmt.Iterator, writer, diagnostics);
+                EmitDiscardedExpression(forStmt.Iterator, writer, diagnostics);
             }, writer, inline: true);
         }
 
@@ -979,6 +980,15 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitDirectCore(expression, writer, diagnostics);
+        if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
+        {
+            writer.Append(".Value");
+        }
+    }
+
+    private static void EmitDirectCore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
         {

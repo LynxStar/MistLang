@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -61,6 +62,42 @@ public sealed class BorrowedCarrierForwardingTests
         Assert.Equal("scoped MistGenericReadonlyLoan<T> view", ParameterEmitter.Emit([read], new DiagnosticBag(), method: observe));
         Assert.Contains("(input.AsGenericLoan());", EmittedMethod(forward));
         Assert.Contains("observed = view.Value;", EmittedMethod(observe));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGenericReadonlyRefResultCarriesTheLoanIntoAnAlias(bool optional)
+    {
+        var carrier = Carrier(optional);
+        var input = Borrowed(carrier);
+        var generic = new TypeParameter("T", 0, f.Sink.Scope, f.Sink);
+        var source = Readonly("source", generic);
+        var identity = new Method("Identity", generic, [source],
+            new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = true })
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(new ReturnStatement(Ref(source), generic, isRef: true)),
+        };
+        identity.TypeParametersList.Add(generic);
+        generic.DeclaringMethod = identity;
+        var node = HandBuiltModel.Node();
+        var reference = new MethodReferenceExpression(node, identity, [carrier]);
+        var call = new InvocationExpression(node, reference, [Ref(input)], carrier, identity, [carrier]);
+        var alias = new LocalVariable("alias", carrier) { IsRef = true, IsReadonly = true };
+        var copy = f.Local("observed", carrier);
+        var read = f.Function("Read", HandBuiltModel.Block(Declare(alias, call), Declare(copy, Ref(alias))), input);
+
+        Assert.Equal("MistGenericReadonlyLoan<T> source", ParameterEmitter.Emit([source], new DiagnosticBag(), method: identity));
+        Assert.Equal("MistGenericReadonlyLoan<T>", MethodEmitter.EmitReturnType(identity));
+        Assert.Equal("return source;", EmittedMethod(identity));
+
+        var emitted = EmittedMethod(read);
+        Assert.Contains("var alias = ", emitted);
+        Assert.Contains(".FromGenericLoan(Identity", emitted);
+        Assert.Contains("(input.AsGenericLoan()));", emitted);
+        Assert.Contains("observed = alias.Value;", emitted);
+        Assert.DoesNotContain(".ReadonlyNative", emitted);
     }
 
     [Theory]

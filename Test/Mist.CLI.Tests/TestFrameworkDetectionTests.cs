@@ -1,33 +1,33 @@
 using System.Collections.Immutable;
+using Mist.Driver;
 using Mist.Driver.Contracts;
+using Mist.Generated;
+using Storm.Runtime;
+using SourceText = Mist.Common.Source.SourceText;
 
 namespace Mist.CLI.Tests;
 
-/// <summary>
-/// Fixed cases for the missing-test-package warning (attributes-and-test-command Requirement 6.3) that the
-/// generated scenarios in <see cref="TestPackageWarningDetectionPropertyTests"/> never produce: spacing inside
-/// the attribute brackets, a project of several files and a configuration with no package list at all.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class TestFrameworkDetectionTests
 {
     [Theory]
-    [InlineData("[ Fact]")]
-    [InlineData("[Fact ]")]
-    [InlineData("[Theory (1)]")]
-    [InlineData("[\tTestMethod\t]")]
-    public void HasTestAttributes_AllowsSpacingInsideTheBrackets(string attribute)
+    [InlineData("Fact", "Trait", true)]
+    [InlineData("Trait", "Fact", true)]
+    [InlineData("Trait", "Example", false)]
+    public void ShouldWarn_ChecksEveryAttributeInAList(string first, string second, bool expected)
     {
-        Assert.True(TestFrameworkDetection.HasTestAttributes($"class MyTests\n{{\n    {attribute}\n    public void Check() {{ }}\n}}"));
+        var unit = Unit(Method(first, second));
+
+        Assert.Equal(expected, TestFrameworkDetection.ShouldWarn([unit], []));
     }
 
     [Fact]
     public void ShouldWarn_WhenOnlyOneOfSeveralFilesHasATestAttribute()
     {
-        string[] sources = ["class Helper\n{\n}", "class MyTests\n{\n    [Fact]\n    public void Check() { }\n}"];
+        ImmutableArray<CompilationUnit> units = [Unit(new CompilationUnitNode()), Unit(Method("Fact"))];
 
-        Assert.True(TestFrameworkDetection.ShouldWarn(sources, []));
-        Assert.False(TestFrameworkDetection.ShouldWarn(sources, [new NuGetPackageReference("xunit", "2.9.3")]));
+        Assert.True(TestFrameworkDetection.ShouldWarn(units, []));
+        Assert.False(TestFrameworkDetection.ShouldWarn(units, [new NuGetPackageReference("xunit", "2.9.3")]));
     }
 
     [Fact]
@@ -35,7 +35,44 @@ public sealed class TestFrameworkDetectionTests
     {
         ImmutableArray<NuGetPackageReference> packages = default;
 
-        Assert.False(TestFrameworkDetection.HasFrameworkPackage(packages));
-        Assert.True(TestFrameworkDetection.ShouldWarn(["[Fact]\npublic void Check() { }"], packages));
+        Assert.True(TestFrameworkDetection.ShouldWarn([Unit(Method("Fact"))], packages));
+    }
+
+    [Fact]
+    public void ShouldWarn_IgnoresTestAttributesOutsideRootProjectMethods()
+    {
+        var method = Method("Fact");
+        var testUnit = Unit(method);
+        var type = new TypeBodyDeclarationNode { Attributes = method.Attributes };
+
+        Assert.False(TestFrameworkDetection.ShouldWarn(
+            [Unit(type), testUnit with { IsStdlib = true }, testUnit with { OriginProjectPath = "reference" }], []));
+    }
+
+    internal static CompilationUnit Unit(SyntaxNode syntax)
+    {
+        return new CompilationUnit(new SourceText("Tests.mist", ""), "Tests", ".") { Ast = syntax };
+    }
+
+    internal static MethodDeclarationNode Method(string first, params string[] rest)
+    {
+        return new MethodDeclarationNode
+        {
+            Attributes = [new AttributeListNode { Attribute = Attribute(first), Attributes = [.. rest.Select(Attribute)] }],
+        };
+    }
+
+    private static AttributeNode Attribute(string name)
+    {
+        var parts = name.Split('.');
+        return new AttributeNode
+        {
+            Name = new QualifiedIdentifierNode { IDENTIFIER = Identifier(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(Identifier)] },
+        };
+    }
+
+    private static Token Identifier(string name)
+    {
+        return new Token((int)TokenKind.IDENTIFIER, default, default, default, TokenChannel.Default, name);
     }
 }

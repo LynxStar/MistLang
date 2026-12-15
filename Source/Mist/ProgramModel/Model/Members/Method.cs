@@ -28,6 +28,8 @@ internal class Method(
 
     public bool IsNativeNewSlot { get; init; }
 
+    public bool IsClrStaticInterfaceSlot { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>

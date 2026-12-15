@@ -58,6 +58,8 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     public List<Operator> OperatorsList { get; } = [];
 
+    public List<CastOperator> CastOperatorsList { get; } = [];
+
     /// <summary>
     /// Constructors, operators and cast operators derive from <see cref="Method"/> but are kept in
     /// separate lists because type kinds admit different subsets of them; this walk restores the single

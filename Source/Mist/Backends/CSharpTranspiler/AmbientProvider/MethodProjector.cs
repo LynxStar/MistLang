@@ -94,6 +94,7 @@ internal static class MethodProjector
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
             IsProjectedRangeSlice = IsRangeSlice(method),
             IsNativeNewSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0,
+            IsClrStaticInterfaceSlot = IsStaticInterfaceSlot(method),
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method),
         };
@@ -107,6 +108,11 @@ internal static class MethodProjector
         AttributeProjector.Project(method, projected.AttributesList, methodScope, resolver);
 
         return projected;
+    }
+
+    internal static bool IsStaticInterfaceSlot(MethodInfo method)
+    {
+        return method is { IsStatic: true, IsVirtual: true, DeclaringType.IsInterface: true };
     }
 
     internal static bool IsRangeSlice(MethodInfo method)

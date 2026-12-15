@@ -57,7 +57,7 @@ The quotations come from the four requirements documents at `50e38ff24`. Compoun
 > 3. THE Compiler SHALL permit any type to contain relevant fields (relevant types are aliasable and idempotent — no invariant violation).
 > 4. THE Compiler SHALL permit any type to contain unrestricted fields.
 
-**Requirement 9.6.** Under v3 21.3 and 21.8, `ReadFd(readonly ref FileHandle f)` holds a Lease whose grant ends when the call returns. The caller still owns and drops the handle at scope exit. The callee's parameter cleanup applies to values it owns.
+**Historical Requirement 9.6.** Under v3 21.3 and 21.8, `ReadFd(readonly ref FileHandle f)` holds a Lease whose grant ends when the call returns. The caller still owns and drops the handle at scope exit. Under [current Requirement 9](../../drop-semantics/requirements.md#requirement-9-interaction-with-ownership-system), a method or local function drops a retained owned linear parameter exactly once at exit. A move transfers the linear cleanup obligation with ownership. An owned affine parameter may be forgotten at exit or explicitly dropped. The `with` family is the only automatic trigger for affine cleanup, which is at most once per value under Requirements 2.7, 4.8 and 5.4.
 
 > 6. WHEN a function receives a linear/affine parameter, THE Compiler SHALL insert `Drop()` at end of function if the parameter was not moved or returned.
 

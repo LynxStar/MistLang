@@ -13,7 +13,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 | Modifier | Drop called... | Owned? | Can alias? | Can forget? | Example |
 |---|---|---|---|---|---|
 | (none) | Only in `with` blocks (0 to many) | No | Yes | Yes | Plain objects with optional cleanup |
-| `affine` | Only in `with` blocks (0 or 1) | Yes | No | Yes (outside `with`) | One-shot tokens |
+| `affine` | At most once. Explicitly or at exit from a `with` installation | Yes | No | Yes (outside `with`) | One-shot tokens |
 | `linear` | Always at scope exit (exactly 1) | Yes | No | No | `ValueTask<T>` |
 | `relevant` | Always at scope exit (1+, idempotent) | No | Yes | No | `Task<T>` |
 
@@ -56,7 +56,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 4. WHEN a type declares a `Drop()` method, THE Compiler SHALL enforce the type's substructural discipline around calls to that method.
 5. THE Compiler SHALL permit any type (unrestricted, affine, linear, or relevant) to declare a `Drop()` method.
 6. FOR unrestricted types with `Drop()`, THE Compiler SHALL only auto-invoke `Drop()` in `with` blocks — never at scope exit.
-7. FOR affine types, THE Compiler SHALL only auto-invoke `Drop()` in `with` blocks, and SHALL guarantee it is called at most once.
+7. FOR affine values, THE Compiler SHALL guarantee at-most-once invocation of `Drop()`. The `with` family SHALL be the only trigger for automatic `Drop()`.
 8. FOR linear types, THE Compiler SHALL always insert `Drop()` at scope exit if not explicitly called, and SHALL guarantee exactly-once invocation.
 9. FOR relevant types, THE Compiler SHALL always insert `Drop()` at scope exit for every reference, and the `Drop()` implementation MUST be idempotent.
 
@@ -85,7 +85,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 5. WHEN a scope has multiple linear/relevant variables, THE Compiler SHALL insert `Drop()` calls in reverse declaration order (last declared, first dropped).
 6. WHEN a linear variable is moved in one branch of a conditional but not another, THE Compiler SHALL insert `Drop()` only in the branches where the variable was not moved.
 7. WHEN a method has multiple exit points (early returns, break, continue), THE Compiler SHALL insert `Drop()` calls for all live linear/relevant variables at each exit point.
-8. THE Compiler SHALL NOT auto-insert `Drop()` for **unrestricted** or **affine** types at scope exit (affine only fires in `with` blocks).
+8. Outside the `with` cleanup specified in Requirement 5, THE Compiler SHALL NOT auto-insert `Drop()` for **unrestricted** or **affine** types at scope exit.
 
 ### Requirement 5: Drop in With Blocks
 
@@ -96,7 +96,7 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 1. WHEN a `with(expr) { ... }` block is used and the expression's type has a `Drop()` method, THE Compiler SHALL insert a `Drop()` call at block exit in addition to the existing ambient-context pop.
 2. WHEN a `with var x = expr` (or `with Type x = expr`) binding's type has a `Drop()` method, THE Compiler SHALL insert a `Drop()` call at the enclosing scope exit, after the context pop.
 3. THE Compiler SHALL preserve the existing ambient-context push/pop semantics unchanged for all `with` forms, applying drop behavior additively only when the bound type has a `Drop()` method.
-4. FOR affine types, THE `with` family SHALL be the only mechanism that triggers `Drop()`; outside `with`, an affine value MAY be forgotten.
+4. WHEN a `with` form installs an owned affine value, THE Compiler SHALL insert exactly one `Drop()` at the corresponding scope exit. An owned affine value without a `with` installation MAY be explicitly dropped or forgotten.
 5. FOR linear types bound by a `with` form, THE `with` block exit SHALL satisfy the linear drop obligation, with no additional auto-drop at the enclosing scope exit.
 6. WHEN `Drop()` returns a non-void value in a `with` context, THE Compiler SHALL discard the return value.
 7. WHEN a type bound by `with` is both a context type and has a `Drop()` method, THE Compiler SHALL emit the context pop and then the `Drop()` call within the same `finally` block (pop before drop).
@@ -161,12 +161,13 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 
 #### Acceptance Criteria
 
-1. WHEN a linear/affine variable is lent as `readonly ref`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit (lending does not transfer drop responsibility).
-2. WHEN a linear/affine variable is lent as `frozen`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit.
-3. WHEN a linear/affine variable is lent as `borrowed`, THE Compiler SHALL still insert `Drop()` on the owner at scope exit (borrowing is temporary).
-4. WHEN a linear/affine variable is moved to another variable in the same scope, THE Compiler SHALL insert `Drop()` on the destination variable at scope exit (not the source).
-5. WHEN a linear/affine variable is moved to a function parameter, THE Compiler SHALL NOT insert `Drop()` in the caller (drop responsibility transfers with ownership).
-6. WHEN a function receives a linear/affine parameter, THE Compiler SHALL insert `Drop()` at end of function if the parameter was not moved or returned.
+1. WHEN a **linear** variable is lent as `readonly ref`, the owner SHALL retain its cleanup obligation.
+2. WHEN a **linear** variable is lent as `frozen`, the owner SHALL retain its cleanup obligation.
+3. WHEN a **linear** variable is lent as `borrowed`, the owner SHALL retain its cleanup obligation.
+4. WHEN a **linear** value is moved to another variable in the same scope, the destination SHALL take over its cleanup obligation. THE Compiler SHALL insert `Drop()` at scope exit if the destination still holds the value.
+5. WHEN a linear or affine value is moved to a function parameter, THE Compiler SHALL NOT insert `Drop()` for that value in the caller. For a linear value, the cleanup obligation transfers with ownership.
+6. WHEN a method or local function exits while it still owns a **linear** parameter, THE Compiler SHALL insert exactly one `Drop()` for that value.
+7. Lending, moving or passing an **affine** value SHALL create no automatic cleanup obligation. An `owned` affine parameter MAY be forgotten at method or local-function exit. The callee MAY explicitly call `Drop()` on the value it owns or install the value with a `with` form under Requirement 5.
 
 ### Requirement 10: Synthetic Drop and Field Containment
 

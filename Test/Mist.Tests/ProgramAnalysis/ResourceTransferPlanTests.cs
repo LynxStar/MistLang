@@ -90,6 +90,19 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
+    public void AnOwnedAffineMethodParameterOwesNoExitRelease()
+    {
+        var parameter = Owned("t", f.Once);
+        var body = HandBuiltModel.Block();
+        var method = f.Function("Use", body, parameter);
+
+        var plan = LocalLifetimes.Plan(body, method);
+
+        Assert.True(plan.Covers(parameter));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter));
+    }
+
+    [Fact]
     public void ALeaseParameterIsNeverReleasedByItsCallee()
     {
         var frozen = Owned("f", f.Token, OwnershipKind.Frozen);
@@ -341,6 +354,19 @@ public sealed class ResourceTransferPlanTests
 
         Assert.Equal(owns, plan.Covers(parameter));
         Assert.Equal(owns ? LifetimeRelease.AtExit : LifetimeRelease.None, plan.ReleaseOf(parameter));
+    }
+
+    [Fact]
+    public void AnOwnedAffineLocalFunctionParameterOwesNoExitRelease()
+    {
+        var parameter = Owned("t", f.Once);
+        var local = new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter, Ownership = OwnershipKind.Owned };
+        var inner = f.Function("Inner", HandBuiltModel.Block(), parameter);
+
+        var plan = Plan(new LocalFunctionStatement(inner, [local]));
+
+        Assert.True(plan.Covers(parameter));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter));
     }
 
     [Fact]

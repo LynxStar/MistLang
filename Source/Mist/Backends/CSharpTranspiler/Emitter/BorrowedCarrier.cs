@@ -17,8 +17,8 @@ internal static class BorrowedCarrier
     {
         return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { Modifiers.IsIntrinsic: true })
             && (ArgumentKeywords.BorrowsByRef(parameter, method) || (IsReadonly(parameter) && !AsyncPromotion.EmitsAsync(method)))
-            && Requirement.Unrefined(parameter.Type) is UnionType union
-            && union.Constituents.Any(StoredLocations.InCarrier);
+            && (GenericReadonlyLoan.Applies(parameter, method)
+                || (Requirement.Unrefined(parameter.Type) is UnionType union && union.Constituents.Any(StoredLocations.InCarrier)));
     }
 
     public static bool IsReadonly(Parameter parameter)
@@ -103,6 +103,15 @@ internal static class BorrowedCarrier
 
             writer.WriteLine("public T? Value => adapted ? member : native;");
             writer.WriteLine("public ref readonly T? ReadonlyNative => ref (adapted ? ref (new T?[] { member })[0] : ref native);");
+            var generic = GenericReadonlyLoan.RuntimeType("T?");
+            writer.WriteLine($"public {generic} AsGenericLoan() => adapted");
+            writer.WriteLine($"    ? {generic}.Adapt(1, in member, static (in byte location) => {generic}.Member<T>(in location))");
+            writer.WriteLine($"    : new {generic}(in native);");
+            if(readOnly)
+            {
+                writer.WriteLine($"public static {name}<T> FromGenericLoan({generic} loan) => loan.Tag == 0 ? new(in loan.ReadonlyNative) : new(in loan.AdaptedMember<T>());");
+            }
+
             var payload = NullableLocations.Value("native", readOnly);
             writer.WriteLine($"public {storage} T Member => ref (adapted ? ref member : ref {payload});");
         }
@@ -141,7 +150,7 @@ internal static class BorrowedCarrier
 
             writer.WriteBlankLine();
             writer.WriteLine($"public {loan}({parameter} {name} native) {{ this.native = ref native; }}");
-            var adapted = new List<int>();
+            var adapted = new List<UnionStorage.Entry>();
             foreach(var entry in entries)
             {
                 var type = TypeNameEmitter.EmitErased(entry.Member);
@@ -149,7 +158,7 @@ internal static class BorrowedCarrier
                 if(Member(union, entry.Member) == accessor)
                 {
                     writer.WriteLine($"public {loan}({parameter} {type} member) {{ member{entry.Tag} = ref member; tag = {entry.Tag}; }}");
-                    adapted.Add(entry.Tag);
+                    adapted.Add(entry);
                 }
 
                 writer.WriteLine($"public {storage} {type} {accessor} => ref (tag == {entry.Tag} ? ref member{entry.Tag} : ref {native}.{accessor});");
@@ -162,9 +171,9 @@ internal static class BorrowedCarrier
                 writer.WriteLine($"public static implicit operator {view}({loan} loan) => loan.tag switch");
                 writer.WriteLine("{");
                 writer.Indent();
-                foreach(var tag in adapted)
+                foreach(var entry in adapted)
                 {
-                    writer.WriteLine($"{tag} => new {view}(in loan.member{tag}),");
+                    writer.WriteLine($"{entry.Tag} => new {view}(in loan.member{entry.Tag}),");
                 }
 
                 writer.WriteLine($"_ => new {view}(in loan.native),");
@@ -174,6 +183,35 @@ internal static class BorrowedCarrier
             }
 
             writer.WriteLine($"public ref readonly {name} ReadonlyNative => ref (tag == 0 ? ref native : ref (new {name}[] {{ Value }})[0]);");
+            var generic = GenericReadonlyLoan.RuntimeType(name);
+            writer.WriteLine($"public {generic} AsGenericLoan() => tag switch");
+            writer.WriteLine("{");
+            writer.Indent();
+            foreach(var entry in adapted)
+            {
+                var type = TypeNameEmitter.EmitErased(entry.Member);
+                writer.WriteLine($"{entry.Tag} => {generic}.Adapt({entry.Tag}, in member{entry.Tag}, static (in byte location) => new {name}({entry.Tag}, {generic}.Member<{type}>(in location))),");
+            }
+
+            writer.WriteLine($"_ => new {generic}(in native),");
+            writer.Dedent();
+            writer.WriteLine("};");
+            if(readOnly)
+            {
+                writer.WriteLine($"public static {loan} FromGenericLoan({generic} loan) => loan.Tag switch");
+                writer.WriteLine("{");
+                writer.Indent();
+                foreach(var entry in adapted)
+                {
+                    var type = TypeNameEmitter.EmitErased(entry.Member);
+                    writer.WriteLine($"{entry.Tag} => new {loan}(in loan.AdaptedMember<{type}>()),");
+                }
+
+                writer.WriteLine($"_ => new {loan}(in loan.ReadonlyNative),");
+                writer.Dedent();
+                writer.WriteLine("};");
+            }
+
             writer.WriteLine($"public {name} Value => tag switch");
             writer.WriteLine("{");
             writer.Indent();

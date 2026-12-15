@@ -66,6 +66,7 @@ internal static class ConstraintSlotBridgeEmitter
     {
         return slot.ParametersList.Zip(answer.ParametersList).All(pair =>
             ArgumentKeywords.Prefix(pair.First, slot) == ArgumentKeywords.Prefix(pair.Second, answer)
+            && GenericReadonlyLoan.Applies(pair.First, slot) == GenericReadonlyLoan.Applies(pair.Second, answer)
             && AsyncLentLocations.TakesCell(slot, pair.First) == AsyncLentLocations.TakesCell(answer, pair.Second));
     }
 

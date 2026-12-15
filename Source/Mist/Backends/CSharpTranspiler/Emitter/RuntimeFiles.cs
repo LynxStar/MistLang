@@ -14,6 +14,7 @@ internal static class RuntimeFiles
         Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, files);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, files);
         Write(BorrowedCarrier.UsesOptional, "__OptionalLoan.g.cs", BorrowedCarrier.EmitOptional, outputDir, files);
+        Write(GenericReadonlyLoan.Used, "__GenericReadonlyLoan.g.cs", GenericReadonlyLoan.Emit, outputDir, files);
         Write(NullableLocations.Used, "__Nullable.g.cs", NullableLocations.EmitRuntime, outputDir, files);
         Write(NullableLocations.StorageUsed, "__NullableStorage.g.cs", NullableLocations.EmitStorage, outputDir, files);
         Write(NullableLocations.SharedStorageUsed, "__SharedNullableStorage.g.cs", SharedNullableStorage.Emit, outputDir, files);

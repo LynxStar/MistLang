@@ -2,8 +2,11 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -19,13 +22,74 @@ public sealed class BorrowedCarrierForwardingTests
     private readonly StructType meter = HandBuiltModel.OwnedStruct("Meter");
 
     [Theory]
+    [InlineData("plain", "in view.ReadonlyNative")]
+    [InlineData("optional", "MistOptionalReadOnlyLoan<Gauge>.FromGenericLoan(view)")]
+    [InlineData("union", "Union_Gauge_Meter.ReadOnlyBorrow.FromGenericLoan(view)")]
+    public void AClosedReadonlySlotForwardsTheGenericLoanToItsAnswer(string shape, string expected)
+    {
+        var closed = shape == "plain" ? (IMistType)f.Int32 : Carrier(shape == "optional");
+        var generic = new TypeParameter("T", 0, f.Sink.Scope, f.Sink);
+        var slot = f.Function("Read", HandBuiltModel.Block(), Readonly("view", generic));
+        var answer = f.Function("Read", HandBuiltModel.Block(), Readonly("view", closed));
+        var closing = TypeSubstitution.ForParameters([generic], [closed]);
+        var diagnostics = new DiagnosticBag();
+
+        var (_, arguments) = MethodEmitter.Forwarder(slot, answer, "Read", diagnostics, closing);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, arguments);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGenericReadonlyReborrowReceivesTheLendersLocation(bool optional)
+    {
+        var carrier = Carrier(optional);
+        var input = Borrowed(carrier);
+        var generic = new TypeParameter("T", 0, f.Sink.Scope, f.Sink);
+        var read = Readonly("view", generic);
+        var copy = f.Local("observed", generic);
+        var observe = f.Function("Observe", HandBuiltModel.Block(Declare(copy, Ref(read))), read);
+        observe.TypeParametersList.Add(generic);
+        generic.DeclaringMethod = observe;
+        var node = HandBuiltModel.Node();
+        var reference = new MethodReferenceExpression(node, observe, [carrier]);
+        var call = new InvocationExpression(node, reference, [Ref(input)], f.Void, observe, [carrier]);
+        var forward = f.Function("Forward", HandBuiltModel.Block(Run(call)), input);
+
+        Assert.Equal("scoped MistGenericReadonlyLoan<T> view", ParameterEmitter.Emit([read], new DiagnosticBag(), method: observe));
+        Assert.Contains("(input.AsGenericLoan());", EmittedMethod(forward));
+        Assert.Contains("observed = view.Value;", EmittedMethod(observe));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void AReadonlyLocalAliasesTheIncomingLoan(bool optional, bool readonlyParameter)
+    {
+        var carrier = Carrier(optional);
+        var input = readonlyParameter ? Readonly("input", carrier) : Borrowed(carrier);
+        var alias = new LocalVariable("alias", carrier) { IsRef = true, IsReadonly = true };
+        var copy = f.Local("observed", carrier);
+        var method = f.Function("Read", HandBuiltModel.Block(Declare(alias, Ref(input)), Declare(copy, Ref(alias))), input);
+
+        var emitted = EmittedMethod(method);
+
+        Assert.DoesNotContain("ref readonly", emitted);
+        Assert.Contains("observed = input.Value;", emitted);
+    }
+
+    [Theory]
     [InlineData(true, "MistOptionalReadOnlyLoan<Gauge>")]
     [InlineData(false, "Union_Gauge_Meter.ReadOnlyBorrow")]
     public void AReadonlyReborrowReceivesTheLoanAndReadsItsCurrentValue(bool optional, string view)
     {
         var carrier = Carrier(optional);
         var input = Borrowed(carrier);
-        var read = new Parameter("view", carrier, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var read = Readonly("view", carrier);
         var copy = f.Local("observed", carrier);
         var observer = f.Function("Observe", HandBuiltModel.Block(Declare(copy, Ref(read))), read);
         var forward = f.Function("Forward", HandBuiltModel.Block(Run(f.Call(observer, Ref(input)))), input);
@@ -119,5 +183,10 @@ public sealed class BorrowedCarrierForwardingTests
     private static Parameter Borrowed(UnionType type)
     {
         return new Parameter("input", type, new ParameterModifier(false, false, OwnershipKind.Borrowed));
+    }
+
+    private static Parameter Readonly(string name, IMistType type)
+    {
+        return new Parameter(name, type, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
     }
 }

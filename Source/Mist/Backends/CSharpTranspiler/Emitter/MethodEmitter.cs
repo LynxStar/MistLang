@@ -276,7 +276,8 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
+                && candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
+                    || GenericReadonlyLoan.Applies(parameter, candidate))
                 && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
             if(slot is not null)
             {
@@ -375,10 +376,28 @@ internal static class MethodEmitter
         }
 
         var target = answer.ParametersList[index];
+        var incomingGeneric = BorrowedCarrier.PassesLoan(parameter, slot) && GenericReadonlyLoan.Applies(parameter, slot);
+        var outgoingGeneric = BorrowedCarrier.PassesLoan(target, answer) && GenericReadonlyLoan.Applies(target, answer);
         var incomingCell = AsyncLentLocations.TakesCell(slot, parameter);
         if(AsyncLentLocations.TakesCell(answer, target))
         {
-            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+            var source = incomingGeneric ? $"{name}.Value" : name;
+            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({source})";
+        }
+
+        if(incomingGeneric && !outgoingGeneric)
+        {
+            return BorrowedCarrier.PassesLoan(target, answer)
+                ? $"{BorrowedCarrier.Type(parameter.Type, readOnly: true)}.FromGenericLoan({name})"
+                : ArgumentKeywords.Prefix(target, answer) + name + ".ReadonlyNative";
+        }
+
+        if(outgoingGeneric && !incomingGeneric)
+        {
+            var source = incomingCell ? $"{name}.Value" : name;
+            return BorrowedCarrier.PassesLoan(parameter, slot)
+                ? $"{name}.AsGenericLoan()"
+                : $"new {GenericReadonlyLoan.Type(parameter.Type)}(in {source})";
         }
 
         return ArgumentKeywords.Prefix(target, answer) + name + (incomingCell ? ".Value" : "");

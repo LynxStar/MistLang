@@ -68,7 +68,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(lease is StructLease.Location or StructLease.ReadonlyLocation
+        if((lease is StructLease.Location or StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
             && declaration.Initializer is { } borrowed && SameLocationType(local.Type, borrowed.Type)
             && ForwardedBorrow(borrowed) is { } loan)
         {

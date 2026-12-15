@@ -45,9 +45,9 @@ public sealed class GenericBorrowEmissionTests
     }
 
     [Theory]
-    [InlineData("readonly ref", "ref readonly", "in")]
-    [InlineData("borrowed ref", "ref", "ref")]
-    public void AnExplicitReferenceOverloadStaysDistinctFromAGenericBorrow(string tier, string declaration, string passing)
+    [InlineData("readonly ref", "scoped MistGenericReadonlyLoan<T>", "new MistGenericReadonlyLoan<int>(in value)")]
+    [InlineData("borrowed ref", "ref T", "ref value")]
+    public void AnExplicitReferenceOverloadStaysDistinctFromAGenericBorrow(string tier, string declaration, string argument)
     {
         var f = new LifetimeFragments();
         var diagnostics = new DiagnosticBag();
@@ -56,9 +56,9 @@ public sealed class GenericBorrowEmissionTests
         var other = overload(tier);
 
         Assert.Contains("Read<T>(Mist.Emission.CSharp.__Borrow __borrow0, scoped ref T p)", MethodEmitter.EmitSignature(borrow, diagnostics));
-        Assert.Contains($"Read<T>({declaration} T p)", MethodEmitter.EmitSignature(other, diagnostics));
+        Assert.Contains($"Read<T>({declaration} p)", MethodEmitter.EmitSignature(other, diagnostics));
         Assert.Equal("Read<int>(default(Mist.Emission.CSharp.__Borrow), ref (new int[] { value })[0])", call(borrow));
-        Assert.Equal($"Read<int>({passing} value)", call(other));
+        Assert.Equal($"Read<int>({argument})", call(other));
         Assert.Empty(diagnostics.ToImmutableArray());
 
         Method overload(string kind)

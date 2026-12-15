@@ -76,6 +76,27 @@ internal static partial class BodyEmitter
             : null;
     }
 
+    private static void EmitGenericReadonlyLoan(Expression argument, IMistType target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(SameLocationType(argument.Type, target) && ForwardedBorrow(argument) is { } loan)
+        {
+            writer.Append(Requirement.Unrefined(target) is TypeParameter ? loan : $"{loan}.AsGenericLoan()");
+            return;
+        }
+
+        writer.Append($"new {GenericReadonlyLoan.Type(target)}(in ");
+        if(SameLocationType(argument.Type, target))
+        {
+            EmitLocation(argument, writer, diagnostics, readOnly: true);
+        }
+        else
+        {
+            EmitTemporaryLocation(argument, writer, diagnostics, target: target);
+        }
+
+        writer.Append(")");
+    }
+
     private static void EmitBorrowedCarrier(Expression argument, IMistType target, bool readOnly,
         IReadOnlyList<Expression> arguments, int index, CSharpWriter writer, DiagnosticBag diagnostics)
     {

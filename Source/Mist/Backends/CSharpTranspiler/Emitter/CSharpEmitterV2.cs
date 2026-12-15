@@ -128,6 +128,7 @@ internal sealed partial class CSharpEmitterV2
         IndexerLocations.Reset();
         BorrowMarker.Used = false;
         BorrowedCarrier.UsesOptional = false;
+        GenericReadonlyLoan.Used = false;
         NullableLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
